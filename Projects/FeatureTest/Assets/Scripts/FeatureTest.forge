@@ -406,8 +406,10 @@ function test_physics()
 	check(landed(), "a dropped prefab falls onto the ground ({ball.position})")
 	set body.velocity to vector(0, 5, 0)
 	check(near(body.velocity, vector(0, 5, 0), 0.001), "RigidBody velocity")
-	wait 2 frames
-	check(ball.position.y is above 0.4, "velocity moves the body")
+	# A few physics steps' time (frames can be shorter than a step), then it's clearly higher.
+	set before to ball.position.y
+	wait 0.1 seconds
+	check(ball.position.y is above before + 0.1, "velocity moves the body ({before} to {ball.position.y})")
 	set body.velocity to vector(0, 0, 0)
 	push ball by vector(0, 6 * body.mass, 0)
 	wait 1 frame

@@ -203,6 +203,21 @@ namespace Bellows {
 		JPH::PhysicsSystem System;
 		std::unordered_map<UUID, JPH::BodyID> Bodies;
 		std::unordered_map<UUID, glm::mat4> LastStaticTransforms;
+		// A dynamic body's world pose before its last step and after it. While they differ it moved in the
+		// last step, and InterpolatePoses shows it between them.
+		struct Pose
+		{
+			glm::vec3 Position { 0.0f };
+			glm::quat Rotation { 1.0f, 0.0f, 0.0f, 0.0f };
+			bool operator==(const Pose&) const = default;
+		};
+		struct Interpolation
+		{
+			Pose Previous;
+			Pose Current;
+			bool Moving() const { return !(Previous == Current); }
+		};
+		std::unordered_map<UUID, Interpolation> Interpolations;
 	};
 
 	void PhysicsWorld::InitializeGlobals()
@@ -452,6 +467,7 @@ namespace Bellows {
 		bodies.RemoveBody(it->second);
 		bodies.DestroyBody(it->second);
 		m_Jolt->LastStaticTransforms.erase(it->first);
+		m_Jolt->Interpolations.erase(it->first);
 		m_Jolt->Bodies.erase(it);
 
 		if (auto* rigidBody = entity.TryGetComponent<RigidBodyComponent>())
@@ -513,8 +529,21 @@ namespace Bellows {
 			glm::vec3 currentTranslation(0.0f), scale(1.0f);
 			glm::quat currentRotation(1.0f, 0.0f, 0.0f, 0.0f);
 			Math::DecomposeTransform(m_Scene.GetWorldTransform(entity), currentTranslation, currentRotation, scale);
-			const glm::mat4 world = Math::ComposeTransform(glm::vec3(position.GetX(), position.GetY(), position.GetZ()), FromJolt(rotation), scale);
+			const JoltState::Pose pose { glm::vec3(position.GetX(), position.GetY(), position.GetZ()), FromJolt(rotation) };
+			const glm::mat4 world = Math::ComposeTransform(pose.Position, pose.Rotation, scale);
 			m_Scene.SetWorldTransform(entity, world);
+
+			// Before this step it was where the entity stood (physics' own pose: RestoreSimulatedPoses ran).
+			auto [interpolation, added] = m_Jolt->Interpolations.try_emplace(uuid);
+			interpolation->second.Previous = added ? JoltState::Pose { currentTranslation, currentRotation } : interpolation->second.Current;
+			interpolation->second.Current = pose;
+		}
+		// A body that went to sleep this step stays where it stopped.
+		for (auto& [uuid, interpolation] : m_Jolt->Interpolations)
+		{
+			auto body = m_Jolt->Bodies.find(uuid);
+			if (body == m_Jolt->Bodies.end() || !bodies.IsActive(body->second))
+				interpolation.Previous = interpolation.Current;
 		}
 
 		// Translate body pairs into entity events.
@@ -702,6 +731,52 @@ namespace Bellows {
 			return;
 		m_Jolt->System.GetBodyInterface().SetPositionAndRotation(it->second, JPH::RVec3(translation.x, translation.y, translation.z),
 			ToJolt(rotation), JPH::EActivation::Activate);
+		// It's where it was put: nothing to blend from.
+		if (auto interpolation = m_Jolt->Interpolations.find(it->first); interpolation != m_Jolt->Interpolations.end())
+			interpolation->second.Previous = interpolation->second.Current = JoltState::Pose { translation, rotation };
+	}
+
+	void PhysicsWorld::RestoreSimulatedPoses()
+	{
+		for (auto it = m_Jolt->Interpolations.begin(); it != m_Jolt->Interpolations.end();)
+		{
+			// A body turned off stays where it was shown; SyncBodies takes it out of the simulation.
+			Entity entity = m_Scene.TryGetEntityByUUID(it->first);
+			if (!entity || !m_Scene.IsActiveInHierarchy(entity))
+			{
+				it = m_Jolt->Interpolations.erase(it);
+				continue;
+			}
+			const JoltState::Interpolation& interpolation = it->second;
+			++it;
+			if (!interpolation.Moving())
+				continue;
+			glm::vec3 translation(0.0f), scale(1.0f);
+			glm::quat rotation(1.0f, 0.0f, 0.0f, 0.0f);
+			if (!Math::DecomposeTransform(m_Scene.GetWorldTransform(entity), translation, rotation, scale))
+				continue;
+			m_Scene.SetWorldTransform(entity, Math::ComposeTransform(interpolation.Current.Position, interpolation.Current.Rotation, scale));
+		}
+	}
+
+	void PhysicsWorld::InterpolatePoses(float alpha)
+	{
+		alpha = std::isfinite(alpha) ? std::clamp(alpha, 0.0f, 1.0f) : 1.0f;
+		for (const auto& [uuid, interpolation] : m_Jolt->Interpolations)
+		{
+			if (!interpolation.Moving())
+				continue;
+			Entity entity = m_Scene.TryGetEntityByUUID(uuid);
+			if (!entity)
+				continue;
+			glm::vec3 translation(0.0f), scale(1.0f);
+			glm::quat rotation(1.0f, 0.0f, 0.0f, 0.0f);
+			if (!Math::DecomposeTransform(m_Scene.GetWorldTransform(entity), translation, rotation, scale))
+				continue;
+			const glm::vec3 position = glm::mix(interpolation.Previous.Position, interpolation.Current.Position, alpha);
+			const glm::quat turned = glm::slerp(interpolation.Previous.Rotation, interpolation.Current.Rotation, alpha);
+			m_Scene.SetWorldTransform(entity, Math::ComposeTransform(position, turned, scale));
+		}
 	}
 
 }

@@ -40,6 +40,9 @@ namespace Bellows {
 	{
 		glm::vec3 Gravity { 0.0f, -9.81f, 0.0f };
 		float FixedTimestep = 1.0f / 60.0f;		// Physics step
+		// Moving bodies are shown between their last two physics steps, so they move smoothly when the
+		// frame rate isn't the physics rate (PhysicsWorld::InterpolatePoses).
+		bool PhysicsInterpolation = true;
 		glm::vec3 AmbientColor { 0.03f, 0.035f, 0.04f };
 		SceneRendererSettings Rendering;
 		NavMeshSettings Navigation;				// The agents its navmesh is baked for

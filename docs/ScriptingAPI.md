@@ -62,7 +62,7 @@ Derive from `bellows.Script`. The engine sets `self.entity` before any callback 
 |----------|------|
 | `on_create(self)` | Once, after every script in the scene has been created (safe to look up other entities' scripts). |
 | `on_update(self, dt)` | Every frame. `dt` is in seconds. |
-| `on_fixed_update(self, dt)` | Every physics step (fixed timestep, default 60 Hz). Use it for forces. |
+| `on_fixed_update(self, dt)` | Every physics step (fixed timestep, default 60 Hz). Use it for forces. Here a moving body's `position` is where physics has it; in `on_update` it's where it's shown, between its last two steps when the scene's physics interpolation is on (Scene Settings → Physics → Interpolation, on by default). |
 | `on_destroy(self)` | When the entity is destroyed or play stops. |
 | `on_collision_enter(self, other)` / `on_collision_exit(self, other)` | Started/stopped touching `other` (an `Entity`). Both bodies need colliders; at least one must be dynamic. |
 | `on_trigger_enter(self, other)` / `on_trigger_exit(self, other)` | `other` entered/left this trigger, or this entity entered/left a trigger. |

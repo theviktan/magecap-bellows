@@ -80,6 +80,9 @@ namespace Bellows {
 			float rate = 1.0f / settings.FixedTimestep;
 			if (UI::Property("Physics Rate", rate, 1.0f, 10.0f, 480.0f, "%.0f Hz", "Fixed updates per second"))
 				settings.FixedTimestep = 1.0f / std::clamp(rate, 10.0f, 480.0f);
+			UI::Property("Interpolation", settings.PhysicsInterpolation,
+				"Shows moving bodies between their last two physics steps, so they move smoothly when the frame "
+				"rate isn't the physics rate. Off, they jump from step to step.");
 			UI::EndPropertyGrid();
 		}
 

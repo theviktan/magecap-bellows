@@ -1260,6 +1260,7 @@ namespace Bellows {
 		Json json;
 		json["Gravity"] = settings.Gravity;
 		json["FixedTimestep"] = settings.FixedTimestep;
+		json["PhysicsInterpolation"] = settings.PhysicsInterpolation;
 		json["AmbientColor"] = settings.AmbientColor;
 
 		const SceneRendererSettings& r = settings.Rendering;
@@ -1292,6 +1293,7 @@ namespace Bellows {
 	{
 		JsonRead(json, "Gravity", settings.Gravity);
 		JsonRead(json, "FixedTimestep", settings.FixedTimestep);
+		JsonRead(json, "PhysicsInterpolation", settings.PhysicsInterpolation);	// Files from before 0.8 have none: on
 		JsonRead(json, "AmbientColor", settings.AmbientColor);
 
 		if (auto it = json.find("Rendering"); it != json.end())

@@ -54,6 +54,14 @@ namespace Bellows {
 		// Pushes kinematic/static transforms to Jolt, steps the simulation and writes dynamic transforms back.
 		void Step(float timestep);
 
+		// Interpolation (Scene::OnUpdateRuntime, when the scene's PhysicsInterpolation is on). Physics steps
+		// at a fixed rate, so between steps a moving body is shown where it is that far between its last two
+		// steps, which keeps motion smooth at any frame rate. Before the frame's steps, RestoreSimulatedPoses
+		// puts each such body back where physics has it, so fixed updates and contacts see the real pose;
+		// after them, InterpolatePoses shows it 'alpha' (0 to 1) of the way from its previous step to its last.
+		void RestoreSimulatedPoses();
+		void InterpolatePoses(float alpha);
+
 		// Contact events collected during the last Step (in order).
 		const std::vector<ContactEvent>& GetContactEvents() const { return m_ContactEvents; }
 
@@ -74,7 +82,7 @@ namespace Bellows {
 		glm::vec3 GetLinearVelocity(Entity entity) const;
 		void SetAngularVelocity(Entity entity, const glm::vec3& velocity);
 		glm::vec3 GetAngularVelocity(Entity entity) const;
-		// Teleports the body to the entity's current world transform.
+		// Teleports the body to the entity's current world transform (with no interpolation across the jump).
 		void TeleportToEntity(Entity entity);
 		// Applies the RigidBody's friction, restitution, damping and gravity scale to the live body.
 		// (Type, mass, locks and colliders take effect when the body is created.)

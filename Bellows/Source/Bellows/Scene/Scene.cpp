@@ -911,6 +911,10 @@ namespace Bellows {
 		const float fixedTimestep = std::clamp(m_Settings.FixedTimestep, 1.0f / 480.0f, 1.0f / 15.0f);
 		if (!m_GamePaused)
 			m_PhysicsAccumulator = std::min(m_PhysicsAccumulator + deltaTime, fixedTimestep * 5.0f);
+		// Bodies shown between steps go back to physics' own pose for the steps, fixed updates and contacts.
+		const bool interpolate = m_Settings.PhysicsInterpolation;
+		if (interpolate)
+			m_PhysicsWorld->RestoreSimulatedPoses();
 		while (!m_GamePaused && m_PhysicsAccumulator >= fixedTimestep)
 		{
 			BW_PROFILE_SCOPE("Physics");
@@ -934,6 +938,9 @@ namespace Bellows {
 			Scripting::FlushQueuedScriptEvents();
 			m_PhysicsAccumulator -= fixedTimestep;
 		}
+		// What's left of the step decides how far between their last two steps moving bodies are shown.
+		if (interpolate)
+			m_PhysicsWorld->InterpolatePoses(m_PhysicsAccumulator / fixedTimestep);
 
 		// Particles and trails after physics, so they leave from where their entity ended up this frame.
 		if (!m_GamePaused)
