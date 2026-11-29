@@ -68,7 +68,13 @@ namespace Bellows {
 		bool IsPendingDestroy(Entity entity) const;
 
 		// Copies an entity and its children with new UUIDs, as a sibling of the original.
+		// Copies the entity and everything under it, next to it among its siblings. The copy's name counts
+		// up from the highest number its siblings use ("Stone 1" gives "Stone 2"; "Stone" gives "Stone 2").
 		Entity DuplicateEntity(Entity entity);
+		// The name a copy of 'name' gets among 'siblings': its trailing number, or 1 for none, raised past
+		// every sibling of the same name and number, keeping the number's zero padding ("Crate 09" gives
+		// "Crate 10", "Wall_007" gives "Wall_008").
+		static std::string NextDuplicateName(std::string_view name, const std::vector<std::string>& siblings);
 
 		Entity FindEntityByName(std::string_view name);
 		Entity TryGetEntityByUUID(UUID uuid);
