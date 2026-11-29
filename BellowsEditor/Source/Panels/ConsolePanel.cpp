@@ -8,6 +8,8 @@
 #include <imgui.h>
 #include <imgui_stdlib.h>
 
+#include <algorithm>
+#include <cmath>
 #include <sstream>
 
 namespace Bellows {
@@ -17,11 +19,34 @@ namespace Bellows {
 		for (LogMessage& message : Log::GetMessagesSince(m_LastSequence))
 		{
 			m_LastSequence = message.Sequence;
-			m_Entries.push_back({ message.Level, message.Source, std::move(message.Text), false });
+			AddEntry({ message.Level, message.Source, std::move(message.Text), false });
 			m_ScrollToBottom = m_AutoScroll;
 		}
 		if (m_Entries.size() > c_MaxEntries)
 			m_Entries.erase(m_Entries.begin(), m_Entries.begin() + static_cast<std::ptrdiff_t>(m_Entries.size() - c_MaxEntries));
+	}
+
+	void ConsolePanel::AddEntry(Entry entry)
+	{
+		entry.ID = ++m_NextEntryID;
+		m_Entries.push_back(std::move(entry));
+	}
+
+	void ConsolePanel::CopyLines(const std::vector<uint64_t>& ids) const
+	{
+		std::vector<ConsoleCopyLine> lines;
+		lines.reserve(ids.size());
+		// Both lists are in the order the lines arrived.
+		auto entry = m_Entries.begin();
+		for (uint64_t id : ids)
+		{
+			entry = std::find_if(entry, m_Entries.end(), [id](const Entry& e) { return e.ID == id; });
+			if (entry == m_Entries.end())
+				break;
+			lines.push_back({ entry->Text, entry->IsCommand });
+		}
+		if (!lines.empty())
+			ImGui::SetClipboardText(FormatConsoleCopy(lines).c_str());
 	}
 
 	void ConsolePanel::Submit()
@@ -35,7 +60,7 @@ namespace Bellows {
 		m_HistoryIndex = -1;
 
 		PullMessages();
-		m_Entries.push_back({ LogLevel::Info, LogSource::Client, source, true });
+		AddEntry({ LogLevel::Info, LogSource::Client, source, true });
 
 		// Runs between frames so the code may call bellows.editor.run_frames().
 		m_Editor.RunAtFrameBoundary([this, source]
@@ -49,7 +74,7 @@ namespace Bellows {
 			bool first = true;
 			while (std::getline(stream, line))
 			{
-				m_Entries.push_back({ success ? LogLevel::Info : LogLevel::Error, LogSource::Client, line, false, !first });
+				AddEntry({ success ? LogLevel::Info : LogLevel::Error, LogSource::Client, line, false, !first });
 				first = false;
 			}
 			m_ScrollToBottom = true;
@@ -76,6 +101,139 @@ namespace Bellows {
 		return 0;
 	}
 
+	void ConsolePanel::DrawMessages()
+	{
+		const float scale = Theme::GetScale();
+		const float inputHeight = ImGui::GetFrameHeightWithSpacing() + 4.0f * scale;
+		ImGui::PushStyleColor(ImGuiCol_ChildBg, Theme::ToVec4(Theme::Background));
+		ImGui::BeginChild("##Messages", ImVec2(0.0f, -inputHeight), ImGuiChildFlags_Borders, ImGuiWindowFlags_HorizontalScrollbar);
+		ImGui::PopStyleColor();
+		ImGui::PushFont(Theme::GetFonts().Mono, 0.0f);
+		ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(4.0f, 2.0f * scale));
+
+		std::vector<const Entry*> visible;
+		std::vector<uint64_t> shown;
+		visible.reserve(m_Entries.size());
+		shown.reserve(m_Entries.size());
+		for (const Entry& entry : m_Entries)
+		{
+			bool show = m_ShowInfo || entry.IsCommand;
+			if (entry.Level >= LogLevel::Error)
+				show = m_ShowErrors;
+			else if (entry.Level == LogLevel::Warn)
+				show = m_ShowWarnings;
+			if (!show)
+				continue;
+			if (!m_Filter.empty() && entry.Text.find(m_Filter) == std::string::npos)
+				continue;
+			visible.push_back(&entry);
+			shown.push_back(entry.ID);
+		}
+
+		const ImGuiIO& io = ImGui::GetIO();
+		if (!ImGui::IsMouseDown(ImGuiMouseButton_Left))
+			m_Dragging = false;
+		// Rows are one line high, so the row under the mouse is found by its height, even when the
+		// mouse is past the list while a drag scrolls it.
+		const float rowHeight = ImGui::GetTextLineHeightWithSpacing();
+		const float listTop = ImGui::GetCursorScreenPos().y;
+		const float rowWidth = std::max(ImGui::GetContentRegionAvail().x, ImGui::GetContentRegionAvail().x + ImGui::GetScrollMaxX());
+		bool copySelection = false;
+		uint64_t menuLine = 0;
+
+		ImGuiListClipper clipper;
+		clipper.Begin(static_cast<int>(visible.size()), rowHeight);
+		while (clipper.Step())
+		{
+			for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; i++)
+			{
+				const Entry& entry = *visible[static_cast<size_t>(i)];
+				ImU32 color = Theme::Text;
+				const char* icon = "  ";
+				if (entry.IsCommand) { color = Theme::NeutralBright; icon = ICON_CHEVRON_RIGHT; }
+				else if (entry.Level >= LogLevel::Error) { color = Theme::Error; icon = ICON_CIRCLE_X; }
+				else if (entry.Level == LogLevel::Warn) { color = Theme::Warning; icon = ICON_TRIANGLE_ALERT; }
+				else if (entry.Level == LogLevel::Trace) color = Theme::TextDisabled;
+				else if (entry.Source == LogSource::Core) color = Theme::TextMuted;
+
+				ImGui::PushID(i);
+				// The whole row is the line's selectable area; its icon and text are drawn over it.
+				const ImVec2 rowStart = ImGui::GetCursorPos();
+				const bool selected = m_Selection.IsSelected(entry.ID);
+				ImGui::Selectable("##row", selected, ImGuiSelectableFlags_AllowOverlap, ImVec2(rowWidth, ImGui::GetTextLineHeight()));
+				if (ImGui::IsItemClicked(ImGuiMouseButton_Left))
+				{
+					m_Selection.Click(entry.ID, io.KeyCtrl, io.KeyShift, shown);
+					m_Dragging = true;
+				}
+				// Right-clicking a line that isn't selected selects it, so the menu's Copy copies what it shows.
+				if (ImGui::IsItemClicked(ImGuiMouseButton_Right) && !selected)
+					m_Selection.Click(entry.ID, false, false, shown);
+				if (ImGui::BeginPopupContextItem("##line"))
+				{
+					menuLine = entry.ID;
+					if (ImGui::MenuItem(ICON_COPY "  Copy", "Ctrl+C"))
+						copySelection = true;
+					if (ImGui::MenuItem(ICON_COPY "  Copy All"))
+						CopyLines(shown);
+					if (ImGui::MenuItem(ICON_SQUARE_CHECK "  Select All", "Ctrl+A"))
+						m_Selection.SelectAll(shown);
+					ImGui::EndPopup();
+				}
+				ImGui::SetCursorPos(rowStart);
+				ImGui::PushStyleColor(ImGuiCol_Text, Theme::ToVec4(color));
+				ImGui::TextUnformatted(icon);
+				ImGui::SameLine();
+				ImGui::TextUnformatted(entry.Text.c_str());
+				ImGui::PopStyleColor();
+				ImGui::PopID();
+			}
+		}
+
+		// Dragging selects through the row under the mouse, and scrolls when the mouse is past the list.
+		if (m_Dragging && !shown.empty() && ImGui::IsMouseDragging(ImGuiMouseButton_Left, 2.0f))
+		{
+			const float mouseY = io.MousePos.y;
+			const int row = std::clamp(static_cast<int>(std::floor((mouseY - listTop) / rowHeight)), 0, static_cast<int>(shown.size()) - 1);
+			m_Selection.DragTo(shown[static_cast<size_t>(row)], shown);
+			const ImVec2 windowMin = ImGui::GetWindowPos();
+			const float windowBottom = windowMin.y + ImGui::GetWindowHeight();
+			if (mouseY < windowMin.y)
+				ImGui::SetScrollY(ImGui::GetScrollY() - rowHeight);
+			else if (mouseY > windowBottom)
+				ImGui::SetScrollY(ImGui::GetScrollY() + rowHeight);
+		}
+
+		// Keys while the Console has the keyboard and no text box does: copy, select all, deselect. The
+		// whole panel counts, as Escape moves ImGui's keyboard focus from the list up to the panel.
+		if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !io.WantTextInput)
+		{
+			if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_C, false))
+				copySelection = true;
+			if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_A, false))
+				m_Selection.SelectAll(shown);
+			if (ImGui::IsKeyPressed(ImGuiKey_Escape, false))
+				m_Selection.Clear();
+		}
+		if (copySelection)
+		{
+			std::vector<uint64_t> selected = m_Selection.GetSelectedShown(shown);
+			if (selected.empty() && menuLine != 0)
+				selected = { menuLine };
+			CopyLines(selected);
+		}
+
+		ImGui::PopStyleVar();
+		ImGui::PopFont();
+		// New lines scroll to the bottom, but not under a drag that's selecting lines.
+		if (m_ScrollToBottom && !m_Dragging)
+		{
+			ImGui::SetScrollHereY(1.0f);
+			m_ScrollToBottom = false;
+		}
+		ImGui::EndChild();
+	}
+
 	void ConsolePanel::OnImGuiRender(bool* open)
 	{
 		PullMessages();
@@ -96,7 +254,10 @@ namespace Bellows {
 
 		// Toolbar
 		if (UI::IconButton(ICON_TRASH_2, "Clear"))
+		{
 			m_Entries.clear();
+			m_Selection.Clear();
+		}
 		ImGui::SameLine();
 		auto toggle = [](const char* label, bool& value, ImU32 color)
 		{
@@ -119,68 +280,7 @@ namespace Bellows {
 		ImGui::SameLine();
 		ImGui::Checkbox("Auto-scroll", &m_AutoScroll);
 
-		// Messages
-		const float inputHeight = ImGui::GetFrameHeightWithSpacing() + 4.0f * scale;
-		ImGui::PushStyleColor(ImGuiCol_ChildBg, Theme::ToVec4(Theme::Background));
-		ImGui::BeginChild("##Messages", ImVec2(0.0f, -inputHeight), ImGuiChildFlags_Borders, ImGuiWindowFlags_HorizontalScrollbar);
-		ImGui::PopStyleColor();
-		ImGui::PushFont(Theme::GetFonts().Mono, 0.0f);
-		ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(4.0f, 2.0f * scale));
-
-		std::vector<const Entry*> visible;
-		visible.reserve(m_Entries.size());
-		for (const Entry& entry : m_Entries)
-		{
-			bool shown = m_ShowInfo || entry.IsCommand;
-			if (entry.Level >= LogLevel::Error)
-				shown = m_ShowErrors;
-			else if (entry.Level == LogLevel::Warn)
-				shown = m_ShowWarnings;
-			if (!shown)
-				continue;
-			if (!m_Filter.empty() && entry.Text.find(m_Filter) == std::string::npos)
-				continue;
-			visible.push_back(&entry);
-		}
-		ImGuiListClipper clipper;
-		clipper.Begin(static_cast<int>(visible.size()));
-		while (clipper.Step())
-		{
-			for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; i++)
-			{
-				const Entry& entry = *visible[static_cast<size_t>(i)];
-				ImU32 color = Theme::Text;
-				const char* icon = "  ";
-				if (entry.IsCommand) { color = Theme::NeutralBright; icon = ICON_CHEVRON_RIGHT; }
-				else if (entry.Level >= LogLevel::Error) { color = Theme::Error; icon = ICON_CIRCLE_X; }
-				else if (entry.Level == LogLevel::Warn) { color = Theme::Warning; icon = ICON_TRIANGLE_ALERT; }
-				else if (entry.Level == LogLevel::Trace) color = Theme::TextDisabled;
-				else if (entry.Source == LogSource::Core) color = Theme::TextMuted;
-
-				ImGui::PushID(i);
-				ImGui::PushStyleColor(ImGuiCol_Text, Theme::ToVec4(color));
-				ImGui::TextUnformatted(icon);
-				ImGui::SameLine();
-				ImGui::TextUnformatted(entry.Text.c_str());
-				// The line's color stops here: its menu is drawn in the ordinary text color.
-				ImGui::PopStyleColor();
-				if (ImGui::BeginPopupContextItem("##line"))
-				{
-					if (ImGui::MenuItem(ICON_COPY "  Copy"))
-						ImGui::SetClipboardText(entry.Text.c_str());
-					ImGui::EndPopup();
-				}
-				ImGui::PopID();
-			}
-		}
-		ImGui::PopStyleVar();
-		ImGui::PopFont();
-		if (m_ScrollToBottom)
-		{
-			ImGui::SetScrollHereY(1.0f);
-			m_ScrollToBottom = false;
-		}
-		ImGui::EndChild();
+		DrawMessages();
 
 		// Python prompt
 		ImGui::PushFont(Theme::GetFonts().Mono, 0.0f);

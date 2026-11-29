@@ -1,7 +1,10 @@
 #pragma once
 
+#include "ConsoleSelection.h"
+
 #include "Bellows/Core/Log.h"
 
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -11,7 +14,8 @@ namespace Bellows {
 
 	class EditorLayer;
 
-	// Engine and game log with level filters, plus an interactive Python prompt.
+	// Engine and game log with level filters, plus an interactive Python prompt. Lines can be selected
+	// (click, Shift+click, Ctrl+click, drag, Ctrl+A) and copied (Ctrl+C or the right-click menu).
 	class ConsolePanel
 	{
 	public:
@@ -23,6 +27,9 @@ namespace Bellows {
 	private:
 		void PullMessages();
 		void Submit();
+		void DrawMessages();
+		// Puts the given lines on the clipboard, one per line.
+		void CopyLines(const std::vector<uint64_t>& ids) const;
 		int OnInputCallback(ImGuiInputTextCallbackData* data);
 	private:
 		struct Entry
@@ -32,10 +39,15 @@ namespace Bellows {
 			std::string Text;
 			bool IsCommand = false;		// Echo of a Python prompt line
 			bool Continues = false;		// A later line of the entry before it (a traceback): not counted again
+			uint64_t ID = 0;			// Set by AddEntry: only grows, so a selection outlives filtering
 		};
+		void AddEntry(Entry entry);
 
 		EditorLayer& m_Editor;
 		std::vector<Entry> m_Entries;
+		uint64_t m_NextEntryID = 0;
+		ConsoleSelection m_Selection;
+		bool m_Dragging = false;			// The left button went down on a line and is still down
 		uint64_t m_LastSequence = 0;
 		std::string m_Filter;
 		std::string m_Input;
