@@ -692,18 +692,26 @@ namespace Bellows {
 			ImGui::SameLine(0.0f, std::round(10.0f * scale));
 
 			ImGui::BeginGroup();
-			// The name, edited in place: large and without a field until it's clicked.
+			// The name, edited in place: large and without a field until it's clicked. The Active switch
+			// sits at the end of its line.
+			const float switchWidth = std::round(std::round(ImGui::GetFrameHeight() * 0.63f) * 1.76f);	// UI::ToggleSwitch's width
 			std::string name = entity.GetName();
 			ImGui::PushFont(Theme::GetFonts().Bold, std::round(20.0f * scale));
 			ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
 			ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(2.0f * scale, 0.0f));
-			ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
+			ImGui::SetNextItemWidth(std::max(ImGui::GetContentRegionAvail().x - switchWidth - 8.0f * scale, 40.0f * scale));
 			if (ImGui::InputText("##Name", &name) && !name.empty())
 				entity.SetName(name);
 			ImGui::SetItemTooltip("The entity's name: click to rename it");
 			ImGui::PopStyleVar();
 			ImGui::PopStyleColor();
 			ImGui::PopFont();
+			ImGui::SameLine(0.0f, 8.0f * scale);
+			bool active = entity.GetComponent<TagComponent>().Active;
+			if (UI::ToggleSwitch("##Active", active,
+				"Active: off leaves this entity and everything under it out of the view and the game. Nothing of "
+				"theirs draws, collides, sounds or updates, and their scripts wait until it's turned on again."))
+				entity.GetScene()->SetActive(entity, active);
 
 			// What it is: its tags and how many components it has.
 			size_t components = 0;
@@ -714,6 +722,10 @@ namespace Bellows {
 			for (const std::string& tag : tags)
 				summary += (summary.empty() ? "" : ", ") + tag;
 			summary += (summary.empty() ? "" : "  ·  ") + std::to_string(components) + (components == 1 ? " component" : " components");
+			if (!entity.GetComponent<TagComponent>().Active)
+				summary += "  ·  Off";
+			else if (!entity.GetScene()->IsActiveInHierarchy(entity))
+				summary += "  ·  Off with its parent";
 			ImGui::SetCursorPosX(ImGui::GetCursorPosX() + 2.0f * scale);
 			UI::TextMuted(summary.c_str());
 			ImGui::EndGroup();

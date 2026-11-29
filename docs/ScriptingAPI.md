@@ -231,6 +231,8 @@ if bellows.is_action_pressed("jump") and self.on_ground:
 | `id` | Persistent 64-bit ID (stable across saves). |
 | `valid` / `bool(entity)` | `False` once destroyed. |
 | `name` | Read/write. |
+| `active` | Read/write, `True` to start (the Inspector's switch beside the name, saved in the scene). `False` leaves the entity and everything under it out of the game and the editor's view: nothing of theirs draws, collides (its rigid body leaves the simulation, and comes back at rest), sounds (a playing sound stops) or updates (animators, particles, nav agents, UI). Their scripts hold: no updates, and a `wait` under way picks up where it was when the entity is turned on again. A script that hasn't started yet starts, and gets `created`, the first time its entity is active. |
+| `active_in_hierarchy` | Read-only. `False` when the entity or any parent is turned off; `active` is only the entity's own switch. |
 | `keep_across_scenes` | Read/write. When true, the entity and its children stay when `load_scene` changes the scene (the Inspector's **Keep Across Scenes**, saved in the scene). A kept child of an entity that goes moves to the top level and stays where it is in the world. |
 | `tags` | The labels the entity has (`["enemy", "boss"]`), in the order they were added; the Inspector's **Tags**, saved in the scene. Read-only: change it with the methods below. Tags label entities; groups (below) are how the Hierarchy is laid out. |
 | `add_tag(tag)`, `remove_tag(tag)`, `has_tag(tag)` | `add_tag` returns `False` when the entity has the tag already, and `remove_tag` when it didn't. A tag is trimmed, 1 to 64 characters on one line, and matches exactly (letter case counts); an entity has at most 32. A tag that breaks these rules raises `ValueError`. |

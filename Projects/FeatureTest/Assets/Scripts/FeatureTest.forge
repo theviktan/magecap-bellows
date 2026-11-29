@@ -269,6 +269,12 @@ function test_keep_across_scenes()
 	check(kept.keep_across_scenes, "keep (entity) across scenes")
 	set kept.keep_across_scenes to false
 	check(not kept.keep_across_scenes, "keep_across_scenes turns off")
+	set part to create_entity("Kept Part", kept)
+	check(kept.active and part.active_in_hierarchy, "entities start active")
+	set kept.active to false
+	check(not kept.active and part.active and not part.active_in_hierarchy, "active turns an entity off with everything under it")
+	set kept.active to true
+	check(part.active_in_hierarchy, "active turns it on again")
 	kept.destroy()
 end
 

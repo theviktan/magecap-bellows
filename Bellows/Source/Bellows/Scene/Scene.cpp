@@ -163,6 +163,7 @@ namespace Bellows {
 		entity.AddComponent<RelationshipComponent>();
 		m_EntityMap[uuid] = entity;
 		m_RootEntities.push_back(uuid);
+		m_ActiveStatesDirty = true;
 		return entity;
 	}
 
@@ -423,6 +424,7 @@ namespace Bellows {
 			m_RootEntities.push_back(child.GetUUID());
 		}
 		child.GetComponent<TagComponent>().Group = parent ? UUID(0) : group;
+		m_ActiveStatesDirty = true;
 
 		if (keepWorldTransform)
 			SetWorldTransform(child, worldTransform);
@@ -432,6 +434,50 @@ namespace Bellows {
 	void Scene::Unparent(Entity child, bool keepWorldTransform)
 	{
 		SetParent(child, Entity(), keepWorldTransform);
+	}
+
+	void Scene::SetActive(Entity entity, bool active)
+	{
+		if (!entity)
+			return;
+		TagComponent& tag = entity.GetComponent<TagComponent>();
+		if (tag.Active == active)
+			return;
+		tag.Active = active;
+		m_ActiveStatesDirty = true;
+	}
+
+	bool Scene::IsActiveInHierarchy(Entity entity)
+	{
+		RefreshActiveStates();
+		return entity && !m_Registry.all_of<InactiveComponent>(entity);
+	}
+
+	void Scene::RefreshActiveStates()
+	{
+		if (!m_ActiveStatesDirty)
+			return;
+		m_ActiveStatesDirty = false;
+		m_Registry.clear<InactiveComponent>();
+		std::vector<entt::entity> stack;
+		for (entt::entity handle : m_Registry.view<TagComponent>())
+		{
+			if (!m_Registry.get<TagComponent>(handle).Active)
+				stack.push_back(handle);
+		}
+		while (!stack.empty())
+		{
+			const entt::entity handle = stack.back();
+			stack.pop_back();
+			if (m_Registry.all_of<InactiveComponent>(handle))
+				continue;
+			m_Registry.emplace<InactiveComponent>(handle);
+			for (UUID child : m_Registry.get<RelationshipComponent>(handle).Children)
+			{
+				if (auto it = m_EntityMap.find(child); it != m_EntityMap.end())
+					stack.push_back(it->second);
+			}
+		}
 	}
 
 	void Scene::SetSiblingIndex(Entity entity, size_t index)
@@ -624,6 +670,7 @@ namespace Bellows {
 		s_ActiveScene = this;
 		ResetUIInput();
 
+		RefreshActiveStates();
 		UpdateRuntimeCaches();
 		// The edited scene's copy may carry the editor's preview: every Animator starts afresh.
 		for (entt::entity handle : m_Registry.view<AnimatorComponent>())
@@ -791,6 +838,7 @@ namespace Bellows {
 	{
 		if (!m_IsRunning)
 			return;
+		RefreshActiveStates();
 
 		BW_PROFILE_SCOPE("Scene Update");
 		UpdateRuntimeCaches();
@@ -987,6 +1035,7 @@ namespace Bellows {
 
 	void Scene::OnUpdateEditor(Timestep timestep)
 	{
+		RefreshActiveStates();
 		UpdateRuntimeCaches();
 		UpdateAnimators(timestep.GetSeconds());
 		UpdateParticles(timestep.GetSeconds());
@@ -998,7 +1047,7 @@ namespace Bellows {
 	void Scene::UpdateEffectShapes(float seconds)
 	{
 		BW_PROFILE_SCOPE("EffectShapes");
-		auto shapes = m_Registry.view<EffectShapeComponent>();
+		auto shapes = m_Registry.view<EffectShapeComponent>(entt::exclude<InactiveComponent>);
 		for (entt::entity handle : shapes)
 			EffectShapeSystem::Update(shapes.get<EffectShapeComponent>(handle), seconds);
 	}
@@ -1007,7 +1056,7 @@ namespace Bellows {
 	{
 		BW_PROFILE_SCOPE("Beams");
 		seconds = std::isfinite(seconds) ? std::max(seconds, 0.0f) : 0.0f;
-		auto beams = m_Registry.view<BeamComponent>();
+		auto beams = m_Registry.view<BeamComponent>(entt::exclude<InactiveComponent>);
 		for (entt::entity handle : beams)
 		{
 			BeamComponent& beam = beams.get<BeamComponent>(handle);
@@ -1060,7 +1109,7 @@ namespace Bellows {
 	void Scene::UpdateTrails(float seconds)
 	{
 		BW_PROFILE_SCOPE("Trails");
-		auto trails = m_Registry.view<TrailComponent>();
+		auto trails = m_Registry.view<TrailComponent>(entt::exclude<InactiveComponent>);
 		for (entt::entity handle : trails)
 			TrailSystem::Update(trails.get<TrailComponent>(handle), glm::vec3(GetWorldTransform(Entity(handle, this))[3]), seconds);
 	}
@@ -1068,7 +1117,7 @@ namespace Bellows {
 	void Scene::UpdateParticles(float seconds)
 	{
 		BW_PROFILE_SCOPE("Particles");
-		auto emitters = m_Registry.view<ParticleEmitterComponent>();
+		auto emitters = m_Registry.view<ParticleEmitterComponent>(entt::exclude<InactiveComponent>);
 		for (entt::entity handle : emitters)
 		{
 			Entity entity(handle, this);
@@ -1114,7 +1163,7 @@ namespace Bellows {
 		// Clips that reached their end, told to scripts once every Animator has moved (a handler may
 		// add or remove Animators).
 		std::vector<std::pair<UUID, std::string>> finished;
-		auto animators = m_Registry.view<AnimatorComponent, MeshRendererComponent>();
+		auto animators = m_Registry.view<AnimatorComponent, MeshRendererComponent>(entt::exclude<InactiveComponent>);
 		for (entt::entity handle : animators)
 		{
 			AnimatorComponent& animator = animators.get<AnimatorComponent>(handle);
@@ -1220,7 +1269,9 @@ namespace Bellows {
 
 	Entity Scene::GetPrimaryCameraEntity()
 	{
-		auto view = m_Registry.view<CameraComponent>();
+		// An inactive camera (or one under an inactive parent) can't be the one the game sees through.
+		RefreshActiveStates();
+		auto view = m_Registry.view<CameraComponent>(entt::exclude<InactiveComponent>);
 		Entity fallback;
 		for (entt::entity entity : view)
 		{
@@ -1267,6 +1318,7 @@ namespace Bellows {
 	void Scene::OnRender(SceneRenderer& renderer, const RenderCamera& camera, const std::function<void(SceneRenderer&)>& submitExtras, bool editorView)
 	{
 		BW_PROFILE_SCOPE("Scene Render");
+		RefreshActiveStates();
 		UpdateRuntimeCaches();
 
 		// Entities of groups hidden in the editor, with everything under them (editor view only).
@@ -1281,6 +1333,8 @@ namespace Bellows {
 					hidden.insert(entity);
 			}
 		}
+		// Left out of the view: hidden groups (editor only), and inactive entities with everything under them.
+		auto skip = [this, &hidden](entt::entity handle) { return hidden.contains(handle) || m_Registry.all_of<InactiveComponent>(handle); };
 
 		// Scene-level render settings (editor overlay switches stay with the renderer).
 		SceneRendererSettings& settings = renderer.GetSettings();
@@ -1306,6 +1360,8 @@ namespace Bellows {
 		auto skies = m_Registry.view<SkyLightComponent>();
 		for (entt::entity entity : skies)
 		{
+			if (skip(entity))
+				continue;
 			const SkyLightComponent& sky = skies.get<SkyLightComponent>(entity);
 			environment.EnvironmentMap = sky.RuntimeEnvironment;
 			environment.Intensity = sky.Intensity;
@@ -1318,7 +1374,7 @@ namespace Bellows {
 		auto directionalLights = m_Registry.view<DirectionalLightComponent>();
 		for (entt::entity entity : directionalLights)
 		{
-			if (hidden.contains(entity))
+			if (skip(entity))
 				continue;
 			const DirectionalLightComponent& light = directionalLights.get<DirectionalLightComponent>(entity);
 			const glm::mat4 world = GetWorldTransform(Entity(entity, this));
@@ -1334,7 +1390,7 @@ namespace Bellows {
 		auto pointLights = m_Registry.view<PointLightComponent>();
 		for (entt::entity entity : pointLights)
 		{
-			if (hidden.contains(entity))
+			if (skip(entity))
 				continue;
 			const PointLightComponent& light = pointLights.get<PointLightComponent>(entity);
 			PointLightData data;
@@ -1348,7 +1404,7 @@ namespace Bellows {
 		auto spotLights = m_Registry.view<SpotLightComponent>();
 		for (entt::entity entity : spotLights)
 		{
-			if (hidden.contains(entity))
+			if (skip(entity))
 				continue;
 			const SpotLightComponent& light = spotLights.get<SpotLightComponent>(entity);
 			const glm::mat4 world = GetWorldTransform(Entity(entity, this));
@@ -1367,7 +1423,7 @@ namespace Bellows {
 		for (entt::entity handle : meshes)
 		{
 			const MeshRendererComponent& meshRenderer = meshes.get<MeshRendererComponent>(handle);
-			if (!meshRenderer.Visible || !meshRenderer.RuntimeMesh || hidden.contains(handle))
+			if (!meshRenderer.Visible || !meshRenderer.RuntimeMesh || skip(handle))
 				continue;
 			Entity entity(handle, this);
 			const AnimatorComponent* animator = m_Registry.try_get<AnimatorComponent>(handle);
@@ -1386,7 +1442,7 @@ namespace Bellows {
 				decal.RuntimeTexture = decal.TexturePath.empty() ? nullptr : AssetManager::GetTexture(decal.TexturePath, TextureColorSpace::SRGB);
 				decal.LoadedTexturePath = decal.TexturePath;
 			}
-			if (hidden.contains(handle))
+			if (skip(handle))
 				continue;
 			const glm::mat4 box = GetWorldTransform(Entity(handle, this)) * glm::scale(glm::mat4(1.0f), decal.Size);
 			renderer.SubmitDecal(box, decal.Color, decal.RuntimeTexture, decal.MaxAngle, decal.SortOrder);
@@ -1398,7 +1454,7 @@ namespace Bellows {
 		for (entt::entity handle : texts)
 		{
 			TextComponent& text = texts.get<TextComponent>(handle);
-			if (!text.Visible || text.Text.empty() || m_UIEntities.contains(handle) || hidden.contains(handle))
+			if (!text.Visible || text.Text.empty() || m_UIEntities.contains(handle) || skip(handle))
 				continue;
 			const TextLayout* layout = UpdateTextLayout(text);
 			if (!layout)
@@ -1438,7 +1494,7 @@ namespace Bellows {
 				emitter.RuntimeTexture = emitter.TexturePath.empty() ? nullptr : AssetManager::GetTexture(emitter.TexturePath, TextureColorSpace::SRGB);
 				emitter.LoadedTexturePath = emitter.TexturePath;
 			}
-			if (emitter.RuntimeParticles.empty() || hidden.contains(handle))
+			if (emitter.RuntimeParticles.empty() || skip(handle))
 				continue;
 
 			const glm::mat4 entityToWorld = GetWorldTransform(Entity(handle, this));
@@ -1485,7 +1541,7 @@ namespace Bellows {
 				shape.RuntimeTexture = shape.TexturePath.empty() ? nullptr : AssetManager::GetTexture(shape.TexturePath, TextureColorSpace::SRGB);
 				shape.LoadedTexturePath = shape.TexturePath;
 			}
-			if (shape.RuntimeFinished || hidden.contains(handle))
+			if (shape.RuntimeFinished || skip(handle))
 				continue;
 			const glm::mat4 world = GetWorldTransform(Entity(handle, this));
 			EffectShapeSystem::BuildMesh(shape, world, surface);
@@ -1505,7 +1561,7 @@ namespace Bellows {
 				beam.RuntimeTexture = beam.TexturePath.empty() ? nullptr : AssetManager::GetTexture(beam.TexturePath, TextureColorSpace::SRGB);
 				beam.LoadedTexturePath = beam.TexturePath;
 			}
-			if (!beam.RuntimeValid || hidden.contains(handle))
+			if (!beam.RuntimeValid || skip(handle))
 				continue;
 			BeamSystem::BuildStrip(beam, strip);
 			renderer.SubmitStrip(strip.data(), strip.size(), beam.Blend == ParticleBlend::Additive, beam.RuntimeTexture, true);
@@ -1521,7 +1577,7 @@ namespace Bellows {
 				trail.RuntimeTexture = trail.TexturePath.empty() ? nullptr : AssetManager::GetTexture(trail.TexturePath, TextureColorSpace::SRGB);
 				trail.LoadedTexturePath = trail.TexturePath;
 			}
-			if (trail.RuntimePoints.empty() || hidden.contains(handle))
+			if (trail.RuntimePoints.empty() || skip(handle))
 				continue;
 			TrailSystem::BuildStrip(trail, glm::vec3(GetWorldTransform(Entity(handle, this))[3]), strip);
 			renderer.SubmitStrip(strip.data(), strip.size(), trail.Blend == ParticleBlend::Additive, trail.RuntimeTexture,

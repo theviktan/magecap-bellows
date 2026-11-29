@@ -29,6 +29,7 @@ namespace Bellows {
 	class Entity;
 	class Mesh;
 	struct AnimatorComponent;
+	struct InactiveComponent;
 	class SceneNavAgents;
 	class PhysicsWorld;
 	class SceneAudio;
@@ -118,6 +119,21 @@ namespace Bellows {
 		// Whether the entity's group (its top-level ancestor's) is hidden or locked in the editor.
 		bool IsHiddenInEditor(Entity entity);
 		bool IsLockedInEditor(Entity entity);
+
+		// Active (TagComponent::Active): an inactive entity, and everything under it, is left out of the
+		// view and the game. IsActiveInHierarchy is false when the entity or any parent is inactive.
+		void SetActive(Entity entity, bool active);
+		bool IsActiveInHierarchy(Entity entity);
+		// The entities with these components that are active in the hierarchy.
+		template<typename... Components>
+		auto GetActiveEntitiesWith()
+		{
+			RefreshActiveStates();
+			return m_Registry.view<Components...>(entt::exclude<InactiveComponent>);
+		}
+		// Brings the InactiveComponent markers up to date after an entity's Active, its parent or its
+		// entities changed (cheap when nothing did).
+		void RefreshActiveStates();
 
 		glm::mat4 GetWorldTransform(Entity entity);
 		void SetWorldTransform(Entity entity, const glm::mat4& worldTransform);
@@ -324,6 +340,7 @@ namespace Bellows {
 		entt::registry m_Registry;
 		std::unordered_map<UUID, entt::entity> m_EntityMap;
 		std::vector<UUID> m_RootEntities;
+		bool m_ActiveStatesDirty = true;	// An Active flag, a parent or the entities changed since RefreshActiveStates
 		std::vector<UUID> m_PendingDestroy;
 		std::vector<SceneGroup> m_Groups;
 		SceneSettings m_Settings;

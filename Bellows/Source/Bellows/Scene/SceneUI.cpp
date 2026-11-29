@@ -48,7 +48,7 @@ namespace Bellows {
 			std::vector<size_t> Path;
 		};
 		std::vector<CanvasEntry> canvases;
-		auto canvasView = m_Registry.view<UICanvasComponent>();
+		auto canvasView = m_Registry.view<UICanvasComponent>(entt::exclude<InactiveComponent>);
 		for (entt::entity handle : canvasView)
 			canvases.push_back({ handle, canvasView.get<UICanvasComponent>(handle).SortOrder, GetHierarchyPath(Entity(handle, this), m_RootEntities) });
 		std::sort(canvases.begin(), canvases.end(), [](const CanvasEntry& a, const CanvasEntry& b)
@@ -77,6 +77,9 @@ namespace Bellows {
 				state.Visible = state.Visible && ui->Visible;
 				state.Interactable = state.Interactable && ui->Interactable;
 			}
+			// An inactive element (or one under an inactive parent) is neither drawn nor pointed at.
+			if (m_Registry.all_of<InactiveComponent>(handle))
+				state.Visible = false;
 			const size_t index = m_UIElements.size();
 			if (state.Visible)
 			{
@@ -250,14 +253,14 @@ namespace Bellows {
 			const float ys[4] = { rect.Min.y, rect.Min.y + target.y, rect.Max.y - target.w, rect.Max.y };
 			// Each piece's texture range stops half a texel short of the seams, so filtering never blends a
 			// border texel into the stretched middle (or the middle into a border).
-			const auto ranges = [](float size, float before, float after, float (&starts)[3], float (&ends)[3])
+			const auto ranges = [](float texels, float before, float after, float (&starts)[3], float (&ends)[3])
 			{
-				const float half = 0.5f / size;
+				const float half = 0.5f / texels;
 				starts[0] = 0.0f;
-				ends[0] = std::max(before / size - half, 0.0f);
-				starts[1] = std::min(before / size + half, 1.0f - after / size);
-				ends[1] = std::max(1.0f - after / size - half, starts[1]);
-				starts[2] = std::min(1.0f - after / size + half, 1.0f);
+				ends[0] = std::max(before / texels - half, 0.0f);
+				starts[1] = std::min(before / texels + half, 1.0f - after / texels);
+				ends[1] = std::max(1.0f - after / texels - half, starts[1]);
+				starts[2] = std::min(1.0f - after / texels + half, 1.0f);
 				ends[2] = 1.0f;
 			};
 			float uStart[3], uEnd[3], vStart[3], vEnd[3];

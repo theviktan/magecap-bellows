@@ -116,6 +116,8 @@ namespace Bellows::Scripting {
 		void EmitTimed(Scene& scene, const std::string& event, float timestep,
 			const std::unordered_set<const ForgeScript::Module*>* only = nullptr);
 		bool RunsWhilePaused(Scene& scene, UUID entity) const;
+		// Whether the entity's script holds this frame: it's inactive (or under an inactive parent).
+		bool IsHeld(Scene& scene, UUID entity) const;
 		// Unloads a module, and forgets the profiler names of its functions, which go with it.
 		void UnloadModule(ForgeScript::Module* module);
 		// Times each run of a ForgeScript task in the profiler (VM::SetTaskRunHandler).
