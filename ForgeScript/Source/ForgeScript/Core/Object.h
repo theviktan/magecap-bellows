@@ -3,6 +3,9 @@
 #include "ForgeScript/Core/Chunk.h"
 #include "ForgeScript/Core/Value.h"
 
+#include <cstddef>
+#include <cstdint>
+#include <deque>
 #include <functional>
 #include <string>
 #include <unordered_map>
@@ -32,7 +35,11 @@ namespace ForgeScript {
 		NativeObject,
 		Module,
 		Task,
-		Contract
+		Contract,
+		Grid,
+		Queue,
+		PriorityQueue,
+		ValueSet
 	};
 
 	// Base class of everything that lives on the ForgeScript heap.
@@ -260,6 +267,66 @@ namespace ForgeScript {
 		double Z = 0.0;
 
 		Vector(double x, double y, double z) : Object(ObjectType::Vector), X(x), Y(y), Z(z) {}
+	};
+
+	// grid(width, height, fill): a board of spots, read and written by (x, y), both counted from 1.
+	// The cells are kept row by row: (x, y) is Cells[(y - 1) * Width + (x - 1)].
+	struct Grid : public Object
+	{
+		int32_t Width = 0;
+		int32_t Height = 0;
+		std::vector<Value> Cells;
+
+		Grid(int32_t width, int32_t height, const Value& fill)
+			: Object(ObjectType::Grid), Width(width), Height(height), Cells(static_cast<size_t>(width) * static_cast<size_t>(height), fill) {}
+	};
+
+	// queue(): first in, first out.
+	struct Queue : public Object
+	{
+		std::deque<Value> Items;
+
+		Queue() : Object(ObjectType::Queue) {}
+	};
+
+	// priority_queue(): the item with the lowest priority comes out first, and items with equal
+	// priorities in the order they went in. A binary heap ordered by (Priority, Order).
+	struct PriorityQueue : public Object
+	{
+		struct Entry
+		{
+			double Priority = 0.0;
+			uint64_t Order = 0;
+			Value Item;
+		};
+
+		std::vector<Entry> Heap;
+		uint64_t NextOrder = 0;
+
+		PriorityQueue() : Object(ObjectType::PriorityQueue) {}
+
+		void Push(double priority, const Value& item);
+		Entry Pop();
+		// The entries in the order Pop would give them, for printing and comparing.
+		std::vector<Entry> Sorted() const;
+	};
+
+	// set_of(list): each value at most once, matched the way 'is' matches, kept in the order added.
+	// Lists and maps are copied in (VM::CopyDeep) and only copies are handed out, so a member can never
+	// change while it is in the set, and its hash (ContentHash) stays right.
+	struct ValueSet : public Object
+	{
+		std::vector<Value> Items;
+		// ContentHash -> the positions in Items with that hash.
+		std::unordered_map<size_t, std::vector<size_t>> Buckets;
+
+		ValueSet() : Object(ObjectType::ValueSet) {}
+
+		// The position of a member equal to 'value', or -1.
+		std::ptrdiff_t Find(const Value& value) const;
+		// Adds a value the caller has made sure is not there (and copied, if it's a list or map).
+		void AddNew(const Value& value);
+		bool Remove(const Value& value);
 	};
 
 	// Wraps a pointer owned by the host program (for example an engine Entity).

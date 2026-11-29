@@ -127,6 +127,10 @@ namespace ForgeScript {
 				Function("with_bit", "with_bit(x, n)", "x with bit n on (bits count from 0): set flags to with_bit(flags, 3)."),
 				Function("without_bit", "without_bit(x, n)", "x with bit n off (bits count from 0): set flags to without_bit(flags, 3)."),
 				Function("flip_bit", "flip_bit(x, n)", "x with bit n switched, on to off or off to on (bits count from 0)."),
+				Function("grid", "grid(width, height, fill)", "A board of width by height spots, each holding fill (nothing when left out): set board to grid(8, 8, \"empty\"). Spots count from (1, 1) at the top left; read and change them with board.at(x, y) and board.put(x, y, value)."),
+				Function("queue", "queue()", "An empty queue: first in, first out. turns.add(\"Ana\") puts a value at the back and turns.next() takes the one at the front."),
+				Function("priority_queue", "priority_queue()", "An empty priority queue: open.add(item, priority), and open.next() takes the item with the lowest priority first (equal priorities in the order added). For highest first, add with the priority negated."),
+				Function("set_of", "set_of(list)", "A set of the list's values, each kept once and matched the way 'is' matches: set_of([[1, 1], [2, 1]]). set_of() makes an empty one. Lists and maps go in as copies."),
 				Function("count_bits", "count_bits(x)", "How many bits of x are on, like how many flags are set: count_bits(7) is 3."),
 				Function("format_number", "format_number(x, decimals)", "x as text with its thousands grouped and that many decimals, for scores and money: format_number(1250.5, 2) is \"1,250.50\"."),
 				Function("move_toward", "move_toward(from, to, step)", "from moved toward to by at most step, never past it (numbers or vectors): call it every frame for steady movement that stops on the target."),
@@ -276,6 +280,54 @@ namespace ForgeScript {
 				Property("task", "result", "task.result", "What the task's function returned, or nothing until it has."),
 				Property("task", "problem", "task.problem", "The message of the error that ended the task, like 'catch problem' gets; nothing otherwise."),
 				Method("task", "cancel", "task.cancel()", "Stops the task where it is: its waits end and it never runs again. A task that has ended stays as it is."),
+
+				// Grids
+				Property("grid", "width", "grid.width", "How many spots wide the grid is."),
+				Property("grid", "height", "grid.height", "How many spots tall the grid is."),
+				Method("grid", "at", "grid.at(x, y)", "The value at a spot: board.at(3, 4), or board.at(spot) for a spot list like [3, 4]. A spot off the grid is an error; check first with inside."),
+				Method("grid", "put", "grid.put(x, y, value)", "Changes the value at a spot and gives back the grid: board.put(3, 4, \"rook\"), or board.put(spot, \"rook\")."),
+				Method("grid", "inside", "grid.inside(x, y)", "True when (x, y) is a spot on the grid, so a script can check before stepping off an edge."),
+				Method("grid", "neighbors", "grid.neighbors(x, y, corners)", "A list of the [x, y] spots beside one: the 4 above, left, right and below, or the 8 with corners when corners is true. Spots off the grid are left out."),
+				Method("grid", "find", "grid.find(value)", "The first [x, y] spot holding the value, reading row by row from the top left, or nothing."),
+				Method("grid", "count", "grid.count(value)", "How many spots hold the value."),
+				Method("grid", "fill", "grid.fill(value)", "Puts the value in every spot and gives back the grid."),
+				Method("grid", "positions", "grid.positions()", "Every spot as an [x, y] list, row by row from the top left: for each spot in board.positions()."),
+				Method("grid", "rows", "grid.rows()", "The grid as a list of rows, the top row first; each row is a list of its values."),
+				Method("grid", "copy", "grid.copy()", "A separate copy of the grid."),
+
+				// Queues
+				Property("queue", "length", "queue.length", "How many values are waiting (also size and count)."),
+				Method("queue", "add", "queue.add(value)", "Puts the value at the back and gives back the queue."),
+				Method("queue", "next", "queue.next()", "Takes the value at the front out and gives it back. An empty queue is an error; check first with is_empty."),
+				Method("queue", "peek", "queue.peek()", "The value at the front, without taking it out, or nothing when the queue is empty."),
+				Method("queue", "count", "queue.count()", "How many values are waiting."),
+				Method("queue", "is_empty", "queue.is_empty()", "True when nothing is waiting."),
+				Method("queue", "clear", "queue.clear()", "Takes everything out and gives back the queue."),
+				Method("queue", "copy", "queue.copy()", "A separate copy of the queue."),
+
+				// Priority queues
+				Property("priority queue", "length", "priority_queue.length", "How many items are waiting (also size and count)."),
+				Method("priority queue", "add", "priority_queue.add(item, priority)", "Puts the item in with its priority, a number, and gives back the queue. The lowest priority comes out first."),
+				Method("priority queue", "next", "priority_queue.next()", "Takes the item with the lowest priority out and gives it back; of equal priorities, the one added first. An empty queue is an error; check first with is_empty."),
+				Method("priority queue", "peek", "priority_queue.peek()", "The item next() would give, without taking it out, or nothing when the queue is empty."),
+				Method("priority queue", "count", "priority_queue.count()", "How many items are waiting."),
+				Method("priority queue", "is_empty", "priority_queue.is_empty()", "True when nothing is waiting."),
+				Method("priority queue", "clear", "priority_queue.clear()", "Takes everything out and gives back the queue."),
+				Method("priority queue", "copy", "priority_queue.copy()", "A separate copy of the queue."),
+
+				// Sets
+				Property("set", "length", "set.length", "How many values the set has (also size and count)."),
+				Method("set", "add", "set.add(value)", "Adds the value unless an equal one is there already, and gives back the set. A list or map goes in as a copy."),
+				Method("set", "remove", "set.remove(value)", "Removes the value; true when it was there."),
+				Method("set", "contains", "set.contains(value)", "True when the set has the value, like: value is in set."),
+				Method("set", "count", "set.count()", "How many values the set has."),
+				Method("set", "is_empty", "set.is_empty()", "True when the set has no values."),
+				Method("set", "clear", "set.clear()", "Removes every value and gives back the set."),
+				Method("set", "to_list", "set.to_list()", "A list of the values, in the order they were added."),
+				Method("set", "union", "set.union(other)", "A new set of the values in either set."),
+				Method("set", "intersection", "set.intersection(other)", "A new set of the values in both sets."),
+				Method("set", "difference", "set.difference(other)", "A new set of the values in this set but not in the other."),
+				Method("set", "copy", "set.copy()", "A separate copy of the set."),
 			};
 		}
 

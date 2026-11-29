@@ -254,6 +254,7 @@ end
 - A name before `:` is a text key, so `{ name: "Ada" }` means `{"name": "Ada"}`. `hero.hp` and `hero["hp"]` are the same.
 - Reading a key that isn't there gives `nothing` instead of an error.
 - Maps remember the order keys were added, like Python's dicts.
+- Python's `set`, `collections.deque` and `heapq` are `set_of([...])`, `queue()` and `priority_queue()` (1.9.0), and a 2D board is `grid(width, height)`, counted from (1, 1). GDScript has no built-in set, queue or heap; there you'd use a Dictionary's keys, an Array with `pop_front()`, and your own heap.
 
 ## Functions
 

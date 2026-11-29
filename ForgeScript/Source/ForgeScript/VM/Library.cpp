@@ -78,13 +78,16 @@ namespace ForgeScript {
 			if (customText && customText->Fn->Arity != 0)
 				customText = nullptr;
 		}
-		bool container = type == ObjectType::List || type == ObjectType::Map || (type == ObjectType::Instance && !customText);
+		const bool collection = type == ObjectType::Grid || type == ObjectType::Queue || type == ObjectType::PriorityQueue || type == ObjectType::ValueSet;
+		bool container = type == ObjectType::List || type == ObjectType::Map || collection || (type == ObjectType::Instance && !customText);
 		if (container && std::find(m_TextOpen.begin(), m_TextOpen.end(), object) != m_TextOpen.end())
 		{
 			if (type == ObjectType::List)
 				out += "[...]";
 			else if (type == ObjectType::Map)
 				out += "{...}";
+			else if (collection)
+				out += std::string(TypeName(value)) + " [...]";
 			else
 				out += static_cast<Instance*>(object)->Class->Name->Text + " {...}";
 			return out.size() <= m_TextLimit;
@@ -140,6 +143,59 @@ namespace ForgeScript {
 						return false;
 				}
 				out += '}';
+				return out.size() <= m_TextLimit;
+			}
+			case ObjectType::Grid:
+			{
+				// Row by row, the top row (y = 1) first: grid [["a", "b"], ["c", "d"]].
+				Grid* grid = static_cast<Grid*>(object);
+				out += "grid [";
+				for (int32_t y = 0; y < grid->Height; y++)
+				{
+					out += y > 0 ? ", [" : "[";
+					for (int32_t x = 0; x < grid->Width; x++)
+					{
+						if (x > 0)
+							out += ", ";
+						if (!DescribeInto(grid->Cells[static_cast<size_t>(y) * static_cast<size_t>(grid->Width) + static_cast<size_t>(x)], true, out))
+							return false;
+					}
+					out += ']';
+				}
+				out += ']';
+				return out.size() <= m_TextLimit;
+			}
+			case ObjectType::Queue:
+			case ObjectType::ValueSet:
+			{
+				// queue ["Ana", "Bo"], front first; set [1, 2], in the order added.
+				out += type == ObjectType::Queue ? "queue [" : "set [";
+				const size_t count = type == ObjectType::Queue ? static_cast<Queue*>(object)->Items.size() : static_cast<ValueSet*>(object)->Items.size();
+				for (size_t i = 0; i < count; i++)
+				{
+					if (i > 0)
+						out += ", ";
+					const Value& item = type == ObjectType::Queue ? static_cast<Queue*>(object)->Items[i] : static_cast<ValueSet*>(object)->Items[i];
+					if (!DescribeInto(item, true, out))
+						return false;
+				}
+				out += ']';
+				return out.size() <= m_TextLimit;
+			}
+			case ObjectType::PriorityQueue:
+			{
+				// In the order next() takes them out, each after its priority: priority queue [2: "near", 9: "far"].
+				out += "priority queue [";
+				const std::vector<PriorityQueue::Entry> entries = static_cast<PriorityQueue*>(object)->Sorted();
+				for (size_t i = 0; i < entries.size(); i++)
+				{
+					if (i > 0)
+						out += ", ";
+					out += FormatNumber(entries[i].Priority) + ": ";
+					if (!DescribeInto(entries[i].Item, true, out))
+						return false;
+				}
+				out += ']';
 				return out.size() <= m_TextLimit;
 			}
 			case ObjectType::Vector:
@@ -531,6 +587,133 @@ namespace ForgeScript {
 			return true;
 		}
 
+		// ---- Grids, queues and sets (Roadmap 3.0 item 8).
+
+		constexpr int64_t c_MaxGridSide = 10000;
+		constexpr int64_t c_MaxGridSpots = 1000000;
+
+		struct GridSpot
+		{
+			double X = 0.0;
+			double Y = 0.0;
+			size_t Next = 0; // the first value after the spot
+		};
+
+		// A spot given as two numbers, board.at(3, 4), or as one [x, y] list, board.at(spot), the way
+		// neighbors() and positions() hand them out.
+		GridSpot ReadSpot(CallContext& c, size_t index)
+		{
+			const std::string example = "like: board." + c.GetName() + (c.GetName() == "put" ? "(3, 4, \"rook\")" : "(3, 4)");
+			if (IsObjectType(c.Arg(index), ObjectType::List))
+			{
+				const std::vector<Value>& items = As<List>(c.Arg(index))->Items;
+				if (items.size() != 2 || !items[0].IsNumber() || !items[1].IsNumber())
+					c.Error("A grid spot is two numbers, x and y, or a list of them like [3, 4]. This is " + c.GetVM().ToText(c.Arg(index)) + ".");
+				return { items[0].AsNumber(), items[1].AsNumber(), index + 1 };
+			}
+			if (!c.Arg(index).IsNumber() || !c.Arg(index + 1).IsNumber())
+				c.Error(c.GetName() + " needs a spot, x and y, " + example);
+			return { c.Arg(index).AsNumber(), c.Arg(index + 1).AsNumber(), index + 2 };
+		}
+
+		// What a value is, for messages: "text", "nothing", "a number", "an object".
+		std::string WhatItIs(CallContext& c, const Value& value)
+		{
+			if (value.IsNothing())
+				return "nothing";
+			if (IsObjectType(value, ObjectType::String))
+				return "text";
+			const std::string type = c.GetVM().TypeOf(value);
+			const bool vowel = !type.empty() && std::string_view("aeiouAEIOU").find(type[0]) != std::string_view::npos;
+			return (vowel ? "an " : "a ") + type;
+		}
+
+		std::string SpotText(double x, double y)
+		{
+			return "(" + FormatNumber(x) + ", " + FormatNumber(y) + ")";
+		}
+
+		bool SpotInside(const Grid* grid, double x, double y)
+		{
+			return x == std::floor(x) && y == std::floor(y) && x >= 1 && y >= 1 && x <= grid->Width && y <= grid->Height;
+		}
+
+		// The cell at a spot that must be on the grid, with a message that says what's wrong otherwise.
+		size_t RequireSpot(CallContext& c, const Grid* grid, const GridSpot& spot)
+		{
+			if (spot.X != std::floor(spot.X) || spot.Y != std::floor(spot.Y))
+				c.Error("A grid's spots are whole numbers, like: board.at(3, 4). This spot is " + SpotText(spot.X, spot.Y) + ".");
+			if (!SpotInside(grid, spot.X, spot.Y))
+			{
+				c.Error(SpotText(spot.X, spot.Y) + " is outside the grid, which is " + std::to_string(grid->Width) + " wide and " +
+					std::to_string(grid->Height) + " tall. Spots count from (1, 1) at the top left. To check first, write: if board.inside(" +
+					FormatNumber(spot.X) + ", " + FormatNumber(spot.Y) + ") then");
+			}
+			return static_cast<size_t>(spot.Y - 1) * static_cast<size_t>(grid->Width) + static_cast<size_t>(spot.X - 1);
+		}
+
+		void RequireCount(CallContext& c, size_t fewest, size_t most, const char* example)
+		{
+			if (c.Count() < fewest || c.Count() > most)
+				c.Error(c.GetName() + " needs " + example);
+		}
+
+		// The set given to union, intersection or difference.
+		ValueSet* OtherSet(CallContext& c)
+		{
+			if (!IsObjectType(c.Arg(0), ObjectType::ValueSet))
+			{
+				c.Error(c.GetName() + " needs another set, like: seen." + c.GetName() + "(more). This is " + WhatItIs(c, c.Arg(0)) +
+					(IsObjectType(c.Arg(0), ObjectType::List) ? ". Make a set from it with set_of(...)." : "."));
+			}
+			return As<ValueSet>(c.Arg(0));
+		}
+
+		// Adds a value to a set unless it's there already; a list or map goes in as a copy.
+		void AddToSet(VM& vm, ValueSet* set, const Value& value)
+		{
+			if (set->Find(value) < 0)
+				set->AddNew(vm.CopyDeep(value));
+		}
+
+		// A new grid, queue, priority queue or set holding the same values (copy(x) and x.copy()). A set's
+		// lists and maps never change, so the copy can share them.
+		Value CopyCollection(VM& vm, const Value& value)
+		{
+			switch (value.AsObject()->GetType())
+			{
+				case ObjectType::Grid:
+				{
+					const Grid* grid = As<Grid>(value);
+					Value copy = vm.MakeGrid(grid->Width, grid->Height, Value());
+					As<Grid>(copy)->Cells = grid->Cells;
+					return copy;
+				}
+				case ObjectType::Queue:
+				{
+					Value copy = vm.MakeQueue();
+					As<Queue>(copy)->Items = As<Queue>(value)->Items;
+					return copy;
+				}
+				case ObjectType::PriorityQueue:
+				{
+					Value copy = vm.MakePriorityQueue();
+					As<PriorityQueue>(copy)->Heap = As<PriorityQueue>(value)->Heap;
+					As<PriorityQueue>(copy)->NextOrder = As<PriorityQueue>(value)->NextOrder;
+					return copy;
+				}
+				case ObjectType::ValueSet:
+				{
+					Value copy = vm.MakeSet();
+					As<ValueSet>(copy)->Items = As<ValueSet>(value)->Items;
+					As<ValueSet>(copy)->Buckets = As<ValueSet>(value)->Buckets;
+					return copy;
+				}
+				default:
+					return value;
+			}
+		}
+
 	}
 
 	void VM::RegisterMethod(std::unordered_map<String*, NativeFunction*>& table, const std::string& name, int arity, NativeFn fn)
@@ -636,6 +819,12 @@ namespace ForgeScript {
 				return Value::FromNumber(static_cast<double>(As<List>(value)->Items.size()));
 			if (IsObjectType(value, ObjectType::Map))
 				return Value::FromNumber(static_cast<double>(As<Map>(value)->Size()));
+			if (IsObjectType(value, ObjectType::Queue))
+				return Value::FromNumber(static_cast<double>(As<Queue>(value)->Items.size()));
+			if (IsObjectType(value, ObjectType::PriorityQueue))
+				return Value::FromNumber(static_cast<double>(As<PriorityQueue>(value)->Heap.size()));
+			if (IsObjectType(value, ObjectType::ValueSet))
+				return Value::FromNumber(static_cast<double>(As<ValueSet>(value)->Items.size()));
 			if (value.IsNothing())
 				return Value::FromNumber(0);
 			c.Error("length needs text, a list or a map, but got " + c.GetVM().TypeOf(value) + ".");
@@ -658,6 +847,9 @@ namespace ForgeScript {
 				Vector* v = As<Vector>(value);
 				return vm.MakeVector(v->X, v->Y, v->Z);
 			}
+			if (IsObjectType(value, ObjectType::Grid) || IsObjectType(value, ObjectType::Queue) ||
+				IsObjectType(value, ObjectType::PriorityQueue) || IsObjectType(value, ObjectType::ValueSet))
+				return CopyCollection(vm, value);
 			return value;
 		});
 		RegisterFunction("assert", AnyArity, [](CallContext& c)
@@ -1172,6 +1364,301 @@ namespace ForgeScript {
 			const CivilDate from = LocalDate(DateSeconds(c, 0, "days_between"));
 			const CivilDate to = LocalDate(DateSeconds(c, 1, "days_between"));
 			return Value::FromNumber(static_cast<double>(DaysFromCivil(to.Year, to.Month, to.Day) - DaysFromCivil(from.Year, from.Month, from.Day)));
+		});
+
+		// ------------------------------------------------------------------ Grids, queues and sets
+
+		RegisterFunction("grid", AnyArity, [](CallContext& c)
+		{
+			RequireCount(c, 2, 3, "a width and a height, and what every spot starts with, like: grid(8, 8, \"empty\")");
+			int64_t sides[2] = {};
+			for (size_t i = 0; i < 2; i++)
+			{
+				const char* side = i == 0 ? "width" : "height";
+				if (!c.Arg(i).IsNumber())
+					c.Error(std::string("A grid's ") + side + " is a whole number, like: grid(8, 8). This is " + WhatItIs(c, c.Arg(i)) + ".");
+				const double number = c.Arg(i).AsNumber();
+				if (number != std::floor(number) || number < 1 || number > static_cast<double>(c_MaxGridSide))
+					c.Error(std::string("A grid's ") + side + " is a whole number from 1 to 10,000, like: grid(8, 8). This " + side + " is " + FormatNumber(number) + ".");
+				sides[i] = static_cast<int64_t>(number);
+			}
+			if (sides[0] * sides[1] > c_MaxGridSpots)
+			{
+				// The count with commas, like the limit: 4,000,000.
+				std::string spots = std::to_string(sides[0] * sides[1]);
+				for (size_t at = spots.size(); at > 3; at -= 3)
+					spots.insert(at - 3, ",");
+				c.Error("A grid can have up to 1,000,000 spots, and " + std::to_string(sides[0]) + " by " + std::to_string(sides[1]) + " would be " + spots + ".");
+			}
+			return c.GetVM().MakeGrid(static_cast<int32_t>(sides[0]), static_cast<int32_t>(sides[1]), c.Arg(2));
+		});
+
+		auto selfGrid = [](CallContext& c) -> Grid* { return As<Grid>(c.Self()); };
+
+		RegisterMethod(GridMethods, "at", AnyArity, [selfGrid](CallContext& c)
+		{
+			RequireCount(c, 1, 2, "a spot, like: board.at(3, 4)");
+			const GridSpot spot = ReadSpot(c, 0);
+			if (spot.Next != c.Count())
+				c.Error("at needs a spot, like: board.at(3, 4). To change a spot, write: board.put(3, 4, \"rook\")");
+			Grid* grid = selfGrid(c);
+			return grid->Cells[RequireSpot(c, grid, spot)];
+		});
+		RegisterMethod(GridMethods, "put", AnyArity, [selfGrid](CallContext& c)
+		{
+			RequireCount(c, 2, 3, "a spot and a value, like: board.put(3, 4, \"rook\")");
+			const GridSpot spot = ReadSpot(c, 0);
+			if (spot.Next + 1 != c.Count())
+				c.Error("put needs a spot and a value, like: board.put(3, 4, \"rook\")");
+			Grid* grid = selfGrid(c);
+			grid->Cells[RequireSpot(c, grid, spot)] = c.Arg(spot.Next);
+			return c.Self();
+		});
+		RegisterMethod(GridMethods, "inside", AnyArity, [selfGrid](CallContext& c)
+		{
+			RequireCount(c, 1, 2, "a spot, like: board.inside(3, 4)");
+			const GridSpot spot = ReadSpot(c, 0);
+			if (spot.Next != c.Count())
+				c.Error("inside needs a spot, like: board.inside(3, 4)");
+			return Value::FromBool(SpotInside(selfGrid(c), spot.X, spot.Y));
+		});
+		RegisterMethod(GridMethods, "neighbors", AnyArity, [selfGrid](CallContext& c)
+		{
+			RequireCount(c, 1, 3, "a spot, like: board.neighbors(3, 4), or board.neighbors(3, 4, true) to include the corners");
+			const GridSpot spot = ReadSpot(c, 0);
+			bool corners = false;
+			if (spot.Next < c.Count())
+			{
+				if (!c.Arg(spot.Next).IsBool() || spot.Next + 1 != c.Count())
+					c.Error("neighbors' last value is true to include the corners, like: board.neighbors(3, 4, true)");
+				corners = c.Arg(spot.Next).AsBool();
+			}
+			Grid* grid = selfGrid(c);
+			RequireSpot(c, grid, spot);
+			// In reading order: the row above, then left and right, then the row below.
+			VM& vm = c.GetVM();
+			std::vector<Value> spots;
+			for (int dy = -1; dy <= 1; dy++)
+			{
+				for (int dx = -1; dx <= 1; dx++)
+				{
+					if ((dx == 0 && dy == 0) || (!corners && dx != 0 && dy != 0))
+						continue;
+					const double x = spot.X + dx;
+					const double y = spot.Y + dy;
+					if (SpotInside(grid, x, y))
+						spots.push_back(vm.MakeList({ Value::FromNumber(x), Value::FromNumber(y) }));
+				}
+			}
+			return vm.MakeList(std::move(spots));
+		});
+		RegisterMethod(GridMethods, "find", 1, [selfGrid](CallContext& c)
+		{
+			Grid* grid = selfGrid(c);
+			for (size_t i = 0; i < grid->Cells.size(); i++)
+			{
+				if (ContentsEqual(grid->Cells[i], c.Arg(0)))
+				{
+					const size_t width = static_cast<size_t>(grid->Width);
+					return c.GetVM().MakeList({ Value::FromNumber(static_cast<double>(i % width + 1)), Value::FromNumber(static_cast<double>(i / width + 1)) });
+				}
+			}
+			return Value();
+		});
+		RegisterMethod(GridMethods, "count", 1, [selfGrid](CallContext& c)
+		{
+			const std::vector<Value>& cells = selfGrid(c)->Cells;
+			return Value::FromNumber(static_cast<double>(std::count_if(cells.begin(), cells.end(), [&c](const Value& cell) { return ContentsEqual(cell, c.Arg(0)); })));
+		});
+		RegisterMethod(GridMethods, "fill", 1, [selfGrid](CallContext& c)
+		{
+			std::vector<Value>& cells = selfGrid(c)->Cells;
+			std::fill(cells.begin(), cells.end(), c.Arg(0));
+			return c.Self();
+		});
+		RegisterMethod(GridMethods, "positions", 0, [selfGrid](CallContext& c)
+		{
+			Grid* grid = selfGrid(c);
+			VM& vm = c.GetVM();
+			std::vector<Value> spots;
+			spots.reserve(grid->Cells.size());
+			for (int32_t y = 1; y <= grid->Height; y++)
+			{
+				for (int32_t x = 1; x <= grid->Width; x++)
+					spots.push_back(vm.MakeList({ Value::FromNumber(x), Value::FromNumber(y) }));
+			}
+			return vm.MakeList(std::move(spots));
+		});
+		RegisterMethod(GridMethods, "rows", 0, [selfGrid](CallContext& c)
+		{
+			Grid* grid = selfGrid(c);
+			VM& vm = c.GetVM();
+			const size_t width = static_cast<size_t>(grid->Width);
+			std::vector<Value> rows;
+			for (size_t y = 0; y < static_cast<size_t>(grid->Height); y++)
+			{
+				const auto first = grid->Cells.begin() + static_cast<std::ptrdiff_t>(y * width);
+				rows.push_back(vm.MakeList(std::vector<Value>(first, first + static_cast<std::ptrdiff_t>(width))));
+			}
+			return vm.MakeList(std::move(rows));
+		});
+		RegisterMethod(GridMethods, "copy", 0, [](CallContext& c) { return CopyCollection(c.GetVM(), c.Self()); });
+
+		RegisterFunction("queue", 0, [](CallContext& c) { return c.GetVM().MakeQueue(); });
+
+		auto selfQueue = [](CallContext& c) -> Queue* { return As<Queue>(c.Self()); };
+
+		RegisterMethod(QueueMethods, "add", 1, [selfQueue](CallContext& c)
+		{
+			selfQueue(c)->Items.push_back(c.Arg(0));
+			return c.Self();
+		});
+		RegisterMethod(QueueMethods, "next", 0, [selfQueue](CallContext& c)
+		{
+			std::deque<Value>& items = selfQueue(c)->Items;
+			if (items.empty())
+				c.Error("The queue is empty, so next() has nothing to take. To check first, write: if not turns.is_empty() then");
+			Value front = items.front();
+			items.pop_front();
+			return front;
+		});
+		RegisterMethod(QueueMethods, "peek", 0, [selfQueue](CallContext& c)
+		{
+			const std::deque<Value>& items = selfQueue(c)->Items;
+			return items.empty() ? Value() : items.front();
+		});
+		RegisterMethod(QueueMethods, "count", 0, [selfQueue](CallContext& c) { return Value::FromNumber(static_cast<double>(selfQueue(c)->Items.size())); });
+		RegisterMethod(QueueMethods, "is_empty", 0, [selfQueue](CallContext& c) { return Value::FromBool(selfQueue(c)->Items.empty()); });
+		RegisterMethod(QueueMethods, "clear", 0, [selfQueue](CallContext& c)
+		{
+			selfQueue(c)->Items.clear();
+			return c.Self();
+		});
+		RegisterMethod(QueueMethods, "copy", 0, [](CallContext& c) { return CopyCollection(c.GetVM(), c.Self()); });
+
+		RegisterFunction("priority_queue", 0, [](CallContext& c) { return c.GetVM().MakePriorityQueue(); });
+
+		auto selfPriorityQueue = [](CallContext& c) -> PriorityQueue* { return As<PriorityQueue>(c.Self()); };
+
+		RegisterMethod(PriorityQueueMethods, "add", 2, [selfPriorityQueue](CallContext& c)
+		{
+			if (!c.Arg(1).IsNumber() || std::isnan(c.Arg(1).AsNumber()))
+			{
+				c.Error("A priority is a number, and the lowest comes out first, like: open.add(\"near\", 2). This priority is " +
+					(c.Arg(1).IsNumber() ? std::string("not a number") : WhatItIs(c, c.Arg(1))) + ".");
+			}
+			selfPriorityQueue(c)->Push(c.Arg(1).AsNumber(), c.Arg(0));
+			return c.Self();
+		});
+		RegisterMethod(PriorityQueueMethods, "next", 0, [selfPriorityQueue](CallContext& c)
+		{
+			PriorityQueue* queue = selfPriorityQueue(c);
+			if (queue->Heap.empty())
+				c.Error("The priority queue is empty, so next() has nothing to take. To check first, write: if not open.is_empty() then");
+			return queue->Pop().Item;
+		});
+		RegisterMethod(PriorityQueueMethods, "peek", 0, [selfPriorityQueue](CallContext& c)
+		{
+			const PriorityQueue* queue = selfPriorityQueue(c);
+			return queue->Heap.empty() ? Value() : queue->Heap.front().Item;
+		});
+		RegisterMethod(PriorityQueueMethods, "count", 0, [selfPriorityQueue](CallContext& c) { return Value::FromNumber(static_cast<double>(selfPriorityQueue(c)->Heap.size())); });
+		RegisterMethod(PriorityQueueMethods, "is_empty", 0, [selfPriorityQueue](CallContext& c) { return Value::FromBool(selfPriorityQueue(c)->Heap.empty()); });
+		RegisterMethod(PriorityQueueMethods, "clear", 0, [selfPriorityQueue](CallContext& c)
+		{
+			selfPriorityQueue(c)->Heap.clear();
+			return c.Self();
+		});
+		RegisterMethod(PriorityQueueMethods, "copy", 0, [](CallContext& c) { return CopyCollection(c.GetVM(), c.Self()); });
+
+		RegisterFunction("set_of", AnyArity, [](CallContext& c)
+		{
+			RequireCount(c, 0, 1, "a list of values, like: set_of([1, 2, 3]), or nothing for an empty set: set_of()");
+			VM& vm = c.GetVM();
+			Value result = vm.MakeSet();
+			ValueSet* set = As<ValueSet>(result);
+			if (c.Count() == 0)
+				return result;
+			if (IsObjectType(c.Arg(0), ObjectType::List))
+			{
+				for (const Value& item : As<List>(c.Arg(0))->Items)
+					AddToSet(vm, set, item);
+			}
+			else if (IsObjectType(c.Arg(0), ObjectType::ValueSet))
+			{
+				for (const Value& item : As<ValueSet>(c.Arg(0))->Items)
+					set->AddNew(item);
+			}
+			else
+			{
+				c.Error("set_of needs a list of values, like: set_of([1, 2, 3]). This is " + WhatItIs(c, c.Arg(0)) +
+					(c.Arg(0).IsNothing() ? std::string(". For an empty set, write: set_of()") : std::string(".")));
+			}
+			return result;
+		});
+
+		auto selfSet = [](CallContext& c) -> ValueSet* { return As<ValueSet>(c.Self()); };
+
+		RegisterMethod(SetMethods, "add", 1, [selfSet](CallContext& c)
+		{
+			AddToSet(c.GetVM(), selfSet(c), c.Arg(0));
+			return c.Self();
+		});
+		RegisterMethod(SetMethods, "remove", 1, [selfSet](CallContext& c) { return Value::FromBool(selfSet(c)->Remove(c.Arg(0))); });
+		RegisterMethod(SetMethods, "contains", 1, [selfSet](CallContext& c) { return Value::FromBool(selfSet(c)->Find(c.Arg(0)) >= 0); });
+		RegisterMethod(SetMethods, "count", 0, [selfSet](CallContext& c) { return Value::FromNumber(static_cast<double>(selfSet(c)->Items.size())); });
+		RegisterMethod(SetMethods, "is_empty", 0, [selfSet](CallContext& c) { return Value::FromBool(selfSet(c)->Items.empty()); });
+		RegisterMethod(SetMethods, "clear", 0, [selfSet](CallContext& c)
+		{
+			selfSet(c)->Items.clear();
+			selfSet(c)->Buckets.clear();
+			return c.Self();
+		});
+		RegisterMethod(SetMethods, "to_list", 0, [selfSet](CallContext& c)
+		{
+			// Copies of its lists and maps, so changing the list can't change the set.
+			VM& vm = c.GetVM();
+			std::vector<Value> items;
+			for (const Value& item : selfSet(c)->Items)
+				items.push_back(vm.CopyDeep(item));
+			return vm.MakeList(std::move(items));
+		});
+		RegisterMethod(SetMethods, "copy", 0, [](CallContext& c) { return CopyCollection(c.GetVM(), c.Self()); });
+		RegisterMethod(SetMethods, "union", 1, [selfSet](CallContext& c)
+		{
+			ValueSet* other = OtherSet(c);
+			Value result = c.GetVM().MakeSet();
+			ValueSet* combined = As<ValueSet>(result);
+			combined->Items = selfSet(c)->Items;
+			combined->Buckets = selfSet(c)->Buckets;
+			for (const Value& item : other->Items)
+			{
+				if (combined->Find(item) < 0)
+					combined->AddNew(item);
+			}
+			return result;
+		});
+		RegisterMethod(SetMethods, "intersection", 1, [selfSet](CallContext& c)
+		{
+			ValueSet* other = OtherSet(c);
+			Value result = c.GetVM().MakeSet();
+			for (const Value& item : selfSet(c)->Items)
+			{
+				if (other->Find(item) >= 0)
+					As<ValueSet>(result)->AddNew(item);
+			}
+			return result;
+		});
+		RegisterMethod(SetMethods, "difference", 1, [selfSet](CallContext& c)
+		{
+			ValueSet* other = OtherSet(c);
+			Value result = c.GetVM().MakeSet();
+			for (const Value& item : selfSet(c)->Items)
+			{
+				if (other->Find(item) < 0)
+					As<ValueSet>(result)->AddNew(item);
+			}
+			return result;
 		});
 
 		// ------------------------------------------------------------------ Vectors

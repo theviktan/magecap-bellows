@@ -726,6 +726,95 @@ say from_json(json).ships[1]       # Comet
 
 JSON has no vectors, so write them as lists: `[v.x, v.y, v.z]`. To keep progress between play sessions, use `save_data` instead (chapter 17): it keeps vectors too.
 
+### Grids, queues and sets
+
+(1.9.0) Games keep needing four more shapes of data: a board, a waiting line, a "best one first" line, and a list of things already seen. Each has a built-in maker.
+
+**A grid** is a board of spots, like a chessboard or a tile map. `grid(width, height, fill)` makes one with every spot holding `fill` (or nothing, if you leave it out). Spots are counted from **(1, 1) at the top left**, like list positions: x goes right, y goes down.
+
+```forge
+set board to grid(8, 8, "empty")
+board.put(3, 4, "rook")
+say board.at(3, 4)              # rook
+say board.width                 # 8
+say board.inside(9, 1)          # false: the board is 8 wide
+say board.neighbors(3, 4)       # [[3, 3], [2, 4], [4, 4], [3, 5]]
+say board.find("rook")          # [3, 4]
+```
+
+- A spot can be two numbers, `board.at(3, 4)`, or one `[x, y]` list, `board.at(spot)`. That's how `neighbors`, `find` and `positions` hand spots out, so you can pass them straight back.
+- `neighbors(x, y)` gives the 4 spots above, left, right and below; `neighbors(x, y, true)` gives all 8, corners too. Spots off the board are left out, so a corner has only 2 (or 3).
+- `count(value)` says how many spots hold a value, `fill(value)` puts it everywhere, `positions()` lists every spot, `rows()` gives the board as a list of rows, and `copy()` makes a separate board.
+- Reading or changing a spot off the board is an error that says how big the board is. Check first with `if board.inside(x, y) then`.
+- To go through a board, say how: `for each spot in board.positions()` or `for each row in board.rows()`.
+- A board can be up to 10,000 spots on a side and 1,000,000 spots in all.
+
+**A queue** is a waiting line: first in, first out.
+
+```forge
+set turns to queue()
+turns.add("Ana")
+turns.add("Bo")
+say turns.next()                # Ana: she was first
+say turns.peek()                # Bo, still waiting
+say turns.count()               # 1
+```
+
+`next()` on an empty queue is an error, so check `if not turns.is_empty() then` first; `peek()` gives nothing instead. `for each name in turns` goes from the front to the back without taking anything out, and `clear()` empties it.
+
+**A priority queue** gives back the item with the **lowest** number first, which is what pathfinding and "most urgent job first" need. Items with the same number come out in the order they went in.
+
+```forge
+set jobs to priority_queue()
+jobs.add("sweep the dock", 5)
+jobs.add("put out the fire", 1)
+say jobs.next()                 # put out the fire
+```
+
+For the highest number first, add with the number made negative: `jobs.add(job, -urgency)`. A priority queue has `peek`, `count`, `is_empty` and `clear` like a queue, but no `for each`, because only its first item is kept in order.
+
+**A set** holds each value at most once, so it answers "have I seen this?" quickly, even with thousands of values.
+
+```forge
+set seen to set_of([[1, 1]])
+seen.add([2, 1])
+seen.add([2, 1])                # already there, so nothing changes
+say seen.count()                # 2
+if [2, 1] is in seen then
+	say "been there"
+end
+```
+
+- Values match the way `is` matches them, so `[2, 1]` finds `[2, 1]`.
+- `set_of()` makes an empty set. `add`, `remove` (true when it was there), `contains` and `to_list()` work as their names say, and `for each` goes in the order values were added.
+- `a.union(b)` has the values in either set, `a.intersection(b)` those in both, and `a.difference(b)` those in `a` but not `b`.
+- A list or map goes into a set as a copy, and you always get copies back. So changing a list after adding it, or changing one you got from the set, never changes the set.
+- The maker is `set_of`, not `set`, because `set` already starts `set x to 5`.
+
+These four work with what's already there: `type(board)` is `"grid"` (and `"queue"`, `"priority queue"`, `"set"`), `board is a grid` tests for one, `say` shows what's inside, `is` compares them by what they hold, and `copy(x)` copies any of them. A script's own `grid`, `queue`, `priority_queue` or `set_of` keeps its own meaning.
+
+Here's a small path search with a grid and a queue: how many steps from the top-left corner to every spot, going around walls.
+
+```forge
+set maze to grid(4, 3, ".")
+maze.put(2, 1, "#")
+maze.put(2, 2, "#")
+set steps to grid(4, 3)
+set todo to queue()
+steps.put(1, 1, 0)
+todo.add([1, 1])
+while not todo.is_empty() do
+	set here to todo.next()
+	for each spot in maze.neighbors(here)
+		if maze.at(spot) is "." and steps.at(spot) is nothing then
+			steps.put(spot, steps.at(here) + 1)
+			todo.add(spot)
+		end
+	end
+end
+say steps.at(4, 1)              # 7: around the wall and back up
+```
+
 ---
 
 ## 9. Functions

@@ -6,6 +6,7 @@
 #include <charconv>
 #include <cmath>
 #include <cstdio>
+#include <deque>
 #include <functional>
 #include <set>
 #include <utility>
@@ -67,14 +68,62 @@ namespace ForgeScript {
 			if (x == y)
 				continue;
 
-			const bool lists = IsObjectType(x, ObjectType::List) && IsObjectType(y, ObjectType::List);
-			const bool maps = IsObjectType(x, ObjectType::Map) && IsObjectType(y, ObjectType::Map);
-			if (!lists && !maps)
+			if (!x.IsObject() || !y.IsObject() || x.AsObject()->GetType() != y.AsObject()->GetType())
+				return false;
+			const ObjectType type = x.AsObject()->GetType();
+			if (type != ObjectType::List && type != ObjectType::Map && type != ObjectType::Grid && type != ObjectType::Queue &&
+				type != ObjectType::PriorityQueue && type != ObjectType::ValueSet)
 				return false;
 			if (!seen.insert({ x.AsObject(), y.AsObject() }).second)
 				continue;
 
-			if (lists)
+			if (type == ObjectType::Grid)
+			{
+				// Grids are equal when they are the same size and hold equal values in the same spots.
+				const Grid* left = static_cast<const Grid*>(x.AsObject());
+				const Grid* right = static_cast<const Grid*>(y.AsObject());
+				if (left->Width != right->Width || left->Height != right->Height)
+					return false;
+				for (size_t i = 0; i < left->Cells.size(); i++)
+					work.push_back({ left->Cells[i], right->Cells[i] });
+			}
+			else if (type == ObjectType::Queue)
+			{
+				const std::deque<Value>& left = static_cast<const Queue*>(x.AsObject())->Items;
+				const std::deque<Value>& right = static_cast<const Queue*>(y.AsObject())->Items;
+				if (left.size() != right.size())
+					return false;
+				for (size_t i = 0; i < left.size(); i++)
+					work.push_back({ left[i], right[i] });
+			}
+			else if (type == ObjectType::PriorityQueue)
+			{
+				// Equal when 'next' would take out equal items with equal priorities, in the same order.
+				const std::vector<PriorityQueue::Entry> left = static_cast<const PriorityQueue*>(x.AsObject())->Sorted();
+				const std::vector<PriorityQueue::Entry> right = static_cast<const PriorityQueue*>(y.AsObject())->Sorted();
+				if (left.size() != right.size())
+					return false;
+				for (size_t i = 0; i < left.size(); i++)
+				{
+					if (left[i].Priority != right[i].Priority)
+						return false;
+					work.push_back({ left[i].Item, right[i].Item });
+				}
+			}
+			else if (type == ObjectType::ValueSet)
+			{
+				// Sets are equal when they have the same members, in any order.
+				const ValueSet* left = static_cast<const ValueSet*>(x.AsObject());
+				const ValueSet* right = static_cast<const ValueSet*>(y.AsObject());
+				if (left->Items.size() != right->Items.size())
+					return false;
+				for (const Value& member : left->Items)
+				{
+					if (right->Find(member) < 0)
+						return false;
+				}
+			}
+			else if (type == ObjectType::List)
 			{
 				const std::vector<Value>& left = static_cast<const List*>(x.AsObject())->Items;
 				const std::vector<Value>& right = static_cast<const List*>(y.AsObject())->Items;
@@ -139,6 +188,48 @@ namespace ForgeScript {
 			}
 		}
 		return 0;
+	}
+
+	static size_t Combine(size_t hash, size_t more)
+	{
+		return hash ^ (more + 0x9e3779b9u + (hash << 6) + (hash >> 2));
+	}
+
+	static size_t ContentHashAt(const Value& value, int depth)
+	{
+		if (!value.IsObject())
+			return ValueHash{}(value);
+		const Object* object = value.AsObject();
+		switch (object->GetType())
+		{
+			case ObjectType::List:
+			{
+				// The length and the first few items, a few levels down: enough to tell spots like [2, 1]
+				// apart, and bounded, so a huge or self-containing list hashes quickly.
+				const std::vector<Value>& items = static_cast<const List*>(object)->Items;
+				size_t hash = Combine(0x51ed27u, items.size());
+				if (depth < 3)
+				{
+					for (size_t i = 0; i < items.size() && i < 16; i++)
+						hash = Combine(hash, ContentHashAt(items[i], depth + 1));
+				}
+				return hash;
+			}
+			// Equal maps can list their keys in different orders, so only their size is hashed. The
+			// other containers can change while a set holds them, so they hash by their type alone;
+			// ContentsEqual tells them apart.
+			case ObjectType::Map:           return Combine(0x3a9u, static_cast<const Map*>(object)->Size());
+			case ObjectType::Grid:          return 0x67726964u;
+			case ObjectType::Queue:         return 0x71756575u;
+			case ObjectType::PriorityQueue: return 0x70717565u;
+			case ObjectType::ValueSet:      return 0x73657473u;
+			default:                        return ValueHash{}(value);
+		}
+	}
+
+	size_t ContentHash(const Value& value)
+	{
+		return ContentHashAt(value, 0);
 	}
 
 	std::string FormatNumber(double number)

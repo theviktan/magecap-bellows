@@ -77,6 +77,8 @@ namespace ForgeScript {
 	// the same order, and maps when they have the same keys with equal values (in any order). Nested
 	// lists and maps are compared the same way; lists that contain themselves are handled safely.
 	bool ContentsEqual(const Value& a, const Value& b);
+	// A hash that agrees with ContentsEqual: values that 'is' calls equal hash the same. Used by sets.
+	size_t ContentHash(const Value& value);
 	// Whether Value's == compares this object by its contents (vectors, engine objects) rather than by
 	// being the same object.
 	bool ComparedByContents(const Object* object);

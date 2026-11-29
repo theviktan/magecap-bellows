@@ -5,6 +5,27 @@ Each version of the language and its `forgescript` tool, newest first. The versi
 `serverInfo` and MageCap Bellows' `Install.json` (`ForgeScriptVersion`). The minor number goes up
 with new language or tool features, the patch number with fixes.
 
+## 1.9.0 (not released yet)
+
+- **Grids, queues, priority queues and sets** (Roadmap 3.0, item 8; Ron, 9:26 PM Nov 28), four new
+  kinds of value, each made by a built-in, with no new words or symbols:
+  - `grid(width, height, fill)`: spots from (1, 1) at the top left, given as `x, y` or an `[x, y]`
+    list; `at`, `put`, `width`, `height`, `inside`, `neighbors` (4, or 8 with `true`), `find`,
+    `count`, `fill`, `positions`, `rows` and `copy`. Up to 10,000 spots a side and 1,000,000 in all.
+  - `queue()`: first in, first out, with `add`, `next`, `peek`, `count`, `is_empty`, `clear`,
+    `copy` and `for each`.
+  - `priority_queue()`: `add(item, priority)`, and `next()` gives the lowest priority first, equal
+    ones in the order added.
+  - `set_of(list)` and `set_of()`: each value once, matched as `is` matches, with `add`, `remove`,
+    `contains`, `x is in s`, `to_list`, `union`, `intersection`, `difference` and `for each`.
+    Lists and maps go in, and come out, as copies, so a member never changes.
+  - `type(x)` gives `"grid"`, `"queue"`, `"priority queue"` and `"set"`; `x is a grid` (and the
+    others) tests for them; `say`, `is`, `is empty`, `length(x)` and `copy(x)` work with them; Help,
+    completion and hover know their methods. Mistakes, like a spot off the grid or `next()` on an
+    empty queue, say what to write.
+  - A script's own `grid`, `queue`, `priority_queue` or `set_of` keeps its meaning: `x is a grid`
+    is the type test only when no name `grid` is in reach.
+
 ## 1.8.0 (2026-11-28)
 
 - **Whole-number and bit tools** (Roadmap 3.0, item 7; Ron, 5:33 AM Nov 28), as built-in functions,

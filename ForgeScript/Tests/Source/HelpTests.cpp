@@ -63,6 +63,10 @@ TEST_CASE("HelpCoversEveryBuiltInFunctionPhraseAndMethod")
 	CheckMethods(vm.MapMethods, "map");
 	CheckMethods(vm.VectorMethods, "vector");
 	CheckMethods(vm.TaskMethods, "task");
+	CheckMethods(vm.GridMethods, "grid");
+	CheckMethods(vm.QueueMethods, "queue");
+	CheckMethods(vm.PriorityQueueMethods, "priority queue");
+	CheckMethods(vm.SetMethods, "set");
 }
 
 TEST_CASE("HelpOnlyDescribesThingsThatExist")
@@ -77,7 +81,9 @@ TEST_CASE("HelpOnlyDescribesThingsThatExist")
 	auto hasMethod = [&vm](const std::string& owner, const std::string& name)
 	{
 		const std::unordered_map<String*, NativeFunction*>* table = owner == "text" ? &vm.TextMethods
-			: owner == "list" ? &vm.ListMethods : owner == "map" ? &vm.MapMethods : owner == "task" ? &vm.TaskMethods : &vm.VectorMethods;
+			: owner == "list" ? &vm.ListMethods : owner == "map" ? &vm.MapMethods : owner == "task" ? &vm.TaskMethods
+			: owner == "grid" ? &vm.GridMethods : owner == "queue" ? &vm.QueueMethods : owner == "priority queue" ? &vm.PriorityQueueMethods
+			: owner == "set" ? &vm.SetMethods : &vm.VectorMethods;
 		return std::any_of(table->begin(), table->end(), [&name](const auto& entry) { return entry.first->Text == name; });
 	};
 	auto contains = [](const std::vector<std::string>& names, const std::string& name)

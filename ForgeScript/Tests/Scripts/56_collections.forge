@@ -1,0 +1,228 @@
+# Grids, queues, priority queues and sets (Roadmap 3.0 item 8).
+
+# ---- Grids
+set board to grid(8, 8, "empty")
+board.put(3, 4, "rook")
+say board.at(3, 4)
+# expect: rook
+say board.at([3, 4])
+# expect: rook
+say board.width + board.height
+# expect: 16
+say board.neighbors(3, 4)
+# expect: [[3, 3], [2, 4], [4, 4], [3, 5]]
+say board.neighbors(1, 1)
+# expect: [[2, 1], [1, 2]]
+say board.neighbors([8, 8], true)
+# expect: [[7, 7], [8, 7], [7, 8]]
+say board.inside(8, 8) and not board.inside(9, 1) and not board.inside(0, 1) and not board.inside(1.5, 1)
+# expect: true
+say board.find("rook")
+# expect: [3, 4]
+say board.find("queen")
+# expect: nothing
+say board.count("empty")
+# expect: 63
+say type(board)
+# expect: grid
+say board is a grid and not (board is a list)
+# expect: true
+set small to grid(3, 2)
+say small
+# expect: grid [[nothing, nothing, nothing], [nothing, nothing, nothing]]
+small.fill(0).put(2, 1, 5).put(3, 2, 7)
+say small.rows()
+# expect: [[0, 5, 0], [0, 0, 7]]
+say small.positions()
+# expect: [[1, 1], [2, 1], [3, 1], [1, 2], [2, 2], [3, 2]]
+set total to 0
+for each spot in small.positions()
+	add small.at(spot) to total
+end
+say total
+# expect: 12
+set other to small.copy()
+say other is small
+# expect: true
+other.put(1, 1, 9)
+say other is small
+# expect: false
+say small.at(1, 1)
+# expect: 0
+say copy(small) is small
+# expect: true
+say grid(2, 2, 1) is grid(2, 2, 1) and not (grid(2, 2, 1) is grid(1, 4, 1))
+# expect: true
+
+# A small path search: how many steps from the top left to every spot, walls left out.
+set maze to grid(4, 3, ".")
+maze.put(2, 1, "#").put(2, 2, "#")
+set steps to grid(4, 3)
+set todo to queue()
+steps.put(1, 1, 0)
+todo.add([1, 1])
+while not todo.is_empty() do
+	set here to todo.next()
+	for each spot in maze.neighbors(here)
+		if maze.at(spot) is "." and steps.at(spot) is nothing then
+			steps.put(spot, steps.at(here) + 1)
+			todo.add(spot)
+		end
+	end
+end
+say steps.at(4, 1)
+# expect: 7
+
+# ---- Queues
+set turns to queue()
+turns.add("Ana").add("Bo")
+turns.add("Cy")
+say turns
+# expect: queue ["Ana", "Bo", "Cy"]
+for each name, place in turns
+	say "{place}: {name}"
+end
+# expect: 1: Ana
+# expect: 2: Bo
+# expect: 3: Cy
+say turns.next()
+# expect: Ana
+say turns.peek()
+# expect: Bo
+say turns.count() + turns.count + turns.length + length(turns)
+# expect: 8
+say turns is empty
+# expect: false
+say turns.clear() is empty and turns.peek() is nothing
+# expect: true
+say type(turns) + " " + (turns is a queue)
+# expect: queue true
+
+# ---- Priority queues
+set open to priority_queue()
+open.add("far", 9).add("near", 2).add("near too", 2).add("middle", 5)
+say open
+# expect: priority queue [2: "near", 2: "near too", 5: "middle", 9: "far"]
+say open.peek()
+# expect: near
+set order to []
+while not open.is_empty() do
+	order.add(open.next())
+end
+say order
+# expect: ["near", "near too", "middle", "far"]
+set many to priority_queue()
+for each n in [5, 3, 8, 1, 9, 2, 7, 4, 6, 0]
+	many.add(n, -n)
+end
+set taken to []
+repeat 10 times
+	taken.add(many.next())
+end
+say taken
+# expect: [9, 8, 7, 6, 5, 4, 3, 2, 1, 0]
+say type(open) + " " + (open is a priority queue) + " " + many.count()
+# expect: priority queue true 0
+
+# ---- Sets
+set seen to set_of([[1, 1]])
+seen.add([2, 1]).add([2, 1])
+say seen
+# expect: set [[1, 1], [2, 1]]
+if [2, 1] is in seen then
+	say "been there"
+end
+# expect: been there
+say [3, 3] is not in seen
+# expect: true
+set spot to [3, 3]
+seen.add(spot)
+spot.add(9)
+say seen.contains([3, 3]) and not seen.contains(spot)
+# expect: true
+for each member in seen
+	member.add(5)
+end
+say seen.to_list()
+# expect: [[1, 1], [2, 1], [3, 3]]
+say seen.remove([1, 1]) and not seen.remove([1, 1])
+# expect: true
+say seen.count() + seen.count
+# expect: 4
+say set_of([1, 2, 3, 2, 1])
+# expect: set [1, 2, 3]
+say set_of([1, 2, 3]).union(set_of([3, 4]))
+# expect: set [1, 2, 3, 4]
+say set_of([1, 2, 3]).intersection(set_of([3, 2, 4]))
+# expect: set [2, 3]
+say set_of([1, 2, 3]).difference(set_of([3]))
+# expect: set [1, 2]
+say set_of([1, 2]) is set_of([2, 1]) and not (set_of([1]) is set_of([1, 2]))
+# expect: true
+say set_of([{"a": 1}]).contains({"a": 1}) and set_of([vector(1, 2, 3)]).contains(vector(1, 2, 3))
+# expect: true
+say set_of() is empty and set_of(set_of([1])).count() is 1
+# expect: true
+say type(seen) + " " + (seen is a set)
+# expect: set true
+set loop to [1]
+loop.add(loop)
+set looped to set_of([loop])
+say looped.count()
+# expect: 1
+
+# ---- Mistakes
+for each attempt in [
+	function() return board.at(9, 1) end,
+	function() return board.at(2.5, 1) end,
+	function() return board.put(1, 1) end,
+	function() return board.at([1]) end,
+	function() return board.neighbors(1, 1, "yes") end,
+	function() return grid(0, 8) end,
+	function() return grid(8, "tall") end,
+	function() return grid(2000, 2000) end,
+	function() return grid(8) end,
+	function() return queue().next() end,
+	function() return priority_queue().next() end,
+	function() return priority_queue().add("x", "high") end,
+	function() return set_of(5) end,
+	function() return set_of(nothing) end,
+	function() return set_of([1]).union([2]) end,
+]
+	try
+		attempt()
+	catch problem
+		say problem
+	end
+end
+# expect: (9, 1) is outside the grid, which is 8 wide and 8 tall. Spots count from (1, 1) at the top left. To check first, write: if board.inside(9, 1) then
+# expect: A grid's spots are whole numbers, like: board.at(3, 4). This spot is (2.5, 1).
+# expect: put needs a spot and a value, like: board.put(3, 4, "rook")
+# expect: A grid spot is two numbers, x and y, or a list of them like [3, 4]. This is [1].
+# expect: neighbors' last value is true to include the corners, like: board.neighbors(3, 4, true)
+# expect: A grid's width is a whole number from 1 to 10,000, like: grid(8, 8). This width is 0.
+# expect: A grid's height is a whole number, like: grid(8, 8). This is text.
+# expect: A grid can have up to 1,000,000 spots, and 2000 by 2000 would be 4,000,000.
+# expect: grid needs a width and a height, and what every spot starts with, like: grid(8, 8, "empty")
+# expect: The queue is empty, so next() has nothing to take. To check first, write: if not turns.is_empty() then
+# expect: The priority queue is empty, so next() has nothing to take. To check first, write: if not open.is_empty() then
+# expect: A priority is a number, and the lowest comes out first, like: open.add("near", 2). This priority is text.
+# expect: set_of needs a list of values, like: set_of([1, 2, 3]). This is a number.
+# expect: set_of needs a list of values, like: set_of([1, 2, 3]). This is nothing. For an empty set, write: set_of()
+# expect: union needs another set, like: seen.union(more). This is a list. Make a set from it with set_of(...).
+try
+	for each spot in board
+		say spot
+	end
+catch problem
+	say problem
+end
+# expect: 'for each' goes through a grid's spots or its rows, so say which: for each spot in board.positions(), or for each row in board.rows()
+try
+	for each item in open
+		say item
+	end
+catch problem
+	say problem
+end
+# expect: 'for each' can't go through a priority queue, because only its first item is in order. Take them out with next(), like: while not open.is_empty() do

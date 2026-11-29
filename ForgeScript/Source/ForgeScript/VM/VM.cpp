@@ -438,6 +438,58 @@ namespace ForgeScript {
 
 	Value VM::MakeVector(double x, double y, double z) { return Value::FromObject(Allocate<Vector>(0, x, y, z)); }
 
+	Value VM::MakeGrid(int32_t width, int32_t height, const Value& fill)
+	{
+		const size_t spots = static_cast<size_t>(width) * static_cast<size_t>(height);
+		return Value::FromObject(Allocate<Grid>(spots * sizeof(Value), width, height, fill));
+	}
+
+	Value VM::MakeQueue() { return Value::FromObject(Allocate<Queue>(0)); }
+
+	Value VM::MakePriorityQueue() { return Value::FromObject(Allocate<PriorityQueue>(0)); }
+
+	Value VM::MakeSet() { return Value::FromObject(Allocate<ValueSet>(0)); }
+
+	Value VM::CopyDeep(const Value& value)
+	{
+		if (!IsObjectType(value, ObjectType::List) && !IsObjectType(value, ObjectType::Map))
+			return value;
+		// A work list instead of recursion, so deeply nested data can't overflow the C++ stack, and a map
+		// from each original to its copy, so a list that contains itself gets a copy that contains itself.
+		std::unordered_map<Object*, Object*> copies;
+		std::vector<Object*> work;
+		auto copyOf = [&](const Value& original) -> Value
+		{
+			if (!IsObjectType(original, ObjectType::List) && !IsObjectType(original, ObjectType::Map))
+				return original;
+			auto found = copies.find(original.AsObject());
+			if (found != copies.end())
+				return Value::FromObject(found->second);
+			Object* copy = IsObjectType(original, ObjectType::List) ? static_cast<Object*>(Allocate<List>(0)) : static_cast<Object*>(Allocate<Map>(0));
+			copies[original.AsObject()] = copy;
+			work.push_back(original.AsObject());
+			return Value::FromObject(copy);
+		};
+		Value result = copyOf(value);
+		while (!work.empty())
+		{
+			Object* original = work.back();
+			work.pop_back();
+			Object* copy = copies[original];
+			if (original->GetType() == ObjectType::List)
+			{
+				for (const Value& item : static_cast<List*>(original)->Items)
+					static_cast<List*>(copy)->Items.push_back(copyOf(item));
+			}
+			else
+			{
+				for (const Map::Entry& entry : static_cast<Map*>(original)->Entries)
+					static_cast<Map*>(copy)->Set(entry.Key, copyOf(entry.Item));
+			}
+		}
+		return result;
+	}
+
 	Value VM::MakeNative(const NativeType& type, void* data) { return Value::FromObject(Allocate<NativeObject>(0, &type, data)); }
 
 	Value VM::MakeFunction(const std::string& name, int arity, NativeFn fn)
@@ -2045,6 +2097,10 @@ namespace ForgeScript {
 			case ObjectType::String: return callBuiltin(TextMethods, "text", { "length", "size", "count" });
 			case ObjectType::Vector: return callBuiltin(VectorMethods, "vector", { "x", "y", "z", "length" });
 			case ObjectType::Task:   return callBuiltin(TaskMethods, "task", { "running", "done", "failed", "cancelled", "result", "problem" });
+			case ObjectType::Grid:          return callBuiltin(GridMethods, "grid", { "width", "height" });
+			case ObjectType::Queue:         return callBuiltin(QueueMethods, "queue", { "length", "size" });
+			case ObjectType::PriorityQueue: return callBuiltin(PriorityQueueMethods, "priority queue", { "length", "size" });
+			case ObjectType::ValueSet:      return callBuiltin(SetMethods, "set", { "length", "size" });
 			case ObjectType::Module:
 			{
 				Module* module = As<Module>(receiver);
@@ -2097,6 +2153,10 @@ namespace ForgeScript {
 			case ObjectType::Map:    table = &MapMethods; break;
 			case ObjectType::Vector: table = &VectorMethods; break;
 			case ObjectType::Task:   table = &TaskMethods; break;
+			case ObjectType::Grid:          table = &GridMethods; break;
+			case ObjectType::Queue:         table = &QueueMethods; break;
+			case ObjectType::PriorityQueue: table = &PriorityQueueMethods; break;
+			case ObjectType::ValueSet:      table = &SetMethods; break;
 			case ObjectType::NativeObject:
 			{
 				NativeObject* object = As<NativeObject>(receiver);
@@ -2344,6 +2404,36 @@ namespace ForgeScript {
 				std::vector<std::string_view> names = { "running", "done", "failed", "cancelled", "result", "problem" };
 				AddNames(names, TaskMethods);
 				return Fail("A task has no property called '" + key + "'." + DidYouMean(key, names));
+			}
+			case ObjectType::Grid:
+			{
+				Grid* grid = As<Grid>(object);
+				if (key == "width")  { outValue = Value::FromNumber(grid->Width); return true; }
+				if (key == "height") { outValue = Value::FromNumber(grid->Height); return true; }
+				if (BindMethod(task, object, name, outValue))
+					return true;
+				std::vector<std::string_view> names = { "width", "height" };
+				AddNames(names, GridMethods);
+				return Fail("A grid has no property called '" + key + "'." + DidYouMean(key, names));
+			}
+			case ObjectType::Queue:
+			case ObjectType::PriorityQueue:
+			case ObjectType::ValueSet:
+			{
+				// Like a list, they tell their length as .count, .length or .size, and count() works too.
+				const ObjectType type = object.AsObject()->GetType();
+				if (key == "length" || key == "size" || key == "count")
+				{
+					size_t count = type == ObjectType::Queue ? As<Queue>(object)->Items.size() :
+						type == ObjectType::PriorityQueue ? As<PriorityQueue>(object)->Heap.size() : As<ValueSet>(object)->Items.size();
+					outValue = Value::FromNumber(static_cast<double>(count));
+					return true;
+				}
+				if (BindMethod(task, object, name, outValue))
+					return true;
+				std::vector<std::string_view> names = { "length", "size", "count" };
+				AddNames(names, type == ObjectType::Queue ? QueueMethods : type == ObjectType::PriorityQueue ? PriorityQueueMethods : SetMethods);
+				return Fail("A " + TypeOf(object) + " has no property called '" + key + "'." + DidYouMean(key, names));
 			}
 			case ObjectType::Vector:
 			{
@@ -2883,6 +2973,11 @@ namespace ForgeScript {
 		if (IsObjectType(container, ObjectType::Map))
 		{
 			outResult = As<Map>(container)->Has(item);
+			return true;
+		}
+		if (IsObjectType(container, ObjectType::ValueSet))
+		{
+			outResult = As<ValueSet>(container)->Find(item) >= 0;
 			return true;
 		}
 		if (IsObjectType(container, ObjectType::String))
@@ -3548,6 +3643,10 @@ namespace ForgeScript {
 						case TypeCheck::Nothing:  result = value.IsNothing(); break;
 						case TypeCheck::Kind:     result = IsObjectType(value, ObjectType::Kind); break;
 						case TypeCheck::Object:   result = IsObjectType(value, ObjectType::Instance) || IsObjectType(value, ObjectType::NativeObject); break;
+						case TypeCheck::Grid:          result = IsObjectType(value, ObjectType::Grid); break;
+						case TypeCheck::Queue:         result = IsObjectType(value, ObjectType::Queue); break;
+						case TypeCheck::PriorityQueue: result = IsObjectType(value, ObjectType::PriorityQueue); break;
+						case TypeCheck::Set:           result = IsObjectType(value, ObjectType::ValueSet); break;
 					}
 					stack.back() = Value::FromBool(result);
 					break;
@@ -3570,7 +3669,7 @@ namespace ForgeScript {
 						break;
 					}
 					if (!IsObjectType(kindValue, ObjectType::Kind))
-						FORGESCRIPT_FAIL("'is a' needs a kind (like Enemy), a contract (like Damageable) or a type (number, text, list, map, function, vector).");
+						FORGESCRIPT_FAIL("'is a' needs a kind (like Enemy), a contract (like Damageable) or a type (number, text, list, map, function, vector, grid, queue, priority queue, set).");
 					Kind* kind = As<Kind>(kindValue);
 					bool result = false;
 					if (IsObjectType(stack.back(), ObjectType::Instance))
@@ -3635,6 +3734,12 @@ namespace ForgeScript {
 						result = As<List>(value)->Items.empty();
 					else if (IsObjectType(value, ObjectType::Map))
 						result = As<Map>(value)->Size() == 0;
+					else if (IsObjectType(value, ObjectType::Queue))
+						result = As<Queue>(value)->Items.empty();
+					else if (IsObjectType(value, ObjectType::PriorityQueue))
+						result = As<PriorityQueue>(value)->Heap.empty();
+					else if (IsObjectType(value, ObjectType::ValueSet))
+						result = As<ValueSet>(value)->Items.empty();
 					stack.back() = Value::FromBool(result);
 					break;
 				}
@@ -3879,6 +3984,33 @@ namespace ForgeScript {
 						stack[slot + 1] = Value::FromNumber(static_cast<double>(position + 1));
 						stack.push_back(Value::FromObject(field));
 						stack.push_back(instance->Fields[field]);
+					}
+					else if (IsObjectType(iterable, ObjectType::Queue) || IsObjectType(iterable, ObjectType::ValueSet))
+					{
+						// A queue from front to back, without taking anything out; a set in the order its
+						// members were added. A set hands out copies of its lists and maps, so changing one
+						// can't change the set.
+						const bool isQueue = IsObjectType(iterable, ObjectType::Queue);
+						const size_t count = isQueue ? As<Queue>(iterable)->Items.size() : As<ValueSet>(iterable)->Items.size();
+						if (position >= count)
+						{
+							frame->Ip += exit;
+							break;
+						}
+						Value item = isQueue ? As<Queue>(iterable)->Items[position] : CopyDeep(As<ValueSet>(iterable)->Items[position]);
+						stack[slot + 1] = Value::FromNumber(static_cast<double>(position + 1));
+						stack.push_back(item);
+						stack.push_back(Value::FromNumber(static_cast<double>(position + 1)));
+					}
+					else if (IsObjectType(iterable, ObjectType::Grid))
+					{
+						FORGESCRIPT_FAIL("'for each' goes through a grid's spots or its rows, so say which: for each spot in board.positions(), "
+							"or for each row in board.rows()");
+					}
+					else if (IsObjectType(iterable, ObjectType::PriorityQueue))
+					{
+						FORGESCRIPT_FAIL("'for each' can't go through a priority queue, because only its first item is in order. Take them out with "
+							"next(), like: while not open.is_empty() do");
 					}
 					else
 					{
@@ -4451,6 +4583,10 @@ namespace ForgeScript {
 		markTable(MapMethods);
 		markTable(VectorMethods);
 		markTable(TaskMethods);
+		markTable(GridMethods);
+		markTable(QueueMethods);
+		markTable(PriorityQueueMethods);
+		markTable(SetMethods);
 		for (auto& [info, fn] : m_NativeMethodCache)
 			MarkObject(fn);
 		for (Task* task : m_Tasks)
@@ -4485,6 +4621,22 @@ namespace ForgeScript {
 				break;
 			case ObjectType::List:
 				for (const Value& item : static_cast<List*>(object)->Items)
+					MarkValue(item);
+				break;
+			case ObjectType::Grid:
+				for (const Value& cell : static_cast<Grid*>(object)->Cells)
+					MarkValue(cell);
+				break;
+			case ObjectType::Queue:
+				for (const Value& item : static_cast<Queue*>(object)->Items)
+					MarkValue(item);
+				break;
+			case ObjectType::PriorityQueue:
+				for (const PriorityQueue::Entry& entry : static_cast<PriorityQueue*>(object)->Heap)
+					MarkValue(entry.Item);
+				break;
+			case ObjectType::ValueSet:
+				for (const Value& item : static_cast<ValueSet*>(object)->Items)
 					MarkValue(item);
 				break;
 			case ObjectType::Map:
