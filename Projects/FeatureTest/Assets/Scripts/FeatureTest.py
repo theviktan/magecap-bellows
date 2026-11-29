@@ -1048,8 +1048,9 @@ class FeatureTest(bellows.Script):
         # Velocity, impulses, forces and torque.
         body.velocity = Vec3(0.0, 5.0, 0.0)
         self.check(close(body.velocity, (0.0, 5.0, 0.0), 1e-3), "RigidBody.velocity")
-        yield from self.wait_frames(2)
-        self.check(ball.position.y > radius + 0.05, "velocity moves the body")
+        # A few physics steps' time: a frame can be shorter than a step.
+        yield from self.wait_seconds(0.1)
+        self.check(ball.position.y > radius + 0.1, f"velocity moves the body (y = {ball.position.y:.3f})")
         yield from self.wait_seconds(1.5)
         start = ball.position
         body.add_impulse(Vec3(2.0 * body.mass, 0.0, 0.0))
