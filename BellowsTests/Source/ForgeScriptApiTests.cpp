@@ -456,3 +456,34 @@ TEST_CASE("Engine phrases are listed for tools")
 		}
 	}
 }
+
+TEST_CASE("raycast can pass through the entity that casts it, so a player finds the floor under itself")
+{
+	// Cookbook recipe 2 (Ron, Nov 29): a ray from the player's middle starts inside its own collider, which
+	// it hits at distance 0, so "am I on the ground?" never saw the floor.
+	Ref<Scene> scene = CreateRef<Scene>("Ground check");
+	Entity floor = scene->CreateEntity("Floor");
+	floor.AddComponent<RigidBodyComponent>().Type = RigidBodyType::Static;
+	floor.AddComponent<BoxColliderComponent>().HalfExtents = { 10.0f, 0.5f, 10.0f };
+	floor.GetTransform().Translation = { 0.0f, -0.5f, 0.0f };
+	Entity player = scene->CreateEntity("Player");
+	player.GetTransform().Translation = { 0.0f, 1.0f, 0.0f };
+	player.AddComponent<RigidBodyComponent>().Type = RigidBodyType::Dynamic;
+	player.AddComponent<BoxColliderComponent>().HalfExtents = { 0.5f, 1.0f, 0.5f };
+	scene->OnRuntimeStart();
+
+	ForgeScriptHarness h(*scene);
+	ForgeScript::Module* module = h.Machine.CreateModule("player.forge");
+	h.Machine.SetGlobal(module, "self", Scripting::MakeForgeScriptEntity(h.Machine, Scripting::ScriptEntity(player)));
+	const ForgeScript::LoadResult result = h.Machine.RunInModule(module,
+		"say raycast(my position, vector(0, -1, 0), 1.1).entity.name\n"
+		"set hit to raycast(my position, vector(0, -1, 0), 1.1, self)\n"
+		"say hit.entity.name\n"
+		"say round(hit.distance, 2)\n"
+		"say raycast(my position, vector(0, -1, 0), 0.5, self)\n"
+		"say raycast(my position, vector(0, -1, 0), 1.1, nothing).entity.name\n", "player.forge");
+	INFO(h.AllErrors());
+	REQUIRE(result.Success);
+	CHECK_EQ(h.Output, "Player\nFloor\n1\nnothing\nPlayer\n");
+	scene->OnRuntimeStop();
+}

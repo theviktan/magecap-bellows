@@ -2393,8 +2393,8 @@ def python_time_limit() -> float:
 def quit(exit_code: int = 0) -> None:
     """Quits the game (stops play mode in the editor)"""
 
-def raycast(origin: Vec3 | typing.Sequence[float], direction: Vec3 | typing.Sequence[float], max_distance: float = 1000.0) -> RaycastHit | None:
-    """Casts a ray against physics colliders (play mode); returns RaycastHit or None"""
+def raycast(origin: Vec3 | typing.Sequence[float], direction: Vec3 | typing.Sequence[float], max_distance: float = 1000.0, ignore: Entity | None = None) -> RaycastHit | None:
+    """Casts a ray against physics colliders (play mode); returns RaycastHit or None. 'ignore' is an entity the ray passes through, usually the caster itself: a ray that starts inside a collider hits it at distance 0"""
 
 def real_time() -> float:
     """Real-world seconds since January 1, 1970 (UTC); keeps counting while the game is closed, unlike time()"""

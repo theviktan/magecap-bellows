@@ -222,7 +222,7 @@ if bellows.is_action_pressed("jump") and self.on_ground:
 | `quit(exit_code=0)` | Quits the game (in the editor: stops play mode). |
 | `started_from_editor()` | `True` while the game plays in the editor: in its viewport, or in a game window the editor started. `False` in an exported game or a runtime started by hand. For tools that should behave differently while you develop (a crash reporter that ignores editor runs). |
 | `get_gravity()` / `set_gravity(Vec3)` | Scene gravity (default `(0, -9.81, 0)`). |
-| `raycast(origin, direction, max_distance=1000)` | First physics collider hit, as a `RaycastHit` (`entity`, `point`, `normal`, `distance`) or `None`. Play mode only. |
+| `raycast(origin, direction, max_distance=1000, ignore=None)` | First physics collider hit, as a `RaycastHit` (`entity`, `point`, `normal`, `distance`) or `None`. Play mode only. `ignore` is an entity the ray passes through, usually the caster: a ray that starts inside a collider hits it at distance 0, so a ground check from a player's middle passes `ignore=self` (in ForgeScript, `raycast(my position, vector(0, -1, 0), 1.1, self)`). |
 
 ### `Entity`
 
