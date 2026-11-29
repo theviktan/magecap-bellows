@@ -1718,6 +1718,45 @@ say snapped(17, 5)                    # 15: lining things up on a grid
 | `zip(first, second)` | two lists paired up by position |
 | `random_seed(n)` | the same random numbers every time for the same n |
 
+### Turning and aiming
+
+(1.9.0) Vectors can also turn. Angles are in **degrees**, like an entity's `rotation`, and a **positive angle turns left** (counterclockwise, seen from above), the same way a positive `y` in `rotation` turns an entity.
+
+```forge
+set forward to vector(0, 0, -1)                # the way an unturned entity faces
+say forward.rotated(90)                        # (-1, 0, 0): a quarter turn left
+say forward.angle_to(vector(1, 0, 0))          # 90
+say forward.signed_angle_to(vector(1, 0, 0))   # -90: negative, so it's to the right
+say vector(-1, 0, 0).heading()                 # 90: face it with rotation (0, 90, 0)
+```
+
+A turret that swings toward the player at 120 degrees a second, and never overshoots:
+
+```forge
+set aim to vector(0, 0, -1)
+
+when update with delta
+	set player to find_entity("Player")
+	if player is not nothing then
+		set aim to aim.turned_toward(player.position - my position, 120 * delta)
+		set my rotation to vector(0, aim.heading(), 0)
+	end
+end
+```
+
+| | |
+|---|---|
+| `v.angle_to(other)` | the angle between two directions, 0 to 180 |
+| `v.signed_angle_to(other)` | the same from -180 to 180, positive when `other` is to the left; `v.signed_angle_to(other, axis)` measures around another axis |
+| `v.rotated(degrees)` | turned around the up axis, keeping its length; `v.rotated(degrees, axis)` turns around any axis |
+| `v.turned_toward(target, degrees)` | turned toward `target` by at most that many degrees, keeping its length |
+| `v.heading()` | which way it points on the ground, as the `y` of an entity's rotation (-180 to 180) |
+| `v.project_onto(other)` | the part of `v` that goes along `other` |
+| `v.bounce_off(normal)` | `v` bounced off a surface, like a ball off a wall: `velocity.bounce_off(hit.normal)` |
+| `v.slide_along(normal)` | `v` with the part going into the surface taken out, for sliding along walls |
+
+A vector with no length, `(0, 0, 0)`, points nowhere, so it has no angle or heading; asking for one is an error that says so, and so is a straight-up direction's `heading()`. Quarter turns are exact, and results that miss a whole number only by the computer's rounding are that whole number, so `forward.rotated(90)` is exactly `(-1, 0, 0)` and `forward.angle_to(vector(1, 0, 0)) is 90` is `true`. In radians? `radians(x)` and `degrees(x)` convert.
+
 ### Easing, noise and colors
 
 ```forge

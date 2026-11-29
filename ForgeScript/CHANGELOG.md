@@ -26,6 +26,13 @@ with new language or tool features, the patch number with fixes.
   - A script's own `grid`, `queue`, `priority_queue` or `set_of` keeps its meaning: `x is a grid`
     is the type test only when no name `grid` is in reach.
 
+- **Rotation math on vectors** (Roadmap 3.0, item 9; Ron, 11:33 PM Nov 28): `angle_to`,
+  `signed_angle_to`, `rotated`, `turned_toward`, `heading`, `project_onto`, `bounce_off` and
+  `slide_along`, in degrees, with a positive angle turning left (counterclockwise seen from above),
+  as a positive y in an entity's rotation does. Quarter turns are exact, and results that miss a
+  whole number only by rounding are that whole number. A direction with no length, among others, is an error
+  that says what to write. These are names on vectors only, so nothing that works today changes.
+
 ## 1.8.0 (2026-11-28)
 
 - **Whole-number and bit tools** (Roadmap 3.0, item 7; Ron, 5:33 AM Nov 28), as built-in functions,
