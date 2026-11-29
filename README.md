@@ -73,9 +73,10 @@ can drive end to end.
   [docs/ForgeScript/LanguageGuide.md](docs/ForgeScript/LanguageGuide.md)); what comes next is in
   [docs/Roadmap.md](docs/Roadmap.md).
 * **Editor**: hierarchy, inspector, content browser with drag and drop, console with a Python
-  prompt, transform gizmos, picking, undo/redo, play/pause/step, prefabs, render settings, project
-  manager, and **Export Game** (a standalone build with its own Python runtime). **Ctrl+K** (or the
-  search box in the title bar) finds any command, entity, scene or script by a few letters.
+  prompt (select and copy its lines), transform gizmos, picking, undo/redo, play/pause/step,
+  prefabs, render settings, project manager, and **Export Game** (a standalone build with its own
+  Python runtime). **Ctrl+K** (or the search box in the title bar) finds any command, entity, scene
+  or script by a few letters.
 * **Project Manager** like Godot's: every project in one list with search, sorting, favorites,
   New Project templates, Import and Scan. Panels can be closed from their tab and brought back from
   **View → Panels**, docked anywhere by dragging their tab, and reset with **View → Reset Layout**;

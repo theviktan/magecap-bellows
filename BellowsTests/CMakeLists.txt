@@ -12,6 +12,8 @@ set(EDITOR_LOGIC_SOURCES
 	"${PROJECT_SOURCE_DIR}/BellowsEditor/Source/AssetThumbnails.h"
 	"${PROJECT_SOURCE_DIR}/BellowsEditor/Source/CommandSearch.cpp"
 	"${PROJECT_SOURCE_DIR}/BellowsEditor/Source/CommandSearch.h"
+	"${PROJECT_SOURCE_DIR}/BellowsEditor/Source/ConsoleSelection.cpp"
+	"${PROJECT_SOURCE_DIR}/BellowsEditor/Source/ConsoleSelection.h"
 	"${PROJECT_SOURCE_DIR}/BellowsEditor/Source/EditorSettings.cpp"
 	"${PROJECT_SOURCE_DIR}/BellowsEditor/Source/EditorSettings.h"
 	"${PROJECT_SOURCE_DIR}/BellowsEditor/Source/ForgeScriptAssist.cpp"
