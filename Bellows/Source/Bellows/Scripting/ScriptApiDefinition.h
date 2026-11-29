@@ -1995,17 +1995,20 @@ namespace Bellows::Scripting {
 		api.Function("bake_navigation", []() { Detail::BakeSceneNavigation(); },
 			"Bakes the scene's navmesh again from its static colliders, for worlds built while the game runs. A big world takes a moment; "
 			"raises an error saying why when there's nothing to walk on");
-		api.Function("raycast", [](const glm::vec3& origin, const glm::vec3& direction, float maxDistance) -> std::optional<RaycastHit>
+		api.Function("raycast", [](const glm::vec3& origin, const glm::vec3& direction, float maxDistance, const std::optional<ScriptEntity>& ignore)
+			-> std::optional<RaycastHit>
 			{
 				Scene& scene = RequireContextScene();
 				if (!scene.GetPhysicsWorld())
 					return std::nullopt;
+				const UUID skipped = ignore ? ignore->Resolve().GetUUID() : UUID(0);
 				RaycastHit hit;
-				if (!scene.GetPhysicsWorld()->Raycast(origin, direction, maxDistance, hit))
+				if (!scene.GetPhysicsWorld()->Raycast(origin, direction, maxDistance, hit, skipped))
 					return std::nullopt;
 				return hit;
-			}, "Casts a ray against physics colliders (play mode); returns RaycastHit or None",
-			Arg("origin"), Arg("direction"), Arg("max_distance", 1000.0f));
+			}, "Casts a ray against physics colliders (play mode); returns RaycastHit or None. 'ignore' is an entity the ray passes "
+			"through, usually the caster itself: a ray that starts inside a collider hits it at distance 0",
+			Arg("origin"), Arg("direction"), Arg("max_distance", 1000.0f), Arg("ignore", std::optional<ScriptEntity>()));
 
 		api.Function("get_gravity", []() { return RequireContextScene().GetSettings().Gravity; }, "");
 		api.Function("set_gravity", [](const glm::vec3& gravity) { RequireContextScene().GetSettings().Gravity = gravity; }, "", Arg("gravity"));

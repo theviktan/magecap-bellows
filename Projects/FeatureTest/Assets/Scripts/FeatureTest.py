@@ -1093,6 +1093,9 @@ class FeatureTest(bellows.Script):
             self.check(close(hit.distance, 10.0, 0.01) and close(hit.point, (-6.0, 0.0, 6.0), 0.01), "raycast distance and point")
             self.check(close(hit.normal, (0.0, 1.0, 0.0), 1e-3) and "RaycastHit" in repr(hit), "raycast normal")
         self.check(bellows.raycast(Vec3(0.0, 50.0, 0.0), Vec3(0.0, 1.0, 0.0), 10.0) is None, "raycast misses return None")
+        if hit is not None and hit.entity is not None:
+            through = bellows.raycast(Vec3(-6.0, 10.0, 6.0), Vec3(0.0, -1.0, 0.0), 100.0, ignore=hit.entity)
+            self.check(through is None or through.entity is None or through.entity.name != "Ground", f"raycast ignore passes through ({through})")
 
     def test_gameplay_scripts(self):
         cannon = bellows.find_entity("Cannon").script

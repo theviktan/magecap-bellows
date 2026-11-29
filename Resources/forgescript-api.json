@@ -271,10 +271,15 @@
 					"name": "max_distance",
 					"type": "float",
 					"default": 1000.0
+				},
+				{
+					"name": "ignore",
+					"type": "Entity | None",
+					"default": null
 				}
 			],
 			"returns": "RaycastHit | None",
-			"doc": "Casts a ray against physics colliders (play mode); returns RaycastHit or None"
+			"doc": "Casts a ray against physics colliders (play mode); returns RaycastHit or None. 'ignore' is an entity the ray passes through, usually the caster itself: a ray that starts inside a collider hits it at distance 0"
 		},
 		{
 			"name": "get_gravity",

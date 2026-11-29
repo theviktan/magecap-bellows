@@ -411,6 +411,8 @@ function test_physics()
 	check(hit is not nothing and hit.entity.name is "Ground", "raycast hits the ground")
 	check(near(hit.distance, 10, 0.01) and near(hit.normal, vector(0, 1, 0), 0.001), "raycast distance and normal")
 	check(raycast(vector(0, 50, 0), vector(0, 1, 0), 10) is nothing, "raycast misses give nothing")
+	set through to raycast(vector(-3, 10, 6), vector(0, -1, 0), 100, hit.entity)
+	check(through is nothing or through.entity.name is not "Ground", "raycast passes through the entity it's told to ignore")
 	ball.destroy()
 end
 
