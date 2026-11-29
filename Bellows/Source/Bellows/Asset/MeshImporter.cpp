@@ -52,7 +52,10 @@ namespace Bellows {
 			cgltf_options options {};
 			if (cgltf_load_buffer_base64(&options, size, base64, &decoded) != cgltf_result_success)
 				return {};
-			std::vector<uint8_t> bytes(static_cast<uint8_t*>(decoded), static_cast<uint8_t*>(decoded) + size);
+			// Copied into a vector of the size first: built from the pointer range, GCC 13 at -O3 warns
+			// (free-nonheap-object) that the vector frees a pointer it never allocated.
+			std::vector<uint8_t> bytes(size);
+			std::memcpy(bytes.data(), decoded, size);
 			std::free(decoded);
 			return bytes;
 		}
