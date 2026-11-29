@@ -184,6 +184,8 @@ namespace Bellows {
 		void SetWorkspace(Workspace workspace);
 		Workspace GetWorkspace() const;
 		ScriptEditorPanel& GetScriptEditor() { return *m_ScriptEditorPanel; }
+		// Opens a script in the Script Editor and shows the Debugger panel beside it, ready for breakpoints.
+		void DebugScript(const std::string& scriptPath);
 		SceneHierarchyPanel& GetHierarchyPanel() { return *m_HierarchyPanel; }
 		// The app icon (Resources/Icons/Bellows.png) for logos; null when it could not be loaded.
 		const Ref<Texture2D>& GetLogo() const { return m_Logo; }

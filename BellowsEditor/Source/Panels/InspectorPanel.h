@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 namespace Bellows {
 
@@ -31,6 +32,8 @@ namespace Bellows {
 		void DrawAnimator(Entity entity, AnimatorComponent& component);
 		bool DrawMaterialEditor(const Ref<Material>& material, const std::string& assetPath);
 		const ScriptClassInfo* GetScriptInfo(const std::string& scriptPath, const std::string& className);
+		// The first lines of a script's code, for its card: re-read only when the file changes.
+		const std::vector<std::string>& GetScriptPreview(const std::string& scriptPath);
 	private:
 		struct CachedScriptInfo
 		{
@@ -40,8 +43,16 @@ namespace Bellows {
 			std::string Error;
 		};
 
+		struct CachedScriptPreview
+		{
+			std::filesystem::file_time_type WriteTime;
+			std::vector<std::string> Lines;
+			bool Read = false;	// Lines holds the file as of WriteTime (possibly none: only comments)
+		};
+
 		EditorLayer& m_Editor;
 		std::unordered_map<std::string, CachedScriptInfo> m_ScriptInfoCache;
+		std::unordered_map<std::string, CachedScriptPreview> m_ScriptPreviewCache;
 		std::string m_ComponentFilter;
 		std::string m_NewTag;		// The tag being typed into the Tags field
 		std::string m_TagProblem;	// Why the last tag typed there can't be used

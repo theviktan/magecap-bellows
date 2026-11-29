@@ -97,19 +97,32 @@ namespace Bellows::UI {
 			bool Stacked = false;
 		};
 
-		VectorLayout GetVectorLayout(const float* values, int count)
+		// The colored X/Y/Z tag at the left of each axis field.
+		float AxisTagWidth()
+		{
+			return std::round(18.0f * Theme::GetScale());
+		}
+
+		// The padding either side of an axis field's number.
+		float AxisTextPadding()
+		{
+			return std::round(5.0f * Theme::GetScale());
+		}
+
+		VectorLayout GetVectorLayout(const float* values, int count, const char* format)
 		{
 			const ImGuiStyle& style = ImGui::GetStyle();
 			const float available = ImGui::GetContentRegionAvail().x;
 			const float sideBySide = (available - style.ItemInnerSpacing.x * static_cast<float>(count - 1)) / static_cast<float>(count);
-			float widest = ImGui::CalcTextSize("-0.000").x;
 			char text[64];
+			std::snprintf(text, sizeof(text), format, -0.0001f);
+			float widest = ImGui::CalcTextSize(text).x;
 			for (int i = 0; i < count; i++)
 			{
-				std::snprintf(text, sizeof(text), "%.3f", values[i]);
+				std::snprintf(text, sizeof(text), format, values[i]);
 				widest = std::max(widest, ImGui::CalcTextSize(text).x);
 			}
-			const float needed = ImGui::GetFrameHeight() * 0.85f + widest + style.FramePadding.x * 2.0f;
+			const float needed = AxisTagWidth() + widest + AxisTextPadding() * 2.0f;
 			if (sideBySide >= needed)
 				return { sideBySide, false };
 			return { available, true };
@@ -121,32 +134,57 @@ namespace Bellows::UI {
 				ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);
 		}
 
-		// One colored component of a vector field.
-		bool AxisDrag(const char* axis, float& value, float resetValue, float speed, ImU32 color, float width)
+		// One axis of a vector field (design F): a rounded field with the axis letter on a colored tag
+		// at its left. Clicking the tag resets the axis; the number shows 'format' but keeps its full
+		// precision.
+		bool AxisDrag(const char* axis, float& value, float resetValue, float speed, ImU32 color, float width, const char* format)
 		{
+			const ImGuiStyle& style = ImGui::GetStyle();
+			const float height = ImGui::GetFrameHeight();
+			const float tagWidth = AxisTagWidth();
+			const float rounding = style.FrameRounding;
+			const ImVec2 start = ImGui::GetCursorScreenPos();
+			const ImVec2 end(start.x + width, start.y + height);
+			const std::string dragID = std::string("##") + axis;
+			const std::string tagID = dragID + "Tag";
+			const bool active = ImGui::GetActiveID() == ImGui::GetID(dragID.c_str());
+			const bool hovered = !active && ImGui::IsWindowHovered() && ImGui::IsMouseHoveringRect(start, end);
+
+			// The field is drawn here and its widgets on top of it, transparent, so the tag and the number
+			// read as one rounded field.
+			ImDrawList* drawList = ImGui::GetWindowDrawList();
+			drawList->AddRectFilled(start, end, active ? Theme::FieldActive : hovered ? Theme::FieldHovered : Theme::Field, rounding);
+			drawList->AddRectFilled(start, ImVec2(start.x + tagWidth, end.y), color, rounding, ImDrawFlags_RoundLeft);
+			if (active)
+				drawList->AddRect(ImVec2(start.x - 2.0f, start.y - 2.0f), ImVec2(end.x + 2.0f, end.y + 2.0f),
+					Theme::WithAlpha(Theme::NeutralBright, 56), rounding + 2.0f, 2.0f);
+			drawList->AddRect(start, end, active ? Theme::Neutral : Theme::Border, rounding);
+			ImFont* bold = Theme::GetFonts().Bold;
+			const float letterSize = ImGui::GetFontSize() * 0.75f;
+			const ImVec2 letter = bold->CalcTextSizeA(letterSize, FLT_MAX, 0.0f, axis);
+			drawList->AddText(bold, letterSize, ImVec2(start.x + (tagWidth - letter.x) * 0.5f, start.y + (height - letter.y) * 0.5f), Theme::AxisTagText, axis);
+
 			bool changed = false;
-			const float lineHeight = ImGui::GetFrameHeight();
-			ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0.0f, 0.0f));
-			ImGui::PushStyleColor(ImGuiCol_Button, color);
-			ImGui::PushStyleColor(ImGuiCol_ButtonHovered, color);
-			ImGui::PushStyleColor(ImGuiCol_ButtonActive, color);
-			ImGui::PushFont(Theme::GetFonts().Bold, 0.0f);
-			ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 0.0f);
-			if (ImGui::Button(axis, ImVec2(lineHeight * 0.85f, lineHeight)))
+			if (ImGui::InvisibleButton(tagID.c_str(), ImVec2(tagWidth, height)))
 			{
 				value = resetValue;
 				changed = true;
 			}
-			ImGui::PopStyleVar();
-			ImGui::PopFont();
-			ImGui::PopStyleColor(3);
 			if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
-				ImGui::SetTooltip("Reset to %g", resetValue);
-			ImGui::SameLine();
-			ImGui::SetNextItemWidth(std::max(width - lineHeight * 0.85f, 10.0f));
-			std::string id = std::string("##") + axis;
-			changed |= FiniteEdit(&value, 1, s_CurrentLabel, [&] { return ImGui::DragFloat(id.c_str(), &value, speed, 0.0f, 0.0f, "%.3f"); });
+				ImGui::SetTooltip("Reset %s to %g", axis, resetValue);
+			ImGui::SameLine(0.0f, 0.0f);
+
+			ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
+			ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
+			ImGui::PushStyleColor(ImGuiCol_FrameBgActive, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
+			ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(AxisTextPadding(), style.FramePadding.y));
+			ImGui::SetNextItemWidth(std::max(width - tagWidth, 10.0f));
+			changed |= FiniteEdit(&value, 1, s_CurrentLabel, [&]
+			{
+				return ImGui::DragFloat(dragID.c_str(), &value, speed, 0.0f, 0.0f, format, ImGuiSliderFlags_NoRoundToFormat);
+			});
 			ImGui::PopStyleVar();
+			ImGui::PopStyleColor(3);
 			return changed;
 		}
 
@@ -197,9 +235,36 @@ namespace Bellows::UI {
 	bool Property(const char* label, bool& value, const char* tooltip)
 	{
 		BeginRow(label, tooltip);
-		const bool changed = ImGui::Checkbox("##value", &value);
+		const bool changed = ToggleSwitch("##value", value);
 		EndRow();
 		return changed;
+	}
+
+	bool ToggleSwitch(const char* id, bool& value, const char* tooltip)
+	{
+		const float scale = Theme::GetScale();
+		const float frame = ImGui::GetFrameHeight();
+		const float height = std::round(frame * 0.63f);
+		const float width = std::round(height * 1.76f);
+		const ImVec2 position = ImGui::GetCursorScreenPos();
+		const bool pressed = ImGui::InvisibleButton(id, ImVec2(width, frame));
+		if (pressed)
+			value = !value;
+		const bool hovered = ImGui::IsItemHovered();
+		ImGui::RenderNavCursor(ImRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax()), ImGui::GetItemID());
+
+		ImDrawList* drawList = ImGui::GetWindowDrawList();
+		const ImVec2 min(position.x, position.y + std::round((frame - height) * 0.5f));
+		const ImVec2 max(min.x + width, min.y + height);
+		const ImU32 track = value ? (hovered ? Theme::SwitchOnHovered : Theme::SwitchOn) : (hovered ? Theme::SwitchOffHovered : Theme::SwitchOff);
+		drawList->AddRectFilled(min, max, track, height * 0.5f);
+		const float inset = std::max(2.0f * scale, 1.0f);
+		const float radius = height * 0.5f - inset;
+		const float knobX = value ? max.x - inset - radius : min.x + inset + radius;
+		drawList->AddCircleFilled(ImVec2(knobX, (min.y + max.y) * 0.5f), radius, IM_COL32(255, 255, 255, 255));
+		if (tooltip)
+			Tooltip(tooltip);
+		return pressed;
 	}
 
 	bool Property(const char* label, std::string& value, const char* tooltip)
@@ -243,23 +308,72 @@ namespace Bellows::UI {
 	bool PropertyVec2(const char* label, glm::vec2& value, float speed, const char* tooltip)
 	{
 		BeginRow(label, tooltip);
-		const VectorLayout layout = GetVectorLayout(glm::value_ptr(value), 2);
-		bool changed = AxisDrag("X", value.x, 0.0f, speed, Theme::AxisX, layout.Width);
+		const VectorLayout layout = GetVectorLayout(glm::value_ptr(value), 2, "%.3f");
+		bool changed = AxisDrag("X", value.x, 0.0f, speed, Theme::AxisX, layout.Width, "%.3f");
 		NextAxis(layout);
-		changed |= AxisDrag("Y", value.y, 0.0f, speed, Theme::AxisY, layout.Width);
+		changed |= AxisDrag("Y", value.y, 0.0f, speed, Theme::AxisY, layout.Width, "%.3f");
 		EndRow();
 		return changed;
 	}
 
-	bool PropertyVec3(const char* label, glm::vec3& value, float resetValue, float speed, const char* tooltip)
+	bool PropertyVec3(const char* label, glm::vec3& value, float resetValue, float speed, const char* tooltip, const char* format)
 	{
 		BeginRow(label, tooltip);
-		const VectorLayout layout = GetVectorLayout(glm::value_ptr(value), 3);
-		bool changed = AxisDrag("X", value.x, resetValue, speed, Theme::AxisX, layout.Width);
+		const VectorLayout layout = GetVectorLayout(glm::value_ptr(value), 3, format);
+		bool changed = AxisDrag("X", value.x, resetValue, speed, Theme::AxisX, layout.Width, format);
 		NextAxis(layout);
-		changed |= AxisDrag("Y", value.y, resetValue, speed, Theme::AxisY, layout.Width);
+		changed |= AxisDrag("Y", value.y, resetValue, speed, Theme::AxisY, layout.Width, format);
 		NextAxis(layout);
-		changed |= AxisDrag("Z", value.z, resetValue, speed, Theme::AxisZ, layout.Width);
+		changed |= AxisDrag("Z", value.z, resetValue, speed, Theme::AxisZ, layout.Width, format);
+		EndRow();
+		return changed;
+	}
+
+	bool PropertyScale(const char* label, glm::vec3& value, bool& uniform, float speed, const char* tooltip)
+	{
+		BeginRow(label, tooltip);
+		const ImGuiStyle& style = ImGui::GetStyle();
+		const float lockWidth = ImGui::GetFrameHeight();
+		// The fields leave room for the lock at the row's end.
+		const float available = ImGui::GetContentRegionAvail().x - lockWidth - style.ItemInnerSpacing.x;
+		ImGui::BeginGroup();
+		ImGui::PushItemWidth(available);
+		const glm::vec3 before = value;
+		VectorLayout layout = GetVectorLayout(glm::value_ptr(value), 3, "%.2f");
+		if (!layout.Stacked)
+			layout.Width = (available - style.ItemInnerSpacing.x * 2.0f) / 3.0f;
+		else
+			layout.Width = available;
+		const bool changedX = AxisDrag("X", value.x, 1.0f, speed, Theme::AxisX, layout.Width, "%.2f");
+		NextAxis(layout);
+		const bool changedY = AxisDrag("Y", value.y, 1.0f, speed, Theme::AxisY, layout.Width, "%.2f");
+		NextAxis(layout);
+		const bool changedZ = AxisDrag("Z", value.z, 1.0f, speed, Theme::AxisZ, layout.Width, "%.2f");
+		ImGui::PopItemWidth();
+		ImGui::EndGroup();
+		bool changed = changedX || changedY || changedZ;
+
+		// Scales the other two axes by the edited one's factor.
+		if (changed && uniform)
+		{
+			const int axis = changedX ? 0 : changedY ? 1 : 2;
+			const float from = before[axis], to = value[axis];
+			for (int other = 0; other < 3; other++)
+			{
+				if (other == axis)
+					continue;
+				value[other] = std::abs(from) > 1e-6f ? before[other] * (to / from) : to;
+				if (!std::isfinite(value[other]))
+					value[other] = before[other];
+			}
+		}
+
+		ImGui::SameLine(0.0f, style.ItemInnerSpacing.x);
+		ImGui::PushStyleColor(ImGuiCol_Text, Theme::ToVec4(uniform ? Theme::Text : Theme::TextDisabled));
+		if (IconButton(uniform ? ICON_LOCK : ICON_UNLOCK, uniform ? "Uniform scale is on: changing one axis scales all three. Click to scale each axis on its own"
+			: "Click to scale all three axes together", false, ImVec2(lockWidth, lockWidth)))
+			uniform = !uniform;
+		ImGui::PopStyleColor();
 		EndRow();
 		return changed;
 	}
@@ -632,16 +746,18 @@ namespace Bellows::UI {
 		EndRow();
 	}
 
-	bool ComponentHeader(const char* icon, const char* name, bool canRemove, bool& outRemove, bool& outReset)
+	bool ComponentHeader(const char* icon, const char* name, bool canRemove, bool& outRemove, bool& outReset, const char* meta, ImU32 metaColor)
 	{
 		outRemove = false;
 		outReset = false;
 
+		// On its card the header has no fill of its own; it only lightens under the pointer.
 		ImGui::PushID(name);
-		ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(8.0f, 6.0f));
-		ImGui::PushStyleColor(ImGuiCol_Header, Theme::ToVec4(Theme::PanelRaised));
-		ImGui::PushStyleColor(ImGuiCol_HeaderHovered, Theme::ToVec4(Theme::Field));
-		ImGui::PushStyleColor(ImGuiCol_HeaderActive, Theme::ToVec4(Theme::FieldHovered));
+		const float scale = Theme::GetScale();
+		ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(4.0f * scale, std::round((34.0f * scale - ImGui::GetFontSize()) * 0.5f)));
+		ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
+		ImGui::PushStyleColor(ImGuiCol_HeaderHovered, Theme::ToVec4(Theme::WithAlpha(Theme::Hover, 120)));
+		ImGui::PushStyleColor(ImGuiCol_HeaderActive, Theme::ToVec4(Theme::Hover));
 		ImGui::PushFont(Theme::GetFonts().SemiBold, 0.0f);
 
 		const std::string title = std::string(icon) + "   " + name;
@@ -655,6 +771,28 @@ namespace Bellows::UI {
 		const float frameHeight = ImGui::GetFrameHeight();
 		ImGui::PopStyleVar();
 
+		if (meta)
+		{
+			const float dot = metaColor ? std::round(6.0f * Theme::GetScale()) : 0.0f;
+			const float dotGap = metaColor ? std::round(5.0f * Theme::GetScale()) : 0.0f;
+			const float metaWidth = dot + dotGap + ImGui::CalcTextSize(meta).x;
+			ImGui::SameLine(rightEdge - frameHeight - metaWidth - ImGui::GetStyle().ItemSpacing.x);
+			ImGui::SetCursorPosY(ImGui::GetCursorPosY() + (frameHeight - ImGui::GetTextLineHeight()) * 0.5f);
+			if (metaColor)
+			{
+				const ImVec2 at = ImGui::GetCursorScreenPos();
+				ImGui::GetWindowDrawList()->AddCircleFilled(ImVec2(at.x + dot * 0.5f, at.y + ImGui::GetTextLineHeight() * 0.5f), dot * 0.5f, metaColor);
+				ImGui::Dummy(ImVec2(dot, ImGui::GetTextLineHeight()));
+				ImGui::SameLine(0.0f, dotGap);
+				ImGui::PushStyleColor(ImGuiCol_Text, Theme::ToVec4(metaColor));
+				ImGui::TextUnformatted(meta);
+				ImGui::PopStyleColor();
+			}
+			else
+			{
+				TextMuted(meta);
+			}
+		}
 		ImGui::SameLine(rightEdge - frameHeight);
 		ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
 		if (ImGui::Button(ICON_ELLIPSIS, ImVec2(frameHeight, frameHeight)))
@@ -674,6 +812,62 @@ namespace Bellows::UI {
 			ImGui::TreePop();
 		ImGui::PopID();
 		return open;
+	}
+
+	namespace {
+
+		// The open component card: its layers, top-left corner, width and inset.
+		struct ComponentCardState
+		{
+			ImDrawListSplitter Layers;
+			ImVec2 Start { 0.0f, 0.0f };
+			float Width = 0.0f;
+			float Inset = 0.0f;
+			bool Open = false;
+		};
+
+		ComponentCardState& GetCardState()
+		{
+			static ComponentCardState s_State;
+			return s_State;
+		}
+
+	}
+
+	void BeginComponentCard()
+	{
+		ComponentCardState& card = GetCardState();
+		IM_ASSERT(!card.Open && "Component cards don't nest");
+		ImGuiWindow* window = ImGui::GetCurrentWindow();
+		card.Open = true;
+		card.Start = ImGui::GetCursorScreenPos();
+		card.Width = ImGui::GetContentRegionAvail().x;
+		card.Inset = std::round(8.0f * Theme::GetScale());
+		// The content goes on the upper layer and the card under it once its height is known.
+		card.Layers.Split(window->DrawList, 2);
+		card.Layers.SetCurrentChannel(window->DrawList, 1);
+		ImGui::Indent(card.Inset);
+		window->WorkRect.Max.x -= card.Inset;
+		window->ContentRegionRect.Max.x -= card.Inset;
+	}
+
+	void EndComponentCard()
+	{
+		ComponentCardState& card = GetCardState();
+		IM_ASSERT(card.Open);
+		ImGuiWindow* window = ImGui::GetCurrentWindow();
+		window->WorkRect.Max.x += card.Inset;
+		window->ContentRegionRect.Max.x += card.Inset;
+		ImGui::Unindent(card.Inset);
+		const float rounding = 10.0f * Theme::GetScale();
+		const ImVec2 min = card.Start;
+		const ImVec2 max(card.Start.x + card.Width, ImGui::GetCursorScreenPos().y);
+		card.Layers.SetCurrentChannel(window->DrawList, 0);
+		window->DrawList->AddRectFilled(min, max, Theme::CardBackground, rounding);
+		window->DrawList->AddRect(min, max, Theme::CardBorder, rounding);
+		card.Layers.Merge(window->DrawList);
+		card.Open = false;
+		ImGui::Dummy(ImVec2(0.0f, 2.0f * Theme::GetScale()));
 	}
 
 	bool IconButton(const char* icon, const char* tooltip, bool active, ImVec2 size)

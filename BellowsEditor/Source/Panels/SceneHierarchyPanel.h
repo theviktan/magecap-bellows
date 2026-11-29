@@ -14,6 +14,11 @@ namespace Bellows {
 
 	class EditorLayer;
 
+	// The icon and its color that stand for an entity, by the components it has (the Hierarchy's rows,
+	// the Inspector's header).
+	const char* EntityIcon(Entity entity);
+	ImU32 EntityIconColor(Entity entity);
+
 	// Tree of the active scene's entities with selection, drag-to-reparent, renaming and creation.
 	// Top-level entities are shown under the scene's groups (Scene/SceneGroups.h), each a folder with an
 	// icon, a color and a note; entities in no group follow them.

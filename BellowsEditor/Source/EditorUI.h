@@ -31,7 +31,11 @@ namespace Bellows::UI {
 	// Radians stored, degrees shown.
 	bool PropertyAngle(const char* label, float& radians, float minDegrees = 0.0f, float maxDegrees = 0.0f, const char* tooltip = nullptr);
 	bool PropertyVec2(const char* label, glm::vec2& value, float speed = 0.05f, const char* tooltip = nullptr);
-	bool PropertyVec3(const char* label, glm::vec3& value, float resetValue = 0.0f, float speed = 0.05f, const char* tooltip = nullptr);
+	bool PropertyVec3(const char* label, glm::vec3& value, float resetValue = 0.0f, float speed = 0.05f, const char* tooltip = nullptr,
+		const char* format = "%.3f");
+	// A scale: three axis fields and a lock. While 'uniform' is on, changing one axis scales the other
+	// two by the same factor (an axis at 0 sets all three to the new value).
+	bool PropertyScale(const char* label, glm::vec3& value, bool& uniform, float speed = 0.01f, const char* tooltip = nullptr);
 	bool PropertyVec4(const char* label, glm::vec4& value, float speed = 0.05f, const char* tooltip = nullptr);
 	bool PropertyColor(const char* label, glm::vec3& color, bool hdr = false, const char* tooltip = nullptr);
 	bool PropertyColor(const char* label, glm::vec4& color, bool hdr = false, const char* tooltip = nullptr);
@@ -47,7 +51,16 @@ namespace Bellows::UI {
 	bool PropertyAnchorPreset(const char* label, const glm::vec2& anchorMin, const glm::vec2& anchorMax, int& outPreset, const char* tooltip = nullptr);
 
 	// Collapsible component section. Returns true when expanded; 'outRemove' is set when "Remove" was chosen.
-	bool ComponentHeader(const char* icon, const char* name, bool canRemove, bool& outRemove, bool& outReset);
+	// 'meta' is a short note at the header's right ("Local" for a transform), or null: muted, or with a
+	// dot in 'metaColor' (a script's "Ready") when that isn't 0.
+	bool ComponentHeader(const char* icon, const char* name, bool canRemove, bool& outRemove, bool& outReset, const char* meta = nullptr,
+		ImU32 metaColor = 0);
+	// A component's rounded card (design F): everything between Begin and End is drawn on it, with its
+	// content inset from the card's edges. Cards don't nest.
+	void BeginComponentCard();
+	void EndComponentCard();
+	// An on/off switch, the height of a field. Space or Enter flips it when focused.
+	bool ToggleSwitch(const char* id, bool& value, const char* tooltip = nullptr);
 
 	bool IconButton(const char* icon, const char* tooltip = nullptr, bool active = false, ImVec2 size = ImVec2(0.0f, 0.0f));
 	// Colors for the one primary action of a dialog or screen; pop with PopPrimaryButtonColors.

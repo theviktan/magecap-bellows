@@ -5,6 +5,7 @@
 #include "EditorUI.h"
 #include "IconsLucide.h"
 #include "Panels/ContentBrowserPanel.h"
+#include "Panels/SceneHierarchyPanel.h"
 #include "Panels/ScriptEditorPanel.h"
 #include "ScriptDocument.h"
 #include "UITemplates.h"
@@ -17,12 +18,14 @@
 #include "Bellows/Scene/ParticleSystem.h"
 #include "Bellows/Scene/TrailSystem.h"
 #include "Bellows/Scripting/ForgeScriptRuntime.h"
+#include "Bellows/Scripting/ScriptApi.h"
 #include "Bellows/UI/UILayout.h"
 #include "Bellows/UI/UIWidgets.h"
 
 #include <imgui.h>
 #include <imgui_stdlib.h>
 
+#include <fstream>
 #include <vector>
 
 namespace Bellows {
@@ -498,24 +501,27 @@ namespace Bellows {
 		}
 
 		// Draws one component section when the entity has it. 'draw' receives the component.
+		// Each section is a card (design F, redesign step 5). 'meta' notes something at the header's right,
+		// with a dot in 'metaColor' when that isn't 0.
 		template<typename T, typename DrawFunction>
-		void DrawComponent(EditorLayer& editor, Entity entity, const char* icon, const char* name, DrawFunction draw, bool canRemove = true)
+		void DrawComponent(EditorLayer& editor, Entity entity, const char* icon, const char* name, DrawFunction draw, bool canRemove = true,
+			const char* meta = nullptr, ImU32 metaColor = 0)
 		{
 			if (!entity.HasComponent<T>())
 				return;
 
 			bool remove = false;
 			bool reset = false;
-			const bool open = UI::ComponentHeader(icon, name, canRemove, remove, reset);
+			UI::BeginComponentCard();
+			const bool open = UI::ComponentHeader(icon, name, canRemove, remove, reset, meta, metaColor);
 			if (open)
 			{
 				ImGui::PushID(name);
-				ImGui::Indent(4.0f * Theme::GetScale());
 				draw(entity.GetComponent<T>());
-				ImGui::Unindent(4.0f * Theme::GetScale());
 				ImGui::PopID();
-				ImGui::Spacing();
+				ImGui::Dummy(ImVec2(0.0f, 2.0f * Theme::GetScale()));
 			}
+			UI::EndComponentCard();
 
 			if (reset)
 			{
@@ -584,6 +590,45 @@ namespace Bellows {
 		return cached.Valid ? &cached.Info : nullptr;
 	}
 
+	const std::vector<std::string>& InspectorPanel::GetScriptPreview(const std::string& scriptPath)
+	{
+		constexpr size_t c_PreviewLines = 5;
+		CachedScriptPreview& cached = m_ScriptPreviewCache[scriptPath];
+		std::error_code error;
+		const std::filesystem::path path = AssetManager::GetAbsolutePath(scriptPath);
+		const auto writeTime = std::filesystem::last_write_time(path, error);
+		if (error)
+		{
+			cached = {};
+			return cached.Lines;
+		}
+		if (cached.Read && cached.WriteTime == writeTime)
+			return cached.Lines;
+
+		cached.WriteTime = writeTime;
+		cached.Read = true;
+		cached.Lines.clear();
+		std::ifstream file(path);
+		std::string line;
+		bool started = false;
+		while (cached.Lines.size() < c_PreviewLines && std::getline(file, line))
+		{
+			if (!line.empty() && line.back() == '\r')
+				line.pop_back();
+			// Starts at the first line of code, past the comments at the top; blank lines are left out so
+			// the card shows as much code as it can.
+			const size_t first = line.find_first_not_of(" \t");
+			if (first == std::string::npos || (!started && line[first] == '#'))
+				continue;
+			started = true;
+			std::string shown;
+			for (char c : line)
+				shown += c == '\t' ? std::string("  ") : std::string(1, c);
+			cached.Lines.push_back(std::move(shown));
+		}
+		return cached.Lines;
+	}
+
 	void InspectorPanel::FlushMaterialSave()
 	{
 		if (m_PendingMaterialSave && !AssetManager::SaveMaterial(m_PendingMaterialSave, m_PendingMaterialPath))
@@ -631,27 +676,50 @@ namespace Bellows {
 	{
 		const float scale = Theme::GetScale();
 
-		// Header: name, ID and Add Component
-		std::string name = entity.GetName();
-		ImGui::PushFont(Theme::GetFonts().SemiBold, 0.0f);
-		ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - 140.0f * scale);
-		if (ImGui::InputText("##Name", &name) && !name.empty())
-			entity.SetName(name);
-		ImGui::PopFont();
-		ImGui::SameLine();
-		ImGui::PushStyleColor(ImGuiCol_Button, Theme::ToVec4(Theme::PanelRaised));
-		ImGui::PushStyleColor(ImGuiCol_ButtonHovered, Theme::ToVec4(IM_COL32(44, 50, 80, 255)));
-		if (ImGui::Button(ICON_PLUS "  Add Component", ImVec2(-FLT_MIN, 0.0f)))
+		// Header (design F): the entity's icon on a tile, its name, and what it is.
 		{
-			m_ComponentFilter.clear();
-			ImGui::OpenPopup("##AddComponent");
+			const float tile = std::round(38.0f * scale);
+			const ImVec2 at = ImGui::GetCursorScreenPos();
+			ImDrawList* drawList = ImGui::GetWindowDrawList();
+			drawList->AddRectFilled(at, ImVec2(at.x + tile, at.y + tile), Theme::PanelRaised, 10.0f * scale);
+			ImFont* iconFont = Theme::GetFonts().Regular;
+			const float iconSize = std::round(20.0f * scale);
+			const char* icon = EntityIcon(entity);
+			const ImVec2 iconExtent = iconFont->CalcTextSizeA(iconSize, FLT_MAX, 0.0f, icon);
+			drawList->AddText(iconFont, iconSize, ImVec2(at.x + (tile - iconExtent.x) * 0.5f, at.y + (tile - iconExtent.y) * 0.5f),
+				EntityIconColor(entity), icon);
+			ImGui::Dummy(ImVec2(tile, tile));
+			ImGui::SameLine(0.0f, std::round(10.0f * scale));
+
+			ImGui::BeginGroup();
+			// The name, edited in place: large and without a field until it's clicked.
+			std::string name = entity.GetName();
+			ImGui::PushFont(Theme::GetFonts().Bold, std::round(20.0f * scale));
+			ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
+			ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(2.0f * scale, 0.0f));
+			ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
+			if (ImGui::InputText("##Name", &name) && !name.empty())
+				entity.SetName(name);
+			ImGui::SetItemTooltip("The entity's name: click to rename it");
+			ImGui::PopStyleVar();
+			ImGui::PopStyleColor();
+			ImGui::PopFont();
+
+			// What it is: its tags and how many components it has.
+			size_t components = 0;
+			for (const Scripting::ComponentInfo& info : Scripting::GetComponentInfos())
+				components += info.Has(entity) ? 1 : 0;
+			const auto& tags = entity.GetComponent<TagComponent>().Tags;
+			std::string summary;
+			for (const std::string& tag : tags)
+				summary += (summary.empty() ? "" : ", ") + tag;
+			summary += (summary.empty() ? "" : "  ·  ") + std::to_string(components) + (components == 1 ? " component" : " components");
+			ImGui::SetCursorPosX(ImGui::GetCursorPosX() + 2.0f * scale);
+			UI::TextMuted(summary.c_str());
+			ImGui::EndGroup();
 		}
-		ImGui::PopStyleColor(2);
-		if (ImGui::BeginPopup("##AddComponent"))
-		{
-			DrawAddComponentMenu(entity);
-			ImGui::EndPopup();
-		}
+		ImGui::Spacing();
+
 		ImGui::PushFont(Theme::GetFonts().Regular, 0.0f);
 		ImGui::TextDisabled("ID %llu", static_cast<unsigned long long>(static_cast<uint64_t>(entity.GetUUID())));
 		if (const auto* prefab = entity.TryGetComponent<PrefabComponent>())
@@ -659,27 +727,35 @@ namespace Bellows {
 			ImGui::SameLine();
 			ImGui::TextDisabled(ICON_PACKAGE " %s", prefab->PrefabPath.c_str());
 		}
-		ImGui::Checkbox("Keep Across Scenes", &entity.GetComponent<TagComponent>().KeepAcrossScenes);
-		ImGui::SetItemTooltip("This entity and its children stay when the game changes scene (load_scene), keeping their "
+		UI::ToggleSwitch("##KeepAcrossScenes", entity.GetComponent<TagComponent>().KeepAcrossScenes,
+			"This entity and its children stay when the game changes scene (load_scene), keeping their "
 			"scripts, physics and sounds. A scene that has it too doesn't add a second copy.");
+		ImGui::SameLine();
+		ImGui::AlignTextToFramePadding();
+		ImGui::TextUnformatted("Keep Across Scenes");
 		DrawTags(entity);
 		ImGui::PopFont();
 		ImGui::Spacing();
 
 		ImGui::BeginChild("##Components");
 
-		DrawComponent<TransformComponent>(m_Editor, entity, ICON_MOVE, "Transform", [](TransformComponent& c)
+		DrawComponent<TransformComponent>(m_Editor, entity, ICON_MOVE, "Transform", [&](TransformComponent& c)
 		{
-			if (UI::BeginPropertyGrid("Transform"))
+			if (UI::BeginPropertyGrid("Transform", 0.21f))
 			{
-				UI::PropertyVec3("Position", c.Translation);
+				UI::PropertyVec3("Position", c.Translation, 0.0f, 0.05f, nullptr, "%.2f");
 				glm::vec3 rotation = glm::degrees(c.GetRotationEuler());
-				if (UI::PropertyVec3("Rotation", rotation, 0.0f, 0.25f))
+				if (UI::PropertyVec3("Rotation", rotation, 0.0f, 0.25f, nullptr, "%.1f°"))
 					c.SetRotationEuler(glm::radians(rotation));
-				UI::PropertyVec3("Scale", c.Scale, 1.0f);
+				UI::PropertyScale("Scale", c.Scale, m_Editor.GetSettings().UniformScale);
 				UI::EndPropertyGrid();
 			}
-		}, false);
+		}, false, [&]
+		{
+			// A child's transform is relative to its parent.
+			const auto* relationship = entity.TryGetComponent<RelationshipComponent>();
+			return relationship && relationship->Parent ? "Local" : nullptr;
+		}());
 
 		DrawComponent<MeshRendererComponent>(m_Editor, entity, ICON_BOX, "Mesh Renderer", [&](MeshRendererComponent& c) { DrawMeshRenderer(entity, c); });
 		DrawComponent<AnimatorComponent>(m_Editor, entity, ICON_PERSON_STANDING, "Animator", [&](AnimatorComponent& c) { DrawAnimator(entity, c); });
@@ -857,7 +933,21 @@ namespace Bellows {
 			UI::TextMuted("Uses the Mesh Renderer's triangles. Static bodies only.");
 		});
 
-		DrawComponent<ScriptComponent>(m_Editor, entity, ICON_FILE_CODE, "Script", [&](ScriptComponent& c) { DrawScriptComponent(entity, c); });
+		{
+			// The script's state at its header's right, as design F's ForgeScript card shows it.
+			const char* status = nullptr;
+			ImU32 statusColor = 0;
+			if (const auto* script = entity.TryGetComponent<ScriptComponent>(); script && !script->ScriptPath.empty())
+			{
+				const bool ready = GetScriptInfo(script->ScriptPath, script->ClassName) != nullptr;
+				status = ready ? "Ready" : "Has a problem";
+				statusColor = ready ? Theme::Success : Theme::Error;
+			}
+			DrawComponent<ScriptComponent>(m_Editor, entity, ICON_FILE_CODE,
+				entity.HasComponent<ScriptComponent>() && Scripting::ForgeScriptRuntime::IsForgeScript(entity.GetComponent<ScriptComponent>().ScriptPath)
+					? "ForgeScript" : "Script",
+				[&](ScriptComponent& c) { DrawScriptComponent(entity, c); }, true, status, statusColor);
+		}
 
 		DrawComponent<ParticleEmitterComponent>(m_Editor, entity, ICON_FLAME, "Particle Emitter", [&](ParticleEmitterComponent& c)
 		{
@@ -1483,6 +1573,61 @@ namespace Bellows {
 			}
 		});
 
+		// Add component, below the cards (design F).
+		ImGui::Spacing();
+		{
+			const float height = std::round(34.0f * scale);
+			const ImVec2 start = ImGui::GetCursorScreenPos();
+			const ImVec2 size(ImGui::GetContentRegionAvail().x, height);
+			if (ImGui::InvisibleButton("##AddComponentButton", size))
+			{
+				m_ComponentFilter.clear();
+				ImGui::OpenPopup("##AddComponent");
+			}
+			const bool hovered = ImGui::IsItemHovered();
+			ImDrawList* drawList = ImGui::GetWindowDrawList();
+			const ImVec2 end(start.x + size.x, start.y + size.y);
+			const float rounding = 9.0f * scale;
+			if (hovered)
+				drawList->AddRectFilled(start, end, Theme::WithAlpha(Theme::Hover, 120), rounding);
+			// A dashed outline: short strokes along each edge.
+			const float dash = 5.0f * scale, gap = 4.0f * scale;
+			const ImU32 border = hovered ? Theme::Neutral : Theme::BorderStrong;
+			for (float x = start.x + rounding; x < end.x - rounding; x += dash + gap)
+			{
+				const float to = std::min(x + dash, end.x - rounding);
+				drawList->AddLine(ImVec2(x, start.y + 0.5f), ImVec2(to, start.y + 0.5f), border);
+				drawList->AddLine(ImVec2(x, end.y - 0.5f), ImVec2(to, end.y - 0.5f), border);
+			}
+			for (float y = start.y + rounding; y < end.y - rounding; y += dash + gap)
+			{
+				const float to = std::min(y + dash, end.y - rounding);
+				drawList->AddLine(ImVec2(start.x + 0.5f, y), ImVec2(start.x + 0.5f, to), border);
+				drawList->AddLine(ImVec2(end.x - 0.5f, y), ImVec2(end.x - 0.5f, to), border);
+			}
+			const float corner = rounding - 0.5f;
+			constexpr float c_Pi = 3.14159265f;
+			drawList->PathArcTo(ImVec2(start.x + rounding, start.y + rounding), corner, c_Pi, c_Pi * 1.5f);
+			drawList->PathStroke(border);
+			drawList->PathArcTo(ImVec2(end.x - rounding, start.y + rounding), corner, c_Pi * 1.5f, c_Pi * 2.0f);
+			drawList->PathStroke(border);
+			drawList->PathArcTo(ImVec2(end.x - rounding, end.y - rounding), corner, 0.0f, c_Pi * 0.5f);
+			drawList->PathStroke(border);
+			drawList->PathArcTo(ImVec2(start.x + rounding, end.y - rounding), corner, c_Pi * 0.5f, c_Pi);
+			drawList->PathStroke(border);
+			ImGui::PushFont(Theme::GetFonts().SemiBold, 0.0f);
+			const char* label = ICON_PLUS "  Add component";
+			const ImVec2 labelSize = ImGui::CalcTextSize(label);
+			drawList->AddText(ImVec2(start.x + (size.x - labelSize.x) * 0.5f, start.y + (size.y - labelSize.y) * 0.5f),
+				hovered ? Theme::Text : Theme::TextMuted, label);
+			ImGui::PopFont();
+		}
+		if (ImGui::BeginPopup("##AddComponent"))
+		{
+			DrawAddComponentMenu(entity);
+			ImGui::EndPopup();
+		}
+
 		ImGui::Spacing();
 		ImGui::EndChild();
 	}
@@ -1763,27 +1908,63 @@ namespace Bellows {
 
 	void InspectorPanel::DrawScriptComponent(Entity entity, ScriptComponent& c)
 	{
-		if (UI::BeginPropertyGrid("Script"))
+		// The script, its class (Python) and Run While Paused.
+		const auto drawSettings = [&]
 		{
-			UI::PropertyAsset("Script", c.ScriptPath, AssetType::Script);
-			// A ForgeScript file is one script, so only Python files have a class to choose.
-			if (!Scripting::ForgeScriptRuntime::IsForgeScript(c.ScriptPath))
-				UI::Property("Class", c.ClassName, "Leave empty to use the first bellows.Script class in the file");
-			UI::Property("Run While Paused", c.RunWhilePaused,
-				"Keeps this script updating while the game is paused (set_paused), with real frame times: tick it for a pause "
-				"menu that waits or animates. Unticked scripts still get UI events like clicked while paused");
-			UI::EndPropertyGrid();
-		}
+			if (UI::BeginPropertyGrid("Script"))
+			{
+				UI::PropertyAsset("Script", c.ScriptPath, AssetType::Script);
+				// A ForgeScript file is one script, so only Python files have a class to choose.
+				if (!Scripting::ForgeScriptRuntime::IsForgeScript(c.ScriptPath))
+					UI::Property("Class", c.ClassName, "Leave empty to use the first bellows.Script class in the file");
+				UI::Property("Run While Paused", c.RunWhilePaused,
+					"Keeps this script updating while the game is paused (set_paused), with real frame times: turn it on for a pause "
+					"menu that waits or animates. Scripts without it still get UI events like clicked while paused");
+				UI::EndPropertyGrid();
+			}
+		};
 
 		if (c.ScriptPath.empty())
 		{
+			drawSettings();
 			UI::TextMuted("Choose a script (drag one from the Content panel).");
 			return;
 		}
 
+		// The card's top (design F): the script's first lines, its file, and buttons to open or debug it.
 		// Shown before the script loads, so a script with a mistake can still be opened and fixed.
-		if (ImGui::Button(ICON_FILE_CODE "  Open in Script Editor", ImVec2(-FLT_MIN, 0.0f)))
-			m_Editor.GetScriptEditor().OpenScript(c.ScriptPath);
+		const bool forgeScript = Scripting::ForgeScriptRuntime::IsForgeScript(c.ScriptPath);
+		if (const std::vector<std::string>& preview = GetScriptPreview(c.ScriptPath); !preview.empty())
+			ScriptEditorPanel::DrawPreview(preview, forgeScript);
+		{
+			const float scale = Theme::GetScale();
+			const float buttonHeight = std::round(26.0f * scale);
+			const char* openLabel = "Open in Script";
+			const float openWidth = ImGui::CalcTextSize(openLabel).x + 20.0f * scale;
+			const float debugWidth = forgeScript ? buttonHeight + ImGui::GetStyle().ItemSpacing.x : 0.0f;
+			const float right = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x;
+			ImGui::AlignTextToFramePadding();
+			ImGui::PushFont(Theme::GetFonts().Mono, std::round(ImGui::GetFontSize() * 0.86f));
+			ImGui::PushStyleColor(ImGuiCol_Text, Theme::ToVec4(Theme::Neutral));
+			const std::string file = std::filesystem::path(c.ScriptPath).filename().string();
+			ImGui::TextUnformatted(file.c_str());
+			ImGui::PopStyleColor();
+			ImGui::PopFont();
+			ImGui::SetItemTooltip("%s", c.ScriptPath.c_str());
+			ImGui::SameLine(std::max(ImGui::GetCursorPosX(), right - openWidth - debugWidth));
+			if (ImGui::Button(openLabel, ImVec2(openWidth, buttonHeight)))
+				m_Editor.GetScriptEditor().OpenScript(c.ScriptPath);
+			if (forgeScript)
+			{
+				ImGui::SameLine();
+				if (ImGui::Button(ICON_BUG "##Debug", ImVec2(buttonHeight, buttonHeight)))
+					m_Editor.DebugScript(c.ScriptPath);
+				UI::Tooltip("Debug this script: opens it with the Debugger, where breakpoints stop the game on a line");
+			}
+		}
+		ImGui::Spacing();
+
+		drawSettings();
 
 		const ScriptClassInfo* info = GetScriptInfo(c.ScriptPath, c.ClassName);
 		if (!info)
@@ -1801,7 +1982,7 @@ namespace Bellows {
 			ImGui::PushStyleColor(ImGuiCol_Text, Theme::ToVec4(Theme::Warning));
 			ImGui::TextWrapped(ICON_TRIANGLE_ALERT "  %s", warning.c_str());
 			ImGui::PopStyleColor();
-			if (ImGui::SmallButton("Tick Run While Paused"))
+			if (ImGui::SmallButton("Turn On Run While Paused"))
 			{
 				c.RunWhilePaused = true;
 				m_Editor.CommitChange("Run while paused");

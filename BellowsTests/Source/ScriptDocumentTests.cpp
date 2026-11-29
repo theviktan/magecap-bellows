@@ -362,7 +362,7 @@ TEST_CASE("The Inspector warns about a pause menu whose handlers wait")
 	CHECK(FormatPauseWaitWarning({}).empty());
 	const std::string one = FormatPauseWaitWarning({ { "\"Resume\" is clicked", 4 } });
 	CHECK(one.find("'when \"Resume\" is clicked' (line 4) waits.") == 0);
-	CHECK(one.find("tick Run While Paused") != std::string::npos);
+	CHECK(one.find("turn on Run While Paused") != std::string::npos);
 	CHECK(FormatPauseWaitWarning({ { "clicked", 2 }, { "cancelled", 9 } }).find("(line 2) and 1 other handler wait.") != std::string::npos);
 	CHECK(FormatPauseWaitWarning({ { "clicked", 2 }, { "cancelled", 9 }, { "changed", 12 } }).find("and 2 other handlers wait.") != std::string::npos);
 

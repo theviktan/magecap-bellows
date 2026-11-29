@@ -31,38 +31,6 @@ namespace Bellows {
 			return text;
 		}
 
-		const char* EntityIcon(Entity entity)
-		{
-			if (entity.HasComponent<CameraComponent>()) return ICON_CAMERA;
-			if (entity.HasComponent<DirectionalLightComponent>()) return ICON_SUN;
-			if (entity.HasComponent<PointLightComponent>()) return ICON_LIGHTBULB;
-			if (entity.HasComponent<SpotLightComponent>()) return ICON_FLASHLIGHT;
-			if (entity.HasComponent<SkyLightComponent>()) return ICON_CLOUD;
-			if (entity.HasComponent<PrefabComponent>()) return ICON_PACKAGE;
-			if (entity.HasComponent<NavAgentComponent>()) return ICON_FOOTPRINTS;
-			if (entity.HasComponent<AnimatorComponent>()) return ICON_PERSON_STANDING;
-			if (entity.HasComponent<MeshRendererComponent>()) return ICON_BOX;
-			if (entity.HasComponent<ParticleEmitterComponent>()) return ICON_FLAME;
-			if (entity.HasComponent<TrailComponent>()) return ICON_SPLINE;
-			if (entity.HasComponent<BeamComponent>()) return ICON_ZAP;
-			if (entity.HasComponent<EffectShapeComponent>()) return ICON_CIRCLE_DASHED;
-			if (entity.HasComponent<DecalComponent>()) return ICON_STICKER;
-			if (entity.HasComponent<AudioSourceComponent>()) return ICON_VOLUME_2;
-			if (entity.HasComponent<UICanvasComponent>()) return ICON_MONITOR;
-			if (entity.HasComponent<TextComponent>()) return ICON_TYPE;
-			if (entity.HasComponent<UIButtonComponent>()) return ICON_MOUSE_POINTER_CLICK;
-			if (entity.HasComponent<UIToggleComponent>()) return ICON_SQUARE_CHECK;
-			if (entity.HasComponent<UISliderComponent>()) return ICON_SLIDERS_HORIZONTAL;
-			if (entity.HasComponent<UIDropdownComponent>()) return ICON_CHEVRONS_UP_DOWN;
-			if (entity.HasComponent<UITextInputComponent>()) return ICON_TEXT_CURSOR_INPUT;
-			if (entity.HasComponent<UIScrollComponent>()) return ICON_LAYERS;
-			if (entity.HasComponent<UILayoutComponent>()) return ICON_LAYOUT_GRID;
-			if (entity.HasComponent<UIImageComponent>()) return ICON_IMAGE;
-			if (entity.HasComponent<UIRectComponent>()) return ICON_SCAN;
-			if (entity.HasComponent<ScriptComponent>()) return ICON_FILE_CODE;
-			if (entity.HasComponent<RigidBodyComponent>()) return ICON_ATOM;
-			return ICON_CIRCLE;
-		}
 
 		// The glyph for each of SceneGroups::GetIcons(), in the same order.
 		const char* GroupIconGlyph(const std::string& icon)
@@ -124,17 +92,51 @@ namespace Bellows {
 			return scene.FindGroup(group) ? group : UUID(0);
 		}
 
-		ImU32 EntityIconColor(Entity entity)
-		{
-			if (entity.HasComponent<CameraComponent>()) return IM_COL32(200, 205, 215, 255);
-			if (entity.HasComponent<DirectionalLightComponent>() || entity.HasComponent<PointLightComponent>()
-				|| entity.HasComponent<SpotLightComponent>()) return IM_COL32(250, 210, 90, 255);
-			if (entity.HasComponent<SkyLightComponent>()) return IM_COL32(140, 190, 245, 255);
-			if (entity.HasComponent<PrefabComponent>()) return Theme::Info;
-			if (entity.HasComponent<MeshRendererComponent>()) return IM_COL32(150, 200, 255, 255);
-			return Theme::TextMuted;
-		}
 
+	}
+
+	const char* EntityIcon(Entity entity)
+	{
+		if (entity.HasComponent<CameraComponent>()) return ICON_CAMERA;
+		if (entity.HasComponent<DirectionalLightComponent>()) return ICON_SUN;
+		if (entity.HasComponent<PointLightComponent>()) return ICON_LIGHTBULB;
+		if (entity.HasComponent<SpotLightComponent>()) return ICON_FLASHLIGHT;
+		if (entity.HasComponent<SkyLightComponent>()) return ICON_CLOUD;
+		if (entity.HasComponent<PrefabComponent>()) return ICON_PACKAGE;
+		if (entity.HasComponent<NavAgentComponent>()) return ICON_FOOTPRINTS;
+		if (entity.HasComponent<AnimatorComponent>()) return ICON_PERSON_STANDING;
+		if (entity.HasComponent<MeshRendererComponent>()) return ICON_BOX;
+		if (entity.HasComponent<ParticleEmitterComponent>()) return ICON_FLAME;
+		if (entity.HasComponent<TrailComponent>()) return ICON_SPLINE;
+		if (entity.HasComponent<BeamComponent>()) return ICON_ZAP;
+		if (entity.HasComponent<EffectShapeComponent>()) return ICON_CIRCLE_DASHED;
+		if (entity.HasComponent<DecalComponent>()) return ICON_STICKER;
+		if (entity.HasComponent<AudioSourceComponent>()) return ICON_VOLUME_2;
+		if (entity.HasComponent<UICanvasComponent>()) return ICON_MONITOR;
+		if (entity.HasComponent<TextComponent>()) return ICON_TYPE;
+		if (entity.HasComponent<UIButtonComponent>()) return ICON_MOUSE_POINTER_CLICK;
+		if (entity.HasComponent<UIToggleComponent>()) return ICON_SQUARE_CHECK;
+		if (entity.HasComponent<UISliderComponent>()) return ICON_SLIDERS_HORIZONTAL;
+		if (entity.HasComponent<UIDropdownComponent>()) return ICON_CHEVRONS_UP_DOWN;
+		if (entity.HasComponent<UITextInputComponent>()) return ICON_TEXT_CURSOR_INPUT;
+		if (entity.HasComponent<UIScrollComponent>()) return ICON_LAYERS;
+		if (entity.HasComponent<UILayoutComponent>()) return ICON_LAYOUT_GRID;
+		if (entity.HasComponent<UIImageComponent>()) return ICON_IMAGE;
+		if (entity.HasComponent<UIRectComponent>()) return ICON_SCAN;
+		if (entity.HasComponent<ScriptComponent>()) return ICON_FILE_CODE;
+		if (entity.HasComponent<RigidBodyComponent>()) return ICON_ATOM;
+		return ICON_CIRCLE;
+	}
+
+	ImU32 EntityIconColor(Entity entity)
+	{
+		if (entity.HasComponent<CameraComponent>()) return IM_COL32(200, 205, 215, 255);
+		if (entity.HasComponent<DirectionalLightComponent>() || entity.HasComponent<PointLightComponent>()
+			|| entity.HasComponent<SpotLightComponent>()) return IM_COL32(250, 210, 90, 255);
+		if (entity.HasComponent<SkyLightComponent>()) return IM_COL32(140, 190, 245, 255);
+		if (entity.HasComponent<PrefabComponent>()) return Theme::Info;
+		if (entity.HasComponent<MeshRendererComponent>()) return IM_COL32(150, 200, 255, 255);
+		return Theme::TextMuted;
 	}
 
 	void SceneHierarchyPanel::OnImGuiRender(bool* open)
