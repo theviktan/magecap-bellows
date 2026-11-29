@@ -71,8 +71,16 @@ namespace Bellows {
 				"Absolute path of the open project's folder");
 			m.def("asset_directory", [] { return AssetManager::GetAssetDirectory().string(); },
 				"Absolute path of the open project's asset folder");
-			m.def("new_project", [](const std::string& directory, const std::string& name) { return Editor().NewProject(directory, name); },
-				py::arg("directory"), py::arg("name"), "Creates a project in 'directory' and opens it");
+			m.def("new_project", [](const std::string& directory, const std::string& name, const std::string& dimension, bool empty)
+			{
+				const std::optional<ProjectDimension> kind = ProjectDimensionFromString(dimension);
+				if (!kind)
+					throw py::value_error("dimension must be \"3D\" or \"2D\", not '" + dimension + "'");
+				return Editor().NewProject(directory, name, empty, *kind);
+			}, py::arg("directory"), py::arg("name"), py::arg("dimension") = "3D", py::arg("empty") = false,
+				"Creates a project in 'directory' and opens it: a 3D or 2D starter scene, or an empty one");
+			m.def("project_dimension", [] { return Editor().GetProject() ? std::string(ProjectDimensionToString(Editor().GetProject()->GetConfig().Dimension)) : std::string(); },
+				"\"3D\" or \"2D\": the kind of game the open project makes ('' when none)");
 			m.def("open_project", [](const std::string& path) { return Editor().OpenProject(path); },
 				py::arg("path"), "Opens a .bproject file (or a folder containing one)");
 
@@ -302,6 +310,9 @@ namespace Bellows {
 				Editor().GetCamera().SetPose(ToVec3(position), ToVec3(target));
 			}, py::arg("position"), py::arg("target"), "Places the editor camera at 'position' looking at 'target'");
 			m.def("camera_position", [] { return Editor().GetCamera().GetPosition(); });
+			m.def("set_view_2d", [](bool enabled) { Editor().GetCamera().Set2D(enabled); }, py::arg("enabled") = true,
+				"Switches the viewport to the 2D view (flat, looking at the X-Y plane) or back to 3D");
+			m.def("view_2d", [] { return Editor().GetCamera().Is2D(); }, "Whether the viewport shows the 2D view");
 			m.def("camera_target", [] { return Editor().GetCamera().GetFocusPoint(); });
 			m.def("screenshot", [](const std::string& path, uint32_t width, uint32_t height)
 			{

@@ -551,6 +551,36 @@ editor.clear_selection()
 for entity in (main_menu, hud, panel.parent, plain):
     entity.destroy()
 
+# 2D projects and the 2D view ----------------------------------------------------------
+check(editor.project_dimension() == "3D" and not editor.view_2d(), "a 3D project opens in the 3D view")
+editor.set_view_2d(True)
+check(editor.view_2d(), "set_view_2d switches to the 2D view")
+editor.set_camera(bellows.Vec3(0.0, 0.0, 10.0), bellows.Vec3(4.0, -3.0, 0.0))
+target = editor.camera_target()
+check(abs(target.x - 4.0) < 1e-5 and abs(target.y + 3.0) < 1e-5 and abs(target.z) < 1e-5, "in the 2D view the camera centers on the target's x and y")
+editor.run_frames(2)
+editor.set_view_2d(False)
+check(not editor.view_2d(), "set_view_2d(False) goes back to 3D")
+try:
+    editor.new_project(str(root / "Flat"), "Flat Game", "4D")
+    check(False, "new_project rejects a dimension that isn't 2D or 3D")
+except ValueError:
+    pass
+check(editor.new_project(str(root / "Flat"), "Flat Game", "2D"), "new_project makes a 2D project")
+check(editor.project_dimension() == "2D" and editor.view_2d(), "a 2D project opens in the 2D view")
+flat_player = bellows.find_entity("Player")
+check(flat_player is not None and flat_player.get_component("SpriteRenderer").texture == "Textures/Player.png", "the 2D starter has its player")
+check(bellows.find_entity("Main Camera").get_component("Camera2D") is not None, "the 2D starter's camera is a 2D camera")
+editor.run_frames(2)
+flat_shot = root / "flat.png"
+editor.screenshot(str(flat_shot), 320, 180)
+check(flat_shot.exists(), "the 2D view renders")
+editor.new_scene("Second")
+check(bellows.find_entity("Main Camera").get_component("Camera2D") is not None and bellows.find_entity("Sun") is None,
+      "a new scene in a 2D project has a 2D camera and no sun")
+check(editor.new_project(str(root / "Blank"), "Blank Game", "2D", empty=True), "new_project makes an empty 2D project")
+check(editor.view_2d() and bellows.find_entity("Player") is None, "an empty 2D project opens in the 2D view with nothing in it")
+
 # Console-style evaluation and errors ---------------------------------------------------
 check(editor.error_count() == 0, f"no errors were logged ({editor.error_count()})")
 

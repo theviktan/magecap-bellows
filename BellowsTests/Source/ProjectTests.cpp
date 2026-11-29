@@ -25,6 +25,62 @@
 
 using namespace Bellows;
 
+TEST_CASE("A 2D project starts with a 2D camera, a ground strip and a pixel-art player, and says it's 2D")
+{
+	const std::filesystem::path directory = BellowsTests::GetTestOutputDirectory() / "Projects" / "Flat";
+	Ref<Project> project = Project::Create(directory, "Flat Game", ProjectDimension::TwoD);
+	REQUIRE(project);
+	CHECK(project->GetConfig().Dimension == ProjectDimension::TwoD);
+
+	// The player's image: 16 x 16, with clear pixels around an opaque body.
+	const std::filesystem::path playerPath = directory / "Assets" / "Textures" / "Player.png";
+	REQUIRE(FileSystem::Exists(playerPath));
+	int width = 0, height = 0, channels = 0;
+	stbi_uc* pixels = stbi_load(playerPath.string().c_str(), &width, &height, &channels, 4);
+	REQUIRE(pixels);
+	CHECK(width == 16);
+	CHECK(height == 16);
+	CHECK(pixels[3] == 0);											// Top-left corner: clear
+	CHECK(pixels[(9 * 16 + 8) * 4 + 3] == 255);						// Middle of the body: opaque
+	stbi_image_free(pixels);
+
+	Scene scene("Loaded");
+	REQUIRE(SceneSerializer::Deserialize(scene, directory / "Assets" / "Scenes" / "Main.bscene"));
+	Entity camera = scene.FindEntityByName("Main Camera");
+	Entity player = scene.FindEntityByName("Player");
+	Entity ground = scene.FindEntityByName("Ground");
+	REQUIRE(camera);
+	REQUIRE(player);
+	REQUIRE(ground);
+	CHECK(camera.HasComponent<CameraComponent>());
+	CHECK(camera.GetComponent<Camera2DComponent>().PixelPerfect);
+	CHECK(scene.GetPrimaryCameraEntity() == camera);
+	const SpriteRendererComponent& playerSprite = player.GetComponent<SpriteRendererComponent>();
+	CHECK(playerSprite.TexturePath == "Textures/Player.png");
+	CHECK(playerSprite.Filter == TextureFilter::Nearest);
+	CHECK(playerSprite.PixelsPerUnit == 16.0f);
+	CHECK(ground.GetComponent<SpriteRendererComponent>().DrawMode == SpriteDrawMode::Sliced);
+	// No 3D lighting: a 2D starter has nothing lit to light.
+	CHECK_FALSE(scene.FindEntityByName("Sun"));
+
+	Ref<Project> loaded = Project::Load(directory);
+	REQUIRE(loaded);
+	CHECK(loaded->GetConfig().Dimension == ProjectDimension::TwoD);
+
+	// A project file from before 0.8.0 has no Dimension: it's 3D. A wrong one is 3D too, with a warning.
+	const std::filesystem::path file = loaded->GetProjectFilePath();
+	Json json = Json::parse(*FileSystem::ReadTextFile(file));
+	json.erase("Dimension");
+	REQUIRE(FileSystem::WriteTextFile(file, json.dump()));
+	CHECK(Project::Load(directory)->GetConfig().Dimension == ProjectDimension::ThreeD);
+	json["Dimension"] = "4D";
+	REQUIRE(FileSystem::WriteTextFile(file, json.dump()));
+	CHECK(Project::Load(directory)->GetConfig().Dimension == ProjectDimension::ThreeD);
+	CHECK(ProjectDimensionFromString("2D") == ProjectDimension::TwoD);
+	CHECK_FALSE(ProjectDimensionFromString("2d").has_value());
+	Project::SetActive(nullptr);
+}
+
 TEST_CASE("Projects are created, saved and loaded")
 {
 	const std::filesystem::path directory = BellowsTests::GetTestOutputDirectory() / "Projects" / "Created";
@@ -34,6 +90,8 @@ TEST_CASE("Projects are created, saved and loaded")
 	CHECK(FileSystem::Exists(directory / "Created Game.bproject"));
 	CHECK(FileSystem::Exists(directory / "Assets" / "Scenes" / "Main.bscene"));
 	CHECK(FileSystem::Exists(directory / "Assets" / "Scripts"));
+	CHECK(project->GetConfig().Dimension == ProjectDimension::ThreeD);
+	CHECK_FALSE(FileSystem::Exists(directory / "Assets" / "Textures" / "Player.png"));
 	CHECK(AssetManager::GetAssetDirectory() == std::filesystem::absolute(directory / "Assets"));
 
 	project->GetConfig().WindowWidth = 1024;

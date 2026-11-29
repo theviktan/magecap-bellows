@@ -69,6 +69,7 @@ namespace Bellows {
 
 		// Editor overlays
 		bool ShowGrid = false;
+		bool GridOnXY = false;				// The 2D view's grid: on the X-Y plane, behind everything
 		float GridCellSize = 1.0f;
 		bool ShowSelectionOutline = true;
 		bool ShowSelectionGlow = true;		// A faint glow fading out around the selection's outline

@@ -49,16 +49,22 @@ namespace Bellows {
 
 	}
 
-	std::string ReadProjectName(const std::filesystem::path& projectFile)
+	ProjectFileSummary ReadProjectSummary(const std::filesystem::path& projectFile)
 	{
 		const std::optional<std::string> text = FileSystem::ReadTextFile(projectFile);
 		if (!text)
 			return {};
-		std::string name = projectFile.stem().string();
+		ProjectFileSummary summary;
+		summary.Name = projectFile.stem().string();
 		const Json json = Json::parse(*text, nullptr, false);
 		if (!json.is_discarded())
-			JsonRead(json, "Name", name);
-		return name;
+		{
+			JsonRead(json, "Name", summary.Name);
+			std::string dimension;
+			JsonRead(json, "Dimension", dimension);
+			summary.Is2D = dimension == "2D";
+		}
+		return summary;
 	}
 
 	std::vector<std::filesystem::path> FindProjects(const std::filesystem::path& folder, int maxDepth)

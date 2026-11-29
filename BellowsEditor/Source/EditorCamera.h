@@ -12,6 +12,9 @@ namespace Bellows {
 	//   Alt + left mouse      : orbit around the focus point
 	//   Middle mouse          : pan
 	//   Scroll                : dolly towards the focus point
+	// In the 2D view it's orthographic, looking straight down -Z at the X-Y plane:
+	//   Right or middle mouse : pan (the world follows the mouse)
+	//   Scroll                : zoom in and out around the point under the mouse
 	class EditorCamera
 	{
 	public:
@@ -23,8 +26,19 @@ namespace Bellows {
 		bool OnUpdate(Timestep timestep, bool viewportHovered, float mouseWheel);
 
 		void SetViewportSize(float width, float height);
+		// The viewport's top-left corner on screen, so zooming in the 2D view keeps the point under the mouse.
+		void SetViewportOrigin(const glm::vec2& origin) { m_ViewportOrigin = origin; }
 		void Focus(const glm::vec3& point, float radius);
+		// In the 2D view, 'target' on X and Y is the view's center.
 		void SetPose(const glm::vec3& position, const glm::vec3& target);
+
+		// The 2D view. Switching keeps what's in the middle of the view and about how much of it shows.
+		void Set2D(bool enabled);
+		bool Is2D() const { return m_2D; }
+		// Shows a view 'height' world units high centered on 'center' (X and Y), in either view.
+		void Frame2D(const glm::vec2& center, float height);
+		// The 2D view's height in world units.
+		float GetViewHeight2D() const { return m_ViewHeight2D; }
 
 		RenderCamera GetRenderCamera() const;
 		glm::mat4 GetViewMatrix() const;
@@ -54,6 +68,13 @@ namespace Bellows {
 		bool m_Flying = false;
 		bool m_Orbiting = false;
 		bool m_Panning = false;
+
+		bool m_2D = false;
+		glm::vec2 m_Center2D { 0.0f };
+		float m_ViewHeight2D = 12.0f;
+		glm::vec2 m_ViewportOrigin { 0.0f };
+		// The 2D view's eye is this far in front of the X-Y plane, and sees as far behind it.
+		static constexpr float c_Depth2D = 500.0f;
 	};
 
 }

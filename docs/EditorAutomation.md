@@ -111,10 +111,10 @@ Errors in the request itself (bad token, unknown method) return `{"ok": false, "
 ### Projects and scenes
 | Function | Description |
 |----------|-------------|
-| `new_project(directory, name)` | Creates a project folder (Assets/Scenes, Scripts, Materials, …, a default scene) and opens it. |
+| `new_project(directory, name, dimension="3D", empty=False)` | Creates a project folder (Assets/Scenes, Scripts, Materials, …, a starter scene) and opens it. `dimension` is `"3D"` (a camera, sun, sky, ground and cube) or `"2D"` (a 2D camera, a ground strip and a pixel-art player; the project opens in the 2D view); `empty=True` starts with an empty scene instead. `ValueError` for another dimension. |
 | `open_project(path)` | Opens a `.bproject` file or a folder containing one. |
-| `project_name()`, `project_directory()`, `asset_directory()` | Information about the open project. |
-| `new_scene(name="Untitled")` | Replaces the open scene with a new one (camera, sun, sky). |
+| `project_name()`, `project_directory()`, `asset_directory()`, `project_dimension()` | Information about the open project; `project_dimension()` is `"3D"` or `"2D"`. |
+| `new_scene(name="Untitled")` | Replaces the open scene with a new one (camera, sun, sky; in a 2D project, a 2D camera). |
 | `open_scene(path)` | Opens a scene by asset path. |
 | `save_scene(path=None)` | Saves (to `path` if given, e.g. `"Scenes/Level2.bscene"`). Returns success. |
 | `bake_navigation()` | Bakes the edited scene's navmesh from its static colliders (Scene Settings → Navigation) and saves it beside the scene as `<scene>.bnav`. Returns `{"tiles": n, "polygons": n}`; raises `RuntimeError` with the reason when the scene isn't saved yet or has nothing to walk on. |
@@ -178,7 +178,8 @@ editor.set_breakpoint("Scripts/Player.forge", 20, log_message="hit for {amount}"
 ### Viewing and verifying
 | Function | Description |
 |----------|-------------|
-| `set_camera(position, target)`, `camera_position()`, `camera_target()` | The editor (scene view) camera. |
+| `set_camera(position, target)`, `camera_position()`, `camera_target()` | The editor (scene view) camera. In the 2D view, `target`'s x and y are the view's center. |
+| `set_view_2d(enabled=True)`, `view_2d()` | The 2D view: the editor camera looks flat at the X-Y plane (orthographic; right or middle mouse pans, the wheel zooms around the mouse), the grid lies on X-Y, and an image dropped on the viewport becomes a sprite. A 2D project opens in it. |
 | `screenshot(path, width=0, height=0)` | Renders the viewport to a PNG: the editor camera in edit mode, the game camera in play mode. |
 | `capture_window(path)` | PNG of the whole editor window including the UI (runs one frame). |
 | `create_ui(kind, parent=None)` | Makes what **Create → UI** makes, selects it and returns its top entity. Widgets (`canvas`, `panel`, `text`, `button`, `toggle`, `slider`, `dropdown`, `text_input`, `vertical_layout`, `scroll_list`) go into the canvas `parent` is in, or a new canvas; screens (`main_menu`: title, Play/Settings/Quit buttons in a layout, version line; `hud`: health bar whose `Fill` anchor max x is the amount left, score, message line) get their own canvas. Edit mode only. |

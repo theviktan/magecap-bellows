@@ -58,6 +58,7 @@ namespace Bellows {
 		std::string m_NewLocation;
 		bool m_NewCreateFolder = true;
 		bool m_NewEmptyScene = false;
+		bool m_New2D = false;			// The kind of game: kept between New Project dialogs
 	};
 
 }

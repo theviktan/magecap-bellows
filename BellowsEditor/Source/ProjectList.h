@@ -13,9 +13,14 @@ namespace Bellows {
 	// Project Manager logic without UI: reading project files, finding projects, sorting the list
 	// and checking where a new project would go. Kept separate so it can be unit-tested.
 
-	// The project's display name from its .bproject file ("Name"), or the file name without
-	// extension. Empty if the file cannot be read.
-	std::string ReadProjectName(const std::filesystem::path& projectFile);
+	// What the list shows of a .bproject file: its display name ("Name", or the file name without
+	// extension; empty if the file cannot be read) and whether it's a 2D project ("Dimension").
+	struct ProjectFileSummary
+	{
+		std::string Name;
+		bool Is2D = false;
+	};
+	ProjectFileSummary ReadProjectSummary(const std::filesystem::path& projectFile);
 
 	// Every .bproject file in 'folder' and its subfolders, up to 'maxDepth' levels down.
 	// Hidden folders and the folders a project generates (Assets, Build, .bellows) are skipped.
@@ -36,6 +41,7 @@ namespace Bellows {
 		ProjectEntry Entry;
 		std::string Name;
 		bool Missing = false;
+		bool Is2D = false;
 	};
 
 	// Favorites first, then by 'sort'. Items whose name or path does not contain 'filter'

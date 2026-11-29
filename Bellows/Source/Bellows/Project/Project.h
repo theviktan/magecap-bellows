@@ -6,13 +6,26 @@
 
 #include <filesystem>
 #include <map>
+#include <optional>
 #include <string>
+#include <string_view>
 
 namespace Bellows {
+
+	// Whether a project makes a 2D or a 3D game: what its starter scene holds and the view the editor
+	// opens in. Either kind can use everything; it's a starting point, not a limit.
+	enum class ProjectDimension : uint8_t
+	{
+		ThreeD = 0,
+		TwoD,
+	};
+	const char* ProjectDimensionToString(ProjectDimension dimension);
+	std::optional<ProjectDimension> ProjectDimensionFromString(std::string_view text);
 
 	struct ProjectConfig
 	{
 		std::string Name = "Untitled";
+		ProjectDimension Dimension = ProjectDimension::ThreeD;	// A project file without it is 3D
 		std::string StartScene = "Scenes/Main.bscene";	// Relative to the asset directory
 		std::string AssetDirectory = "Assets";			// Relative to the project folder
 
@@ -39,8 +52,9 @@ namespace Bellows {
 	public:
 		static constexpr const char* FileExtension = ".bproject";
 
-		// Creates the folder structure, a default scene and the project file.
-		static Ref<Project> Create(const std::filesystem::path& directory, const std::string& name);
+		// Creates the folder structure, a starter scene for the kind of game and the project file.
+		static Ref<Project> Create(const std::filesystem::path& directory, const std::string& name,
+			ProjectDimension dimension = ProjectDimension::ThreeD);
 		// Loads a .bproject file (or the first .bproject inside a folder) and makes it active.
 		static Ref<Project> Load(const std::filesystem::path& path);
 		bool Save();

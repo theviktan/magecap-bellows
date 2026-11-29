@@ -97,7 +97,8 @@ namespace Bellows {
 		// Project ------------------------------------------------------------
 		// Creates a project in 'directory' and opens it. 'emptyScene' starts with an empty scene
 		// instead of the starter scene (camera, light, ground and a cube).
-		bool NewProject(const std::filesystem::path& directory, const std::string& name, bool emptyScene = false);
+		bool NewProject(const std::filesystem::path& directory, const std::string& name, bool emptyScene = false,
+			ProjectDimension dimension = ProjectDimension::ThreeD);
 		bool OpenProject(const std::filesystem::path& path);
 		Ref<Project> GetProject() const { return m_Project; }
 		// Saves open scripts, closes the project and returns to the Project Manager.
@@ -145,6 +146,8 @@ namespace Bellows {
 		Entity CreateEntity(const std::string& name, Entity parent = {});
 		Entity CreatePrimitive(const std::string& meshPath, const std::string& name);
 		Entity CreateMeshEntity(const std::string& meshPath, const glm::vec3& position);
+		// A sprite of 'texturePath' at 'position', selected (an image dropped on the 2D view).
+		Entity CreateSpriteEntity(const std::string& texturePath, const glm::vec3& position);
 		// Writes a model's '.bimport' with this front and reloads it everywhere it is placed. False when
 		// the path isn't a model file or the settings can't be written.
 		bool SetModelFront(const std::string& meshPath, ModelFront front);

@@ -6,6 +6,7 @@
 #include "Bellows/Core/FileSystem.h"
 #include "Bellows/Core/InputMap.h"
 #include "Bellows/Project/ProjectExporter.h"
+#include "Bellows/Renderer/Image.h"
 #include "Bellows/Scene/Entity.h"
 #include "Bellows/Scene/SceneSerializer.h"
 #include "Bellows/Serialization/JsonUtils.h"
@@ -52,6 +53,103 @@ namespace Bellows {
 			SceneSerializer::Serialize(scene, path);
 		}
 
+		// The 2D starter's player: an original 16 x 16 pixel-art blob (one character per pixel, '.' clear).
+		constexpr const char* c_PlayerPixels[16] = {
+			"................",
+			"................",
+			"................",
+			"......oooo......",
+			"....oohhbboo....",
+			"...ohhbbbbbbo...",
+			"..ohbbbbbbbbbo..",
+			"..obbwkbbwkbbo..",
+			".obbbwkbbwkbbbo.",
+			".obbbbbbbbbbbbo.",
+			".obbbbbsssbbbbo.",
+			".osbbbbbbbbbbso.",
+			".ossbbbbbbbbsso.",
+			"..ossssssssssoo.",
+			"...ooooooooooo..",
+			"................",
+		};
+
+		Image MakePlayerImage()
+		{
+			Image image;
+			image.Width = 16;
+			image.Height = 16;
+			image.Pixels.reserve(16 * 16 * 4);
+			for (const char* row : c_PlayerPixels)
+			{
+				for (int x = 0; x < 16; x++)
+				{
+					glm::u8vec4 color(0);
+					switch (row[x])
+					{
+						case 'o': color = { 52, 30, 26, 255 }; break;	// Outline
+						case 'b': color = { 240, 140, 52, 255 }; break;	// Body
+						case 'h': color = { 255, 204, 128, 255 }; break;	// Highlight
+						case 's': color = { 186, 92, 36, 255 }; break;	// Shade and mouth
+						case 'w': color = { 255, 250, 240, 255 }; break;	// Eye
+						case 'k': color = { 28, 20, 24, 255 }; break;	// Pupil
+						default: break;
+					}
+					image.Pixels.insert(image.Pixels.end(), { color.r, color.g, color.b, color.a });
+				}
+			}
+			return image;
+		}
+
+		// A new 2D project starts with a 2D camera, a ground strip and a pixel-art player on it, drawn
+		// sharp (Nearest, pixel perfect at 16 pixels per unit).
+		void WriteDefault2DScene(const std::filesystem::path& path, const std::filesystem::path& assets)
+		{
+			Scene scene("Main");
+
+			Entity camera = scene.CreateEntity("Main Camera");
+			camera.AddComponent<CameraComponent>().OrthographicSize = 10.0f;
+			Camera2DComponent& camera2D = camera.AddComponent<Camera2DComponent>();
+			camera2D.PixelPerfect = true;
+			camera2D.PixelsPerUnit = 16.0f;
+
+			Entity ground = scene.CreateEntity("Ground");
+			ground.GetTransform().Translation = { 0.0f, -2.5f, 0.0f };
+			SpriteRendererComponent& groundSprite = ground.AddComponent<SpriteRendererComponent>();
+			groundSprite.DrawMode = SpriteDrawMode::Sliced;
+			groundSprite.Size = { 20.0f, 1.0f };
+			groundSprite.Color = { 0.36f, 0.62f, 0.33f, 1.0f };
+
+			const char* playerTexture = "Textures/Player.png";
+			const bool havePlayerImage = MakePlayerImage().SavePNG(assets / playerTexture);
+			if (!havePlayerImage)
+				BW_CORE_WARN("Could not write the 2D starter's player image; the player is a plain square");
+			Entity player = scene.CreateEntity("Player");
+			player.GetTransform().Translation = { 0.0f, -2.0f, 0.0f };
+			SpriteRendererComponent& playerSprite = player.AddComponent<SpriteRendererComponent>();
+			if (havePlayerImage)
+				playerSprite.TexturePath = playerTexture;
+			playerSprite.PixelsPerUnit = 16.0f;
+			playerSprite.Pivot = { 0.5f, 0.0f };	// Its feet on the ground
+			playerSprite.Filter = TextureFilter::Nearest;
+			playerSprite.OrderInLayer = 1;
+
+			SceneSerializer::Serialize(scene, path);
+		}
+
+	}
+
+	const char* ProjectDimensionToString(ProjectDimension dimension)
+	{
+		return dimension == ProjectDimension::TwoD ? "2D" : "3D";
+	}
+
+	std::optional<ProjectDimension> ProjectDimensionFromString(std::string_view text)
+	{
+		if (text == "3D")
+			return ProjectDimension::ThreeD;
+		if (text == "2D")
+			return ProjectDimension::TwoD;
+		return std::nullopt;
 	}
 
 	void Project::SetActive(const Ref<Project>& project)
@@ -65,7 +163,7 @@ namespace Bellows {
 		return m_ProjectDirectory / m_Config.AssetDirectory;
 	}
 
-	Ref<Project> Project::Create(const std::filesystem::path& directory, const std::string& name)
+	Ref<Project> Project::Create(const std::filesystem::path& directory, const std::string& name, ProjectDimension dimension)
 	{
 		if (name.empty())
 		{
@@ -76,6 +174,7 @@ namespace Bellows {
 		Ref<Project> project = CreateRef<Project>();
 		project->m_ProjectDirectory = std::filesystem::absolute(directory);
 		project->m_Config.Name = name;
+		project->m_Config.Dimension = dimension;
 		// The file is named after the cleaned name: the name itself may hold anything ("../../Escape",
 		// "Tëst?"), and a file named after it could land outside the folder or not be allowed at all.
 		project->m_ProjectFileName = ProjectExporter::SanitizeName(name) + FileExtension;
@@ -96,7 +195,12 @@ namespace Bellows {
 
 		const std::filesystem::path startScene = assets / project->m_Config.StartScene;
 		if (!FileSystem::Exists(startScene))
-			WriteDefaultScene(startScene);
+		{
+			if (dimension == ProjectDimension::TwoD)
+				WriteDefault2DScene(startScene, assets);
+			else
+				WriteDefaultScene(startScene);
+		}
 
 		if (!project->Save())
 			return nullptr;
@@ -146,6 +250,14 @@ namespace Bellows {
 		config.Name = projectFile.stem().string();
 		JsonRead(json, "Name", config.Name);
 		JsonRead(json, "StartScene", config.StartScene);
+		if (auto it = json.find("Dimension"); it != json.end())
+		{
+			const std::string value = it->is_string() ? it->get<std::string>() : std::string();
+			if (const std::optional<ProjectDimension> dimension = ProjectDimensionFromString(value))
+				config.Dimension = *dimension;
+			else
+				BW_CORE_WARN("Project '{}': Dimension is {}; it must be \"2D\" or \"3D\"", config.Name, it->dump());
+		}
 		JsonRead(json, "AssetDirectory", config.AssetDirectory);
 		if (auto it = json.find("Runtime"); it != json.end())
 		{
@@ -221,6 +333,7 @@ namespace Bellows {
 		Json json;
 		json["Name"] = m_Config.Name;
 		json["Engine"] = "MageCap Bellows " BW_VERSION;
+		json["Dimension"] = ProjectDimensionToString(m_Config.Dimension);
 		json["StartScene"] = m_Config.StartScene;
 		json["AssetDirectory"] = m_Config.AssetDirectory;
 		Json& runtime = json["Runtime"];
