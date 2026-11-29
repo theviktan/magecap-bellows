@@ -1,5 +1,7 @@
 #pragma once
 
+#include "AssetThumbnails.h"
+
 #include <filesystem>
 #include <string>
 #include <unordered_map>
@@ -56,6 +58,7 @@ namespace Bellows {
 		std::string m_SelectedAsset;
 		float m_ThumbnailSize = 84.0f;
 		std::unordered_set<std::string> m_FailedThumbnails;	// Not retried until the folder is rescanned
+		AssetThumbnails m_Previews;							// Models' and materials' rendered previews
 		std::unordered_map<std::string, std::vector<std::filesystem::path>> m_Subfolders;	// Folder tree cache, cleared on rescan
 		bool m_RevealCurrentFolder = true;
 

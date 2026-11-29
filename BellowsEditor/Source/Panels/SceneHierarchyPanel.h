@@ -83,12 +83,19 @@ namespace Bellows {
 		// Files the top-level entities among 'entities' under 'group' (0 for none) as one undo step; an
 		// entity with a parent moves to the top first when 'moveChildren' is set, and is skipped otherwise.
 		void MoveToGroup(const std::vector<Entity>& entities, UUID group, bool moveChildren);
+		// What a dropped entity payload moves: the whole selection (its topmost entities) when the dragged
+		// entity is selected, otherwise that entity alone.
+		std::vector<Entity> GetDraggedEntities(const ImGuiPayload& payload) const;
+		// A row clicked with Shift (and Ctrl): selects the listed entities from the anchor to this one.
+		void SelectRangeTo(Entity entity, bool additive);
 		UUID CreateGroup();
 	private:
 		EditorLayer& m_Editor;
 		std::vector<Row> m_Rows;
 		std::string m_Filter;
 		UUID m_RenamingEntity = 0;
+		UUID m_SelectAnchor = 0;			// Where Shift+click ranges start: the last row clicked without Shift
+		UUID m_PressedSelected = 0;			// A selected row pressed without keys: selected alone on release, unless dragged
 		std::string m_RenameBuffer;
 		bool m_RenameFocusPending = false;
 		bool m_Focused = false;

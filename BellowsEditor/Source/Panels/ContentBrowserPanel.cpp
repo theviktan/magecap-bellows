@@ -19,6 +19,9 @@
 #include <imgui.h>
 #include <imgui_stdlib.h>
 
+#include <algorithm>
+#include <cctype>
+#include <cfloat>
 #include <cmath>
 #include <optional>
 
@@ -110,6 +113,8 @@ namespace Bellows {
 
 	void ContentBrowserPanel::OnImGuiRender(bool* open)
 	{
+		m_Previews.Update();
+
 		if (!UI::BeginPanel("Content", open))
 		{
 			ImGui::End();
@@ -425,6 +430,19 @@ namespace Bellows {
 				drewThumbnail = true;
 			}
 		}
+		// Models and materials show a rendered preview on a softly lit tile (design F).
+		if (!drewThumbnail && AssetThumbnails::HasPreview(type))
+		{
+			if (const Ref<Texture2D> preview = m_Previews.Get(item.AssetPath))
+			{
+				drawList->AddRectFilled(tileMin, tileMax, Theme::Field, 6.0f * scale);
+				const ImVec2 middle((tileMin.x + tileMax.x) * 0.5f, tileMin.y + (tileMax.y - tileMin.y) * 0.42f);
+				drawList->AddCircleFilled(middle, (tileMax.x - tileMin.x) * 0.42f, IM_COL32(44, 51, 82, 120), 48);
+				drawList->AddCircleFilled(middle, (tileMax.x - tileMin.x) * 0.28f, IM_COL32(44, 51, 82, 110), 48);
+				drawList->AddImage(ImTextureRef(reinterpret_cast<ImTextureID>(preview->GetHandle())), tileMin, tileMax);
+				drewThumbnail = true;
+			}
+		}
 		// ForgeScript files carry the language's own icon, which brings its own tile.
 		const Ref<Texture2D>& forgeScriptIcon = m_Editor.GetForgeScriptIcon();
 		if (!drewThumbnail && forgeScriptIcon && type == AssetType::Script && GetScriptLanguage(item.Path) == ScriptLanguage::ForgeScript)
@@ -443,6 +461,35 @@ namespace Bellows {
 			ImFont* font = ImGui::GetFont();
 			const ImVec2 textSize = font->CalcTextSizeA(iconSize, FLT_MAX, 0.0f, icon);
 			drawList->AddText(font, iconSize, ImVec2((tileMin.x + tileMax.x - textSize.x) * 0.5f, (tileMin.y + tileMax.y - textSize.y) * 0.5f), color, icon);
+		}
+
+		// A badge with the file's kind at the tile's top right (GLB, PNG, FORGE).
+		if (!item.IsDirectory)
+		{
+			std::string kind = item.Path.extension().string();
+			if (!kind.empty() && kind.front() == '.')
+				kind.erase(0, 1);
+			if (kind == "bmat")
+				kind = "mat";
+			else if (kind == "bscene")
+				kind = "scene";
+			else if (kind == "bprefab")
+				kind = "prefab";
+			std::transform(kind.begin(), kind.end(), kind.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+			if (!kind.empty() && kind.size() <= 6)
+			{
+				ImFont* bold = Theme::GetFonts().Bold;
+				const float badgeFont = std::round(ImGui::GetFontSize() * 0.66f);
+				const ImVec2 text = bold->CalcTextSizeA(badgeFont, FLT_MAX, 0.0f, kind.c_str());
+				const ImVec2 padding(std::round(4.0f * scale), std::round(1.0f * scale));
+				const ImVec2 badgeMax(tileMax.x - 3.0f * scale, tileMin.y + 3.0f * scale + text.y + padding.y * 2.0f);
+				const ImVec2 badgeMin(badgeMax.x - text.x - padding.x * 2.0f, tileMin.y + 3.0f * scale);
+				if (badgeMin.x > tileMin.x)
+				{
+					drawList->AddRectFilled(badgeMin, badgeMax, IM_COL32(10, 12, 18, 205), 4.0f * scale);
+					drawList->AddText(bold, badgeFont, ImVec2(badgeMin.x + padding.x, badgeMin.y + padding.y), Theme::TextMuted, kind.c_str());
+				}
+			}
 		}
 
 		// Label: up to two lines, clipped.

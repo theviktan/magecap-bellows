@@ -63,6 +63,14 @@ namespace Bellows {
 		// Makes the groups the moves need and files each entity; returns how many moved.
 		size_t ApplyOrganize(Scene& scene, const std::vector<OrganizeMove>& moves);
 
+		// Shift+click selection: the entities listed from the anchor (the last plain or Ctrl click) to the
+		// clicked one, both included, in the order the panel lists them. An entity listed twice counts once.
+		// Without the anchor in the list, only the clicked entity.
+		std::vector<UUID> SelectRange(const std::vector<UUID>& listed, UUID anchor, UUID clicked);
+		// What dragging the selection moves: the selected entities that still exist, minus any whose parent
+		// (or a parent further up) is selected too, since those move with it. Kept in selection order.
+		std::vector<Entity> TopmostEntities(Scene& scene, const std::vector<UUID>& selection);
+
 	}
 
 }
