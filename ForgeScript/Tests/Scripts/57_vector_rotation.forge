@@ -1,0 +1,93 @@
+# Rotation math on vectors (Roadmap 3.0 item 9). Degrees, and a positive angle turns left.
+set forward to vector(0, 0, -1)
+say forward.rotated(90)
+# expect: (-1, 0, 0)
+say forward.rotated(-90)
+# expect: (1, 0, 0)
+say forward.rotated(180) is vector(0, 0, 1) and forward.rotated(720) is forward and forward.rotated(-270) is vector(-1, 0, 0)
+# expect: true
+say forward.rotated(45)
+# expect: (-0.70710678118655, 0, -0.70710678118655)
+say forward.rotated(90, vector(1, 0, 0))
+# expect: (0, 1, 0)
+say vector(0, 0, -3).rotated(90, vector(0, 5, 0))
+# expect: (-3, 0, 0)
+say forward.angle_to(vector(1, 0, 0))
+# expect: 90
+say vector(1, 1, 0).angle_to(vector(2, 0, 0))
+# expect: 45
+say forward.angle_to(forward) + forward.angle_to(vector(0, 0, 1))
+# expect: 180
+say forward.signed_angle_to(vector(1, 0, 0))
+# expect: -90
+say forward.signed_angle_to(vector(-1, 0, 0))
+# expect: 90
+say forward.signed_angle_to(vector(0, 1, 0), vector(1, 0, 0))
+# expect: 90
+say forward.turned_toward(vector(1, 0, 0), 30)
+# expect: (0.5, 0, -0.86602540378444)
+say vector(0, 0, -2).turned_toward(vector(5, 0, 0), 120)
+# expect: (2, 0, 0)
+say vector(0, 0, -2).turned_toward(vector(0, 0, 1), 90)
+# expect: (-2, 0, 0)
+say vector(0, 1, 0).turned_toward(vector(0, -1, 0), 90)
+# expect: (0, 0, 1)
+say forward.turned_toward(vector(1, 0, 0), 0) is forward
+# expect: true
+set aim to forward
+repeat 10 times
+	set aim to aim.turned_toward(vector(1, 0, 0), 20)
+end
+say aim
+# expect: (1, 0, 0)
+for each direction in [forward, vector(-1, 0, 0), vector(1, 0, 0), vector(0, 0, 1), vector(-1, 5, -1)]
+	say direction.heading()
+end
+# expect: 0
+# expect: 90
+# expect: -90
+# expect: 180
+# expect: 45
+set facing to vector(3, 0, -3).heading()
+say forward.rotated(facing).angle_to(vector(3, 0, -3)) < 0.000001
+# expect: true
+say vector(3, 4, 0).project_onto(vector(2, 0, 0))
+# expect: (3, 0, 0)
+say vector(1, -1, 0).bounce_off(vector(0, 1, 0))
+# expect: (1, 1, 0)
+say vector(1, -1, 0).slide_along(vector(0, 2, 0))
+# expect: (1, 0, 0)
+
+# Mistakes
+for each attempt in [
+	function() return vector(0, 0, 0).angle_to(forward) end,
+	function() return forward.angle_to(vector(0, 0, 0)) end,
+	function() return forward.rotated("left") end,
+	function() return forward.rotated(90, vector(0, 0, 0)) end,
+	function() return forward.rotated() end,
+	function() return vector(0, 1, 0).heading() end,
+	function() return forward.turned_toward(vector(1, 0, 0), -5) end,
+	function() return forward.bounce_off(vector(0, 0, 0)) end,
+	function() return forward.signed_angle_to() end,
+]
+	try
+		attempt()
+	catch problem
+		say problem
+	end
+end
+# expect: angle_to needs a vector that points somewhere, like: forward.angle_to(vector(1, 0, 0)). This one is (0, 0, 0).
+# expect: angle_to needs a direction that points somewhere, like: forward.angle_to(vector(1, 0, 0)). This one is (0, 0, 0).
+# expect: rotated needs a number of degrees, like: forward.rotated(90). This is text.
+# expect: rotated needs an axis that points somewhere, like: forward.rotated(90, vector(1, 0, 0)). This one is (0, 0, 0).
+# expect: rotated needs a number of degrees, and an axis if it isn't up, like: forward.rotated(90)
+# expect: heading needs a direction that isn't straight up or down, like: aim.heading(). This one is (0, 1, 0).
+# expect: turned_toward needs how many degrees it may turn, 0 or more, like: aim.turned_toward(target, 90). This is -5.
+# expect: bounce_off needs a surface's normal that points somewhere, like: velocity.bounce_off(hit.normal). This one is (0, 0, 0).
+# expect: signed_angle_to needs a direction, and an axis if it isn't up, like: forward.signed_angle_to(vector(1, 0, 0))
+
+# Rounding is tidied against the vector's size, so tiny vectors keep their parts.
+say vector(1, 0, 0).bounce_off(vector(1, 1, 0))
+# expect: (0, -1, 0)
+say vector(0.0000000001, 0, 0).rotated(0).x * 10000000000
+# expect: 1
