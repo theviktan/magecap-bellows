@@ -44,6 +44,7 @@ namespace Bellows::HierarchyLogic {
 			if (kind == "beam")			return entity.HasComponent<BeamComponent>();
 			if (kind == "effectshape")	return entity.HasComponent<EffectShapeComponent>();
 			if (kind == "decal")		return entity.HasComponent<DecalComponent>();
+			if (kind == "sprite")		return entity.HasComponent<SpriteRendererComponent>();
 			if (kind == "tag")			return !entity.GetComponent<TagComponent>().Tags.empty();
 			return false;
 		}
@@ -105,7 +106,7 @@ namespace Bellows::HierarchyLogic {
 	const std::vector<std::string_view>& GetHasValues()
 	{
 		static const std::vector<std::string_view> s_Values = {
-			"script", "light", "camera", "physics", "audio", "mesh", "ui", "animation", "nav", "particles", "trail", "beam", "effectshape", "decal", "tag"
+			"script", "light", "camera", "physics", "audio", "mesh", "ui", "animation", "nav", "particles", "trail", "beam", "effectshape", "decal", "sprite", "tag"
 		};
 		return s_Values;
 	}

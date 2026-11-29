@@ -151,6 +151,16 @@ namespace Bellows {
 		uint32_t SpotLights = 0;
 		uint32_t Particles = 0;
 		uint32_t Decals = 0;
+		uint32_t Sprites = 0;			// Quads, each nine-slice piece counting as one
+	};
+
+	// One corner of a sprite quad for SubmitSprites (six per quad: two triangles).
+	struct SpriteVertex
+	{
+		glm::vec3 Position { 0.0f };	// World space
+		glm::vec2 TexCoord { 0.0f };
+		glm::vec4 Color { 1.0f };		// sRGB with alpha, as the finished frame is
+		uint32_t EntityID = 0;			// For picking and the selection outline
 	};
 
 	// One camera-facing particle for SubmitParticles.
@@ -289,6 +299,14 @@ namespace Bellows {
 		// An effect surface as a triangle list ('count' a multiple of 3), drawn with the particles.
 		void SubmitEffectMesh(const EffectVertex* vertices, size_t count, const EffectMaterial& material);
 
+		// Sprites: textured quads ('count' a multiple of 6) blended over the finished frame after tone
+		// mapping, so the image's sRGB colors come out exactly (pixel art). They're tested against the 3D
+		// scene's depth without writing it, and drawn by 'sortingLayer', then 'orderInLayer', then far to
+		// near, then in the order submitted; runs of one texture and filter are one draw call. Without a
+		// texture, each quad is its vertices' plain color.
+		void SubmitSprites(const SpriteVertex* vertices, size_t count, const Ref<Texture2D>& texture, TextureFilter filter,
+			int sortingLayer, int orderInLayer);
+
 		// Decals: an image (or a plain color) projected onto opaque surfaces, blended into their color
 		// before lighting, so it's lit and shadowed with them. 'boxToWorld' places the unit box (-0.5
 		// to 0.5) it fills; it projects down the box's -Y, with the image's top toward its -Z. Surfaces
@@ -410,6 +428,19 @@ namespace Bellows {
 			bool Filled = false;		// Its image has been copied in
 		};
 
+		// One sprite's quads: a run of vertices sharing a texture, filter and place in the drawing order.
+		struct SpriteDraw
+		{
+			Ref<Texture2D> TextureRef;
+			TextureFilter Filter = TextureFilter::Linear;
+			int SortingLayer = 0;
+			int OrderInLayer = 0;
+			float Distance = 0.0f;		// Depth along the view
+			uint32_t Sequence = 0;		// The order it was submitted in
+			uint32_t FirstVertex = 0;
+			uint32_t VertexCount = 0;
+		};
+
 		// One block of text: a run of vertices sharing a font, drawn far to near.
 		struct TextDraw
 		{
@@ -439,6 +470,7 @@ namespace Bellows {
 		void UploadDecals(nvrhi::ICommandList* commandList);
 		void RenderBloom(nvrhi::ICommandList* commandList);
 		void RenderTonemap(nvrhi::ICommandList* commandList);
+		void RenderSprites(nvrhi::ICommandList* commandList);
 		void RenderText(nvrhi::ICommandList* commandList);
 		void RenderOverlays(nvrhi::ICommandList* commandList);
 		void RenderUI(nvrhi::ICommandList* commandList);
@@ -447,6 +479,8 @@ namespace Bellows {
 		// the set exists; sets whose owner nothing else holds are dropped at the next BeginScene.
 		nvrhi::IBindingSet* GetTextureBindingSet(nvrhi::ITexture* texture, std::shared_ptr<const void> owner, bool repeat = false);
 		nvrhi::IBindingSet* GetTextBindingSet(const Ref<Font>& font);
+		// The same with a nearest-pixel sampler (pixel-art sprites).
+		nvrhi::IBindingSet* GetPointTextureBindingSet(nvrhi::ITexture* texture, std::shared_ptr<const void> owner);
 		void AddUIQuad(nvrhi::IBindingSet* set, float distanceRange, const glm::vec4* clipRect, const UIVertex (&corners)[4]);
 
 		void DrawFullscreen(nvrhi::ICommandList* commandList, nvrhi::IGraphicsPipeline* pipeline, nvrhi::IFramebuffer* framebuffer,
@@ -482,6 +516,9 @@ namespace Bellows {
 		std::vector<LineVertex> m_LineVertices;
 		std::vector<TextVertex> m_TextVertices;
 		std::vector<TextDraw> m_TextDraws;
+		std::vector<SpriteVertex> m_SpriteVertices;
+		std::vector<SpriteDraw> m_SpriteDraws;
+		std::vector<SpriteVertex> m_SortedSpriteVertices;	// RenderSprites' upload, in drawing order
 		std::vector<ParticleVertex> m_ParticleVertices;
 		std::vector<ParticleDraw> m_ParticleDraws;
 		std::vector<glm::vec3> m_StripSides;		// SubmitStrip's working space, kept to avoid allocating each frame
@@ -510,6 +547,7 @@ namespace Bellows {
 		nvrhi::InputLayoutHandle m_SkinnedMeshInputLayout;	// Vertex and SkinVertex streams
 		nvrhi::InputLayoutHandle m_LineInputLayout;
 		nvrhi::InputLayoutHandle m_TextInputLayout;
+		nvrhi::InputLayoutHandle m_SpriteInputLayout;
 		nvrhi::InputLayoutHandle m_UIInputLayout;
 		nvrhi::InputLayoutHandle m_ParticleInputLayout;
 
@@ -551,6 +589,7 @@ namespace Bellows {
 		nvrhi::GraphicsPipelineHandle m_TonemapPipeline, m_FXAAPipeline;
 		nvrhi::GraphicsPipelineHandle m_GridPipeline, m_LinePipeline, m_OutlinePipeline;
 		nvrhi::GraphicsPipelineHandle m_TextPipeline, m_TextIDPipeline;
+		nvrhi::GraphicsPipelineHandle m_SpritePipeline, m_SpriteIDPipeline, m_SpriteDepthPipeline;
 		nvrhi::GraphicsPipelineHandle m_UIPipeline, m_UIIDPipeline;
 		nvrhi::GraphicsPipelineHandle m_ParticleAdditivePipeline, m_ParticleAlphaPipeline, m_ParticleDistortPipeline;
 		nvrhi::GraphicsPipelineHandle m_DecalCopyPipeline;
@@ -571,6 +610,8 @@ namespace Bellows {
 		size_t m_LineVertexCapacity = 0;
 		nvrhi::BufferHandle m_TextVertexBuffer;
 		size_t m_TextVertexCapacity = 0;
+		nvrhi::BufferHandle m_SpriteVertexBuffer;
+		size_t m_SpriteVertexCapacity = 0;
 		nvrhi::BufferHandle m_UIVertexBuffer;
 		size_t m_UIVertexCapacity = 0;
 		nvrhi::BufferHandle m_ParticleVertexBuffer;
@@ -595,6 +636,7 @@ namespace Bellows {
 		};
 		std::unordered_map<nvrhi::ITexture*, TextureBinding> m_TextureSets;
 		std::unordered_map<nvrhi::ITexture*, TextureBinding> m_RepeatTextureSets;	// The same, with a wrapping sampler
+		std::unordered_map<nvrhi::ITexture*, TextureBinding> m_PointTextureSets;	// The same, with a nearest-pixel sampler
 	};
 
 }

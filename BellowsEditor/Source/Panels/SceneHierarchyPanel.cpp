@@ -82,6 +82,7 @@ namespace Bellows {
 			add(entity.HasComponent<BeamComponent>(), ICON_ZAP, "Beam");
 			add(entity.HasComponent<EffectShapeComponent>(), ICON_CIRCLE_DASHED, "Effect shape");
 			add(entity.HasComponent<DecalComponent>(), ICON_STICKER, "Decal");
+			add(entity.HasComponent<SpriteRendererComponent>(), ICON_IMAGE, "Sprite");
 			return badges;
 		}
 
@@ -106,6 +107,7 @@ namespace Bellows {
 		if (entity.HasComponent<NavAgentComponent>()) return ICON_FOOTPRINTS;
 		if (entity.HasComponent<AnimatorComponent>()) return ICON_PERSON_STANDING;
 		if (entity.HasComponent<MeshRendererComponent>()) return ICON_BOX;
+		if (entity.HasComponent<SpriteRendererComponent>()) return ICON_IMAGE;
 		if (entity.HasComponent<ParticleEmitterComponent>()) return ICON_FLAME;
 		if (entity.HasComponent<TrailComponent>()) return ICON_SPLINE;
 		if (entity.HasComponent<BeamComponent>()) return ICON_ZAP;
@@ -1467,6 +1469,29 @@ namespace Bellows {
 			if (ImGui::MenuItem(ICON_CONE "  Cone")) createMesh("Builtin/Cone", "Cone");
 			if (ImGui::MenuItem(ICON_CIRCLE "  Capsule")) createMesh("Builtin/Capsule", "Capsule");
 			if (ImGui::MenuItem(ICON_SQUARE "  Quad")) createMesh("Builtin/Quad", "Quad");
+			ImGui::EndMenu();
+		}
+
+		if (ImGui::BeginMenu(ICON_LAYERS "  2D"))
+		{
+			if (ImGui::MenuItem(ICON_IMAGE "  Sprite"))
+			{
+				Entity entity = create("Sprite");
+				entity.AddComponent<SpriteRendererComponent>();
+				if (!parent)
+				{
+					const glm::vec3 focus = m_Editor.GetCamera().GetFocusPoint();
+					entity.GetTransform().Translation = glm::vec3(focus.x, focus.y, 0.0f);
+				}
+				m_Editor.CommitChange("Create sprite");
+			}
+			if (ImGui::MenuItem(ICON_SCAN "  Camera 2D"))
+			{
+				Entity entity = create("Camera 2D");
+				entity.AddComponent<CameraComponent>().Primary = !scene->GetPrimaryCameraEntity();
+				entity.AddComponent<Camera2DComponent>();
+				m_Editor.CommitChange("Create camera");
+			}
 			ImGui::EndMenu();
 		}
 

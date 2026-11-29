@@ -8,6 +8,7 @@
 #include "Bellows/Scene/BeamSystem.h"
 #include "Bellows/Scene/EffectShapeSystem.h"
 #include "Bellows/Scene/ParticleSystem.h"
+#include "Bellows/Scene/SpriteSystem.h"
 #include "Bellows/Scene/TrailSystem.h"
 
 namespace Bellows {
@@ -257,6 +258,48 @@ namespace Bellows {
 				JsonRead(*it, "NearClip", component.NearClip);
 				JsonRead(*it, "FarClip", component.FarClip);
 				JsonRead(*it, "Primary", component.Primary);
+			}
+
+			if (auto it = json.find("Camera2D"); it != json.end())
+			{
+				auto& component = entity.AddOrReplaceComponent<Camera2DComponent>();
+				JsonRead(*it, "Zoom", component.Zoom);
+				JsonRead(*it, "PixelPerfect", component.PixelPerfect);
+				JsonRead(*it, "PixelsPerUnit", component.PixelsPerUnit);
+				uint64_t follow = 0;
+				JsonRead(*it, "Follow", follow);
+				component.Follow = UUID(follow);
+				JsonRead(*it, "FollowOffset", component.FollowOffset);
+				JsonRead(*it, "FollowSmoothing", component.FollowSmoothing);
+				JsonRead(*it, "UseLimits", component.UseLimits);
+				JsonRead(*it, "LimitMin", component.LimitMin);
+				JsonRead(*it, "LimitMax", component.LimitMax);
+				// A 2D camera rides on a Camera; a file with only the 2D part still gets one.
+				if (!entity.HasComponent<CameraComponent>())
+					entity.AddComponent<CameraComponent>();
+			}
+
+			if (auto it = json.find("SpriteRenderer"); it != json.end())
+			{
+				auto& component = entity.AddOrReplaceComponent<SpriteRendererComponent>();
+				JsonRead(*it, "Texture", component.TexturePath);
+				JsonRead(*it, "Color", component.Color);
+				JsonRead(*it, "Region", component.Region);
+				JsonRead(*it, "Pivot", component.Pivot);
+				JsonRead(*it, "PixelsPerUnit", component.PixelsPerUnit);
+				JsonRead(*it, "FlipX", component.FlipX);
+				JsonRead(*it, "FlipY", component.FlipY);
+				std::string filter = TextureFilterToString(component.Filter);
+				JsonRead(*it, "Filter", filter);
+				component.Filter = TextureFilterFromString(filter).value_or(component.Filter);
+				JsonRead(*it, "SortingLayer", component.SortingLayer);
+				JsonRead(*it, "OrderInLayer", component.OrderInLayer);
+				std::string drawMode = SpriteDrawModeToString(component.DrawMode);
+				JsonRead(*it, "DrawMode", drawMode);
+				component.DrawMode = SpriteDrawModeFromString(drawMode).value_or(component.DrawMode);
+				JsonRead(*it, "Size", component.Size);
+				JsonRead(*it, "Border", component.Border);
+				JsonRead(*it, "Visible", component.Visible);
 			}
 
 			if (auto it = json.find("DirectionalLight"); it != json.end())
@@ -768,6 +811,39 @@ namespace Bellows {
 			j["Primary"] = c->Primary;
 		}
 
+		if (const auto* c = entity.TryGetComponent<Camera2DComponent>())
+		{
+			Json& j = json["Camera2D"];
+			j["Zoom"] = c->Zoom;
+			j["PixelPerfect"] = c->PixelPerfect;
+			j["PixelsPerUnit"] = c->PixelsPerUnit;
+			j["Follow"] = static_cast<uint64_t>(c->Follow);
+			j["FollowOffset"] = c->FollowOffset;
+			j["FollowSmoothing"] = c->FollowSmoothing;
+			j["UseLimits"] = c->UseLimits;
+			j["LimitMin"] = c->LimitMin;
+			j["LimitMax"] = c->LimitMax;
+		}
+
+		if (const auto* c = entity.TryGetComponent<SpriteRendererComponent>())
+		{
+			Json& j = json["SpriteRenderer"];
+			j["Texture"] = c->TexturePath;
+			j["Color"] = c->Color;
+			j["Region"] = c->Region;
+			j["Pivot"] = c->Pivot;
+			j["PixelsPerUnit"] = c->PixelsPerUnit;
+			j["FlipX"] = c->FlipX;
+			j["FlipY"] = c->FlipY;
+			j["Filter"] = TextureFilterToString(c->Filter);
+			j["SortingLayer"] = c->SortingLayer;
+			j["OrderInLayer"] = c->OrderInLayer;
+			j["DrawMode"] = SpriteDrawModeToString(c->DrawMode);
+			j["Size"] = c->Size;
+			j["Border"] = c->Border;
+			j["Visible"] = c->Visible;
+		}
+
 		if (const auto* c = entity.TryGetComponent<DirectionalLightComponent>())
 		{
 			Json& j = json["DirectionalLight"];
@@ -1239,13 +1315,18 @@ namespace Bellows {
 			if (newParent)
 				scene.SetParent(entity, newParent, false);
 		}
-		// A beam aimed at an entity of the same tree aims at it under its new ID.
+		// A beam aimed at (or a 2D camera following) an entity of the same tree does so under its new ID.
 		for (const auto& entry : created)
 		{
 			if (BeamComponent* beam = Entity(entry.first).TryGetComponent<BeamComponent>())
 			{
 				if (auto it = remap.find(static_cast<uint64_t>(beam->Target)); beam->Target != 0 && it != remap.end())
 					beam->Target = it->second;
+			}
+			if (Camera2DComponent* camera = Entity(entry.first).TryGetComponent<Camera2DComponent>())
+			{
+				if (auto it = remap.find(static_cast<uint64_t>(camera->Follow)); camera->Follow != 0 && it != remap.end())
+					camera->Follow = it->second;
 			}
 		}
 		// The tree's top entity keeps its group when the scene has it (a prefab placed in the scene it was

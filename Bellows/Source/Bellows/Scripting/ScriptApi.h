@@ -240,6 +240,8 @@ namespace Bellows::Scripting {
 	using TransformRef = ComponentRef<TransformComponent>;
 	using MeshRendererRef = ComponentRef<MeshRendererComponent>;
 	using CameraRef = ComponentRef<CameraComponent>;
+	using Camera2DRef = ComponentRef<Camera2DComponent>;
+	using SpriteRendererRef = ComponentRef<SpriteRendererComponent>;
 	using DirectionalLightRef = ComponentRef<DirectionalLightComponent>;
 	using PointLightRef = ComponentRef<PointLightComponent>;
 	using SpotLightRef = ComponentRef<SpotLightComponent>;
@@ -272,7 +274,7 @@ namespace Bellows::Scripting {
 	using UITextInputRef = ComponentRef<UITextInputComponent>;
 
 	// Any component handle (what get_component and add_component return).
-	using ComponentHandle = std::variant<TransformRef, MeshRendererRef, CameraRef, DirectionalLightRef, PointLightRef,
+	using ComponentHandle = std::variant<TransformRef, MeshRendererRef, CameraRef, Camera2DRef, SpriteRendererRef, DirectionalLightRef, PointLightRef,
 		SpotLightRef, SkyLightRef, RigidBodyRef, BoxColliderRef, SphereColliderRef, CapsuleColliderRef, MeshColliderRef,
 		ScriptRef, AudioSourceRef, AnimatorRef, NavAgentRef, AudioListenerRef, TextRef, ParticleEmitterRef, TrailRef, BeamRef, EffectShapeRef, DecalRef, UICanvasRef, UIRectRef, UIImageRef, UILayoutRef, UIScrollRef,
 		UIButtonRef, UIToggleRef, UISliderRef, UIDropdownRef, UITextInputRef>;

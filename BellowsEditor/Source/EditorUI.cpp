@@ -649,6 +649,7 @@ namespace Bellows::UI {
 			ImGui::EndPopup();
 		}
 		ImGui::PopID();
+		EndRow();
 		return changed;
 	}
 

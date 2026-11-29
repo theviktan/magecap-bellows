@@ -225,7 +225,30 @@ namespace Bellows::Scripting {
 		static const std::vector<ComponentInfo> s_Infos = {
 			MakeComponentInfo<TransformComponent>("Transform"),
 			MakeComponentInfo<MeshRendererComponent>("MeshRenderer"),
-			MakeComponentInfo<CameraComponent>("Camera"),
+			// A 2D camera rides on a Camera: adding one adds a Camera, and removing the Camera removes it.
+			ComponentInfo {
+				"Camera",
+				[](Entity e) { return e.HasComponent<CameraComponent>(); },
+				[](Entity e) { if (!e.HasComponent<CameraComponent>()) e.AddComponent<CameraComponent>(); },
+				[](Entity e)
+				{
+					if (e.HasComponent<Camera2DComponent>()) e.RemoveComponent<Camera2DComponent>();
+					if (e.HasComponent<CameraComponent>()) e.RemoveComponent<CameraComponent>();
+				},
+				[](const ScriptEntity& owner) { return ComponentHandle(CameraRef { owner }); },
+			},
+			ComponentInfo {
+				"Camera2D",
+				[](Entity e) { return e.HasComponent<Camera2DComponent>(); },
+				[](Entity e)
+				{
+					if (!e.HasComponent<CameraComponent>()) e.AddComponent<CameraComponent>();
+					if (!e.HasComponent<Camera2DComponent>()) e.AddComponent<Camera2DComponent>();
+				},
+				[](Entity e) { if (e.HasComponent<Camera2DComponent>()) e.RemoveComponent<Camera2DComponent>(); },
+				[](const ScriptEntity& owner) { return ComponentHandle(Camera2DRef { owner }); },
+			},
+			MakeComponentInfo<SpriteRendererComponent>("SpriteRenderer"),
 			MakeComponentInfo<DirectionalLightComponent>("DirectionalLight"),
 			MakeComponentInfo<PointLightComponent>("PointLight"),
 			MakeComponentInfo<SpotLightComponent>("SpotLight"),
@@ -281,6 +304,8 @@ namespace Bellows::Scripting {
 		if (type == typeid(TransformComponent)) return "Transform";
 		if (type == typeid(MeshRendererComponent)) return "MeshRenderer";
 		if (type == typeid(CameraComponent)) return "Camera";
+		if (type == typeid(Camera2DComponent)) return "Camera2D";
+		if (type == typeid(SpriteRendererComponent)) return "SpriteRenderer";
 		if (type == typeid(DirectionalLightComponent)) return "DirectionalLight";
 		if (type == typeid(PointLightComponent)) return "PointLight";
 		if (type == typeid(SpotLightComponent)) return "SpotLight";

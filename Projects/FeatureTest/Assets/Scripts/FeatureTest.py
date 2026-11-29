@@ -623,6 +623,41 @@ class FeatureTest(bellows.Script):
                    and raises(lambda: setattr(decal, "sort_order", 5000), ValueError) and raises(lambda: setattr(decal, "color", Vec4(float("nan"), 0.0, 0.0, 1.0)), ValueError),
                    "Decal limits")
 
+        sprite = entity.add_component(bellows.SpriteRenderer)
+        self.check(sprite.texture == "" and close(sprite.color, (1.0, 1.0, 1.0, 1.0)) and close(sprite.region, (0.0, 0.0, 0.0, 0.0))
+                   and close(sprite.pivot, (0.5, 0.5, 0.0)) and close(sprite.pixels_per_unit, 100.0) and not sprite.flip_x and not sprite.flip_y
+                   and sprite.filter == "Linear" and sprite.sorting_layer == 0 and sprite.order_in_layer == 0 and sprite.draw_mode == "Simple"
+                   and close(sprite.size, (1.0, 1.0, 0.0)) and close(sprite.border, (0.0, 0.0, 0.0, 0.0)) and sprite.visible, "SpriteRenderer defaults")
+        sprite.texture, sprite.color, sprite.region = "Textures/TargetMark.png", Vec4(1.0, 0.5, 0.25, 0.5), [16, 0, 16, 32]
+        sprite.pivot, sprite.pixels_per_unit, sprite.flip_x, sprite.filter = Vec3(0.5, 0.0, 0.0), 16.0, True, "Nearest"
+        sprite.sorting_layer, sprite.order_in_layer, sprite.draw_mode = 2, -3, "Sliced"
+        sprite.size, sprite.border, sprite.visible = Vec3(3.0, 2.0, 0.0), [4, 3, 2, 1], False
+        self.check(sprite.texture == "Textures/TargetMark.png" and close(sprite.color, (1.0, 0.5, 0.25, 0.5)) and close(sprite.region, (16.0, 0.0, 16.0, 32.0))
+                   and close(sprite.pivot, (0.5, 0.0, 0.0)) and close(sprite.pixels_per_unit, 16.0) and sprite.flip_x and sprite.filter == "Nearest"
+                   and sprite.sorting_layer == 2 and sprite.order_in_layer == -3 and sprite.draw_mode == "Sliced"
+                   and close(sprite.size, (3.0, 2.0, 0.0)) and close(sprite.border, (4.0, 3.0, 2.0, 1.0)) and not sprite.visible, "SpriteRenderer properties")
+        self.check(raises(lambda: setattr(sprite, "draw_mode", "Tiled"), ValueError) and raises(lambda: setattr(sprite, "filter", "Blurry"), ValueError)
+                   and raises(lambda: setattr(sprite, "region", [1, 2, 3]), ValueError) and raises(lambda: setattr(sprite, "pixels_per_unit", 0.0), ValueError)
+                   and raises(lambda: setattr(sprite, "sorting_layer", 5000), ValueError) and raises(lambda: setattr(sprite, "pivot", Vec3(float("nan"), 0.0, 0.0)), ValueError),
+                   "SpriteRenderer limits")
+
+        camera_2d = entity.add_component(bellows.Camera2D)
+        self.check(close(camera_2d.zoom, 1.0) and not camera_2d.pixel_perfect and close(camera_2d.pixels_per_unit, 100.0) and camera_2d.follow is None
+                   and close(camera_2d.follow_offset, (0.0, 0.0, 0.0)) and close(camera_2d.follow_smoothing, 0.0) and not camera_2d.use_limits
+                   and close(camera_2d.limit_min, (-10.0, -10.0, 0.0)) and close(camera_2d.limit_max, (10.0, 10.0, 0.0)), "Camera2D defaults")
+        leader = bellows.create_entity("Camera Leader")
+        camera_2d.zoom, camera_2d.pixel_perfect, camera_2d.pixels_per_unit, camera_2d.follow = 2.0, True, 16.0, leader
+        camera_2d.follow_offset, camera_2d.follow_smoothing = Vec3(1.0, 2.0, 0.0), 0.25
+        camera_2d.use_limits, camera_2d.limit_min, camera_2d.limit_max = True, Vec3(-5.0, -6.0, 0.0), Vec3(7.0, 8.0, 0.0)
+        self.check(close(camera_2d.zoom, 2.0) and camera_2d.pixel_perfect and close(camera_2d.pixels_per_unit, 16.0) and camera_2d.follow == leader
+                   and close(camera_2d.follow_offset, (1.0, 2.0, 0.0)) and close(camera_2d.follow_smoothing, 0.25) and camera_2d.use_limits
+                   and close(camera_2d.limit_min, (-5.0, -6.0, 0.0)) and close(camera_2d.limit_max, (7.0, 8.0, 0.0)), "Camera2D properties")
+        self.check(raises(lambda: setattr(camera_2d, "zoom", 0.0), ValueError) and raises(lambda: setattr(camera_2d, "follow", entity), ValueError)
+                   and raises(lambda: setattr(camera_2d, "follow_smoothing", -1.0), ValueError), "Camera2D limits")
+        camera_2d.follow = None
+        leader.destroy()
+        self.check(camera_2d.follow is None, "a Camera2D follows nothing")
+
         text = entity.add_component(bellows.Text)
         self.check(text.text == "Text" and text.font == "" and text.alignment == "center", "Text defaults")
         text.text, text.size, text.color = "Score: 10\nLives: 3", 0.25, (1.0, 0.8, 0.2, 1.0)
@@ -744,7 +779,7 @@ class FeatureTest(bellows.Script):
         script.run_while_paused = True
         self.check(script.path == "Scripts/Spinner.py" and script.class_name == "Spinner" and script.run_while_paused, "ScriptComponent properties")
 
-        expected = ["Transform", "MeshRenderer", "Camera", "PointLight", "SpotLight", "RigidBody", "BoxCollider", "SphereCollider",
+        expected = ["Transform", "MeshRenderer", "Camera", "Camera2D", "SpriteRenderer", "PointLight", "SpotLight", "RigidBody", "BoxCollider", "SphereCollider",
                     "CapsuleCollider", "MeshCollider", "Script", "AudioSource", "Animator", "NavAgent", "AudioListener", "Text", "ParticleEmitter", "Trail", "Beam", "EffectShape", "Decal", "UICanvas", "UIRect", "UIImage",
                     "UILayout", "UIScroll", "UIButton", "UIToggle", "UISlider", "UIDropdown", "UITextInput"]
         self.check(entity.components == expected, f"components list ({entity.components})")

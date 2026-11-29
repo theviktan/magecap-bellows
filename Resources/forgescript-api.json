@@ -2739,6 +2739,156 @@
 			]
 		},
 		{
+			"name": "Camera2D",
+			"doc": "Makes the entity's Camera a 2D camera: orthographic, looking down -Z, with zoom, pixel-perfect sizing, following an entity and limits. The Camera's orthographic_size is its view's height at zoom 1",
+			"members": [
+				{
+					"name": "zoom",
+					"kind": "property",
+					"type": "float",
+					"doc": "Above 1 is closer: the view is orthographic_size / zoom high"
+				},
+				{
+					"name": "pixel_perfect",
+					"kind": "property",
+					"type": "bool",
+					"doc": "Each sprite pixel covers a whole number of screen pixels and the camera moves in whole pixels, so pixel art stays sharp"
+				},
+				{
+					"name": "pixels_per_unit",
+					"kind": "property",
+					"type": "float",
+					"doc": "For pixel_perfect: the same value as the pixel-art sprites"
+				},
+				{
+					"name": "follow_offset",
+					"kind": "property",
+					"type": "Vec3",
+					"doc": "Added to the followed entity's position (x and y)"
+				},
+				{
+					"name": "follow_smoothing",
+					"kind": "property",
+					"type": "float",
+					"doc": "Seconds to close about two thirds of the gap to the followed entity; 0 sticks to it"
+				},
+				{
+					"name": "use_limits",
+					"kind": "property",
+					"type": "bool",
+					"doc": "Keeps the view inside limit_min to limit_max"
+				},
+				{
+					"name": "limit_min",
+					"kind": "property",
+					"type": "Vec3",
+					"doc": "The limits' bottom-left corner (world x and y)"
+				},
+				{
+					"name": "limit_max",
+					"kind": "property",
+					"type": "Vec3",
+					"doc": "The limits' top-right corner (world x and y)"
+				},
+				{
+					"name": "follow",
+					"kind": "property",
+					"type": "Entity | None",
+					"doc": "The entity it moves to during play (x and y, plus follow_offset), or nothing"
+				}
+			]
+		},
+		{
+			"name": "SpriteRenderer",
+			"doc": "A 2D image in the entity's X-Y plane, in its own colors (pixel art stays exact), sorted by sorting_layer, then order_in_layer, then distance. Its size is its pixels / pixels_per_unit, scaled with the entity",
+			"members": [
+				{
+					"name": "texture",
+					"kind": "property",
+					"type": "str",
+					"doc": "The image (an asset path); empty draws a one-unit square of color"
+				},
+				{
+					"name": "color",
+					"kind": "property",
+					"type": "Vec4 | list[float]",
+					"doc": "Multiplies the image; alpha is its opacity"
+				},
+				{
+					"name": "region",
+					"kind": "property",
+					"type": "list[float]",
+					"doc": "The part of the image shown [x, y, width, height] in pixels from its top-left; a width of 0 shows it all (sprite sheets)"
+				},
+				{
+					"name": "pivot",
+					"kind": "property",
+					"type": "Vec3",
+					"doc": "The point at the entity's position: (0, 0) bottom-left, (0.5, 0.5) the middle, (1, 1) top-right"
+				},
+				{
+					"name": "pixels_per_unit",
+					"kind": "property",
+					"type": "float",
+					"doc": "Image pixels in one world unit"
+				},
+				{
+					"name": "flip_x",
+					"kind": "property",
+					"type": "bool",
+					"doc": "Mirrors it left to right (a character turning around)"
+				},
+				{
+					"name": "flip_y",
+					"kind": "property",
+					"type": "bool",
+					"doc": "Mirrors it top to bottom"
+				},
+				{
+					"name": "filter",
+					"kind": "property",
+					"type": "str",
+					"doc": "\"Linear\" (smooth) or \"Nearest\" (sharp pixel art)"
+				},
+				{
+					"name": "sorting_layer",
+					"kind": "property",
+					"type": "int",
+					"doc": "Higher layers are drawn over lower ones (background, world, foreground)"
+				},
+				{
+					"name": "order_in_layer",
+					"kind": "property",
+					"type": "int",
+					"doc": "In one layer, higher orders are drawn over lower ones"
+				},
+				{
+					"name": "draw_mode",
+					"kind": "property",
+					"type": "str",
+					"doc": "\"Simple\", or \"Sliced\": the border keeps its size and the middle stretches to size (panels, frames)"
+				},
+				{
+					"name": "size",
+					"kind": "property",
+					"type": "Vec3",
+					"doc": "For \"Sliced\": width and height in world units"
+				},
+				{
+					"name": "border",
+					"kind": "property",
+					"type": "list[float]",
+					"doc": "For \"Sliced\": the image's edges [left, top, right, bottom] in pixels that keep their size"
+				},
+				{
+					"name": "visible",
+					"kind": "property",
+					"type": "bool",
+					"doc": ""
+				}
+			]
+		},
+		{
 			"name": "UICanvas",
 			"doc": "The root of a screen UI: everything under it with a UIRect is laid out on screen, over the game",
 			"members": [

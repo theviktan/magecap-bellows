@@ -212,7 +212,25 @@ function test_components()
 	check(close(mark.size, vector(2, 0.5, 1)) and mark.sort_order is 2 and mark.max_angle is 60, "Decal properties")
 	check(fails(function() set mark.max_angle to 120 end), "a Decal's max angle is held to its range")
 
-	check(thing.components.join(", ") is "Transform, MeshRenderer, PointLight, RigidBody, SphereCollider, AudioSource, NavAgent, ParticleEmitter, Trail, Beam, EffectShape, Decal", "components list ({thing.components})")
+	set picture to thing.add_component("SpriteRenderer")
+	set picture.region to [16, 0, 16, 32]
+	set picture.filter to "Nearest"
+	set picture.flip_x to true
+	check(picture.region[1] is 16 and picture.region[4] is 32 and picture.filter is "Nearest" and picture.flip_x and picture.draw_mode is "Simple", "SpriteRenderer properties")
+	check(fails(function() set picture.draw_mode to "Tiled" end), "a SpriteRenderer's draw mode is checked")
+
+	set view to thing.add_component("Camera2D")
+	check(thing.has_component("Camera"), "a Camera2D comes with a Camera")
+	set view.zoom to 2
+	set leader to create_entity("Forge Leader")
+	set view.follow to leader
+	check(view.zoom is 2 and view.follow is leader and view.follow_smoothing is 0, "Camera2D properties")
+	check(fails(function() set view.follow to thing end), "a Camera2D can't follow its own entity")
+	thing.remove_component("Camera")
+	check(not thing.has_component("Camera2D"), "removing the Camera removes the Camera2D")
+	leader.destroy()
+
+	check(thing.components.join(", ") is "Transform, MeshRenderer, SpriteRenderer, PointLight, RigidBody, SphereCollider, AudioSource, NavAgent, ParticleEmitter, Trail, Beam, EffectShape, Decal", "components list ({thing.components})")
 	thing.remove_component("PointLight")
 	check(not thing.has_component("PointLight") and thing.get_component("PointLight") is nothing, "remove_component")
 	thing.destroy()

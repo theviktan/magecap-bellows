@@ -15,6 +15,7 @@
 #include "Bellows/Scene/EffectShapeSystem.h"
 #include "Bellows/Scene/TrailSystem.h"
 #include "Bellows/Scene/SceneSerializer.h"
+#include "Bellows/Scene/SpriteSystem.h"
 #include "Bellows/Scene/Tweens.h"
 #include "Bellows/Scripting/ScriptApi.h"
 #include "Bellows/Scripting/ScriptEngine.h"
@@ -284,13 +285,18 @@ namespace Bellows {
 			}
 			copy.SetName(NextDuplicateName(entity.GetName(), siblings));
 		}
-		// A beam aimed at an entity inside the copied tree aims at that entity's copy.
+		// A beam aimed at (or a 2D camera following) an entity inside the copied tree does so to its copy.
 		for (Entity made : created)
 		{
 			if (BeamComponent* beam = made.TryGetComponent<BeamComponent>())
 			{
 				if (auto it = copies.find(beam->Target); it != copies.end())
 					beam->Target = it->second;
+			}
+			if (Camera2DComponent* camera = made.TryGetComponent<Camera2DComponent>())
+			{
+				if (auto it = copies.find(camera->Follow); it != copies.end())
+					camera->Follow = it->second;
 			}
 		}
 
@@ -942,9 +948,11 @@ namespace Bellows {
 		if (interpolate)
 			m_PhysicsWorld->InterpolatePoses(m_PhysicsAccumulator / fixedTimestep);
 
-		// Particles and trails after physics, so they leave from where their entity ended up this frame.
+		// Particles and trails after physics, so they leave from where their entity ended up this frame;
+		// 2D cameras too, so they follow where their target is shown.
 		if (!m_GamePaused)
 		{
+			UpdateCameras2D(deltaTime);
 			UpdateParticles(deltaTime);
 			UpdateTrails(deltaTime);
 			UpdateBeams(deltaTime);
@@ -1296,24 +1304,79 @@ namespace Bellows {
 		if (!cameraEntity)
 			return false;
 
-		const CameraComponent& camera = cameraEntity.GetComponent<CameraComponent>();
+		// The scene's viewport height in pixels (pixel-perfect 2D cameras need it), at the aspect asked for.
+		const float height = static_cast<float>(m_ViewportHeight);
+		GetCameraView(cameraEntity, glm::vec2(height * aspectRatio, height), outCamera);
+		// A shake doesn't show while the game is paused (a pause menu over a tilted view would look broken);
+		// it goes on when the game does.
+		if (withShake && m_IsRunning && !m_GamePaused && m_CameraShake.IsShaking())
+		{
+			const glm::mat4 cameraTransform = glm::inverse(outCamera.View) * m_CameraShake.GetOffset();
+			outCamera.View = glm::inverse(cameraTransform);
+			outCamera.Position = glm::vec3(cameraTransform[3]);
+		}
+		return true;
+	}
+
+	bool Scene::GetCameraView(Entity cameraEntity, glm::vec2 viewportSize, RenderCamera& outCamera)
+	{
+		const CameraComponent* camera = cameraEntity ? cameraEntity.TryGetComponent<CameraComponent>() : nullptr;
+		if (!camera)
+			return false;
+
 		const glm::mat4 world = GetWorldTransform(cameraEntity);
 		glm::vec3 translation(0.0f), scale(1.0f);
 		glm::quat rotation(1.0f, 0.0f, 0.0f, 0.0f);
 		Math::DecomposeTransform(world, translation, rotation, scale);
+		viewportSize = glm::max(viewportSize, glm::vec2(1.0f));
+
+		if (const auto* camera2D = cameraEntity.TryGetComponent<Camera2DComponent>())
+		{
+			// Looks straight down -Z (its rotation is left out, so limits and pixel snapping line up with the
+			// world's axes) and sees half of FarClip in front of and behind its Z, so sprites at the camera's
+			// own Z show too: the eye sits that far back, with a short near plane.
+			const SpriteSystem::CameraView view = SpriteSystem::ComputeView(*camera, *camera2D, glm::vec2(translation), viewportSize);
+			const float depth = std::isfinite(camera->FarClip) ? std::max(camera->FarClip, 0.2f) : 1000.0f;
+			const glm::vec3 eye(view.Center, translation.z + depth * 0.5f);
+			outCamera.View = glm::translate(glm::mat4(1.0f), -eye);
+			outCamera.Position = eye;
+			outCamera.NearClip = 0.01f;
+			outCamera.FarClip = depth;
+			outCamera.Projection = Math::OrthographicProjection(-view.HalfSize.x, view.HalfSize.x, -view.HalfSize.y, view.HalfSize.y,
+				outCamera.NearClip, outCamera.FarClip);
+			return true;
+		}
 
 		// The view ignores scale so scaled camera parents do not distort the image.
-		glm::mat4 cameraTransform = glm::translate(glm::mat4(1.0f), translation) * glm::mat4_cast(rotation);
-		// A shake doesn't show while the game is paused (a pause menu over a tilted view would look broken);
-		// it goes on when the game does.
-		if (withShake && m_IsRunning && !m_GamePaused && m_CameraShake.IsShaking())
-			cameraTransform *= m_CameraShake.GetOffset();
+		const glm::mat4 cameraTransform = glm::translate(glm::mat4(1.0f), translation) * glm::mat4_cast(rotation);
 		outCamera.View = glm::inverse(cameraTransform);
-		outCamera.Projection = camera.GetProjection(aspectRatio);
-		outCamera.Position = glm::vec3(cameraTransform[3]);
-		outCamera.NearClip = camera.NearClip;
-		outCamera.FarClip = camera.FarClip;
+		outCamera.Position = translation;
+		outCamera.NearClip = camera->NearClip;
+		outCamera.FarClip = camera->FarClip;
+		outCamera.Projection = camera->GetProjection(viewportSize.x / viewportSize.y);
 		return true;
+	}
+
+	void Scene::UpdateCameras2D(float seconds)
+	{
+		BW_PROFILE_SCOPE("2D Cameras");
+		auto view = m_Registry.view<Camera2DComponent, TransformComponent>(entt::exclude<InactiveComponent>);
+		for (entt::entity handle : view)
+		{
+			const Camera2DComponent& camera2D = view.get<Camera2DComponent>(handle);
+			if (!camera2D.Follow)
+				continue;
+			Entity camera(handle, this);
+			Entity target = TryGetEntityByUUID(camera2D.Follow);
+			if (!target || target == camera)
+				continue;
+			const glm::mat4 cameraWorld = GetWorldTransform(camera);
+			const glm::vec2 goal = glm::vec2(GetWorldTransform(target)[3]) + camera2D.FollowOffset;
+			const glm::vec2 position = SpriteSystem::Follow(glm::vec2(cameraWorld[3]), goal, camera2D.FollowSmoothing, seconds);
+			glm::mat4 moved = cameraWorld;
+			moved[3] = glm::vec4(position, cameraWorld[3].z, 1.0f);
+			SetWorldTransform(camera, moved);
+		}
 	}
 
 	void Scene::OnViewportResize(uint32_t width, uint32_t height)
@@ -1453,6 +1516,30 @@ namespace Bellows {
 				continue;
 			const glm::mat4 box = GetWorldTransform(Entity(handle, this)) * glm::scale(glm::mat4(1.0f), decal.Size);
 			renderer.SubmitDecal(box, decal.Color, decal.RuntimeTexture, decal.MaxAngle, decal.SortOrder);
+		}
+
+		// Sprites. Their images load as raw bytes (not converted from sRGB), as the pass draws after tone
+		// mapping onto an image that holds sRGB values: the screen shows the image's own colors.
+		std::vector<SpriteVertex> spriteVertices;
+		auto sprites = m_Registry.view<SpriteRendererComponent>();
+		for (entt::entity handle : sprites)
+		{
+			SpriteRendererComponent& sprite = sprites.get<SpriteRendererComponent>(handle);
+			if (!sprite.Visible || m_UIEntities.contains(handle) || skip(handle))
+				continue;
+			if (sprite.LoadedTexturePath != sprite.TexturePath)
+			{
+				sprite.RuntimeTexture = sprite.TexturePath.empty() ? nullptr : AssetManager::GetTexture(sprite.TexturePath, TextureColorSpace::Linear);
+				sprite.LoadedTexturePath = sprite.TexturePath;
+			}
+			const glm::vec2 imageSize = sprite.RuntimeTexture
+				? glm::vec2(static_cast<float>(sprite.RuntimeTexture->GetWidth()), static_cast<float>(sprite.RuntimeTexture->GetHeight()))
+				: glm::vec2(0.0f);
+			Entity entity(handle, this);
+			spriteVertices.clear();
+			SpriteSystem::BuildVertices(sprite, imageSize, GetWorldTransform(entity), entity.GetRenderID(), spriteVertices);
+			renderer.SubmitSprites(spriteVertices.data(), spriteVertices.size(), sprite.RuntimeTexture, sprite.Filter,
+				sprite.SortingLayer, sprite.OrderInLayer);
 		}
 
 		// World text: centered on its entity in the entity's XY plane, or turned toward the camera.

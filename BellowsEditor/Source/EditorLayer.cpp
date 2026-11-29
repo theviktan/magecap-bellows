@@ -1226,28 +1226,41 @@ namespace Bellows {
 					renderer.SubmitLine(feet, *agent->RuntimeDestination, agentColor);
 			}
 
-			if (auto* camera = entity.TryGetComponent<CameraComponent>())
+			RenderCamera cameraView;
+			if (auto* camera = entity.TryGetComponent<CameraComponent>(); camera
+				&& scene->GetCameraView(entity, glm::max(m_ViewportSize, glm::vec2(1.0f)), cameraView))
 			{
-				const float aspect = m_ViewportSize.x / std::max(m_ViewportSize.y, 1.0f);
-				const glm::mat4 projection = camera->GetProjection(aspect);
-				glm::vec3 translation(0.0f), scale(1.0f);
-				glm::quat rotation(1.0f, 0.0f, 0.0f, 0.0f);
-				Math::DecomposeTransform(world, translation, rotation, scale);
-				const glm::mat4 view = glm::inverse(glm::translate(glm::mat4(1.0f), translation) * glm::mat4_cast(rotation));
-				// Draw the frustum out to a short preview distance.
-				const glm::mat4 inverseViewProjection = glm::inverse(projection * view);
-				std::array<glm::vec3, 8> corners;
-				for (int i = 0; i < 8; i++)
+				const glm::mat4 inverseViewProjection = glm::inverse(cameraView.Projection * cameraView.View);
+				if (entity.HasComponent<Camera2DComponent>())
 				{
-					const glm::vec4 ndc((i & 1) ? 1.0f : -1.0f, (i & 2) ? 1.0f : -1.0f, (i & 4) ? 1.0f : 0.0f, 1.0f);
-					glm::vec4 point = inverseViewProjection * ndc;
-					corners[i] = glm::vec3(point) / point.w;
+					// A 2D camera: the rectangle it shows, at its own Z.
+					const float z = world[3].z;
+					std::array<glm::vec3, 4> rectangle;
+					for (int i = 0; i < 4; i++)
+					{
+						const glm::vec4 ndc((i == 1 || i == 2) ? 1.0f : -1.0f, i >= 2 ? 1.0f : -1.0f, 0.0f, 1.0f);
+						const glm::vec4 point = inverseViewProjection * ndc;
+						rectangle[i] = glm::vec3(glm::vec2(point) / point.w, z);
+					}
+					for (int i = 0; i < 4; i++)
+						renderer.SubmitLine(rectangle[i], rectangle[(i + 1) % 4], cameraColor);
 				}
-				for (int i = 4; i < 8; i++)
-					corners[i] = corners[i - 4] + glm::normalize(corners[i] - corners[i - 4]) * std::min(5.0f, camera->FarClip);
-				constexpr int edges[12][2] = { { 0, 1 }, { 1, 3 }, { 3, 2 }, { 2, 0 }, { 4, 5 }, { 5, 7 }, { 7, 6 }, { 6, 4 }, { 0, 4 }, { 1, 5 }, { 2, 6 }, { 3, 7 } };
-				for (const auto& edge : edges)
-					renderer.SubmitLine(corners[edge[0]], corners[edge[1]], cameraColor);
+				else
+				{
+					// Draw the frustum out to a short preview distance.
+					std::array<glm::vec3, 8> corners;
+					for (int i = 0; i < 8; i++)
+					{
+						const glm::vec4 ndc((i & 1) ? 1.0f : -1.0f, (i & 2) ? 1.0f : -1.0f, (i & 4) ? 1.0f : 0.0f, 1.0f);
+						glm::vec4 point = inverseViewProjection * ndc;
+						corners[i] = glm::vec3(point) / point.w;
+					}
+					for (int i = 4; i < 8; i++)
+						corners[i] = corners[i - 4] + glm::normalize(corners[i] - corners[i - 4]) * std::min(5.0f, camera->FarClip);
+					constexpr int edges[12][2] = { { 0, 1 }, { 1, 3 }, { 3, 2 }, { 2, 0 }, { 4, 5 }, { 5, 7 }, { 7, 6 }, { 6, 4 }, { 0, 4 }, { 1, 5 }, { 2, 6 }, { 3, 7 } };
+					for (const auto& edge : edges)
+						renderer.SubmitLine(corners[edge[0]], corners[edge[1]], cameraColor);
+				}
 			}
 		}
 	}

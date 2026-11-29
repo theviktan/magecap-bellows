@@ -27,6 +27,7 @@
 #include "Bellows/Scene/BeamSystem.h"
 #include "Bellows/Scene/EffectShapeSystem.h"
 #include "Bellows/Scene/ParticleSystem.h"
+#include "Bellows/Scene/SpriteSystem.h"
 #include "Bellows/Scene/TrailSystem.h"
 #include "Bellows/Scene/Scene.h"
 #include "Bellows/Scene/SceneSerializer.h"
@@ -1601,6 +1602,116 @@ namespace Bellows::Scripting {
 				r.Get().SortOrder = v;
 			}, "Higher ones are drawn on top of lower ones (and win when too many are in view)");
 
+		auto camera2D = api.template Class<Camera2DRef>("Camera2D",
+			"Makes the entity's Camera a 2D camera: orthographic, looking down -Z, with zoom, pixel-perfect sizing, following an "
+			"entity and limits. The Camera's orthographic_size is its view's height at zoom 1");
+		camera2D.Property("zoom", [](const Camera2DRef& r) { return r.Get().Zoom; },
+			[](const Camera2DRef& r, float v) { r.Get().Zoom = Detail::RangeValue("A Camera2D's zoom", v, 0.01f, 100.0f, "0.01 to 100"); },
+			"Above 1 is closer: the view is orthographic_size / zoom high");
+		camera2D.Property("pixel_perfect", [](const Camera2DRef& r) { return r.Get().PixelPerfect; },
+			[](const Camera2DRef& r, bool v) { r.Get().PixelPerfect = v; },
+			"Each sprite pixel covers a whole number of screen pixels and the camera moves in whole pixels, so pixel art stays sharp");
+		camera2D.Property("pixels_per_unit", [](const Camera2DRef& r) { return r.Get().PixelsPerUnit; },
+			[](const Camera2DRef& r, float v) { r.Get().PixelsPerUnit = Detail::RangeValue("A Camera2D's pixels_per_unit", v, 1.0f, 10000.0f, "1 to 10000"); },
+			"For pixel_perfect: the same value as the pixel-art sprites");
+		camera2D.Property("follow_offset", [](const Camera2DRef& r) { return Detail::ToScriptVector(r.Get().FollowOffset); },
+			[](const Camera2DRef& r, const glm::vec3& v)
+			{
+				RequireFiniteNumbers(v, "Camera2D.follow_offset");
+				r.Get().FollowOffset = glm::vec2(v);
+			}, "Added to the followed entity's position (x and y)");
+		camera2D.Property("follow_smoothing", [](const Camera2DRef& r) { return r.Get().FollowSmoothing; },
+			[](const Camera2DRef& r, float v) { r.Get().FollowSmoothing = Detail::RangeValue("A Camera2D's follow_smoothing", v, 0.0f, 10.0f, "0 to 10 seconds"); },
+			"Seconds to close about two thirds of the gap to the followed entity; 0 sticks to it");
+		camera2D.Property("use_limits", [](const Camera2DRef& r) { return r.Get().UseLimits; },
+			[](const Camera2DRef& r, bool v) { r.Get().UseLimits = v; }, "Keeps the view inside limit_min to limit_max");
+		camera2D.Property("limit_min", [](const Camera2DRef& r) { return Detail::ToScriptVector(r.Get().LimitMin); },
+			[](const Camera2DRef& r, const glm::vec3& v)
+			{
+				RequireFiniteNumbers(v, "Camera2D.limit_min");
+				r.Get().LimitMin = glm::vec2(v);
+			}, "The limits' bottom-left corner (world x and y)");
+		camera2D.Property("limit_max", [](const Camera2DRef& r) { return Detail::ToScriptVector(r.Get().LimitMax); },
+			[](const Camera2DRef& r, const glm::vec3& v)
+			{
+				RequireFiniteNumbers(v, "Camera2D.limit_max");
+				r.Get().LimitMax = glm::vec2(v);
+			}, "The limits' top-right corner (world x and y)");
+
+		auto sprite = api.template Class<SpriteRendererRef>("SpriteRenderer",
+			"A 2D image in the entity's X-Y plane, in its own colors (pixel art stays exact), sorted by sorting_layer, then "
+			"order_in_layer, then distance. Its size is its pixels / pixels_per_unit, scaled with the entity");
+		sprite.Property("texture", [](const SpriteRendererRef& r) { return r.Get().TexturePath; },
+			[](const SpriteRendererRef& r, const std::string& v) { r.Get().TexturePath = v; }, "The image (an asset path); empty draws a one-unit square of color");
+		sprite.Property("color", [](const SpriteRendererRef& r) { return ColorValue { r.Get().Color }; },
+			[](const SpriteRendererRef& r, const ColorValue& v)
+			{
+				RequireFiniteNumbers(v, "SpriteRenderer.color");
+				r.Get().Color = glm::clamp(v.Value, glm::vec4(0.0f), glm::vec4(1.0f));
+			}, "Multiplies the image; alpha is its opacity");
+		sprite.Property("region", [](const SpriteRendererRef& r) { return Detail::ToList(r.Get().Region); },
+			[](const SpriteRendererRef& r, const std::vector<float>& v)
+			{
+				if (v.size() != 4)
+					throw ScriptValueError("A SpriteRenderer's region needs 4 numbers (x, y, width, height), but got " + std::to_string(v.size()));
+				const glm::vec4 region(v[0], v[1], v[2], v[3]);
+				RequireFiniteNumbers(region, "SpriteRenderer.region");
+				r.Get().Region = glm::max(region, glm::vec4(0.0f));
+			}, "The part of the image shown [x, y, width, height] in pixels from its top-left; a width of 0 shows it all (sprite sheets)");
+		sprite.Property("pivot", [](const SpriteRendererRef& r) { return Detail::ToScriptVector(r.Get().Pivot); },
+			[](const SpriteRendererRef& r, const glm::vec3& v)
+			{
+				RequireFiniteNumbers(v, "SpriteRenderer.pivot");
+				r.Get().Pivot = glm::vec2(v);
+			}, "The point at the entity's position: (0, 0) bottom-left, (0.5, 0.5) the middle, (1, 1) top-right");
+		sprite.Property("pixels_per_unit", [](const SpriteRendererRef& r) { return r.Get().PixelsPerUnit; },
+			[](const SpriteRendererRef& r, float v) { r.Get().PixelsPerUnit = Detail::RangeValue("A SpriteRenderer's pixels_per_unit", v, 0.01f, 10000.0f, "0.01 to 10000"); },
+			"Image pixels in one world unit");
+		sprite.Property("flip_x", [](const SpriteRendererRef& r) { return r.Get().FlipX; }, [](const SpriteRendererRef& r, bool v) { r.Get().FlipX = v; },
+			"Mirrors it left to right (a character turning around)");
+		sprite.Property("flip_y", [](const SpriteRendererRef& r) { return r.Get().FlipY; }, [](const SpriteRendererRef& r, bool v) { r.Get().FlipY = v; },
+			"Mirrors it top to bottom");
+		sprite.Property("filter", [](const SpriteRendererRef& r) { return std::string(TextureFilterToString(r.Get().Filter)); },
+			[](const SpriteRendererRef& r, const std::string& v)
+			{
+				const std::optional<TextureFilter> filter = TextureFilterFromString(v);
+				if (!filter)
+					throw ScriptValueError("A SpriteRenderer's filter is \"Linear\" (smooth) or \"Nearest\" (pixelated), not '" + v + "'");
+				r.Get().Filter = *filter;
+			}, "\"Linear\" (smooth) or \"Nearest\" (sharp pixel art)");
+		sprite.Property("sorting_layer", [](const SpriteRendererRef& r) { return r.Get().SortingLayer; },
+			[](const SpriteRendererRef& r, int v)
+			{
+				if (v < -1000 || v > 1000)
+					throw ScriptValueError("A SpriteRenderer's sorting_layer is from -1000 to 1000");
+				r.Get().SortingLayer = v;
+			}, "Higher layers are drawn over lower ones (background, world, foreground)");
+		sprite.Property("order_in_layer", [](const SpriteRendererRef& r) { return r.Get().OrderInLayer; },
+			[](const SpriteRendererRef& r, int v)
+			{
+				if (v < -32768 || v > 32767)
+					throw ScriptValueError("A SpriteRenderer's order_in_layer is from -32768 to 32767");
+				r.Get().OrderInLayer = v;
+			}, "In one layer, higher orders are drawn over lower ones");
+		sprite.Property("draw_mode", [](const SpriteRendererRef& r) { return std::string(SpriteDrawModeToString(r.Get().DrawMode)); },
+			[](const SpriteRendererRef& r, const std::string& v)
+			{
+				const std::optional<SpriteDrawMode> mode = SpriteDrawModeFromString(v);
+				if (!mode)
+					throw ScriptValueError("A SpriteRenderer's draw_mode is \"Simple\" or \"Sliced\", not '" + v + "'");
+				r.Get().DrawMode = *mode;
+			}, "\"Simple\", or \"Sliced\": the border keeps its size and the middle stretches to size (panels, frames)");
+		sprite.Property("size", [](const SpriteRendererRef& r) { return Detail::ToScriptVector(r.Get().Size); },
+			[](const SpriteRendererRef& r, const glm::vec3& v)
+			{
+				RequireFiniteNumbers(v, "SpriteRenderer.size");
+				r.Get().Size = glm::max(glm::vec2(v), glm::vec2(0.0f));
+			}, "For \"Sliced\": width and height in world units");
+		sprite.Property("border", [](const SpriteRendererRef& r) { return Detail::ToList(r.Get().Border); },
+			[](const SpriteRendererRef& r, const std::vector<float>& v) { r.Get().Border = Detail::RequireEdges(v, "border"); },
+			"For \"Sliced\": the image's edges [left, top, right, bottom] in pixels that keep their size");
+		sprite.Property("visible", [](const SpriteRendererRef& r) { return r.Get().Visible; }, [](const SpriteRendererRef& r, bool v) { r.Get().Visible = v; }, "");
+
 		auto canvas = api.template Class<UICanvasRef>("UICanvas",
 			"The root of a screen UI: everything under it with a UIRect is laid out on screen, over the game");
 		canvas.Property("reference_size", [](const UICanvasRef& r) { return Detail::ToScriptVector(r.Get().ReferenceSize); },
@@ -1824,6 +1935,29 @@ namespace Bellows::Scripting {
 				c.Target = target.GetUUID();
 			},
 			"For 'entity': the entity it reaches, or nothing");
+		camera2D.Property("follow",
+			[](const Camera2DRef& r) -> std::optional<ScriptEntity>
+			{
+				if (Entity target = r.GetEntity().GetScene()->TryGetEntityByUUID(r.Get().Follow))
+					return ScriptEntity(target);
+				return std::nullopt;
+			},
+			[](const Camera2DRef& r, const std::optional<ScriptEntity>& v)
+			{
+				Camera2DComponent& c = r.Get();
+				if (!v)
+				{
+					c.Follow = 0;
+					return;
+				}
+				Entity target = v->Resolve();
+				if (target.GetScene() != r.GetEntity().GetScene())
+					throw ScriptValueError("A Camera2D's follow must be in the same scene as the camera");
+				if (target == r.GetEntity())
+					throw ScriptValueError("A Camera2D can't follow its own entity");
+				c.Follow = target.GetUUID();
+			},
+			"The entity it moves to during play (x and y, plus follow_offset), or nothing");
 		beam.ReadOnly("hit_entity", [](const BeamRef& r) -> std::optional<ScriptEntity>
 			{
 				const BeamComponent& c = r.Get();
