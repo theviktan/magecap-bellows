@@ -273,6 +273,16 @@ namespace Bellows {
 		};
 
 		Entity copy = duplicate(entity, entity.GetParent());
+		{
+			Entity parent = entity.GetParent();
+			std::vector<std::string> siblings;
+			for (UUID uuid : parent ? parent.GetComponent<RelationshipComponent>().Children : m_RootEntities)
+			{
+				if (Entity sibling = TryGetEntityByUUID(uuid); sibling && sibling != copy)
+					siblings.push_back(sibling.GetName());
+			}
+			copy.SetName(NextDuplicateName(entity.GetName(), siblings));
+		}
 		// A beam aimed at an entity inside the copied tree aims at that entity's copy.
 		for (Entity made : created)
 		{
@@ -290,6 +300,49 @@ namespace Bellows {
 		if (it != siblings.end())
 			SetSiblingIndex(copy, static_cast<size_t>(std::distance(siblings.begin(), it)) + 1);
 		return copy;
+	}
+
+	std::string Scene::NextDuplicateName(std::string_view name, const std::vector<std::string>& siblings)
+	{
+		// "Stone 12" is "Stone " and 12; a name without a number counts as number 1, with a space before
+		// the one its copies get.
+		auto split = [](std::string_view text, std::string_view& outStem, std::string_view& outDigits)
+		{
+			size_t start = text.size();
+			while (start > 0 && std::isdigit(static_cast<unsigned char>(text[start - 1])))
+				start--;
+			outStem = text.substr(0, start);
+			outDigits = text.substr(start);
+		};
+		auto number = [](std::string_view digits)
+		{
+			uint64_t value = 0;
+			for (char c : digits.substr(0, 18))	// Long digit runs (IDs) count by their first 18
+				value = value * 10 + static_cast<uint64_t>(c - '0');
+			return value;
+		};
+
+		std::string_view stem, digits;
+		split(name, stem, digits);
+		std::string prefix(stem);
+		size_t width = digits.size();
+		uint64_t highest = digits.empty() ? 1 : number(digits);
+		if (digits.empty())
+		{
+			prefix = std::string(name) + " ";
+			width = 1;
+		}
+		for (const std::string& sibling : siblings)
+		{
+			std::string_view siblingStem, siblingDigits;
+			split(sibling, siblingStem, siblingDigits);
+			if (!siblingDigits.empty() && siblingStem == prefix)
+				highest = std::max(highest, number(siblingDigits));
+		}
+		std::string next = std::to_string(highest + 1);
+		if (next.size() < width)
+			next.insert(0, width - next.size(), '0');
+		return prefix + next;
 	}
 
 	Entity Scene::FindEntityByName(std::string_view name)

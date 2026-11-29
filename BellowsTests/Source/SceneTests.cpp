@@ -212,7 +212,8 @@ TEST_CASE("DuplicateEntity deep-copies with new IDs next to the original")
 	Entity copy = scene->DuplicateEntity(root);
 	REQUIRE(copy);
 	CHECK(copy.GetUUID() != root.GetUUID());
-	CHECK(copy.GetName() == "Root");
+	CHECK(copy.GetName() == "Root 2");
+	CHECK(copy.GetChildren().at(0).GetName() == "Child");	// Names inside the copy stay
 	REQUIRE(copy.GetChildren().size() == 1);
 	Entity childCopy = copy.GetChildren()[0];
 	CHECK(childCopy.GetUUID() != child.GetUUID());
@@ -538,4 +539,25 @@ TEST_CASE("Destruction during play is deferred to the end of the frame")
 	CHECK_FALSE(entity.IsValid());
 	CHECK_FALSE(child.IsValid());
 	scene->OnRuntimeStop();
+}
+
+TEST_CASE("A duplicate's name counts up from its siblings' numbers")
+{
+	CHECK(Scene::NextDuplicateName("Stone 1", { "Stone 1" }) == "Stone 2");
+	CHECK(Scene::NextDuplicateName("Stone 1", { "Stone 1", "Stone 2", "Stone 3" }) == "Stone 4");
+	CHECK(Scene::NextDuplicateName("Stone", { "Stone" }) == "Stone 2");
+	CHECK(Scene::NextDuplicateName("Stone", { "Stone", "Stone 2" }) == "Stone 3");
+	CHECK(Scene::NextDuplicateName("Crate 09", {}) == "Crate 10");
+	CHECK(Scene::NextDuplicateName("Wall_007", { "Wall_012" }) == "Wall_013");
+	CHECK(Scene::NextDuplicateName("Tree2", { "Tree2", "Stone 5" }) == "Tree3");
+	// Another name's numbers don't count.
+	CHECK(Scene::NextDuplicateName("Rock 1", { "Rocks 9", "Rock 1" }) == "Rock 2");
+
+	// Duplicated twice, then the middle one again: each copy takes the next free number.
+	Ref<Scene> scene = CreateRef<Scene>();
+	Entity stone = scene->CreateEntity("Stone 1");
+	CHECK(scene->DuplicateEntity(stone).GetName() == "Stone 2");
+	Entity third = scene->DuplicateEntity(stone);
+	CHECK(third.GetName() == "Stone 3");
+	CHECK(scene->DuplicateEntity(third).GetName() == "Stone 4");
 }
