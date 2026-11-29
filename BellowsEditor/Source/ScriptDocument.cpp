@@ -5,6 +5,8 @@
 #include "Bellows/Scripting/ScriptEngine.h"
 #include "Bellows/Serialization/JsonUtils.h"
 
+#include <ForgeScript/Compiler/Lexer.h>
+#include <ForgeScript/Compiler/ScriptVariables.h>
 #include <ForgeScript/VM/VM.h>
 #include <pybind11/pybind11.h>
 
@@ -591,6 +593,208 @@ class {Class}(bellows.Script):
 	{
 		s_ForgeScriptCheckSetup = setup;
 		s_CheckVM.reset();	// The next check builds a machine with the new setup.
+	}
+
+	namespace {
+
+		std::string_view LeadingWhitespace(std::string_view line)
+		{
+			return line.substr(0, std::min(line.find_first_not_of(" \t"), line.size()));
+		}
+
+		// One level less of 'indent': its last tab, or up to four of its last spaces.
+		std::string Outdent(std::string_view indent)
+		{
+			std::string result(indent);
+			if (!result.empty() && result.back() == '\t')
+				result.pop_back();
+			else
+			{
+				for (int i = 0; i < 4 && !result.empty() && result.back() == ' '; i++)
+					result.pop_back();
+			}
+			return result;
+		}
+
+		ScriptNewLineIndent GetForgeScriptNewLineIndent(std::string_view text, std::string_view line, int lineNumber)
+		{
+			using ForgeScript::TokenType;
+			// What is open where the line starts, and the indent of the line that opened it.
+			enum class Kind { Block, If, Match, Try, Bracket };
+			struct Open
+			{
+				Kind Type = Kind::Block;
+				std::string Indent;
+			};
+			std::vector<Open> open;
+			auto lineIndent = [&text](int number)
+			{
+				size_t start = 0;
+				for (int i = 1; i < number && start != std::string_view::npos; i++)
+				{
+					start = text.find('\n', start);
+					if (start != std::string_view::npos)
+						start++;
+				}
+				if (start == std::string_view::npos)
+					return std::string();
+				return std::string(LeadingWhitespace(text.substr(start)));
+			};
+
+			ForgeScript::Lexer lexer(text);
+			const std::vector<ForgeScript::Token> tokens = lexer.Tokenize();
+			ScriptNewLineIndent result;
+			std::string indent(LeadingWhitespace(line));
+			size_t depthBefore = 0;
+			int previousLine = 0;	// The line of the token before (inside brackets the lexer leaves out line breaks)
+			bool onLine = false, movesOn = false;
+			for (size_t i = 0; i < tokens.size(); i++)
+			{
+				const ForgeScript::Token& token = tokens[i];
+				if (token.Type == TokenType::Eof)
+					break;
+				if (token.Type == TokenType::Newline)
+					continue;
+				const TokenType previous = i > 0 ? tokens[i - 1].Type : TokenType::Newline;
+				const bool lead = token.Line != previousLine;
+				previousLine = token.Line;
+				if (token.Line == lineNumber && !onLine)
+				{
+					// The line Enter ends: one starting with 'end', a closing bracket or the next part of its
+					// block sits where the line that opened that block does.
+					onLine = true;
+					depthBefore = open.size();
+					if (lead && !open.empty())
+					{
+						const Kind top = open.back().Type;
+						const bool closes = (token.Type == TokenType::End && top != Kind::Bracket) ||
+							((token.Type == TokenType::RightParen || token.Type == TokenType::RightBracket || token.Type == TokenType::RightBrace) && top == Kind::Bracket);
+						movesOn = ((token.Type == TokenType::Else || token.Type == TokenType::Otherwise) && (top == Kind::If || top == Kind::Match)) ||
+							(token.Type == TokenType::Is && top == Kind::Match) ||
+							(top == Kind::Try && (token.Type == TokenType::Catch || (token.Type == TokenType::Identifier && token.Lexeme == "finally")));
+						if (closes || movesOn)
+							indent = open.back().Indent;
+					}
+				}
+				const std::string opener = onLine ? indent : lineIndent(token.Line);
+				switch (token.Type)
+				{
+					case TokenType::LeftParen: case TokenType::LeftBracket: case TokenType::LeftBrace:
+						open.push_back({ Kind::Bracket, opener });
+						break;
+					case TokenType::RightParen: case TokenType::RightBracket: case TokenType::RightBrace:
+						if (!open.empty() && open.back().Type == Kind::Bracket)
+							open.pop_back();
+						break;
+					case TokenType::End:
+						if (previous != TokenType::Dot && previous != TokenType::Possessive && !open.empty() && open.back().Type != Kind::Bracket)
+							open.pop_back();
+						break;
+					default:
+						if (ForgeScript::TokenOpensBlock(tokens, i))
+						{
+							Kind kind = Kind::Block;
+							if (token.Type == TokenType::If)
+								kind = Kind::If;
+							else if (token.Type == TokenType::Try)
+								kind = Kind::Try;
+							else if (token.Type == TokenType::Identifier && token.Lexeme == "match")
+								kind = Kind::Match;
+							open.push_back({ kind, opener });
+						}
+						break;
+				}
+			}
+
+			if (onLine && indent != LeadingWhitespace(line))
+				result.LineIndent = indent;
+			const bool opens = onLine && open.size() > depthBefore;
+			const bool continues = movesOn && open.size() == depthBefore;
+			result.NextIndent = indent + (opens || continues ? "\t" : "");
+			return result;
+		}
+
+		ScriptNewLineIndent GetPythonNewLineIndent(std::string_view line)
+		{
+			// The line without its comment (a '#' outside quotes).
+			std::string_view code = line;
+			char quote = 0;
+			for (size_t i = 0; i < line.size(); i++)
+			{
+				const char c = line[i];
+				if (quote)
+				{
+					if (c == '\\')
+						i++;
+					else if (c == quote)
+						quote = 0;
+				}
+				else if (c == '"' || c == '\'')
+					quote = c;
+				else if (c == '#')
+				{
+					code = line.substr(0, i);
+					break;
+				}
+			}
+			code = code.substr(0, code.find_last_not_of(" \t") + 1);
+			const std::string_view indent = LeadingWhitespace(line);
+
+			ScriptNewLineIndent result;
+			result.NextIndent = std::string(indent);
+			if (!code.empty() && (code.back() == ':' || code.back() == '(' || code.back() == '[' || code.back() == '{'))
+			{
+				result.NextIndent += "    ";
+				return result;
+			}
+			// After these the block is over, so the next line goes one level out.
+			std::string_view first = code.substr(indent.size());
+			first = first.substr(0, std::min(first.find_first_of(" \t("), first.size()));
+			for (std::string_view word : { "return", "pass", "break", "continue", "raise" })
+			{
+				if (first == word)
+					result.NextIndent = Outdent(indent);
+			}
+			return result;
+		}
+
+	}
+
+	ScriptNewLineIndent GetNewLineIndent(ScriptLanguage language, std::string_view textBeforeCursor)
+	{
+		const size_t lineStart = textBeforeCursor.rfind('\n');
+		const std::string_view line = lineStart == std::string_view::npos ? textBeforeCursor : textBeforeCursor.substr(lineStart + 1);
+		switch (language)
+		{
+			case ScriptLanguage::ForgeScript:
+			{
+				const int lineNumber = static_cast<int>(std::count(textBeforeCursor.begin(), textBeforeCursor.end(), '\n')) + 1;
+				return GetForgeScriptNewLineIndent(textBeforeCursor, line, lineNumber);
+			}
+			case ScriptLanguage::Python:
+				return GetPythonNewLineIndent(line);
+			case ScriptLanguage::None:
+				break;
+		}
+		return { std::nullopt, std::string(LeadingWhitespace(line)) };
+	}
+
+	bool ShouldTypeOver(std::u32string_view line, size_t column, char32_t typed)
+	{
+		if (column >= line.size() || line[column] != typed)
+			return false;
+		if (typed == U'"' || typed == U'\'')
+			return std::count(line.begin(), line.end(), typed) % 2 == 0;
+		char32_t opener = 0;
+		if (typed == U')')
+			opener = U'(';
+		else if (typed == U']')
+			opener = U'[';
+		else if (typed == U'}')
+			opener = U'{';
+		else
+			return false;
+		return std::count(line.begin(), line.end(), typed) >= std::count(line.begin(), line.end(), opener);
 	}
 
 }

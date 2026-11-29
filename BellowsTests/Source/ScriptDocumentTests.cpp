@@ -377,3 +377,80 @@ TEST_CASE("The Inspector warns about a pause menu whose handlers wait")
 	REQUIRE(info.WaitingUIHandlers.size() == 1);
 	CHECK(FormatPauseWaitWarning(info.WaitingUIHandlers).find("'when \"Resume\" is clicked' (line 5) waits.") == 0);
 }
+
+TEST_CASE("Enter indents ForgeScript: deeper after a block's first line, and 'end' and 'else' move out")
+{
+	auto next = [](std::string_view text) { return GetNewLineIndent(ScriptLanguage::ForgeScript, text).NextIndent; };
+	auto line = [](std::string_view text) { return GetNewLineIndent(ScriptLanguage::ForgeScript, text).LineIndent; };
+
+	// A block's first line: the new line goes one tab deeper.
+	CHECK(next("when created") == "\t");
+	CHECK(next("function check(a, b)") == "\t");
+	CHECK(next("when created\n\tif health is below 10 then") == "\t\t");
+	CHECK(next("when created\n\tfor each crate in crates") == "\t\t");
+	CHECK(next("when updated\n\twhile timer is above 0") == "\t\t");
+	// A line inside a block keeps its indent; so does a block opened and closed on one line.
+	CHECK(next("when created\n\tsay \"Hello\"") == "\t");
+	CHECK(next("when created\n\tif ready then say \"go\" end") == "\t");
+	CHECK(next("set score to 0") == "");
+	// A line of text with a block word inside quotes or a comment opens nothing.
+	CHECK(next("say \"when created\"") == "");
+	CHECK(next("set x to 1   # if this then that") == "");
+	// A bracket left open on the line: the next line goes deeper, and its closing bracket comes back.
+	CHECK(next("set items to [") == "\t");
+	CHECK(line("set items to [\n\t\"rope\",\n\t]") == std::optional<std::string>(""));
+
+	// 'end' typed one level too deep moves out to its block's line; the new line stays there.
+	const ScriptNewLineIndent end = GetNewLineIndent(ScriptLanguage::ForgeScript, "when created\n\tsay \"Hi\"\n\tend");
+	CHECK(end.LineIndent == std::optional<std::string>(""));
+	CHECK(end.NextIndent == "");
+	CHECK_FALSE(line("when created\n\tsay \"Hi\"\nend").has_value());
+
+	// 'else', 'otherwise' and 'catch' move out to their block's line, and the new line goes in again.
+	const ScriptNewLineIndent otherwise = GetNewLineIndent(ScriptLanguage::ForgeScript, "when created\n\tif ready then\n\t\tsay \"go\"\n\t\telse");
+	CHECK(otherwise.LineIndent == std::optional<std::string>("\t"));
+	CHECK(otherwise.NextIndent == "\t\t");
+	CHECK(next("try\n\tfail \"no\"\ncatch problem") == "\t");
+	// "else" ending its block on the same line goes back to the block's level.
+	CHECK(next("if ready then\n\tsay 1\nelse say 2 end") == "");
+}
+
+TEST_CASE("Enter indents Python: deeper after ':', one level out after return")
+{
+	auto next = [](std::string_view text) { return GetNewLineIndent(ScriptLanguage::Python, text).NextIndent; };
+	CHECK(next("class Spinner(bellows.Script):") == "    ");
+	CHECK(next("class Spinner(bellows.Script):\n    def on_update(self, delta: float) -> None:") == "        ");
+	CHECK(next("        if self.speed > 0:   # spinning") == "            ");
+	CHECK(next("        self.angle += 1") == "        ");
+	CHECK(next("        print(\"time: 3\")") == "        ");
+	CHECK(next("        print(\"#done:\")") == "        ");
+	CHECK(next("        values = [") == "            ");
+	CHECK(next("            return self.angle") == "        ");
+	CHECK(next("        pass") == "    ");
+	CHECK(next("x = 1") == "");
+	CHECK_FALSE(GetNewLineIndent(ScriptLanguage::Python, "    else:").LineIndent.has_value());
+}
+
+TEST_CASE("Enter keeps the indent in other text files")
+{
+	const ScriptNewLineIndent notes = GetNewLineIndent(ScriptLanguage::None, "# Notes\n  - first:");
+	CHECK(notes.NextIndent == "  ");
+	CHECK_FALSE(notes.LineIndent.has_value());
+}
+
+TEST_CASE("Typing a closing bracket or quote steps over the one already there only when it isn't needed")
+{
+	// "def f(self|)": the ')' after the cursor is the editor's; typing ')' steps over it.
+	CHECK(ShouldTypeOver(U"def f(self)", 10, U')'));
+	// "print(foo(|)": 'foo(' still needs its own ')'.
+	CHECK_FALSE(ShouldTypeOver(U"print(foo()", 10, U')'));
+	CHECK(ShouldTypeOver(U"print(foo())", 11, U')'));
+	CHECK(ShouldTypeOver(U"set items to [1, 2]", 18, U']'));
+	CHECK(ShouldTypeOver(U"say \"hi\"", 7, U'"'));
+	// An odd quote count means the one after the cursor starts text of its own.
+	CHECK_FALSE(ShouldTypeOver(U"say \"hi\" + \"", 7, U'"'));
+	// Nothing to step over: a different character, the end of the line, or a letter.
+	CHECK_FALSE(ShouldTypeOver(U"f(x)", 2, U')'));
+	CHECK_FALSE(ShouldTypeOver(U"f(x)", 4, U')'));
+	CHECK_FALSE(ShouldTypeOver(U"abc", 1, U'b'));
+}

@@ -7,6 +7,7 @@
 #include "Bellows/Scene/Entity.h"
 #include "Bellows/Scene/Scene.h"
 #include "Bellows/Scripting/ForgeScriptBindings.h"
+#include "Bellows/Scripting/ScriptApi.h"
 #include "Bellows/Scripting/ScriptEngine.h"
 
 #include <cmath>
@@ -319,5 +320,50 @@ TEST_CASE("ForgeScript reads engine floats as the numbers they were written as")
 	scene->OnRuntimeStop();
 	CHECK_EQ(floats.GetName(), std::string("(0.1, 0.2, 0.3) 0.016666668 true"));
 	CHECK_EQ(ScriptEngine::GetErrorCount(), 0u);
+	AssetManager::SetAssetDirectory({});
+}
+
+TEST_CASE("Setting an entity's position keeps its rotation, so a script can move and turn it every frame")
+{
+	// Starting Bellows, Lesson 2: setting the position rebuilt the rotation from a quaternion, which folds
+	// Euler angles, so turning 3 degrees a frame stopped near 90.
+	REQUIRE(ScriptEngine::IsInitialized());
+	ScriptEngine::ResetErrorCount();
+	MakeForgeProject("ForgeMoveAndTurn", {
+		{ "Scripts/Cube.forge",
+			"set time to 0\n"
+			"when update with delta\n"
+			"\tadd delta to time\n"
+			"\tset my position to vector(0, 1 + sin(time), 0)\n"
+			"\tset my rotation to my rotation + vector(0, 3, 0)\n"
+			"end\n" } });
+
+	Ref<Scene> scene = CreateRef<Scene>();
+	Entity cube = AddScripted(*scene, "Cube", "Scripts/Cube.forge");
+	scene->OnRuntimeStart();
+	RunFrames(*scene, 50);
+	CHECK(glm::degrees(cube.GetTransform().GetRotationEuler().y) == doctest::Approx(150.0f).epsilon(0.001));
+	CHECK(cube.GetTransform().GetRotationEuler().x == doctest::Approx(0.0f));
+	CHECK(cube.GetTransform().GetRotationEuler().z == doctest::Approx(0.0f));
+	scene->OnRuntimeStop();
+	CHECK_EQ(ScriptEngine::GetErrorCount(), 0u);
+
+	// Under a moved, turned and scaled parent, the world position lands where it's asked for, and the
+	// child's own rotation and scale are untouched.
+	Entity parent = scene->CreateEntity("Parent");
+	parent.GetTransform().Translation = glm::vec3(5.0f, 0.0f, -2.0f);
+	parent.GetTransform().SetRotationEuler(glm::radians(glm::vec3(0.0f, 90.0f, 0.0f)));
+	parent.GetTransform().Scale = glm::vec3(2.0f);
+	Entity child = scene->CreateEntity("Child");
+	REQUIRE(scene->SetParent(child, parent, false));
+	child.GetTransform().SetRotationEuler(glm::radians(glm::vec3(10.0f, 120.0f, 0.0f)));
+	child.GetTransform().Scale = glm::vec3(0.5f, 1.0f, 3.0f);
+	Scripting::SetWorldPosition(Scripting::ScriptEntity(child), glm::vec3(1.0f, 2.0f, 3.0f));
+	const glm::vec3 world = scene->GetWorldPosition(child);
+	CHECK(world.x == doctest::Approx(1.0f));
+	CHECK(world.y == doctest::Approx(2.0f));
+	CHECK(world.z == doctest::Approx(3.0f));
+	CHECK(glm::degrees(child.GetTransform().GetRotationEuler().y) == doctest::Approx(120.0f));
+	CHECK(child.GetTransform().Scale.z == doctest::Approx(3.0f));
 	AssetManager::SetAssetDirectory({});
 }
