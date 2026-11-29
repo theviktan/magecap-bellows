@@ -698,6 +698,13 @@ namespace Bellows {
 		m_DebuggerPanel->Focus();
 	}
 
+	void EditorLayer::DebugScript(const std::string& scriptPath)
+	{
+		m_ScriptEditorPanel->OpenScript(scriptPath);
+		m_Settings.Panels.Debugger = true;
+		m_DebuggerPanel->Focus();
+	}
+
 	void EditorLayer::ResumeAfterDebugStop()
 	{
 		if (m_ScriptDebugger.IsStopped() || !m_PausedByDebugger)

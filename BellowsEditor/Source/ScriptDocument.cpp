@@ -482,7 +482,7 @@ class {Class}(bellows.Script):
 			text += " and " + std::to_string(handlers.size() - 1) + (handlers.size() == 2 ? " other handler wait" : " other handlers wait");
 		else
 			text += " waits";
-		return text + ". While the game is paused those waits hold until it resumes. If this is a pause menu, tick Run While Paused.";
+		return text + ". While the game is paused those waits hold until it resumes. If this is a pause menu, turn on Run While Paused.";
 	}
 
 	bool HasScriptMistakes(const std::vector<ScriptDiagnostic>& diagnostics)

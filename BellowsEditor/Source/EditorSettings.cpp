@@ -187,6 +187,7 @@ namespace Bellows {
 		settings.RotateSnap = step(settings.RotateSnap, 0.1f, 180.0f, defaults.RotateSnap);
 		settings.ScaleSnap = step(settings.ScaleSnap, 0.001f, 100.0f, defaults.ScaleSnap);
 		JsonRead(json, "SelectionGlow", settings.SelectionGlow);
+		JsonRead(json, "UniformScale", settings.UniformScale);
 		JsonRead(json, "ShowContentFolderTree", settings.ShowContentFolderTree);
 		JsonRead(json, "LastProjectLocation", settings.LastProjectLocation);
 		JsonRead(json, "PlayInGameWindow", settings.PlayInGameWindow);
@@ -227,6 +228,7 @@ namespace Bellows {
 		json["RotateSnap"] = RotateSnap;
 		json["ScaleSnap"] = ScaleSnap;
 		json["SelectionGlow"] = SelectionGlow;
+		json["UniformScale"] = UniformScale;
 		json["ShowContentFolderTree"] = ShowContentFolderTree;
 		json["LastProjectLocation"] = LastProjectLocation;
 		json["PlayInGameWindow"] = PlayInGameWindow;

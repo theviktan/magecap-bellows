@@ -38,6 +38,9 @@ namespace Bellows {
 		bool OpenScript(const std::filesystem::path& path, size_t line = 0);
 		// Opens a file for reading only, for example a guide from the Help menu.
 		bool OpenReadOnly(const std::filesystem::path& path);
+		// Draws a few lines of a script, colored as this editor colors them, in a rounded box the width of
+		// the window (the Inspector's script card). Long lines are cut at the box's edge.
+		static void DrawPreview(const std::vector<std::string>& lines, bool forgeScript);
 
 		// Shows the New Script dialog. With an entity, the dialog attaches the script to it.
 		void ShowCreateDialog(ScriptLanguage language = ScriptLanguage::ForgeScript);

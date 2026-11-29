@@ -21,6 +21,15 @@ namespace Bellows {
 		constexpr ImU32 Border			= IM_COL32(42, 47, 69, 255);
 		constexpr ImU32 BorderStrong	= IM_COL32(59, 66, 98, 255);
 		constexpr ImU32 Separator		= IM_COL32(38, 43, 64, 255);
+		// Inspector component cards (design F, redesign step 5)
+		constexpr ImU32 CardBackground	= IM_COL32(19, 21, 31, 255);
+		constexpr ImU32 CardBorder		= IM_COL32(38, 43, 64, 255);
+		// Switches stay neutral when on: the accent is kept for the selection and Play
+		constexpr ImU32 SwitchOn		= IM_COL32(107, 116, 153, 255);
+		constexpr ImU32 SwitchOnHovered	= IM_COL32(124, 133, 170, 255);
+		constexpr ImU32 SwitchOff		= IM_COL32(42, 47, 69, 255);
+		constexpr ImU32 SwitchOffHovered	= IM_COL32(54, 60, 86, 255);
+		constexpr ImU32 AxisTagText		= IM_COL32(15, 17, 25, 255);	// The X/Y/Z letter on its colored tag
 		// A hovered row or button: clearly lighter, and never the selection's color.
 		constexpr ImU32 Hover			= IM_COL32(34, 39, 64, 255);
 		constexpr ImU32 Neutral			= IM_COL32(141, 148, 176, 255);

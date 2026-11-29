@@ -242,6 +242,133 @@ namespace Bellows {
 
 	}
 
+	namespace {
+
+		// Python words colored like ForgeScript's keywords in a preview.
+		constexpr const char* c_PythonKeywords[] = {
+			"def", "class", "if", "elif", "else", "for", "while", "return", "import", "from", "as", "with", "try", "except",
+			"finally", "pass", "break", "continue", "and", "or", "not", "in", "is", "lambda", "yield", "raise", "global",
+			"nonlocal", "assert", "del", "async", "await"
+		};
+		constexpr const char* c_PythonIdentifiers[] = { "self", "None", "True", "False", "print", "len", "range" };
+
+		template<size_t N>
+		bool Contains(const char* const (&words)[N], std::string_view word)
+		{
+			return std::any_of(std::begin(words), std::end(words), [word](const char* w) { return word == w; });
+		}
+
+		ImU32 PreviewColor(TextEditor::Color color)
+		{
+			return GetPalette()[static_cast<size_t>(color)];
+		}
+
+		// The color of one word, as the editor's highlighting colors it.
+		ImU32 WordColor(std::string_view word, bool forgeScript)
+		{
+			if (forgeScript)
+			{
+				if (Contains(c_ForgeKeywords, word))
+					return PreviewColor(TextEditor::Color::keyword);
+				if (Contains(c_ForgeDeclarations, word))
+					return PreviewColor(TextEditor::Color::declaration);
+				if (Contains(c_ForgeIdentifiers, word))
+					return PreviewColor(TextEditor::Color::knownIdentifier);
+			}
+			else
+			{
+				if (Contains(c_PythonKeywords, word))
+					return PreviewColor(TextEditor::Color::keyword);
+				if (Contains(c_PythonIdentifiers, word))
+					return PreviewColor(TextEditor::Color::knownIdentifier);
+			}
+			return PreviewColor(TextEditor::Color::identifier);
+		}
+
+	}
+
+	void ScriptEditorPanel::DrawPreview(const std::vector<std::string>& lines, bool forgeScript)
+	{
+		const float scale = Theme::GetScale();
+		ImFont* font = Theme::GetFonts().Mono;
+		const float fontSize = std::round(ImGui::GetFontSize() * 0.86f);
+		const float lineHeight = std::round(fontSize * 1.5f);
+		const ImVec2 padding(std::round(10.0f * scale), std::round(8.0f * scale));
+		const ImVec2 start = ImGui::GetCursorScreenPos();
+		const ImVec2 size(ImGui::GetContentRegionAvail().x, padding.y * 2.0f + lineHeight * static_cast<float>(std::max<size_t>(lines.size(), 1)));
+		const ImVec2 end(start.x + size.x, start.y + size.y);
+		ImDrawList* drawList = ImGui::GetWindowDrawList();
+		drawList->AddRectFilled(start, end, IM_COL32(13, 15, 22, 255), 8.0f * scale);
+		drawList->AddRect(start, end, Theme::CardBorder, 8.0f * scale);
+		drawList->PushClipRect(ImVec2(start.x + padding.x, start.y), ImVec2(end.x - padding.x, end.y), true);
+
+		const ImU32 commentColor = PreviewColor(TextEditor::Color::comment);
+		const ImU32 stringColor = PreviewColor(TextEditor::Color::string);
+		const ImU32 numberColor = PreviewColor(TextEditor::Color::number);
+		const ImU32 punctuationColor = PreviewColor(TextEditor::Color::punctuation);
+		for (size_t row = 0; row < lines.size(); row++)
+		{
+			const std::string& line = lines[row];
+			float x = start.x + padding.x;
+			const float y = start.y + padding.y + lineHeight * static_cast<float>(row) + (lineHeight - fontSize) * 0.5f;
+			const auto put = [&](size_t from, size_t to, ImU32 color)
+			{
+				if (to <= from)
+					return;
+				const char* begin = line.data() + from;
+				const char* finish = line.data() + to;
+				drawList->AddText(font, fontSize, ImVec2(x, y), color, begin, finish);
+				x += font->CalcTextSizeA(fontSize, FLT_MAX, 0.0f, begin, finish).x;
+			};
+			size_t i = 0;
+			while (i < line.size())
+			{
+				const char c = line[i];
+				if (c == '#')
+				{
+					put(i, line.size(), commentColor);
+					break;
+				}
+				if (c == '"' || (!forgeScript && c == '\''))
+				{
+					size_t j = i + 1;
+					while (j < line.size() && line[j] != c)
+						j += line[j] == '\\' ? 2 : 1;
+					j = std::min(j + 1, line.size());
+					put(i, j, stringColor);
+					i = j;
+					continue;
+				}
+				if (std::isdigit(static_cast<unsigned char>(c)))
+				{
+					size_t j = i;
+					while (j < line.size() && (std::isalnum(static_cast<unsigned char>(line[j])) || line[j] == '.' || line[j] == '_'))
+						j++;
+					put(i, j, numberColor);
+					i = j;
+					continue;
+				}
+				if (std::isalpha(static_cast<unsigned char>(c)) || c == '_')
+				{
+					size_t j = i;
+					while (j < line.size() && (std::isalnum(static_cast<unsigned char>(line[j])) || line[j] == '_'))
+						j++;
+					put(i, j, WordColor(std::string_view(line).substr(i, j - i), forgeScript));
+					i = j;
+					continue;
+				}
+				size_t j = i;
+				while (j < line.size() && !std::isalnum(static_cast<unsigned char>(line[j])) && line[j] != '_' && line[j] != '"' && line[j] != '#'
+					&& (forgeScript || line[j] != '\''))
+					j++;
+				put(i, std::max(j, i + 1), punctuationColor);
+				i = std::max(j, i + 1);
+			}
+		}
+		drawList->PopClipRect();
+		ImGui::Dummy(size);
+	}
+
 	ScriptEditorPanel::ScriptEditorPanel(EditorLayer& editor)
 		: m_Editor(editor)
 	{

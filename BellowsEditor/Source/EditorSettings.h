@@ -47,6 +47,7 @@ namespace Bellows {
 		float RotateSnap = 15.0f;				// Degrees
 		float ScaleSnap = 0.1f;
 		bool SelectionGlow = true;					// A faint glow around the selection's outline in the viewport
+		bool UniformScale = false;					// The Inspector's scale lock: one axis scales all three
 		EditorPanelVisibility Panels;
 		bool ShowContentFolderTree = true;
 		std::string LastProjectLocation;			// Where the last new project was created
