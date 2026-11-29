@@ -66,7 +66,9 @@ namespace Bellows {
 		{
 			ProjectListItem item;
 			item.Entry = entry;
-			item.Name = ReadProjectName(entry.Path);
+			const ProjectFileSummary summary = ReadProjectSummary(entry.Path);
+			item.Name = summary.Name;
+			item.Is2D = summary.Is2D;
 			item.Missing = item.Name.empty();
 			if (item.Missing)
 				item.Name = std::filesystem::path(entry.Path).stem().string();
@@ -394,12 +396,26 @@ namespace Bellows {
 			const ImVec2 tileMin(rowPosition.x + 44.0f * scale, rowPosition.y + 12.0f * scale);
 			const ImVec2 tileMax(tileMin.x + 36.0f * scale, tileMin.y + 36.0f * scale);
 			drawList->AddRectFilled(tileMin, tileMax, item.Missing ? Theme::Field : Theme::PanelRaised, 7.0f * scale);
-			const ImVec2 iconSize = ImGui::CalcTextSize(ICON_PACKAGE);
+			const char* tileIcon = item.Is2D ? ICON_LAYERS : ICON_PACKAGE;
+			const ImVec2 iconSize = ImGui::CalcTextSize(tileIcon);
 			drawList->AddText(ImVec2((tileMin.x + tileMax.x - iconSize.x) * 0.5f, (tileMin.y + tileMax.y - iconSize.y) * 0.5f),
-				item.Missing ? Theme::TextDisabled : Theme::NeutralBright, ICON_PACKAGE);
+				item.Missing ? Theme::TextDisabled : Theme::NeutralBright, tileIcon);
 
 			const float textX = tileMax.x + 14.0f * scale;
-			drawList->AddText(Theme::GetFonts().SemiBold, Theme::BaseFontSize * scale * 1.05f, ImVec2(textX, rowPosition.y + 11.0f * scale), nameColor, item.Name.c_str());
+			const float nameSize = Theme::BaseFontSize * scale * 1.05f;
+			drawList->AddText(Theme::GetFonts().SemiBold, nameSize, ImVec2(textX, rowPosition.y + 11.0f * scale), nameColor, item.Name.c_str());
+			// The kind of game as a small tag after the name, as Godot shows a project's renderer.
+			if (!item.Missing)
+			{
+				const char* kind = item.Is2D ? "2D" : "3D";
+				const float tagSize = Theme::BaseFontSize * scale * 0.8f;
+				const float nameWidth = Theme::GetFonts().SemiBold->CalcTextSizeA(nameSize, FLT_MAX, 0.0f, item.Name.c_str()).x;
+				const ImVec2 kindSize = Theme::GetFonts().SemiBold->CalcTextSizeA(tagSize, FLT_MAX, 0.0f, kind);
+				const ImVec2 tagMin(textX + nameWidth + 10.0f * scale, rowPosition.y + 12.0f * scale);
+				const ImVec2 tagMax(tagMin.x + kindSize.x + 12.0f * scale, tagMin.y + kindSize.y + 4.0f * scale);
+				drawList->AddRect(tagMin, tagMax, Theme::BorderStrong, 4.0f * scale);
+				drawList->AddText(Theme::GetFonts().SemiBold, tagSize, ImVec2(tagMin.x + 6.0f * scale, tagMin.y + 2.0f * scale), Theme::TextMuted, kind);
+			}
 			const std::string folder = std::filesystem::path(item.Entry.Path).parent_path().string();
 			const ImVec4 clip(textX, rowPosition.y, rowPosition.x + rowWidth - 150.0f * scale, rowPosition.y + rowHeight);
 			drawList->AddText(Theme::GetFonts().Regular, Theme::BaseFontSize * scale * 0.9f, ImVec2(textX, rowPosition.y + 33.0f * scale),
@@ -578,13 +594,36 @@ namespace Bellows {
 		UI::Tooltip("Browse...");
 		ImGui::Checkbox("Create a folder for the project", &m_NewCreateFolder);
 
+		// The kind of game: 3D or 2D, side by side like the template cards.
+		ImGui::Spacing();
+		UI::TextMuted("Kind of game");
+		{
+			const float halfWidth = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f;
+			const struct { const char* Label; bool Is2D; } kinds[] = { { ICON_BOX "  3D", false }, { ICON_LAYERS "  2D", true } };
+			for (int i = 0; i < 2; i++)
+			{
+				if (i > 0)
+					ImGui::SameLine();
+				const bool selected = m_New2D == kinds[i].Is2D;
+				ImGui::PushStyleColor(ImGuiCol_Button, Theme::ToVec4(selected ? Theme::PanelRaised : Theme::Field));
+				ImGui::PushStyleColor(ImGuiCol_Border, Theme::ToVec4(selected ? Theme::Accent : Theme::Border));
+				ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, selected ? 1.5f * scale : 1.0f);
+				if (ImGui::Button(kinds[i].Label, ImVec2(halfWidth, 30.0f * scale)))
+					m_New2D = kinds[i].Is2D;
+				ImGui::PopStyleVar();
+				ImGui::PopStyleColor(2);
+			}
+		}
+
 		// Template cards
 		ImGui::Spacing();
 		UI::TextMuted("Start with");
 		struct Template { const char* Title; const char* Description; bool Empty; };
 		const Template templates[] = {
-			{ ICON_BOX "  3D Starter", "A camera, sunlight, sky, a ground plane and a cube, ready to play.", false },
-			{ ICON_SQUARE "  Empty", "An empty scene. Add everything yourself.", true },
+			m_New2D ? Template { ICON_LAYERS "  2D Starter", "A 2D camera, a ground strip and a pixel-art player, ready to play.", false }
+				: Template { ICON_BOX "  3D Starter", "A camera, sunlight, sky, a ground plane and a cube, ready to play.", false },
+			{ ICON_SQUARE "  Empty", m_New2D ? "An empty scene that opens in the 2D view. Add everything yourself."
+				: "An empty scene. Add everything yourself.", true },
 		};
 		const float cardWidth = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f;
 		for (int i = 0; i < 2; i++)
@@ -641,15 +680,16 @@ namespace Bellows {
 			while (!name.empty() && name.front() == ' ')
 				name.erase(name.begin());
 			const bool emptyScene = m_NewEmptyScene;
+			const ProjectDimension dimension = m_New2D ? ProjectDimension::TwoD : ProjectDimension::ThreeD;
 
 			EditorSettings& settings = m_Editor.GetSettings();
 			settings.LastProjectLocation = m_NewCreateFolder ? m_NewLocation : std::filesystem::path(m_NewLocation).parent_path().string();
 			settings.Save();
 			ImGui::CloseCurrentPopup();
 			// Creating opens the project, which replaces this window, so it happens after the frame.
-			Application::Get().SubmitToMainThread([this, folder, name, emptyScene]
+			Application::Get().SubmitToMainThread([this, folder, name, emptyScene, dimension]
 			{
-				if (!m_Editor.NewProject(folder, name, emptyScene))
+				if (!m_Editor.NewProject(folder, name, emptyScene, dimension))
 					SetStatus("The project could not be created in '" + folder.string() + "'. The Console has the details.", true);
 			});
 		}

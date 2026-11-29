@@ -630,3 +630,80 @@ TEST_CASE("[gpu] A pixel-perfect 2D camera draws each sprite pixel as the same w
 	AssetManager::SetAssetDirectory({});
 	CHECK(RenderDevice::GetValidationErrorCount() == 0);
 }
+
+TEST_CASE("[gpu] The 2D view's grid lies on the X-Y plane, behind sprites, with its axes in red and green")
+{
+	Application& application = BellowsTests::GetTestApplication();
+	REQUIRE(application.IsValid());
+	RenderDevice::ResetValidationErrorCount();
+
+	SceneRenderer renderer;
+	renderer.SetViewportSize(c_Size, c_Size);
+	PlainSettings(renderer.GetSettings());
+	renderer.GetSettings().ShowGrid = true;
+	renderer.GetSettings().GridOnXY = true;
+	// An orthographic view 4 units across, from far in front, as the editor's 2D view has it.
+	RenderCamera camera;
+	camera.Position = glm::vec3(0.0f, 0.0f, 500.0f);
+	camera.View = glm::lookAt(camera.Position, glm::vec3(0.0f), glm::vec3(0.0f, 1.0f, 0.0f));
+	camera.Projection = Math::OrthographicProjection(-2.0f, 2.0f, -2.0f, 2.0f, 0.01f, 1000.0f);
+	camera.NearClip = 0.01f;
+	camera.FarClip = 1000.0f;
+	auto draw = [&](bool withSprite)
+	{
+		for (int frame = 0; frame < 2; frame++)
+		{
+			renderer.BeginScene(camera);
+			if (withSprite)
+			{
+				SpriteRendererComponent sprite;
+				sprite.Color = glm::vec4(1.0f, 1.0f, 1.0f, 1.0f);
+				std::vector<SpriteVertex> vertices;
+				SpriteSystem::BuildVertices(sprite, glm::vec2(0.0f), glm::translate(glm::mat4(1.0f), glm::vec3(1.0f, 1.0f, 0.0f)), 1, vertices);
+				renderer.SubmitSprites(vertices.data(), vertices.size(), nullptr, TextureFilter::Linear, 0, 0);
+			}
+			renderer.EndScene();
+		}
+		return Renderer::ReadbackTexture(renderer.GetFinalImage());
+	};
+
+	const Image grid = draw(false);
+	grid.SavePNG(BellowsTests::GetTestOutputDirectory() / "Grid_2D.png");
+	// The X axis (y = 0) runs across the middle in red, the Y axis (x = 0) down it in green.
+	bool red = false, green = false;
+	for (uint32_t i = 30; i <= 33; i++)
+	{
+		const glm::u8vec4 onX = grid.GetPixel(10, i), onY = grid.GetPixel(i, 10);
+		red = red || (onX.r > onX.g + 40 && onX.r > onX.b + 40);
+		green = green || (onY.g > onY.r + 30 && onY.g > onY.b + 30);
+	}
+	CHECK(red);
+	CHECK(green);
+	// The sprite at (1, 1) (rows and columns 8 to 24 from the top right) covers the grid: white, with no line through it.
+	const Image covered = draw(true);
+	for (uint32_t y = 10; y <= 22; y += 4)
+		CHECK(covered.GetPixel(48, y) == glm::u8vec4(255, 255, 255, 255));
+
+	// Drawn through a scene, as the editor does: the scene's own settings keep the editor's 2D grid.
+	// (A frame without the grid first, so a red line below can only come from the scene's frames.)
+	renderer.GetSettings().ShowGrid = false;
+	draw(false);
+	Scene scene("Grid scene");
+	PlainSettings(scene.GetSettings().Rendering);
+	for (int frame = 0; frame < 2; frame++)
+	{
+		renderer.GetSettings().ShowGrid = true;
+		renderer.GetSettings().GridOnXY = true;
+		scene.OnRender(renderer, camera);
+	}
+	CHECK(renderer.GetSettings().GridOnXY);
+	const Image throughScene = Renderer::ReadbackTexture(renderer.GetFinalImage());
+	bool sceneRed = false;
+	for (uint32_t i = 30; i <= 33; i++)
+	{
+		const glm::u8vec4 onX = throughScene.GetPixel(10, i);
+		sceneRed = sceneRed || (onX.r > onX.g + 40 && onX.r > onX.b + 40);
+	}
+	CHECK(sceneRed);
+	CHECK(RenderDevice::GetValidationErrorCount() == 0);
+}

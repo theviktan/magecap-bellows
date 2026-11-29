@@ -1,6 +1,7 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
-// Editor infinite ground grid on the XZ plane. Writes depth so geometry occludes it correctly.
+// Editor infinite ground grid on the XZ plane (or, in the 2D view, the XY plane). Writes depth so
+// geometry occludes it correctly.
 
 #include "PostProcess.glsl"
 
@@ -9,7 +10,7 @@ layout(set = 0, binding = 0, std140) uniform GridBlock
 	mat4 ViewProjection;
 	mat4 InverseViewProjection;
 	vec4 CameraPosition;
-	vec4 Params;		// x = cell size, y = fade distance, z = line opacity
+	vec4 Params;		// x = cell size, y = fade distance, z = line opacity, w = 1 on the XY plane
 	vec4 MinorColor;
 	vec4 MajorColor;
 } u_Grid;
@@ -25,6 +26,38 @@ float GridLines(vec2 coordinate, float cellSize, float lineWidth)
 	return 1.0 - min(min(grid.x, grid.y), 1.0);
 }
 
+// The 2D view's grid on the X-Y plane: behind everything (at the far depth, so it shows only where
+// nothing else is), with lines that fade out as they get too dense to tell apart.
+void DrawGridXY(vec3 nearPoint, vec3 rayDirection)
+{
+	if (abs(rayDirection.z) < 1e-6)
+		discard;
+	float t = -nearPoint.z / rayDirection.z;
+	if (t <= 0.0 || t >= 1.0)
+		discard;
+	vec2 position = (nearPoint + rayDirection * t).xy;
+	gl_FragDepth = 1.0;
+
+	float cellSize = u_Grid.Params.x;
+	// Cells per screen pixel: minor lines go before they crowd, major lines ten times later.
+	float density = max(fwidth(position.x), fwidth(position.y)) / cellSize;
+	float minor = GridLines(position, cellSize, 1.0) * (1.0 - smoothstep(0.12, 0.3, density));
+	float major = GridLines(position, cellSize * 10.0, 1.2) * (1.0 - smoothstep(1.2, 3.0, density));
+	vec4 color = mix(u_Grid.MinorColor * minor, u_Grid.MajorColor, major);
+
+	// Axis lines: X in red (along y = 0), Y in green (along x = 0).
+	vec2 axisDerivative = fwidth(position);
+	float xAxis = 1.0 - min(abs(position.y) / max(axisDerivative.y * 1.5, 1e-6), 1.0);
+	float yAxis = 1.0 - min(abs(position.x) / max(axisDerivative.x * 1.5, 1e-6), 1.0);
+	color = mix(color, vec4(0.86, 0.29, 0.29, 0.9), xAxis);
+	color = mix(color, vec4(0.40, 0.76, 0.33, 0.9), yAxis);
+
+	color.a *= u_Grid.Params.z;
+	if (color.a < 0.005)
+		discard;
+	o_Color = color;
+}
+
 void main()
 {
 	vec2 ndc = UVToNDC(v_UV);
@@ -34,6 +67,11 @@ void main()
 	farPoint.xyz /= farPoint.w;
 
 	vec3 rayDirection = farPoint.xyz - nearPoint.xyz;
+	if (u_Grid.Params.w > 0.5)
+	{
+		DrawGridXY(nearPoint.xyz, rayDirection);
+		return;
+	}
 	if (abs(rayDirection.y) < 1e-6)
 		discard;
 	float t = -nearPoint.y / rayDirection.y;

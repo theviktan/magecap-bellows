@@ -99,15 +99,19 @@ TEST_CASE("The project list puts favorites first, then sorts and filters")
 	CHECK(SortProjects(items, ProjectSort::Name, "nothing like this").empty());
 }
 
-TEST_CASE("Project names come from the project file")
+TEST_CASE("Project names and kinds come from the project file")
 {
 	const std::filesystem::path folder = MakeFolder("Names");
 	REQUIRE(FileSystem::WriteTextFile(folder / "space_game.bproject", R"({ "Name": "Space Game" })"));
 	REQUIRE(FileSystem::WriteTextFile(folder / "broken.bproject", "not json"));
 
-	CHECK(ReadProjectName(folder / "space_game.bproject") == "Space Game");
-	CHECK(ReadProjectName(folder / "broken.bproject") == "broken");
-	CHECK(ReadProjectName(folder / "missing.bproject").empty());
+	REQUIRE(FileSystem::WriteTextFile(folder / "flat_game.bproject", R"({ "Name": "Flat Game", "Dimension": "2D" })"));
+
+	CHECK(ReadProjectSummary(folder / "space_game.bproject").Name == "Space Game");
+	CHECK_FALSE(ReadProjectSummary(folder / "space_game.bproject").Is2D);
+	CHECK(ReadProjectSummary(folder / "flat_game.bproject").Is2D);
+	CHECK(ReadProjectSummary(folder / "broken.bproject").Name == "broken");
+	CHECK(ReadProjectSummary(folder / "missing.bproject").Name.empty());
 }
 
 TEST_CASE("Scanning finds projects in subfolders but not inside project data")

@@ -29,6 +29,7 @@
 #include "Bellows/Renderer/RenderDevice.h"
 #include "Bellows/Renderer/Renderer.h"
 #include "Bellows/Scene/SceneSerializer.h"
+#include "Bellows/Scene/SpriteSystem.h"
 #include "Bellows/Scripting/PythonWatchdog.h"
 #include "Bellows/Scripting/ScriptApi.h"
 #include "Bellows/Scripting/ScriptEngine.h"
@@ -218,11 +219,11 @@ namespace Bellows {
 	// Project and scene management
 	// -------------------------------------------------------------------------
 
-	bool EditorLayer::NewProject(const std::filesystem::path& directory, const std::string& name, bool emptyScene)
+	bool EditorLayer::NewProject(const std::filesystem::path& directory, const std::string& name, bool emptyScene, ProjectDimension dimension)
 	{
 		if (m_SceneState != SceneState::Edit)
 			Stop();
-		Ref<Project> project = Project::Create(directory, name);
+		Ref<Project> project = Project::Create(directory, name, dimension);
 		if (!project)
 			return false;
 		if (emptyScene)
@@ -289,6 +290,8 @@ namespace Bellows {
 		project->ApplyAudioSettings();
 		project->ApplyInputSettings();
 		project->ApplyImportSettings();
+		// A 2D project opens in the 2D view, a 3D one in the 3D view (before the scene frames its camera).
+		m_Camera.Set2D(project->GetConfig().Dimension == ProjectDimension::TwoD);
 
 		const std::string startScene = project->GetConfig().StartScene;
 		if (!startScene.empty() && AssetManager::Exists(startScene))
@@ -305,13 +308,22 @@ namespace Bellows {
 
 		m_EditorScene = CreateRef<Scene>(name);
 		Entity camera = m_EditorScene->CreateEntity("Main Camera");
-		camera.AddComponent<CameraComponent>();
-		camera.GetTransform().Translation = { 0.0f, 2.5f, 7.0f };
-		camera.GetTransform().SetRotationEuler(glm::radians(glm::vec3(-15.0f, 0.0f, 0.0f)));
-		Entity sun = m_EditorScene->CreateEntity("Sun");
-		sun.AddComponent<DirectionalLightComponent>();
-		sun.GetTransform().SetRotationEuler(glm::radians(glm::vec3(-50.0f, 70.0f, 0.0f)));
-		m_EditorScene->CreateEntity("Sky").AddComponent<SkyLightComponent>();
+		if (m_Project && m_Project->GetConfig().Dimension == ProjectDimension::TwoD)
+		{
+			// A 2D project's new scene: just a 2D camera, at the middle of the world.
+			camera.AddComponent<CameraComponent>().OrthographicSize = 10.0f;
+			camera.AddComponent<Camera2DComponent>();
+		}
+		else
+		{
+			camera.AddComponent<CameraComponent>();
+			camera.GetTransform().Translation = { 0.0f, 2.5f, 7.0f };
+			camera.GetTransform().SetRotationEuler(glm::radians(glm::vec3(-15.0f, 0.0f, 0.0f)));
+			Entity sun = m_EditorScene->CreateEntity("Sun");
+			sun.AddComponent<DirectionalLightComponent>();
+			sun.GetTransform().SetRotationEuler(glm::radians(glm::vec3(-50.0f, 70.0f, 0.0f)));
+			m_EditorScene->CreateEntity("Sky").AddComponent<SkyLightComponent>();
+		}
 
 		m_ScenePath.clear();
 		ResetEditorStateForScene();
@@ -347,7 +359,15 @@ namespace Bellows {
 
 		// Frame the scene's primary camera view, so the first look matches the game.
 		RenderCamera gameCamera;
-		if (m_EditorScene->GetPrimaryCamera(16.0f / 9.0f, gameCamera))
+		const Entity gameCameraEntity = m_EditorScene->GetPrimaryCameraEntity();
+		if (gameCameraEntity && gameCameraEntity.HasComponent<Camera2DComponent>() && m_EditorScene->GetPrimaryCamera(16.0f / 9.0f, gameCamera))
+		{
+			// A 2D camera: what it shows, a little larger so its edges are in view.
+			const glm::vec2 center = glm::vec2(glm::inverse(gameCamera.View)[3]);
+			const float height = 2.0f / std::max(std::abs(gameCamera.Projection[1][1]), 1e-6f);
+			m_Camera.Frame2D(center, height * 1.15f);
+		}
+		else if (m_EditorScene->GetPrimaryCamera(16.0f / 9.0f, gameCamera))
 		{
 			const glm::mat4 world = glm::inverse(gameCamera.View);
 			const glm::vec3 position = glm::vec3(world[3]);
@@ -783,12 +803,26 @@ namespace Bellows {
 			return {};
 		Entity entity = scene->CreateEntity(name);
 		entity.AddComponent<MeshRendererComponent>().MeshPath = meshPath;
-		// Place it where the camera looks, on the ground.
+		// Place it where the camera looks, on the ground (in the 2D view, in the middle of it).
 		glm::vec3 position = m_Camera.GetFocusPoint();
-		position.y = std::max(position.y, 0.5f);
+		if (!m_Camera.Is2D())
+			position.y = std::max(position.y, 0.5f);
 		entity.GetTransform().Translation = position;
 		Select(entity);
 		CommitChange("Create " + name);
+		return entity;
+	}
+
+	Entity EditorLayer::CreateSpriteEntity(const std::string& texturePath, const glm::vec3& position)
+	{
+		const Ref<Scene>& scene = GetActiveScene();
+		if (!scene)
+			return {};
+		Entity entity = scene->CreateEntity(std::filesystem::path(texturePath).stem().string());
+		entity.AddComponent<SpriteRendererComponent>().TexturePath = texturePath;
+		entity.GetTransform().Translation = position;
+		Select(entity);
+		CommitChange("Create sprite");
 		return entity;
 	}
 
@@ -896,6 +930,16 @@ namespace Bellows {
 		AABB bounds;
 		if (auto* meshRenderer = entity.TryGetComponent<MeshRendererComponent>(); meshRenderer && meshRenderer->RuntimeMesh)
 			bounds = meshRenderer->RuntimeMesh->GetBoundingBox().Transformed(world);
+		if (auto* sprite = entity.TryGetComponent<SpriteRendererComponent>(); sprite && !bounds.IsValid())
+		{
+			const glm::vec2 imageSize = sprite->RuntimeTexture
+				? glm::vec2(static_cast<float>(sprite->RuntimeTexture->GetWidth()), static_cast<float>(sprite->RuntimeTexture->GetHeight()))
+				: glm::vec2(0.0f);
+			std::vector<SpriteVertex> vertices;
+			SpriteSystem::BuildVertices(*sprite, imageSize, world, 0, vertices);
+			for (const SpriteVertex& vertex : vertices)
+				bounds.Expand(vertex.Position);
+		}
 		if (!bounds.IsValid())
 			bounds = AABB(glm::vec3(world[3]) - 0.5f, glm::vec3(world[3]) + 0.5f);
 		m_Camera.Focus(bounds.GetCenter(), glm::length(bounds.GetExtents()));
@@ -1078,6 +1122,7 @@ namespace Bellows {
 		m_ViewportRenderer->SetViewportSize(width, height);
 		scene->OnViewportResize(width, height);
 		m_Camera.SetViewportSize(static_cast<float>(width), static_cast<float>(height));
+		m_Camera.SetViewportOrigin(m_ViewportPosition);
 
 		RenderCamera camera = m_Camera.GetRenderCamera();
 		if (IsUsingGameCamera() || uiView)
@@ -1087,6 +1132,7 @@ namespace Bellows {
 		m_ViewportShowsGameView = IsUsingGameCamera();
 		SceneRendererSettings& settings = m_ViewportRenderer->GetSettings();
 		settings.ShowGrid = m_Settings.ShowGrid && m_SceneState == SceneState::Edit && !uiView;
+		settings.GridOnXY = m_Camera.Is2D() && !m_ViewportShowsGameView;
 		settings.ShowSelectionOutline = !m_ViewportShowsGameView && !uiView;
 		settings.ShowSelectionGlow = m_Settings.SelectionGlow;
 		settings.ShowUI = m_ViewportShowsGameView || uiView || m_Settings.ShowUI;
@@ -1950,6 +1996,8 @@ namespace Bellows {
 				ImGui::EndMenu();
 			}
 			ImGui::Separator();
+			if (ImGui::MenuItem(ICON_LAYERS "  2D View", nullptr, m_Camera.Is2D()))
+				m_Camera.Set2D(!m_Camera.Is2D());
 			ImGui::MenuItem(ICON_GRID_3X3 "  Grid", nullptr, &m_Settings.ShowGrid);
 			ImGui::MenuItem(ICON_MONITOR "  Game UI", nullptr, &m_Settings.ShowUI);
 			ImGui::MenuItem(ICON_LAYOUT_TEMPLATE "  UI View", nullptr, &m_Settings.UIView);
@@ -2932,7 +2980,7 @@ namespace Bellows {
 		ImGui::PopID();
 
 		// View switches, at the top right.
-		const int viewButtons = 5;
+		const int viewButtons = 6;
 		const float viewWidth = buttonSize * static_cast<float>(viewButtons) + padding * static_cast<float>(viewButtons + 1);
 		const ImVec2 viewMin(m_ViewportPosition.x + m_ViewportSize.x - viewWidth - margin, barMin.y);
 		const float viewHeight = buttonSize + padding * 2.0f;
@@ -2942,6 +2990,10 @@ namespace Bellows {
 			ImGui::SetCursorScreenPos(ImVec2(viewMin.x + padding, viewMin.y + padding));
 			ImGui::PushID("View");
 			ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(padding, padding));
+			if (UI::IconButton("2D", m_Camera.Is2D() ? "2D view: flat, looking at the X-Y plane; right or middle mouse pans, the wheel zooms (click for 3D)"
+				: "2D view (the camera looks flat at the X-Y plane)", m_Camera.Is2D()))
+				m_Camera.Set2D(!m_Camera.Is2D());
+			ImGui::SameLine();
 			if (UI::IconButton(ICON_GRID_3X3, "Grid", m_Settings.ShowGrid))
 				m_Settings.ShowGrid = !m_Settings.ShowGrid;
 			ImGui::SameLine();
@@ -2970,8 +3022,8 @@ namespace Bellows {
 			ImGui::PopID();
 		}
 
-		// The orientation gizmo under them, for the editor's camera (not the game's, nor the UI view).
-		if (!IsUsingGameCamera() && !IsInUIView())
+		// The orientation gizmo under them, for the editor's 3D camera (not the 2D view, the game's, nor the UI view).
+		if (!IsUsingGameCamera() && !IsInUIView() && !m_Camera.Is2D())
 		{
 			const float radius = 32.0f * scale;
 			const ImVec2 center(m_ViewportPosition.x + m_ViewportSize.x - margin - radius, viewMin.y + viewHeight + 8.0f * scale + radius);
@@ -2982,7 +3034,7 @@ namespace Bellows {
 		// Along the bottom: the camera's speed, and the frame rate with the CPU and GPU times.
 		const float chipHeight = ImGui::GetTextLineHeight() + 8.0f * scale;
 		const float chipY = m_ViewportPosition.y + m_ViewportSize.y - chipHeight - margin;
-		if (!IsUsingGameCamera() && !IsInUIView())
+		if (!IsUsingGameCamera() && !IsInUIView() && !m_Camera.Is2D())
 		{
 			const std::string speed = fmt::format("Camera speed  {:.1f}", m_Camera.GetFlySpeed());
 			const ImVec2 min(m_ViewportPosition.x + margin, chipY);
@@ -3153,7 +3205,7 @@ namespace Bellows {
 		}
 
 		const Ref<Scene>& scene = GetActiveScene();
-		ImGuizmo::SetOrthographic(false);
+		ImGuizmo::SetOrthographic(m_Camera.Is2D());
 		ImGuizmo::SetDrawlist();
 		ImGuizmo::SetRect(m_ViewportPosition.x, m_ViewportPosition.y, m_ViewportSize.x, m_ViewportSize.y);
 		ImGuizmo::Style& style = ImGuizmo::GetStyle();
@@ -3164,16 +3216,19 @@ namespace Bellows {
 		const glm::mat4 projection = m_Camera.GetProjectionMatrix();
 		glm::mat4 world = scene->GetWorldTransform(entity);
 
-		ImGuizmo::OPERATION operation = ImGuizmo::TRANSLATE;
+		// The 2D view moves along X and Y (and on their plane), turns around Z and scales X and Y: the
+		// handles for depth would point straight at the camera.
+		const bool flat = m_Camera.Is2D();
+		ImGuizmo::OPERATION operation = flat ? ImGuizmo::TRANSLATE_X | ImGuizmo::TRANSLATE_Y : ImGuizmo::TRANSLATE;
 		float snapValue = m_Settings.TranslateSnap;
 		if (m_GizmoMode == GizmoMode::Rotate)
 		{
-			operation = ImGuizmo::ROTATE;
+			operation = flat ? ImGuizmo::ROTATE_Z : ImGuizmo::ROTATE;
 			snapValue = m_Settings.RotateSnap;
 		}
 		else if (m_GizmoMode == GizmoMode::Scale)
 		{
-			operation = ImGuizmo::SCALE;
+			operation = flat ? ImGuizmo::SCALE_X | ImGuizmo::SCALE_Y : ImGuizmo::SCALE;
 			snapValue = m_Settings.ScaleSnap;
 		}
 		// Ctrl flips snapping for as long as it's held: on when it's off, off when it's on.
@@ -3226,7 +3281,12 @@ namespace Bellows {
 		Math::ScreenPointToRay(glm::vec2(mouse.x, mouse.y) - m_ViewportPosition, m_ViewportSize,
 			glm::inverse(camera.Projection * camera.View), origin, direction);
 		glm::vec3 position = origin + direction * 8.0f;
-		if (direction.y < -1e-3f)
+		if (m_Camera.Is2D())
+		{
+			// The 2D view drops on the X-Y plane, under the mouse.
+			position = glm::vec3(glm::vec2(origin), 0.0f);
+		}
+		else if (direction.y < -1e-3f)
 		{
 			const float t = -origin.y / direction.y;
 			if (t > 0.0f && t < 200.0f)
@@ -3251,6 +3311,8 @@ namespace Bellows {
 				// An OpenEXR image dropped on the scene is a sky (HDRIs); as a material map it goes on a material.
 				if (AssetManager::CanUseAs(assetPath, AssetType::Environment))
 					SetSkyEnvironment(assetPath);
+				else if (m_Camera.Is2D())
+					CreateSpriteEntity(assetPath, position);	// In the 2D view an image becomes a sprite where it's dropped
 				break;
 			case AssetType::Material:
 			{

@@ -2117,7 +2117,8 @@ namespace Bellows {
 			grid.ViewProjection = viewProjection;
 			grid.InverseViewProjection = glm::inverse(viewProjection);
 			grid.CameraPosition = glm::vec4(m_Camera.Position, 1.0f);
-			grid.Params = glm::vec4(std::max(m_Settings.GridCellSize, 0.01f), std::max(150.0f, std::abs(m_Camera.Position.y) * 30.0f), 1.0f, 0.0f);
+			grid.Params = glm::vec4(std::max(m_Settings.GridCellSize, 0.01f), std::max(150.0f, std::abs(m_Camera.Position.y) * 30.0f), 1.0f,
+				m_Settings.GridOnXY ? 1.0f : 0.0f);
 			grid.MinorColor = glm::vec4(0.55f, 0.57f, 0.62f, 0.22f);
 			grid.MajorColor = glm::vec4(0.62f, 0.64f, 0.70f, 0.42f);
 			commandList->writeBuffer(m_GridConstants, &grid, sizeof(grid));

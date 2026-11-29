@@ -1409,6 +1409,7 @@ namespace Bellows {
 		// Scene-level render settings (editor overlay switches stay with the renderer).
 		SceneRendererSettings& settings = renderer.GetSettings();
 		const bool showGrid = settings.ShowGrid;
+		const bool gridOnXY = settings.GridOnXY;
 		const bool showOutline = settings.ShowSelectionOutline;
 		const bool showGlow = settings.ShowSelectionGlow;
 		const bool showUI = settings.ShowUI;
@@ -1416,6 +1417,7 @@ namespace Bellows {
 		const glm::vec4 outlineColor = settings.OutlineColor;
 		settings = m_Settings.Rendering;
 		settings.ShowGrid = showGrid;
+		settings.GridOnXY = gridOnXY;
 		settings.ShowSelectionOutline = showOutline;
 		settings.ShowSelectionGlow = showGlow;
 		settings.ShowUI = showUI;
