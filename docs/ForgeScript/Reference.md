@@ -95,6 +95,7 @@ Long text: `"""` ... `"""`, over any number of lines. `"` needs no escape; `{ }`
 | Game math | `move_toward(from, to, step)` (numbers or vectors), `inverse_lerp(a, b, value)`, `remap(value, from_low, from_high, to_low, to_high)`, `smoothstep(a, b, x)`, `wrap(value, low, high)`, `snapped(value, step)` |
 | Lists of numbers | `range(from, to [, step])` (both ends included, counts down when `to` is smaller), `zip(first, second)` |
 | JSON | `to_json(value)`, `from_json(text)` |
+| Saving objects (1.9.0) | `to_data(value)` (objects, grids, queues and sets as plain data, each marked with a `"kind of"` entry, for `save_data`), `from_data(data)` (turns them back: fields get their starting values, then the saved ones; `setup` and field handlers don't run) |
 | Random | `random_seed(n)`, `random()` (0 to 1), `random(n)` (1 to n), `random(a, b)`, `random number from (a) to (b)`, `random item from (list)`, `random_chance(p)` (true with chance p), `random_direction()` (length 1), `random_point_in_circle(radius)` (on the ground, y is 0) |
 | Easing and noise | `ease(t, style)` with style `"linear"`, `"in"`, `"out"`, `"in out"`, `"sine in"`, `"sine out"`, `"sine in out"`, `"back in"`, `"back out"`, `"bounce out"`, `"elastic out"` (t from 0 to 1); `noise(x [, y [, z]])` or `noise(position)`: smooth, -1 to 1, the same every run |
 | Colors | `color(r, g, b [, a])`, `color("#ff8800")` (also `"#f80"`, and with alpha), `hsv(hue, saturation, value [, alpha])`: each an `[r, g, b, a]` list from 0 to 1 |

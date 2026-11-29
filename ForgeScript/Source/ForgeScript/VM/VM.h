@@ -240,6 +240,13 @@ namespace ForgeScript {
 		Value MakeList(std::vector<Value> items = {});
 		Value MakeMap();
 		Value MakeVector(double x, double y, double z);
+		// to_data and from_data (Roadmap 3.0 item 10): a value as plain data that save_data and to_json
+		// take, with objects made from kinds, grids, queues and sets as maps marked "kind of"; and back,
+		// finding kinds by name from 'scope' (the calling script). Both throw RuntimeError on a value
+		// that can't be turned.
+		Value ToData(const Value& value);
+		Value FromData(const Value& data, Module* scope);
+
 		// The collections of Roadmap 3.0 item 8. A grid's size is checked by the caller (grid() allows
 		// 1 to 10,000 on each side and at most c_MaxGridSpots spots).
 		Value MakeGrid(int32_t width, int32_t height, const Value& fill);

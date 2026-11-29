@@ -1879,6 +1879,32 @@ end
 - An entity can't be saved, because entities only exist while the game plays. Save its name, or the values you need from it.
 - `real_time()` is real-world seconds since 1970; `time()` is seconds since play started.
 
+**Saving objects.** (1.9.0) An object made from a kind can't go into `save_data` by itself, but `to_data` turns it into a map that can, and `from_data` turns that map back into the object:
+
+```forge
+kind Ship
+	set name to "Comet"
+	set hull to 100
+	set cargo to []
+end
+
+set ship to new Ship()
+set ship.hull to 72
+save_data("ship", to_data(ship))
+
+# The next time the game runs:
+set ship to from_data(load_data("ship", to_data(new Ship())))
+say ship.hull                   # 72, and ship is a Ship again
+```
+
+- `to_data` turns every field, and the objects, grids, queues and sets inside them. Each object becomes a map with a `"kind of"` entry naming its kind, like `{"kind of": "Ship", "name": "Comet", "hull": 72, "cargo": []}`.
+- `from_data` turns each of those back into an object of its kind: one of the script's own kinds, or a kind from a script it uses. The fields first get their starting values, then the saved ones, so a save from before you added a field still loads, with the field's starting value.
+- Loading doesn't run `setup`, `when my ... changes`, `keep` or set handlers: the object isn't new, and its values were already right when you saved them.
+- Only fields are saved. A `property` is worked out again when it's read, and `shared` values belong to the kind.
+- Functions, tasks and entities can't be saved; `to_data` says which field holds one. An object that holds itself can't be saved either.
+- `to_data` keeps vectors as vectors, which `save_data` takes. For `to_json`, which has no vectors, keep positions as lists instead.
+- An object kept in two places is saved twice, and comes back as two separate objects.
+
 **Dates.** `date(moment)` turns a `real_time()` moment into a map you can read (`today.weekday`, `today.month_name`, `today.hour` ...), in the player's time zone; `date()` alone is now. `format_date(moment, "Weekday, Month DD")` writes one as text, and `days_between(from, to)` counts calendar days, which is what a daily reward needs:
 
 ```forge

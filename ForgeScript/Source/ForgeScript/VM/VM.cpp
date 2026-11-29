@@ -182,6 +182,13 @@ namespace ForgeScript {
 		throw RuntimeError(m_Name + " needs " + expected + " for " + which + ", but got " + m_VM.TypeOf(value) + ".");
 	}
 
+	Module* CallContext::CallerModule() const
+	{
+		if (!m_Task || m_Task->Frames.empty())
+			return nullptr;
+		return m_Task->Frames.back().Function->Fn->Owner;
+	}
+
 	double CallContext::Number(size_t index) const
 	{
 		Value value = Arg(index);

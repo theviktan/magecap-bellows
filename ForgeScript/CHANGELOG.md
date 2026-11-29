@@ -33,6 +33,13 @@ with new language or tool features, the patch number with fixes.
   whole number only by rounding are that whole number. A direction with no length, among others, is an error
   that says what to write. These are names on vectors only, so nothing that works today changes.
 
+- **Saving and loading objects** (Roadmap 3.0, item 10; Ron, 12:36 AM Nov 29): `to_data(value)`
+  turns objects made from kinds, and grids, queues, priority queues and sets, into plain data that
+  `save_data` takes, each marked with a `"kind of"` entry; `from_data(data)` turns it back, finding
+  kinds by name in the script and the scripts it uses. Fields get their starting values, then the
+  saved ones; `setup` and field handlers don't run. Functions, tasks, entities and data that holds
+  itself are errors that say where they are.
+
 ## 1.8.0 (2026-11-28)
 
 - **Whole-number and bit tools** (Roadmap 3.0, item 7; Ron, 5:33 AM Nov 28), as built-in functions,

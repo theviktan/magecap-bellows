@@ -79,6 +79,9 @@ namespace ForgeScript {
 			return static_cast<T*>(NativeData(Arg(index), type, index));
 		}
 
+		// The script whose code made this call (its innermost function's), or null when no script did.
+		Module* CallerModule() const;
+
 		// For methods: the object the method was called on.
 		Value Self() const { return m_Self; }
 

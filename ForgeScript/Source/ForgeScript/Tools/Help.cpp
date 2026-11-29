@@ -127,6 +127,8 @@ namespace ForgeScript {
 				Function("with_bit", "with_bit(x, n)", "x with bit n on (bits count from 0): set flags to with_bit(flags, 3)."),
 				Function("without_bit", "without_bit(x, n)", "x with bit n off (bits count from 0): set flags to without_bit(flags, 3)."),
 				Function("flip_bit", "flip_bit(x, n)", "x with bit n switched, on to off or off to on (bits count from 0)."),
+				Function("to_data", "to_data(value)", "The value as plain data that save_data takes: objects made from kinds, grids, queues and sets become maps marked with \"kind of\". Use it to save an object: save_data(\"ship\", to_data(ship))."),
+				Function("from_data", "from_data(data)", "Turns what to_data made back into objects of their kinds (and grids, queues and sets): set ship to from_data(load_data(\"ship\")). Fields get their starting values, then the saved ones; setup doesn't run."),
 				Function("grid", "grid(width, height, fill)", "A board of width by height spots, each holding fill (nothing when left out): set board to grid(8, 8, \"empty\"). Spots count from (1, 1) at the top left; read and change them with board.at(x, y) and board.put(x, y, value)."),
 				Function("queue", "queue()", "An empty queue: first in, first out. turns.add(\"Ana\") puts a value at the back and turns.next() takes the one at the front."),
 				Function("priority_queue", "priority_queue()", "An empty priority queue: open.add(item, priority), and open.next() takes the item with the lowest priority first (equal priorities in the order added). For highest first, add with the priority negated."),

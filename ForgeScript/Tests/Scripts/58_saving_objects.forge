@@ -1,0 +1,118 @@
+# Saving and loading objects with to_data and from_data (Roadmap 3.0 item 10).
+use "loot" as loot
+
+kind Item
+	set name to "rope"
+	set weight to 1
+end
+kind Hero
+	set health to 30
+	set bag to []
+	set level to 1
+	function setup(name)
+		set my name to name
+		say "setup ran"
+	end
+	property strong
+		return my health > 20
+	end
+	when my health changes
+		say "health changed"
+	end
+end
+kind Mage extends Hero
+	set mana to 10
+end
+
+set hero to new Mage("Aria")
+# expect: setup ran
+hero.bag.add(new Item())
+hero.bag.add(new loot.Coin())
+set hero.health to 12
+# expect: health changed
+set hero.spot to vector(1, 2, 3)
+set hero.map to grid(2, 1, ".")
+set hero.seen to set_of([[1, 1], [2, 1]])
+set hero.turns to queue()
+hero.turns.add("Ana")
+set hero.jobs to priority_queue()
+hero.jobs.add("fire", 1).add("sweep", 5)
+
+set data to to_data(hero)
+say data["kind of"] + " " + data.name + " " + data.health
+# expect: Mage Aria 12
+say data.bag
+# expect: [{"kind of": "Item", "name": "rope", "weight": 1}, {"kind of": "Coin", "worth": 1}]
+say data.map
+# expect: {"kind of": "grid", "width": 2, "height": 1, "rows": [[".", "."]]}
+say data.seen
+# expect: {"kind of": "set", "items": [[1, 1], [2, 1]]}
+say data.turns
+# expect: {"kind of": "queue", "items": ["Ana"]}
+say data.jobs
+# expect: {"kind of": "priority queue", "items": [["fire", 1], ["sweep", 5]]}
+say data.has("strong")
+# expect: false
+
+# Loading: no setup and no change handlers run; the starting values come first, then the saved ones.
+set back to from_data(data)
+say back is a Mage and back is a Hero
+# expect: true
+say back.name + " " + back.health + " " + back.mana + " " + back.level + " " + back.strong
+# expect: Aria 12 10 1 false
+say back.bag[1] is a Item and back.bag[2] is a loot.Coin
+# expect: true
+say back.spot
+# expect: (1, 2, 3)
+say back.map.at(2, 1) + " " + ([2, 1] is in back.seen) + " " + back.turns.next() + " " + back.jobs.next()
+# expect: . true Ana fire
+say back is not hero and back.bag[1] is not hero.bag[1]
+# expect: true
+
+# An older save without a field keeps the field's starting value; a field the kind doesn't set is kept too.
+set old to from_data({"kind of": "Hero", "name": "Bo", "health": 40, "title": "the brave"})
+say old.level + " " + old.health + " " + old.title
+# expect: 1 40 the brave
+set old.health to 5
+# expect: health changed
+
+# Plain values come back as they went in, as new lists and maps.
+set plain to { coins: [1, 2], name: "x" }
+say from_data(to_data(plain))
+# expect: {"coins": [1, 2], "name": "x"}
+say from_data(to_data([new Item(), 5, "x", nothing, true]))
+# expect: [Item {name: "rope", weight: 1}, 5, "x", nothing, true]
+say to_data(from_data(to_data(hero))) is to_data(hero)
+# expect: true
+
+# Mistakes
+set loop to [1]
+loop.add(loop)
+set holder to new Item()
+set holder.use to function() return 1 end
+for each attempt in [
+	function() return to_data([print]) end,
+	function() return to_data(holder) end,
+	function() return to_data(loop) end,
+	function() return to_data(Hero) end,
+	function() return from_data({"kind of": "Ghost"}) end,
+	function() return from_data([{"kind of": 5}]) end,
+	function() return from_data({"kind of": "grid", "width": 2, "height": 2, "rows": [[1]]}) end,
+	function() return from_data({"kind of": "queue"}) end,
+	function() return from_data({"kind of": "priority queue", "items": [5]}) end,
+]
+	try
+		attempt()
+	catch problem
+		say problem
+	end
+end
+# expect: to_data can't save a function (at [1]). A file holds only data: leave it out, or save something that finds it again, like a name.
+# expect: to_data can't save a function (at Item.use). A file holds only data: leave it out, or save something that finds it again, like a name.
+# expect: to_data can't save [2]: it holds itself, so the saved data would never end.
+# expect: to_data can't save a kind. A file holds only data: leave it out, or save something that finds it again, like a name.
+# expect: from_data found "kind of": "Ghost", but this script has no kind called Ghost. Check its spelling, or use the script that has it.
+# expect: from_data found a "kind of" that isn't text (at [1]): 5.
+# expect: from_data found a grid whose rows don't match its width and height.
+# expect: from_data found a queue without its list of items.
+# expect: from_data found a priority queue item that isn't [item, priority] (at [1]).

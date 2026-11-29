@@ -1,0 +1,4 @@
+# A kind in another script, for 58_saving_objects.forge: from_data finds kinds of the scripts a script uses.
+kind Coin
+	set worth to 1
+end
