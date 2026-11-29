@@ -714,6 +714,106 @@ namespace ForgeScript {
 			}
 		}
 
+		// ---- Rotation math on vectors (Roadmap 3.0 item 9). Angles are degrees, and a positive angle
+		// turns left (counterclockwise seen from above), as a positive y in an entity's rotation does.
+
+		struct Vec3
+		{
+			double X = 0.0;
+			double Y = 0.0;
+			double Z = 0.0;
+
+			Vec3 operator+(const Vec3& o) const { return { X + o.X, Y + o.Y, Z + o.Z }; }
+			Vec3 operator-(const Vec3& o) const { return { X - o.X, Y - o.Y, Z - o.Z }; }
+			Vec3 operator*(double s) const { return { X * s, Y * s, Z * s }; }
+			double Dot(const Vec3& o) const { return X * o.X + Y * o.Y + Z * o.Z; }
+			Vec3 Cross(const Vec3& o) const { return { Y * o.Z - Z * o.Y, Z * o.X - X * o.Z, X * o.Y - Y * o.X }; }
+			double Length() const { return std::sqrt(Dot(*this)); }
+		};
+
+		constexpr double c_DegreesPerRadian = 180.0 / 3.14159265358979323846;
+		const Vec3 c_Up { 0.0, 1.0, 0.0 };
+
+		Vec3 ToVec3(const Vector* v) { return { v->X, v->Y, v->Z }; }
+
+		// An angle this close to a whole number of degrees is that whole number, so one of exactly 90
+		// compares equal to 90.
+		double Tidy(double degrees)
+		{
+			const double whole = std::round(degrees);
+			return std::fabs(degrees - whole) < 1e-9 ? whole + 0.0 : degrees;
+		}
+
+		// A vector's parts the same way, measured against the vector's size, so bouncing (1, 0, 0) off a
+		// slanted wall gives (0, -1, 0) and not (-2e-16, -1, 0), while a tiny vector keeps its parts.
+		Value MakeTidyVector(CallContext& c, const Vec3& v)
+		{
+			const double close = 1e-12 * std::max({ std::fabs(v.X), std::fabs(v.Y), std::fabs(v.Z) });
+			auto tidy = [close](double x)
+			{
+				const double whole = std::round(x);
+				return std::fabs(x - whole) <= close ? whole + 0.0 : x;
+			};
+			return c.GetVM().MakeVector(tidy(v.X), tidy(v.Y), tidy(v.Z));
+		}
+
+		std::string VectorText(const Vec3& v)
+		{
+			return "(" + FormatNumber(v.X) + ", " + FormatNumber(v.Y) + ", " + FormatNumber(v.Z) + ")";
+		}
+
+		// A vector that must point somewhere: 'role' says which one ("a direction", "an axis") and
+		// 'example' how to write the call.
+		Vec3 RequireDirection(CallContext& c, const Vec3& v, const char* role, const char* example)
+		{
+			if (v.Length() == 0.0 || !std::isfinite(v.Length()))
+				c.Error(c.GetName() + " needs " + role + " that points somewhere, like: " + example + ". This one is " + VectorText(v) + ".");
+			return v;
+		}
+
+		double RequireDegrees(CallContext& c, size_t index, const char* example)
+		{
+			if (!c.Arg(index).IsNumber() || !std::isfinite(c.Arg(index).AsNumber()))
+			{
+				c.Error(c.GetName() + " needs a number of degrees, like: " + example + ". This is " +
+					(c.Arg(index).IsNumber() ? FormatNumber(c.Arg(index).AsNumber()) : WhatItIs(c, c.Arg(index))) + ".");
+			}
+			return c.Arg(index).AsNumber();
+		}
+
+		// The sine and cosine of an angle in degrees, exact at every quarter turn (std::cos of 90 degrees
+		// in radians is 6e-17, not 0).
+		void SinCosDegrees(double degrees, double& outSin, double& outCos)
+		{
+			const double turn = std::fmod(degrees, 360.0);
+			if (turn == std::floor(turn) && std::fmod(turn, 90.0) == 0.0)
+			{
+				const int quarter = static_cast<int>(((static_cast<long long>(turn) / 90) % 4 + 4) % 4);
+				static const double s_Sin[] = { 0.0, 1.0, 0.0, -1.0 };
+				static const double s_Cos[] = { 1.0, 0.0, -1.0, 0.0 };
+				outSin = s_Sin[quarter];
+				outCos = s_Cos[quarter];
+				return;
+			}
+			outSin = std::sin(degrees / c_DegreesPerRadian);
+			outCos = std::cos(degrees / c_DegreesPerRadian);
+		}
+
+		// Rodrigues' rotation of v around a unit axis, right-handed, so turning around up is to the left.
+		Vec3 RotateAround(const Vec3& v, const Vec3& unitAxis, double degrees)
+		{
+			double sine = 0.0, cosine = 1.0;
+			SinCosDegrees(degrees, sine, cosine);
+			return v * cosine + unitAxis.Cross(v) * sine + unitAxis * (unitAxis.Dot(v) * (1.0 - cosine));
+		}
+
+		// The angle between two directions that point somewhere, 0 to 180. atan2 stays accurate for
+		// nearly equal and nearly opposite directions, where acos of the dot product does not.
+		double AngleBetween(const Vec3& a, const Vec3& b)
+		{
+			return std::atan2(a.Cross(b).Length(), a.Dot(b)) * c_DegreesPerRadian;
+		}
+
 	}
 
 	void VM::RegisterMethod(std::unordered_map<String*, NativeFunction*>& table, const std::string& name, int arity, NativeFn fn)
@@ -1729,6 +1829,85 @@ namespace ForgeScript {
 			Vector* b = c.VectorArg(0);
 			double t = c.Number(1);
 			return c.GetVM().MakeVector(a->X + (b->X - a->X) * t, a->Y + (b->Y - a->Y) * t, a->Z + (b->Z - a->Z) * t);
+		});
+		RegisterMethod(VectorMethods, "angle_to", 1, [selfVector](CallContext& c)
+		{
+			const char* example = "forward.angle_to(vector(1, 0, 0))";
+			const Vec3 a = RequireDirection(c, ToVec3(selfVector(c)), "a vector", example);
+			const Vec3 b = RequireDirection(c, ToVec3(c.VectorArg(0)), "a direction", example);
+			return Value::FromNumber(Tidy(AngleBetween(a, b)));
+		});
+		RegisterMethod(VectorMethods, "signed_angle_to", AnyArity, [selfVector](CallContext& c)
+		{
+			if (c.Count() < 1 || c.Count() > 2)
+				c.Error("signed_angle_to needs a direction, and an axis if it isn't up, like: forward.signed_angle_to(vector(1, 0, 0))");
+			const char* example = "forward.signed_angle_to(vector(1, 0, 0))";
+			const Vec3 a = RequireDirection(c, ToVec3(selfVector(c)), "a vector", example);
+			const Vec3 b = RequireDirection(c, ToVec3(c.VectorArg(0)), "a direction", example);
+			const Vec3 axis = c.Count() > 1 ? RequireDirection(c, ToVec3(c.VectorArg(1)), "an axis", "forward.signed_angle_to(target, vector(1, 0, 0))") : c_Up;
+			// The angle between them, negative when 'b' is clockwise from 'a' around the axis.
+			const double angle = AngleBetween(a, b);
+			return Value::FromNumber(Tidy(a.Cross(b).Dot(axis) < 0.0 ? -angle : angle));
+		});
+		RegisterMethod(VectorMethods, "rotated", AnyArity, [selfVector](CallContext& c)
+		{
+			if (c.Count() < 1 || c.Count() > 2)
+				c.Error("rotated needs a number of degrees, and an axis if it isn't up, like: forward.rotated(90)");
+			const double degrees = RequireDegrees(c, 0, "forward.rotated(90)");
+			const Vec3 axis = c.Count() > 1 ? RequireDirection(c, ToVec3(c.VectorArg(1)), "an axis", "forward.rotated(90, vector(1, 0, 0))") : c_Up;
+			return MakeTidyVector(c, RotateAround(ToVec3(selfVector(c)), axis * (1.0 / axis.Length()), degrees));
+		});
+		RegisterMethod(VectorMethods, "turned_toward", 2, [selfVector](CallContext& c)
+		{
+			const char* example = "aim.turned_toward(target, 90)";
+			const Vec3 from = RequireDirection(c, ToVec3(selfVector(c)), "a vector", example);
+			const Vec3 to = RequireDirection(c, ToVec3(c.VectorArg(0)), "a direction", example);
+			const double most = RequireDegrees(c, 1, example);
+			if (most < 0.0)
+				c.Error("turned_toward needs how many degrees it may turn, 0 or more, like: " + std::string(example) + ". This is " + FormatNumber(most) + ".");
+			const double length = from.Length();
+			const double angle = AngleBetween(from, to);
+			// Close enough to reach this time: point straight at it, keeping the length.
+			if (angle <= most)
+				return MakeTidyVector(c, to * (length / to.Length()));
+			// Otherwise turn in the plane of both, around their cross product. Exactly opposite
+			// directions have no such plane, so they turn around up (or, pointing straight up or down,
+			// around x).
+			Vec3 axis = from.Cross(to);
+			if (axis.Length() < 1e-12 * length * to.Length())
+				axis = from.Cross(c_Up).Length() > 1e-12 * length ? c_Up : Vec3 { 1.0, 0.0, 0.0 };
+			return MakeTidyVector(c, RotateAround(from, axis * (1.0 / axis.Length()), most));
+		});
+		RegisterMethod(VectorMethods, "heading", 0, [selfVector](CallContext& c)
+		{
+			// The y of an entity's rotation that faces this way: forward (0, 0, -1) turned by y degrees
+			// is (-sin y, 0, -cos y).
+			const Vec3 v = ToVec3(selfVector(c));
+			if (std::hypot(v.X, v.Z) == 0.0)
+				c.Error("heading needs a direction that isn't straight up or down, like: aim.heading(). This one is " + VectorText(v) + ".");
+			double degrees = Tidy(std::atan2(-v.X, -v.Z) * c_DegreesPerRadian);
+			if (degrees <= -180.0)
+				degrees += 360.0;
+			return Value::FromNumber(degrees + 0.0);
+		});
+		RegisterMethod(VectorMethods, "project_onto", 1, [selfVector](CallContext& c)
+		{
+			const Vec3 onto = RequireDirection(c, ToVec3(c.VectorArg(0)), "a direction", "velocity.project_onto(my forward)");
+			return MakeTidyVector(c, onto * (ToVec3(selfVector(c)).Dot(onto) / onto.Dot(onto)));
+		});
+		RegisterMethod(VectorMethods, "bounce_off", 1, [selfVector](CallContext& c)
+		{
+			Vec3 normal = RequireDirection(c, ToVec3(c.VectorArg(0)), "a surface's normal", "velocity.bounce_off(hit.normal)");
+			normal = normal * (1.0 / normal.Length());
+			const Vec3 v = ToVec3(selfVector(c));
+			return MakeTidyVector(c, v - normal * (2.0 * v.Dot(normal)));
+		});
+		RegisterMethod(VectorMethods, "slide_along", 1, [selfVector](CallContext& c)
+		{
+			Vec3 normal = RequireDirection(c, ToVec3(c.VectorArg(0)), "a surface's normal", "velocity.slide_along(hit.normal)");
+			normal = normal * (1.0 / normal.Length());
+			const Vec3 v = ToVec3(selfVector(c));
+			return MakeTidyVector(c, v - normal * v.Dot(normal));
 		});
 		RegisterMethod(VectorMethods, "copy", 0, [selfVector](CallContext& c)
 		{

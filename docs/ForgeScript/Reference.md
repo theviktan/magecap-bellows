@@ -111,7 +111,7 @@ Long text: `"""` ... `"""`, over any number of lines. `"` needs no escape; `{ }`
 
 **Maps:** `length` · `keys()` · `values()` · `has(key)` · `get(key [, default])` · `merge(other)` · `remove(key)` · `clear()` · `copy()` · `is_empty()`
 
-**Vectors:** `x` · `y` · `z` · `length` · `normalized()` · `dot(v)` · `cross(v)` · `distance_to(v)` · `lerp(v, t)` · `copy()`
+**Vectors:** `x` · `y` · `z` · `length` · `normalized()` · `dot(v)` · `cross(v)` · `distance_to(v)` · `lerp(v, t)` · `copy()`; turning (1.9.0, degrees, positive turns left seen from above): `angle_to(v)` · `signed_angle_to(v [, axis])` · `rotated(degrees [, axis])` · `turned_toward(v, degrees)` · `heading()` · `project_onto(v)` · `bounce_off(normal)` · `slide_along(normal)`
 
 **Grids** (a spot is `x, y` or an `[x, y]` list): `width` · `height` · `at(spot)` · `put(spot, value)` · `inside(spot)` · `neighbors(spot [, corners])` (4, or 8 with `true`; in reading order; off-grid spots left out) · `find(value)` · `count(value)` · `fill(value)` · `positions()` · `rows()` · `copy()`. `for each` needs `positions()` or `rows()`
 
