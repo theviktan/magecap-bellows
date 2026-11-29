@@ -12,6 +12,8 @@
 #include <cmath>
 #include <cstdlib>
 #include <ctime>
+#include <deque>
+#include <functional>
 #include <optional>
 #include <random>
 #include <string>
@@ -822,6 +824,345 @@ namespace ForgeScript {
 		table[Intern(name)] = native;
 	}
 
+	// ======================================================================= Saving objects
+
+	namespace {
+
+		constexpr const char* c_KindOfKey = "kind of";
+		constexpr int c_MaxDataDepth = 256;
+
+		std::string DataPlace(const std::string& path)
+		{
+			return path.empty() ? std::string("the value") : path;
+		}
+
+		// Where in the data a mistake is, for messages: " (at Hero.bag[2])", or nothing at the top.
+		std::string AtPlace(const std::string& path)
+		{
+			return path.empty() ? std::string() : " (at " + path + ")";
+		}
+
+		std::string MemberPath(const std::string& path, const std::string& name)
+		{
+			return path.empty() ? name : path + "." + name;
+		}
+
+		std::string ItemPath(const std::string& path, size_t index)
+		{
+			return path + "[" + std::to_string(index + 1) + "]";
+		}
+
+	}
+
+	Value VM::ToData(const Value& value)
+	{
+		// The containers being turned right now, so one that holds itself is a mistake instead of a
+		// loop that never ends. A value held in two places is simply saved twice.
+		std::vector<Object*> open;
+		Value keep = MakeList();
+		Handle keepAlive(*this, keep);
+		auto made = [&keep](Value v) { As<List>(keep)->Items.push_back(v); return v; };
+
+		std::function<Value(const Value&, const std::string&, int)> turn = [&](const Value& v, const std::string& path, int depth) -> Value
+		{
+			if (!v.IsObject())
+				return v;
+			Object* object = v.AsObject();
+			const ObjectType type = object->GetType();
+			if (type == ObjectType::String || type == ObjectType::Vector)
+				return v;
+			const bool container = type == ObjectType::List || type == ObjectType::Map || type == ObjectType::Instance || type == ObjectType::Grid ||
+				type == ObjectType::Queue || type == ObjectType::PriorityQueue || type == ObjectType::ValueSet;
+			if (!container)
+			{
+				const std::string what = TypeOf(v);
+				const bool vowel = std::string_view("aeiouAEIOU").find(what[0]) != std::string_view::npos;
+				std::string hint = type == ObjectType::NativeObject ? " It only exists while the game plays: save something that finds it again, like its name." :
+					" A file holds only data: leave it out, or save something that finds it again, like a name.";
+				throw RuntimeError("to_data can't save " + std::string(vowel ? "an " : "a ") + what + AtPlace(path) + "." + hint);
+			}
+			if (std::find(open.begin(), open.end(), object) != open.end())
+				throw RuntimeError("to_data can't save " + DataPlace(path) + ": it holds itself, so the saved data would never end.");
+			if (depth >= c_MaxDataDepth)
+				throw RuntimeError("to_data can't save " + DataPlace(path) + ": it's nested more than 256 deep.");
+			open.push_back(object);
+			Value result;
+			auto marked = [&](const char* kindOf)
+			{
+				Value map = made(MakeMap());
+				As<Map>(map)->Set(MakeText(c_KindOfKey), MakeText(kindOf));
+				return map;
+			};
+			// Lists of items are copied before they're walked: an object's to_text, used to name a map key
+			// in a message, is script code that could change them.
+			auto listOf = [&](const std::vector<Value> items, const std::string& at)
+			{
+				Value list = made(MakeList());
+				for (size_t i = 0; i < items.size(); i++)
+					As<List>(list)->Items.push_back(turn(items[i], ItemPath(at, i), depth + 1));
+				return list;
+			};
+			switch (type)
+			{
+				case ObjectType::List:
+					result = listOf(As<List>(v)->Items, path);
+					break;
+				case ObjectType::Map:
+				{
+					result = made(MakeMap());
+					const std::vector<Map::Entry> entries = As<Map>(v)->Entries;
+					for (const Map::Entry& entry : entries)
+					{
+						const std::string key = IsObjectType(entry.Key, ObjectType::String) ? As<String>(entry.Key)->Text : ToText(entry.Key);
+						As<Map>(result)->Set(entry.Key, turn(entry.Item, MemberPath(path, key), depth + 1));
+					}
+					break;
+				}
+				case ObjectType::Instance:
+				{
+					Instance* instance = As<Instance>(v);
+					const std::string at = path.empty() ? instance->Class->Name->Text : path;
+					result = marked(instance->Class->Name->Text.c_str());
+					const std::vector<String*> fields = instance->FieldOrder;
+					for (String* field : fields)
+					{
+						auto found = instance->Fields.find(field);
+						if (found != instance->Fields.end())
+							As<Map>(result)->Set(Value::FromObject(field), turn(found->second, MemberPath(at, field->Text), depth + 1));
+					}
+					break;
+				}
+				case ObjectType::Grid:
+				{
+					Grid* grid = As<Grid>(v);
+					result = marked("grid");
+					As<Map>(result)->Set(MakeText("width"), Value::FromNumber(grid->Width));
+					As<Map>(result)->Set(MakeText("height"), Value::FromNumber(grid->Height));
+					Value rows = made(MakeList());
+					const size_t width = static_cast<size_t>(grid->Width);
+					for (size_t y = 0; y < static_cast<size_t>(grid->Height); y++)
+					{
+						Value row = made(MakeList());
+						for (size_t x = 0; x < width; x++)
+							As<List>(row)->Items.push_back(turn(grid->Cells[y * width + x], path + ".at(" + std::to_string(x + 1) + ", " + std::to_string(y + 1) + ")", depth + 1));
+						As<List>(rows)->Items.push_back(row);
+					}
+					As<Map>(result)->Set(MakeText("rows"), rows);
+					break;
+				}
+				case ObjectType::Queue:
+				{
+					const std::deque<Value>& items = As<Queue>(v)->Items;
+					result = marked("queue");
+					As<Map>(result)->Set(MakeText("items"), listOf(std::vector<Value>(items.begin(), items.end()), path));
+					break;
+				}
+				case ObjectType::PriorityQueue:
+				{
+					// In the order next() would give them, each as [item, priority].
+					result = marked("priority queue");
+					Value items = made(MakeList());
+					const std::vector<PriorityQueue::Entry> entries = As<PriorityQueue>(v)->Sorted();
+					for (size_t i = 0; i < entries.size(); i++)
+					{
+						Value pair = made(MakeList({ turn(entries[i].Item, ItemPath(path, i), depth + 1), Value::FromNumber(entries[i].Priority) }));
+						As<List>(items)->Items.push_back(pair);
+					}
+					As<Map>(result)->Set(MakeText("items"), items);
+					break;
+				}
+				case ObjectType::ValueSet:
+					result = marked("set");
+					As<Map>(result)->Set(MakeText("items"), listOf(As<ValueSet>(v)->Items, path));
+					break;
+				default:
+					break;
+			}
+			open.pop_back();
+			return result;
+		};
+		return turn(value, "", 0);
+	}
+
+	namespace {
+
+		// The kind a saved "kind of" names, as the script that calls from_data sees it: one of its own
+		// kinds, or a kind of a script it uses.
+		Kind* FindKindNamed(Module* scope, const std::string& name)
+		{
+			if (!scope)
+				return nullptr;
+			Kind* found = nullptr;
+			auto look = [&found, &name](const Module* module)
+			{
+				for (const auto& [key, value] : module->Globals)
+				{
+					if (IsObjectType(value, ObjectType::Kind) && As<Kind>(value)->Name->Text == name)
+					{
+						found = As<Kind>(value);
+						return true;
+					}
+				}
+				return false;
+			};
+			if (look(scope))
+				return found;
+			for (const auto& [key, value] : scope->Globals)
+			{
+				if (IsObjectType(value, ObjectType::Module) && As<Module>(value) != scope && look(As<Module>(value)))
+					return found;
+			}
+			return nullptr;
+		}
+
+	}
+
+	Value VM::FromData(const Value& data, Module* scope)
+	{
+		// Everything made here is kept in one rooted list while the kinds' field values are worked out,
+		// since that runs script code, and the garbage collector with it.
+		Value keep = MakeList();
+		Handle keepAlive(*this, keep);
+		auto made = [&keep](Value v) { As<List>(keep)->Items.push_back(v); return v; };
+		String* kindOfKey = Intern(c_KindOfKey);
+		made(Value::FromObject(kindOfKey));
+
+		std::function<Value(const Value&, const std::string&, int)> turn = [&](const Value& v, const std::string& path, int depth) -> Value
+		{
+			if (depth >= c_MaxDataDepth)
+				throw RuntimeError("from_data can't read " + DataPlace(path) + ": it's nested more than 256 deep.");
+			if (IsObjectType(v, ObjectType::List))
+			{
+				Value list = made(MakeList());
+				const std::vector<Value> items = As<List>(v)->Items;
+				for (size_t i = 0; i < items.size(); i++)
+					As<List>(list)->Items.push_back(turn(items[i], ItemPath(path, i), depth + 1));
+				return list;
+			}
+			if (!IsObjectType(v, ObjectType::Map))
+				return v;
+			Map* map = As<Map>(v);
+			Value kindOf;
+			if (!map->Get(Value::FromObject(kindOfKey), kindOf))
+			{
+				Value copy = made(MakeMap());
+				const std::vector<Map::Entry> entries = map->Entries;
+				for (const Map::Entry& entry : entries)
+				{
+					const std::string key = IsObjectType(entry.Key, ObjectType::String) ? As<String>(entry.Key)->Text : ToText(entry.Key);
+					As<Map>(copy)->Set(entry.Key, turn(entry.Item, MemberPath(path, key), depth + 1));
+				}
+				return copy;
+			}
+			if (!IsObjectType(kindOf, ObjectType::String))
+				throw RuntimeError("from_data found a \"kind of\" that isn't text" + AtPlace(path) + ": " + Describe(kindOf, true) + ".");
+			const std::string name = As<String>(kindOf)->Text;
+			auto field = [&](const char* key) { Value out; map->Get(MakeText(key), out); return out; };
+			auto items = [&](const char* what) -> std::vector<Value>
+			{
+				Value list = field("items");
+				if (!IsObjectType(list, ObjectType::List))
+					throw RuntimeError("from_data found a " + std::string(what) + " without its list of items" + AtPlace(path) + ".");
+				return As<List>(list)->Items;
+			};
+
+			// A script's own kind wins over a built-in of the same name, as it does everywhere.
+			if (Kind* kind = FindKindNamed(scope, name))
+			{
+				Instance* instance = Allocate<Instance>(0, kind);
+				Value object = made(Value::FromObject(instance));
+				// The fields' starting values first, the oldest parent's first, as 'new' does; setup isn't
+				// run, because the object isn't new.
+				std::vector<Kind*> chain;
+				for (Kind* current = kind; current; current = current->Parent)
+					chain.push_back(current);
+				for (auto it = chain.rbegin(); it != chain.rend(); ++it)
+				{
+					if ((*it)->Fields)
+						CallFromNative(made(Value::FromObject(Allocate<BoundMethod>(0, object, (*it)->Fields))), {});
+				}
+				// Then every saved field, without the kind's rules or handlers: the values were right when
+				// they were saved. Properties are worked out, so a saved one is left out.
+				const std::vector<Map::Entry> entries = map->Entries;
+				for (const Map::Entry& entry : entries)
+				{
+					if (!IsObjectType(entry.Key, ObjectType::String) || As<String>(entry.Key) == kindOfKey)
+						continue;
+					String* fieldName = As<String>(entry.Key);
+					if (kind->FindFieldRule(&Kind::Properties, fieldName))
+						continue;
+					instance->SetField(fieldName, turn(entry.Item, MemberPath(path.empty() ? name : path, fieldName->Text), depth + 1));
+				}
+				return object;
+			}
+			if (name == "grid")
+			{
+				const Value width = field("width");
+				const Value height = field("height");
+				const Value rows = field("rows");
+				const bool sized = width.IsNumber() && height.IsNumber() && width.AsNumber() == std::floor(width.AsNumber()) &&
+					height.AsNumber() == std::floor(height.AsNumber()) && width.AsNumber() >= 1 && height.AsNumber() >= 1 &&
+					width.AsNumber() <= 10000 && height.AsNumber() <= 10000 && width.AsNumber() * height.AsNumber() <= 1000000;
+				bool shaped = sized && IsObjectType(rows, ObjectType::List) && As<List>(rows)->Items.size() == static_cast<size_t>(height.AsNumber());
+				for (size_t y = 0; shaped && y < As<List>(rows)->Items.size(); y++)
+				{
+					const Value row = As<List>(rows)->Items[y];
+					shaped = IsObjectType(row, ObjectType::List) && As<List>(row)->Items.size() == static_cast<size_t>(width.AsNumber());
+				}
+				if (!shaped)
+					throw RuntimeError("from_data found a grid whose rows don't match its width and height" + AtPlace(path) + ".");
+				Value gridValue = made(MakeGrid(static_cast<int32_t>(width.AsNumber()), static_cast<int32_t>(height.AsNumber()), Value()));
+				Grid* grid = As<Grid>(gridValue);
+				const std::vector<Value> rowList = As<List>(rows)->Items;
+				for (size_t y = 0; y < rowList.size(); y++)
+				{
+					const std::vector<Value> cells = As<List>(rowList[y])->Items;
+					for (size_t x = 0; x < cells.size(); x++)
+						grid->Cells[y * cells.size() + x] = turn(cells[x], path + ".at(" + std::to_string(x + 1) + ", " + std::to_string(y + 1) + ")", depth + 1);
+				}
+				return gridValue;
+			}
+			if (name == "queue")
+			{
+				Value queue = made(MakeQueue());
+				const std::vector<Value> list = items("queue");
+				for (size_t i = 0; i < list.size(); i++)
+					As<Queue>(queue)->Items.push_back(turn(list[i], ItemPath(path, i), depth + 1));
+				return queue;
+			}
+			if (name == "priority queue")
+			{
+				Value queue = made(MakePriorityQueue());
+				const std::vector<Value> list = items("priority queue");
+				for (size_t i = 0; i < list.size(); i++)
+				{
+					const Value pair = list[i];
+					if (!IsObjectType(pair, ObjectType::List) || As<List>(pair)->Items.size() != 2 || !As<List>(pair)->Items[1].IsNumber() ||
+						std::isnan(As<List>(pair)->Items[1].AsNumber()))
+						throw RuntimeError("from_data found a priority queue item that isn't [item, priority]" + AtPlace(ItemPath(path, i)) + ".");
+					const double priority = As<List>(pair)->Items[1].AsNumber();
+					As<PriorityQueue>(queue)->Push(priority, turn(As<List>(pair)->Items[0], ItemPath(path, i), depth + 1));
+				}
+				return queue;
+			}
+			if (name == "set")
+			{
+				Value set = made(MakeSet());
+				const std::vector<Value> list = items("set");
+				for (size_t i = 0; i < list.size(); i++)
+				{
+					const Value member = turn(list[i], ItemPath(path, i), depth + 1);
+					if (As<ValueSet>(set)->Find(member) < 0)
+						As<ValueSet>(set)->AddNew(CopyDeep(member));
+				}
+				return set;
+			}
+			throw RuntimeError("from_data found \"kind of\": \"" + name + "\"" + AtPlace(path) + ", but this script has no kind called " + name +
+				". Check its spelling, or use the script that has it.");
+		};
+		return turn(data, "", 0);
+	}
+
 	// ======================================================================= Registration
 
 	void VM::RegisterLibrary()
@@ -1603,6 +1944,9 @@ namespace ForgeScript {
 			return vm.MakeList(std::move(rows));
 		});
 		RegisterMethod(GridMethods, "copy", 0, [](CallContext& c) { return CopyCollection(c.GetVM(), c.Self()); });
+
+		RegisterFunction("to_data", 1, [](CallContext& c) { return c.GetVM().ToData(c.Arg(0)); });
+		RegisterFunction("from_data", 1, [](CallContext& c) { return c.GetVM().FromData(c.Arg(0), c.CallerModule()); });
 
 		RegisterFunction("queue", 0, [](CallContext& c) { return c.GetVM().MakeQueue(); });
 
