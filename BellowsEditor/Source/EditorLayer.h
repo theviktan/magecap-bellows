@@ -21,6 +21,7 @@
 #include "Bellows/Scene/Entity.h"
 #include "Bellows/Scene/Scene.h"
 
+#include <array>
 #include <filesystem>
 #include <functional>
 #include <optional>
@@ -392,6 +393,8 @@ namespace Bellows {
 		ExportResult m_LastExport;
 
 		AgentServer m_AgentServer;
+		std::array<float, 60> m_FrameTimes{};	// The status bar's sparkline, in milliseconds (a ring)
+		size_t m_FrameTimeIndex = 0;
 		bool m_StartupScriptPending = false;
 		bool m_LayoutInitialized = false;
 		bool m_RunningFrames = false;

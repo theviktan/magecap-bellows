@@ -143,3 +143,35 @@ TEST_CASE("Organize suggests groups for top-level lights, cameras, UI and sound,
 	CHECK_FALSE(scene.GetEntityGroup(lamp).IsValid());
 	CHECK(SuggestOrganize(scene).empty());
 }
+
+TEST_CASE("Shift+click selects the listed entities from the anchor to the clicked one")
+{
+	using namespace HierarchyLogic;
+	const std::vector<UUID> listed { UUID(1), UUID(2), UUID(3), UUID(4), UUID(2), UUID(5) };
+	CHECK(SelectRange(listed, UUID(2), UUID(4)) == std::vector<UUID>{ UUID(2), UUID(3), UUID(4) });
+	// Upward works the same, still in list order.
+	CHECK(SelectRange(listed, UUID(4), UUID(1)) == std::vector<UUID>{ UUID(1), UUID(2), UUID(3), UUID(4) });
+	CHECK(SelectRange(listed, UUID(3), UUID(3)) == std::vector<UUID>{ UUID(3) });
+	// An entity listed twice (Pinned) is selected once.
+	CHECK(SelectRange(listed, UUID(1), UUID(5)) == std::vector<UUID>{ UUID(1), UUID(2), UUID(3), UUID(4), UUID(5) });
+	// An anchor that isn't listed (in a closed parent) selects only the clicked entity.
+	CHECK(SelectRange(listed, UUID(9), UUID(3)) == std::vector<UUID>{ UUID(3) });
+}
+
+TEST_CASE("Dragging a selection moves its topmost entities; their children come along")
+{
+	using namespace HierarchyLogic;
+	Scene scene("Drag");
+	Entity cart = scene.CreateEntity("Cart");
+	Entity wheel = scene.CreateEntity("Wheel");
+	Entity bolt = scene.CreateEntity("Bolt");
+	Entity crate = scene.CreateEntity("Crate");
+	REQUIRE(scene.SetParent(wheel, cart));
+	REQUIRE(scene.SetParent(bolt, wheel));
+
+	// The bolt is under the selected cart (two levels up), so it isn't moved on its own.
+	const std::vector<Entity> moved = TopmostEntities(scene, { bolt.GetUUID(), cart.GetUUID(), crate.GetUUID(), UUID(12345) });
+	CHECK(moved == std::vector<Entity>{ cart, crate });
+	CHECK(TopmostEntities(scene, { wheel.GetUUID(), wheel.GetUUID() }) == std::vector<Entity>{ wheel });
+	CHECK(TopmostEntities(scene, {}).empty());
+}

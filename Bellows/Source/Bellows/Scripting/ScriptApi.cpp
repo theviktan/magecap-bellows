@@ -356,11 +356,15 @@ namespace Bellows::Scripting {
 
 	void SetWorldPosition(const ScriptEntity& handle, const glm::vec3& position)
 	{
+		// Only the translation changes. Rebuilding the whole transform would turn the rotation into a
+		// quaternion and back, which folds its Euler angles (a Y of 120 comes back as 60 with X and Z at
+		// 180), so a script turning an entity a little each frame while moving it would stop near 90.
 		Entity entity = handle.Resolve();
 		Scene* scene = entity.GetScene();
-		glm::mat4 world = scene->GetWorldTransform(entity);
-		world[3] = glm::vec4(position, 1.0f);
-		scene->SetWorldTransform(entity, world);
+		glm::vec3 local = position;
+		if (Entity parent = entity.GetParent())
+			local = glm::vec3(glm::inverse(scene->GetWorldTransform(parent)) * glm::vec4(position, 1.0f));
+		entity.GetComponent<TransformComponent>().Translation = local;
 		TeleportIfSimulated(entity);
 	}
 

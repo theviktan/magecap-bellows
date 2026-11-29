@@ -192,6 +192,15 @@ namespace Bellows {
 			constexpr size_t c_MaxForgeScriptSuggestions = 80;
 			const std::vector<ForgeScriptAssist::Suggestion> suggestions = assist.Complete(path, editor.GetText(),
 				state.searchTermEnd.line, state.searchTermEnd.index, state.searchTerm);
+			// A word typed in full ('then', 'end', 'created') is finished: no list, so Enter starts a new line
+			// rather than picking a longer name that merely contains it.
+			const bool finished = std::any_of(suggestions.begin(), suggestions.end(),
+				[&state](const ForgeScriptAssist::Suggestion& suggestion) { return suggestion.Label == state.searchTerm || suggestion.Insert == state.searchTerm; });
+			if (finished)
+			{
+				state.labels.clear();
+				return;
+			}
 			for (const ForgeScriptAssist::Suggestion& suggestion : suggestions)
 			{
 				if (state.suggestions.size() == c_MaxForgeScriptSuggestions)
@@ -631,7 +640,17 @@ namespace Bellows {
 
 	void ScriptEditorPanel::DrawForgeScriptHover(Document& document, size_t line, size_t column)
 	{
-		const std::string text = document.Editor->GetText();
+		// The text editor opens its hover popup over a word but never closes it, so it goes once the mouse
+		// is off that word (moving to another word opens that word's help).
+		const TextEditor& editor = *document.Editor;
+		const ImVec2 mouse = ImGui::GetMousePos();
+		if (!editor.IsMousePosOverGlyph(mouse) || editor.FindWordStart(editor.GetDocPosAtMousePos(mouse), true) != TextEditor::DocPos(line, column))
+		{
+			ImGui::CloseCurrentPopup();
+			return;
+		}
+
+		const std::string text = editor.GetText();
 		if (line != document.HoverLine || column != document.HoverColumn || text != document.HoverSource)
 		{
 			document.HoverLine = line;
@@ -1833,13 +1852,70 @@ namespace Bellows {
 		const float referencesHeight = showReferences
 			? ImGui::GetFrameHeight() + static_cast<float>(std::min<size_t>(m_References.size(), 6)) * ImGui::GetTextLineHeightWithSpacing() + 10.0f * scale
 			: 0.0f;
+		// Enter is the text editor's: it starts the new line with the indent of the line it ends. Right after,
+		// the new line gets the indent the script's language wants (one level in after 'when created' or
+		// 'def update(self):'), and a mistyped 'end' or 'else' moves out to its block (GetNewLineIndent).
+		TextEditor& editor = *document.Editor;
+		const ImGuiIO& io = ImGui::GetIO();
+		const bool enter = !editor.IsReadOnlyEnabled() && editor.GetNumberOfCursors() == 1 && !io.KeyCtrl && !io.KeyShift && !io.KeyAlt &&
+			(ImGui::IsKeyPressed(ImGuiKey_Enter) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter));
+		const size_t linesBefore = editor.GetLineCount();
+		const size_t cursorLineBefore = editor.GetMainCursorPosition().line;
+		// A typed ')' or quote steps over the one the editor put in when its opener was typed (the editor
+		// itself only does so right after the opener), so "f(self)" doesn't end up "f(self))".
+		// Only while the code itself has the keyboard (not the filter box or the editor's Find box).
+		const ImGuiWindow* typingIn = ImGui::GetCurrentContext()->NavWindow;
+		if (typingIn && typingIn->ChildId == ImGui::GetID("##code") && !editor.IsReadOnlyEnabled() && editor.GetNumberOfCursors() == 1 &&
+			!editor.AnyCursorHasSelection() && io.InputQueueCharacters.Size == 1)
+		{
+			const TextEditor::DocPos cursor = editor.GetMainCursorPosition();
+			const auto codePoints = editor.GetLineCodePoints(cursor.line);
+			const std::u32string line(codePoints.begin(), codePoints.end());
+			if (ShouldTypeOver(line, cursor.index, static_cast<char32_t>(io.InputQueueCharacters[0])))
+			{
+				ImGui::GetIO().InputQueueCharacters.resize(0);
+				editor.SetCursor(TextEditor::DocPos(cursor.line, cursor.index + 1));
+			}
+		}
 		ImGui::PushFont(Theme::GetFonts().Mono, 0.0f);
-		document.Editor->Render("##code", ImVec2(0.0f, -statusHeight - referencesHeight));
+		editor.Render("##code", ImVec2(0.0f, -statusHeight - referencesHeight));
 		ImGui::PopFont();
+		if (enter && editor.GetNumberOfCursors() == 1 && editor.GetLineCount() == linesBefore + 1 &&
+			editor.GetMainCursorPosition().line == cursorLineBefore + 1)
+			IndentNewLine(document, cursorLineBefore + 1);
 
 		if (showReferences)
 			DrawReferences(document);
 		DrawStatusBar(document);
+	}
+
+	void ScriptEditorPanel::IndentNewLine(Document& document, size_t line)
+	{
+		TextEditor& editor = *document.Editor;
+		const std::string text = editor.GetText();
+		// The script up to the end of the line Enter ended (the line before the new one).
+		size_t end = 0;
+		for (size_t i = 0; i < line && end != std::string::npos; i++)
+		{
+			end = text.find('\n', end);
+			if (end != std::string::npos && i + 1 < line)
+				end++;
+		}
+		if (end == std::string::npos)
+			return;
+		const ScriptNewLineIndent indent = GetNewLineIndent(document.Language, std::string_view(text).substr(0, end));
+
+		auto leadingWhitespace = [&editor](size_t index)
+		{
+			const std::string lineText = editor.GetLineText(index);
+			return std::min(lineText.find_first_not_of(" \t"), lineText.size());
+		};
+		const size_t current = leadingWhitespace(line);
+		if (editor.GetLineText(line).substr(0, current) != indent.NextIndent)
+			editor.ReplaceSectionText(TextEditor::DocPos(line, 0), TextEditor::DocPos(line, current), indent.NextIndent);
+		if (indent.LineIndent)
+			editor.ReplaceSectionText(TextEditor::DocPos(line - 1, 0), TextEditor::DocPos(line - 1, leadingWhitespace(line - 1)), *indent.LineIndent);
+		editor.SetCursor(TextEditor::DocPos(line, indent.NextIndent.size()));
 	}
 
 	void ScriptEditorPanel::DrawStatusBar(Document& document)

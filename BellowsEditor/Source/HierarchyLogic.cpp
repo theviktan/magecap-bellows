@@ -235,4 +235,42 @@ namespace Bellows::HierarchyLogic {
 		return moved;
 	}
 
+
+	std::vector<UUID> SelectRange(const std::vector<UUID>& listed, UUID anchor, UUID clicked)
+	{
+		auto first = std::find(listed.begin(), listed.end(), anchor);
+		auto last = std::find(listed.begin(), listed.end(), clicked);
+		if (first == listed.end() || last == listed.end())
+			return { clicked };
+		if (last < first)
+			std::swap(first, last);
+		std::vector<UUID> range;
+		for (auto it = first; it != last + 1; ++it)
+		{
+			if (std::find(range.begin(), range.end(), *it) == range.end())
+				range.push_back(*it);
+		}
+		return range;
+	}
+
+	std::vector<Entity> TopmostEntities(Scene& scene, const std::vector<UUID>& selection)
+	{
+		std::vector<Entity> entities;
+		for (UUID uuid : selection)
+		{
+			Entity entity = scene.TryGetEntityByUUID(uuid);
+			if (entity && std::find(entities.begin(), entities.end(), entity) == entities.end())
+				entities.push_back(entity);
+		}
+		std::vector<Entity> topmost;
+		for (Entity entity : entities)
+		{
+			const bool underAnother = std::any_of(entities.begin(), entities.end(),
+				[&](Entity other) { return other != entity && entity.IsDescendantOf(other); });
+			if (!underAnother)
+				topmost.push_back(entity);
+		}
+		return topmost;
+	}
+
 }

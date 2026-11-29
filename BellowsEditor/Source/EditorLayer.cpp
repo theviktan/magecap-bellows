@@ -2654,13 +2654,52 @@ namespace Bellows {
 
 		const SceneRendererStatistics& stats = m_ViewportRenderer->GetStatistics();
 		const float frameTime = Application::Get().GetLastFrameTime() * 1000.0f;
-		std::string right = fmt::format("{} entities    {} draws    {:.1f}k tris    {:.1f} ms",
-			GetActiveScene() ? GetActiveScene()->GetEntityCount() : 0, stats.DrawCalls, static_cast<double>(stats.Triangles) / 1000.0, frameTime);
+		m_FrameTimes[m_FrameTimeIndex] = frameTime;
+		m_FrameTimeIndex = (m_FrameTimeIndex + 1) % m_FrameTimes.size();
+
+		std::string right = fmt::format("{:.1f} ms    {} entities    {} draws    {:.1f}k tris",
+			frameTime, GetActiveScene() ? GetActiveScene()->GetEntityCount() : 0, stats.DrawCalls, static_cast<double>(stats.Triangles) / 1000.0);
 		if (m_AgentServer.IsRunning())
 			right += fmt::format("    " ICON_BOT " Agent :{}", m_AgentServer.GetPort());
-		const float width = ImGui::CalcTextSize(right.c_str()).x;
-		ImGui::SameLine(ImGui::GetWindowWidth() - width - 12.0f * scale);
-		UI::TextMuted(right.c_str());
+		const std::string version = "MageCap Bellows " BW_VERSION;
+		const float gap = 18.0f * scale;
+		const float versionWidth = ImGui::CalcTextSize(version.c_str()).x;
+		const float rightWidth = ImGui::CalcTextSize(right.c_str()).x;
+		const ImVec2 sparkSize(std::round(60.0f * scale), std::round(ImGui::GetTextLineHeight() * 0.8f));
+		const float rightEdge = ImGui::GetWindowWidth() - 12.0f * scale;
+		const float versionX = rightEdge - versionWidth;
+		const float rightX = versionX - gap - rightWidth;
+		const float sparkX = rightX - 8.0f * scale - sparkSize.x;
+
+		// The frame-time sparkline: the last 60 frames, with headroom over the slowest (at least 33 ms, two
+		// 60 Hz frames), so a steady frame rate draws a line through the middle rather than along the top.
+		if (sparkX > ImGui::GetCursorPosX() + gap)
+		{
+			ImGui::SameLine(sparkX);
+			const ImVec2 origin = ImGui::GetCursorScreenPos();
+			const ImVec2 sparkMin(origin.x, origin.y + (ImGui::GetTextLineHeight() - sparkSize.y) * 0.5f);
+			const float slowest = *std::max_element(m_FrameTimes.begin(), m_FrameTimes.end());
+			const float top = std::max(slowest * 1.6f, 33.3f);
+			ImDrawList* drawList = ImGui::GetWindowDrawList();
+			std::array<ImVec2, 60> points{};
+			for (size_t i = 0; i < m_FrameTimes.size(); ++i)
+			{
+				const float value = m_FrameTimes[(m_FrameTimeIndex + i) % m_FrameTimes.size()];
+				points[i] = ImVec2(sparkMin.x + sparkSize.x * static_cast<float>(i) / static_cast<float>(m_FrameTimes.size() - 1),
+					sparkMin.y + sparkSize.y * (1.0f - std::clamp(value / top, 0.0f, 1.0f)));
+			}
+			drawList->AddPolyline(points.data(), static_cast<int>(points.size()), Theme::Accent, 1.25f * scale);
+			ImGui::Dummy(sparkSize);
+			if (ImGui::IsItemHovered())
+				ImGui::SetTooltip("Frame time over the last %d frames (the slowest took %.1f ms)", static_cast<int>(m_FrameTimes.size()), static_cast<double>(slowest));
+		}
+		if (rightX > ImGui::GetCursorPosX())
+		{
+			ImGui::SameLine(rightX);
+			UI::TextMuted(right.c_str());
+		}
+		ImGui::SameLine(versionX);
+		UI::TextMuted(version.c_str());
 		ImGui::PopFont();
 
 		ImGui::EndChild();

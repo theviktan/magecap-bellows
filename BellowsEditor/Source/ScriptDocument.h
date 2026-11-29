@@ -62,6 +62,25 @@ namespace Bellows {
 	// The headings of a Markdown document (the guides opened from the Help menu). Depth is the level minus one.
 	std::vector<ScriptOutlineItem> ParseMarkdownOutline(std::string_view source);
 
+	// How Enter indents in the Script Editor, like Godot's editor. 'textBeforeCursor' is the script up to
+	// the cursor, so its last line is the one Enter ends.
+	struct ScriptNewLineIndent
+	{
+		std::optional<std::string> LineIndent;	// A new indent for the line Enter ends ('end' or 'else' moved out)
+		std::string NextIndent;					// The new line's indent
+	};
+	// ForgeScript: one tab deeper after a line that opens a block (when, function, if ... then, for each,
+	// else ...) or a bracket, by the compiler's own rule; a line starting with 'end', 'else', 'otherwise',
+	// 'catch', 'finally', a match's 'is' or a closing bracket is moved to the level of the line that opened
+	// its block. Python: four spaces deeper after a line ending with ':' or an opening bracket, and one
+	// level out after return, pass, break, continue and raise. Otherwise the new line keeps the indent.
+	ScriptNewLineIndent GetNewLineIndent(ScriptLanguage language, std::string_view textBeforeCursor);
+	// Whether typing 'typed' (a closing bracket or a quote) at 'column' of 'line' steps over the same character
+	// already after the cursor instead of adding one, as editors do for the closer they put in when its
+	// opener was typed. Only when another would leave the line with more closers than openers (or an odd
+	// number of that quote), so "print(foo(|)" plus ')' still adds the one 'foo(' needs.
+	bool ShouldTypeOver(std::u32string_view line, size_t column, char32_t typed);
+
 	// A change a diagnostic's message names exactly, for a quick-fix button: replace Line:Column up to
 	// EndLine:EndColumn (1-based bytes, the end not included; equal ends insert) with NewText.
 	struct ScriptFix

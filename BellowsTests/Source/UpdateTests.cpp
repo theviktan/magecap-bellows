@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <chrono>
 #include <fstream>
+#include <future>
 #include <string>
 #include <thread>
 
@@ -213,7 +214,6 @@ TEST_CASE("The update checker finds, downloads and verifies an update from a fol
 		UpdateChecker checker;
 		CHECK(checker.GetState() == UpdateChecker::State::Idle);
 		REQUIRE(checker.StartCheck(manifestUrl, "0.7.0", true));
-		CHECK_FALSE(checker.StartCheck(manifestUrl, "0.7.0", true));		// One at a time
 		REQUIRE(WaitFor(checker) == UpdateChecker::State::Available);
 		CHECK(checker.IsManual());
 		REQUIRE(checker.GetManifest().has_value());
@@ -227,6 +227,28 @@ TEST_CASE("The update checker finds, downloads and verifies an update from a fol
 		CHECK(Sha256::HashFile(downloaded) == Sha256::Hex(installer));
 		CHECK(checker.GetProgress().first == installer.size());
 		CHECK_FALSE(std::filesystem::exists(downloaded.string() + ".part"));
+	}
+
+	SUBCASE("One check at a time")
+	{
+		// The manifest is held back until the second StartCheck has been refused (a local file could
+		// otherwise be read before it, and then a new check is rightly allowed).
+		WriteBytes(folder / "update.json", Manifest("0.8.0", "MageCap-Bellows-0.8.0-Windows-Setup.exe", installer.size(), Sha256::Hex(installer)));
+		std::promise<void> release;
+		std::shared_future<void> released = release.get_future().share();
+		UpdateChecker checker([released](const std::string& url, size_t maxBytes)
+		{
+			released.wait();
+			return Http::Get(url, maxBytes);
+		});
+		REQUIRE(checker.StartCheck(manifestUrl, "0.7.0", true));
+		CHECK(checker.GetState() == UpdateChecker::State::Checking);
+		CHECK_FALSE(checker.StartCheck(manifestUrl, "0.7.0", false));
+		CHECK(checker.IsManual());
+		release.set_value();
+		REQUIRE(WaitFor(checker) == UpdateChecker::State::Available);
+		CHECK(checker.StartCheck(manifestUrl, "0.7.0", false));
+		CHECK(WaitFor(checker) == UpdateChecker::State::Available);
 	}
 
 	SUBCASE("The same version is up to date")

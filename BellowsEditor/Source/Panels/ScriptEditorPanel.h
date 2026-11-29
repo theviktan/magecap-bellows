@@ -133,6 +133,8 @@ namespace Bellows {
 		// ForgeScript completion and hover help come from the language server (ForgeScriptAssist).
 		ForgeScriptAssist& GetForgeScriptAssist();
 		void DrawForgeScriptHover(Document& document, size_t line, size_t column);
+		// Sets the indent of the line Enter just made (and fixes the line before), by GetNewLineIndent.
+		void IndentNewLine(Document& document, size_t line);
 
 		// The ForgeScript tools, at a zero-based line and column (code points). Each says in the status
 		// bar what it did, or why it couldn't.

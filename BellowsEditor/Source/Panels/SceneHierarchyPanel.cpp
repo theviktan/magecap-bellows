@@ -141,6 +141,9 @@ namespace Bellows {
 
 	void SceneHierarchyPanel::OnImGuiRender(bool* open)
 	{
+		// A pressed row scrolled out of view never sees its release.
+		if (!ImGui::IsMouseDown(ImGuiMouseButton_Left) && !ImGui::IsMouseReleased(ImGuiMouseButton_Left))
+			m_PressedSelected = 0;
 		if (!UI::BeginPanel("Hierarchy", open))
 		{
 			m_Focused = false;
@@ -202,11 +205,11 @@ namespace Bellows {
 		{
 			if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload(UI::EntityPayload))
 			{
-				if (Entity dragged = scene->TryGetEntityByUUID(*static_cast<const uint64_t*>(payload->Data)))
-				{
-					scene->Unparent(dragged, true);
+				const std::vector<Entity> dragged = GetDraggedEntities(*payload);
+				for (Entity entity : dragged)
+					scene->Unparent(entity, true);
+				if (!dragged.empty())
 					m_Editor.CommitChange("Unparent");
-				}
 			}
 			if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload(UI::AssetPayload))
 			{
@@ -582,26 +585,61 @@ namespace Bellows {
 		ImGui::PopStyleVar();
 		if (selected)
 			ImGui::GetWindowDrawList()->AddRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), Theme::SelectionRing, ImGui::GetStyle().FrameRounding);
+		// The menu opens from anywhere on the row: the tree node spans it, under the icon, name and badges.
+		ImGui::OpenPopupOnItemClick("##EntityContext", ImGuiPopupFlags_MouseButtonRight);
 
+		// Ctrl toggles one entity, Shift selects a range, Ctrl+Shift adds a range. A plain press on a selected
+		// entity waits for the release, so dragging it moves the whole selection.
+		const ImGuiIO& io = ImGui::GetIO();
 		if (ImGui::IsItemClicked(ImGuiMouseButton_Left) && !ImGui::IsItemToggledOpen())
-			m_Editor.Select(entity, ImGui::GetIO().KeyCtrl);
+		{
+			if (io.KeyShift)
+				SelectRangeTo(entity, io.KeyCtrl);
+			else if (selected && !io.KeyCtrl)
+				m_PressedSelected = uuid;
+			else
+			{
+				m_Editor.Select(entity, io.KeyCtrl);
+				m_SelectAnchor = uuid;
+			}
+		}
+		if (m_PressedSelected == uuid && ImGui::IsMouseReleased(ImGuiMouseButton_Left))
+		{
+			m_PressedSelected = 0;
+			if (ImGui::IsItemHovered())
+			{
+				m_Editor.Select(entity);
+				m_SelectAnchor = uuid;
+			}
+		}
 		if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && !row.HasChildren)
 			m_Editor.FocusSelection();
 
-		// Drag source / target for re-parenting
+		// Drag source / target for re-parenting. The payload is the dragged entity; when it is selected, the
+		// Hierarchy's drop targets move the whole selection with it.
 		if (ImGui::BeginDragDropSource())
 		{
+			m_PressedSelected = 0;
 			const uint64_t payload = static_cast<uint64_t>(uuid);
 			ImGui::SetDragDropPayload(UI::EntityPayload, &payload, sizeof(payload));
-			ImGui::Text("%s  %s", EntityIcon(entity), entity.GetName().c_str());
+			const size_t count = selected ? m_Editor.GetSelection().size() : 1;
+			if (count > 1)
+				ImGui::Text("%s  %s and %zu more", EntityIcon(entity), entity.GetName().c_str(), count - 1);
+			else
+				ImGui::Text("%s  %s", EntityIcon(entity), entity.GetName().c_str());
 			ImGui::EndDragDropSource();
 		}
 		if (ImGui::BeginDragDropTarget())
 		{
 			if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload(UI::EntityPayload))
 			{
-				Entity dragged = scene->TryGetEntityByUUID(*static_cast<const uint64_t*>(payload->Data));
-				if (dragged && dragged != entity && scene->SetParent(dragged, entity, true))
+				bool changed = false;
+				for (Entity dragged : GetDraggedEntities(*payload))
+				{
+					if (dragged != entity && !entity.IsDescendantOf(dragged))
+						changed |= scene->SetParent(dragged, entity, true);
+				}
+				if (changed)
 					m_Editor.CommitChange("Reparent");
 			}
 			// Dropping a script from the Content panel attaches it, like dropping a script on a node in Godot.
@@ -686,9 +724,10 @@ namespace Bellows {
 			ImGui::PopStyleColor(3);
 			const std::string tooltip = "Open " + script->ScriptPath;
 			UI::Tooltip(tooltip.c_str());
+			ImGui::OpenPopupOnItemClick("##EntityContext", ImGuiPopupFlags_MouseButtonRight);
 		}
 
-		if (ImGui::BeginPopupContextItem("##EntityContext"))
+		if (ImGui::BeginPopup("##EntityContext"))
 		{
 			if (!selected)
 				m_Editor.Select(entity);
@@ -795,8 +834,7 @@ namespace Bellows {
 		{
 			if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload(UI::EntityPayload))
 			{
-				if (Entity dragged = scene.TryGetEntityByUUID(*static_cast<const uint64_t*>(payload->Data)))
-					MoveToGroup({ dragged }, id, true);
+				MoveToGroup(GetDraggedEntities(*payload), id, true);
 			}
 			ImGui::EndDragDropTarget();
 		}
@@ -925,8 +963,7 @@ namespace Bellows {
 		{
 			if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload(UI::EntityPayload))
 			{
-				if (Entity dragged = m_Editor.GetActiveScene()->TryGetEntityByUUID(*static_cast<const uint64_t*>(payload->Data)))
-					MoveToGroup({ dragged }, 0, true);
+				MoveToGroup(GetDraggedEntities(*payload), 0, true);
 			}
 			ImGui::EndDragDropTarget();
 		}
@@ -1159,6 +1196,47 @@ namespace Bellows {
 				OpenGroupSettings(group);
 			}
 		}
+	}
+
+	std::vector<Entity> SceneHierarchyPanel::GetDraggedEntities(const ImGuiPayload& payload) const
+	{
+		Scene& scene = *m_Editor.GetActiveScene();
+		Entity dragged = scene.TryGetEntityByUUID(*static_cast<const uint64_t*>(payload.Data));
+		if (!dragged)
+			return {};
+		if (!m_Editor.IsSelected(dragged))
+			return { dragged };
+		return HierarchyLogic::TopmostEntities(scene, m_Editor.GetSelection());
+	}
+
+	void SceneHierarchyPanel::SelectRangeTo(Entity entity, bool additive)
+	{
+		// The anchor is the last row clicked, or, when the selection was made elsewhere (the viewport), its
+		// newest entity.
+		const std::vector<UUID>& selection = m_Editor.GetSelection();
+		UUID anchor = m_SelectAnchor;
+		if (std::find(selection.begin(), selection.end(), anchor) == selection.end())
+			anchor = selection.empty() ? entity.GetUUID() : selection.back();
+
+		std::vector<UUID> listed;
+		for (const Row& row : m_Rows)
+		{
+			if (row.Kind == RowKind::Entity && row.Target)
+				listed.push_back(row.Target.GetUUID());
+		}
+		std::vector<UUID> range = HierarchyLogic::SelectRange(listed, anchor, entity.GetUUID());
+		if (additive)
+		{
+			std::vector<UUID> merged = selection;
+			for (UUID uuid : range)
+			{
+				if (std::find(merged.begin(), merged.end(), uuid) == merged.end())
+					merged.push_back(uuid);
+			}
+			range = std::move(merged);
+		}
+		m_Editor.SetSelection(range);
+		m_SelectAnchor = anchor;
 	}
 
 	void SceneHierarchyPanel::MoveToGroup(const std::vector<Entity>& entities, UUID group, bool moveChildren)
