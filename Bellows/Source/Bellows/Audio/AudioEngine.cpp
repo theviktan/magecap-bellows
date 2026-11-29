@@ -337,7 +337,7 @@ namespace Bellows {
 		for (entt::entity handle : view)
 		{
 			Entity entity(handle, &m_Scene);
-			if (entity.GetComponent<AudioSourceComponent>().PlayOnStart)
+			if (entity.GetComponent<AudioSourceComponent>().PlayOnStart && m_Scene.IsActiveInHierarchy(entity))
 				Play(entity);
 		}
 	}
@@ -347,7 +347,7 @@ namespace Bellows {
 		for (Entity entity : entities)
 		{
 			const auto* source = entity.TryGetComponent<AudioSourceComponent>();
-			if (source && source->PlayOnStart)
+			if (source && source->PlayOnStart && m_Scene.IsActiveInHierarchy(entity))
 				Play(entity);
 		}
 	}
@@ -359,7 +359,7 @@ namespace Bellows {
 
 		// Listener: the first active AudioListener, otherwise the primary camera.
 		Entity listener;
-		auto listeners = m_Scene.GetAllEntitiesWith<AudioListenerComponent>();
+		auto listeners = m_Scene.GetActiveEntitiesWith<AudioListenerComponent>();
 		for (entt::entity handle : listeners)
 		{
 			if (listeners.get<AudioListenerComponent>(handle).Active)
@@ -381,6 +381,16 @@ namespace Bellows {
 			Entity entity = m_Scene.TryGetEntityByUUID(uuid);
 			if (!entity)
 				continue;
+			// Turning an entity off stops its sound; turning it on again doesn't restart it.
+			if (!m_Scene.IsActiveInHierarchy(entity))
+			{
+				if (ma_sound_is_playing(sound))
+				{
+					ma_sound_stop(sound);
+					ma_sound_seek_to_pcm_frame(sound, 0);
+				}
+				continue;
+			}
 			const glm::vec3 position = m_Scene.GetWorldPosition(entity);
 			ma_sound_set_position(sound, position.x, position.y, position.z);
 		}
@@ -400,6 +410,8 @@ namespace Bellows {
 
 	bool SceneAudio::Play(Entity entity)
 	{
+		if (!m_Scene.IsActiveInHierarchy(entity))
+			return false;
 		ma_sound* sound = GetOrCreateSound(entity);
 		if (!sound)
 			return false;

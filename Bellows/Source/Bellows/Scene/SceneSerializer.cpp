@@ -206,6 +206,7 @@ namespace Bellows {
 			TagComponent& tag = entity.GetComponent<TagComponent>();
 			JsonRead(json, "KeepAcrossScenes", tag.KeepAcrossScenes);
 			JsonRead(json, "Pinned", tag.Pinned);
+			JsonRead(json, "Active", tag.Active);	// Files from before 0.8 have none: active
 			uint64_t group = 0;
 			JsonRead(json, "Group", group);
 			tag.Group = UUID(group);
@@ -731,6 +732,8 @@ namespace Bellows {
 			json["KeepAcrossScenes"] = true;
 		if (entity.GetComponent<TagComponent>().Pinned)
 			json["Pinned"] = true;
+		if (!entity.GetComponent<TagComponent>().Active)
+			json["Active"] = false;
 		if (const std::vector<std::string>& tags = entity.GetComponent<TagComponent>().Tags; !tags.empty())
 			json["Tags"] = tags;
 		// Only a top-level entity is filed under a group, and only one the scene has.

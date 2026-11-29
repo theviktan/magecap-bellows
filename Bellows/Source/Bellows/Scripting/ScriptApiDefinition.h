@@ -1840,6 +1840,12 @@ namespace Bellows::Scripting {
 		entity.Property("keep_across_scenes", [](const ScriptEntity& e) { return e.Resolve().GetComponent<TagComponent>().KeepAcrossScenes; },
 			[](const ScriptEntity& e, bool v) { e.Resolve().GetComponent<TagComponent>().KeepAcrossScenes = v; },
 			"The entity and its children stay when load_scene changes the scene, keeping their scripts, physics and sounds");
+		entity.Property("active", [](const ScriptEntity& e) { return e.Resolve().GetComponent<TagComponent>().Active; },
+			[](const ScriptEntity& e, bool v) { Entity resolved = e.Resolve(); resolved.GetScene()->SetActive(resolved, v); },
+			"Off: the entity and everything under it are left out of the game: nothing of theirs draws, collides, sounds or "
+			"updates, and their scripts hold until it's turned on again (a script that hasn't started yet starts then)");
+		entity.ReadOnly("active_in_hierarchy", [](const ScriptEntity& e) { Entity resolved = e.Resolve(); return resolved.GetScene()->IsActiveInHierarchy(resolved); },
+			"False when the entity or any parent is turned off (active is only the entity's own switch)");
 		entity.ReadOnly("tags", [](const ScriptEntity& e) { return e.Resolve().GetComponent<TagComponent>().Tags; },
 			"The labels the entity has (\"enemy\"), in the order they were added; find them with find_tagged");
 		entity.Method("add_tag", [](const ScriptEntity& e, const std::string& tag) { return Detail::AddTag(e, tag); },

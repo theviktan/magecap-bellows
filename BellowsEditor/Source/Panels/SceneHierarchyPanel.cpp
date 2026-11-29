@@ -678,7 +678,8 @@ namespace Bellows {
 		else
 		{
 			const bool pending = scene->IsPendingDestroy(entity);
-			const bool hidden = m_Editor.GetSceneState() == SceneState::Edit && scene->IsHiddenInEditor(entity);
+			// Dimmed: hidden with its group (while editing) or turned off (Active), itself or by a parent.
+			const bool hidden = (m_Editor.GetSceneState() == SceneState::Edit && scene->IsHiddenInEditor(entity)) || !scene->IsActiveInHierarchy(entity);
 			ImGui::PushStyleColor(ImGuiCol_Text, Theme::ToVec4(pending || hidden ? Theme::TextDisabled : (selected ? Theme::SelectionText : Theme::Text)));
 			ImGui::TextUnformatted(entity.GetName().c_str());
 			ImGui::PopStyleColor();

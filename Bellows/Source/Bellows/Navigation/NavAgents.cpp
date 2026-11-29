@@ -130,21 +130,29 @@ namespace Bellows {
 			}
 		}
 
-		// Agents whose entity, or whose NavAgent, is gone.
+		// Agents whose entity, or whose NavAgent, is gone, and those turned off: they rejoin when turned on,
+		// still heading where they were going.
 		std::vector<UUID> gone;
 		for (const auto& [uuid, agent] : m_Agents)
 		{
 			Entity entity = scene.TryGetEntityByUUID(uuid);
 			if (!entity || !entity.HasComponent<NavAgentComponent>() || scene.IsPendingDestroy(entity))
 				gone.push_back(uuid);
+			else if (!scene.IsActiveInHierarchy(entity))
+			{
+				gone.push_back(uuid);
+				NavAgentComponent& component = entity.GetComponent<NavAgentComponent>();
+				component.RuntimeDestinationChanged |= component.RuntimeDestination.has_value();
+				component.RuntimeVelocity = glm::vec3(0.0f);
+			}
 		}
 		for (UUID uuid : gone)
 			Remove(uuid);
 
-		auto view = scene.GetAllEntitiesWith<NavAgentComponent>();
+		auto view = scene.GetActiveEntitiesWith<NavAgentComponent>();
 		if (!m_Crowd)
 		{
-			if (!view.empty() && !m_WarnedNoNavMesh)
+			if (view.begin() != view.end() && !m_WarnedNoNavMesh)
 			{
 				BW_CORE_WARN("Navigation: this scene has NavAgents but no navmesh to walk on: bake one in Scene Settings > Navigation");
 				m_WarnedNoNavMesh = true;

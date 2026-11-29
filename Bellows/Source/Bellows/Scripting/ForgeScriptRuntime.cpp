@@ -596,9 +596,28 @@ namespace Bellows::Scripting {
 			return;
 		if (!scene.IsGamePaused())
 		{
-			EmitTimed(scene, "update", timestep);
-			// Resume every task whose 'wait' has finished.
-			m_VM->Update(timestep);
+			// A script on an inactive entity holds, like everyone's in a paused game: no updates, and its
+			// waits pick up where they were when it's turned on. Tasks of no entity's script keep going.
+			std::unordered_set<const ForgeScript::Module*> held;
+			std::unordered_set<const ForgeScript::Module*> running;
+			for (const auto& [uuid, instance] : m_Instances)
+			{
+				if (!instance.Module)
+					continue;
+				if (IsHeld(scene, uuid))
+					held.insert(instance.Module);
+				else
+					running.insert(instance.Module);
+			}
+			if (held.empty())
+			{
+				EmitTimed(scene, "update", timestep);
+				// Resume every task whose 'wait' has finished.
+				m_VM->Update(timestep);
+				return;
+			}
+			EmitTimed(scene, "update", timestep, &running);
+			m_VM->UpdatePaused(timestep, [&held](const ForgeScript::Module* module) { return held.count(module) == 0; });
 			return;
 		}
 
@@ -607,17 +626,35 @@ namespace Bellows::Scripting {
 		std::unordered_set<const ForgeScript::Module*> running;
 		for (const auto& [uuid, instance] : m_Instances)
 		{
-			if (instance.Module && RunsWhilePaused(scene, uuid))
+			if (instance.Module && RunsWhilePaused(scene, uuid) && !IsHeld(scene, uuid))
 				running.insert(instance.Module);
 		}
 		EmitTimed(scene, "update", timestep, &running);
 		m_VM->UpdatePaused(timestep, [&running](const ForgeScript::Module* module) { return running.count(module) > 0; });
 	}
 
+	bool ForgeScriptRuntime::IsHeld(Scene& scene, UUID uuid) const
+	{
+		Entity entity = scene.TryGetEntityByUUID(uuid);
+		return entity && !scene.IsActiveInHierarchy(entity);
+	}
+
 	void ForgeScriptRuntime::FixedUpdate(Scene& scene, float timestep)
 	{
-		if (m_VM && !m_VM->IsStopped())
-			EmitTimed(scene, "physics update", timestep);
+		if (!m_VM || m_VM->IsStopped())
+			return;
+		std::unordered_set<const ForgeScript::Module*> running;
+		bool anyHeld = false;
+		for (const auto& [uuid, instance] : m_Instances)
+		{
+			if (!instance.Module)
+				continue;
+			if (IsHeld(scene, uuid))
+				anyHeld = true;
+			else
+				running.insert(instance.Module);
+		}
+		EmitTimed(scene, "physics update", timestep, anyHeld ? &running : nullptr);
 	}
 
 	void ForgeScriptRuntime::EntityDestroyed(UUID entity)

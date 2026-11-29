@@ -607,6 +607,14 @@ class Entity:
     @keep_across_scenes.setter
     def keep_across_scenes(self, value: bool) -> None: ...
     @property
+    def active(self) -> bool:
+        """Off: the entity and everything under it are left out of the game: nothing of theirs draws, collides, sounds or updates, and their scripts hold until it's turned on again (a script that hasn't started yet starts then)"""
+    @active.setter
+    def active(self, value: bool) -> None: ...
+    @property
+    def active_in_hierarchy(self) -> bool:
+        """False when the entity or any parent is turned off (active is only the entity's own switch)"""
+    @property
     def tags(self) -> list[str]:
         """The labels the entity has ("enemy"), in the order they were added; find them with find_tagged"""
     def add_tag(self, tag: str) -> bool:

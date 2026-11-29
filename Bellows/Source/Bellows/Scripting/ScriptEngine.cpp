@@ -863,7 +863,9 @@ sys.stderr = _BellowsLogWriter(2)
 		{
 			Entity entity(handle, &scene);
 			const UUID uuid = entity.GetUUID();
-			if (!s_Data->Instances.contains(uuid) && !s_Data->ForgeScript->HasInstance(uuid) && !s_Data->FailedEntities.contains(uuid) && !scene.IsPendingDestroy(entity))
+			// A script on an inactive entity starts (and is told 'created') the first time it's active.
+			if (!s_Data->Instances.contains(uuid) && !s_Data->ForgeScript->HasInstance(uuid) && !s_Data->FailedEntities.contains(uuid) && !scene.IsPendingDestroy(entity)
+				&& scene.IsActiveInHierarchy(entity))
 				pending.push_back(entity);
 		}
 
@@ -899,7 +901,7 @@ sys.stderr = _BellowsLogWriter(2)
 			if (it == s_Data->Instances.end())
 				continue;
 			Entity entity = scene.TryGetEntityByUUID(uuid);
-			if (!entity || scene.IsPendingDestroy(entity))
+			if (!entity || scene.IsPendingDestroy(entity) || !scene.IsActiveInHierarchy(entity))
 				continue;
 			if (paused)
 			{
@@ -936,7 +938,7 @@ sys.stderr = _BellowsLogWriter(2)
 			if (it == s_Data->Instances.end())
 				continue;
 			Entity entity = scene.TryGetEntityByUUID(uuid);
-			if (!entity || scene.IsPendingDestroy(entity))
+			if (!entity || scene.IsPendingDestroy(entity) || !scene.IsActiveInHierarchy(entity))
 				continue;
 			ScriptInstance instance = it->second;
 			Invoke(uuid, instance, "on_fixed_update", timestep);
