@@ -14,6 +14,7 @@ Exported games include the runtime libraries marked with *.
 | [GLM](https://github.com/g-truc/glm) * | 1.0.3 | Math | MIT (Happy Bunny or MIT) |
 | [EnTT](https://github.com/skypjack/entt) * | 3.16.0 | Entity-component system | MIT |
 | [Jolt Physics](https://github.com/jrouwe/JoltPhysics) * | 5.7.0 | Physics | MIT |
+| [Box2D](https://github.com/erincatto/box2d) * | 3.2.0 | 2D physics | MIT |
 | [miniaudio](https://miniaud.io) * | 0.11.26 | Audio | Public domain (Unlicense) or MIT-0 |
 | [pybind11](https://github.com/pybind/pybind11) * | 3.0.4 | Python bindings | BSD-3-Clause |
 | [CPython](https://www.python.org) * | 3.13 | Embedded scripting runtime (bundled with exported games) | PSF License |

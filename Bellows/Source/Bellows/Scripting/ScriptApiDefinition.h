@@ -1043,6 +1043,124 @@ namespace Bellows::Scripting {
 		auto meshCollider = api.template Class<MeshColliderRef>("MeshCollider", "Static triangle-mesh collider built from the MeshRenderer");
 		meshCollider.Property("use_mesh_renderer", [](const MeshColliderRef& r) { return r.Get().UseMeshRenderer; }, [](const MeshColliderRef& r, bool v) { r.Get().UseMeshRenderer = v; }, "");
 
+		auto rigidBody2D = api.template Class<RigidBody2DRef>("RigidBody2D",
+			"2D physics body (Box2D): moves its entity on X and Y and turns it around Z. Needs a 2D collider on the same entity; "
+			"2D and 3D bodies don't touch. Gravity is the scene's gravity on X and Y");
+		rigidBody2D.Property("type", [](const RigidBody2DRef& r) { return std::string(RigidBodyTypeToString(r.Get().Type)); },
+			[](const RigidBody2DRef& r, const std::string& v)
+			{
+				if (v != "Static" && v != "Dynamic" && v != "Kinematic")
+					throw ScriptValueError("A RigidBody2D's type is \"Static\", \"Dynamic\" or \"Kinematic\", not '" + v + "'");
+				r.Get().Type = RigidBodyTypeFromString(v);
+			}, "\"Static\" (never moves), \"Dynamic\" (moved by physics) or \"Kinematic\" (moved by scripts, pushes dynamic bodies); set before play");
+		rigidBody2D.Property("mass", [](const RigidBody2DRef& r) { return r.Get().Mass; },
+			[](const RigidBody2DRef& r, float v) { r.Get().Mass = Detail::RangeValue("A RigidBody2D's mass", v, 0.001f, 1000000.0f, "0.001 to 1000000 kg"); },
+			"Kilograms (set before play)");
+		const auto bodySetting2D = [&](const char* name, float RigidBody2DComponent::* field, float minimum, float maximum, const char* range, const char* doc)
+		{
+			rigidBody2D.Property(name, [field](const RigidBody2DRef& r) { return r.Get().*field; },
+				[name, field, minimum, maximum, range](const RigidBody2DRef& r, float v)
+				{
+					r.Get().*field = Detail::RangeValue((std::string("A RigidBody2D's ") + name).c_str(), v, minimum, maximum, range);
+					ApplyBodySettings(r.GetEntity());
+				}, doc);
+		};
+		bodySetting2D("friction", &RigidBody2DComponent::Friction, 0.0f, 10.0f, "0 to 10", "0 slides like ice; about 0.6 grips");
+		bodySetting2D("restitution", &RigidBody2DComponent::Restitution, 0.0f, 10.0f, "0 to 10", "Bounciness: 0 stops dead, 1 bounces back as fast");
+		bodySetting2D("linear_damping", &RigidBody2DComponent::LinearDamping, 0.0f, 1000.0f, "0 to 1000", "Slows its movement, like air");
+		bodySetting2D("angular_damping", &RigidBody2DComponent::AngularDamping, 0.0f, 1000.0f, "0 to 1000", "Slows its turning");
+		bodySetting2D("gravity_scale", &RigidBody2DComponent::GravityScale, -100.0f, 100.0f, "-100 to 100", "1 falls normally, 0 floats, below 0 falls up");
+		rigidBody2D.Property("is_trigger", [](const RigidBody2DRef& r) { return r.Get().IsTrigger; }, [](const RigidBody2DRef& r, bool v) { r.Get().IsTrigger = v; },
+			"Detects overlaps (trigger enter and exit) without colliding (set before play)");
+		rigidBody2D.Property("fixed_rotation", [](const RigidBody2DRef& r) { return r.Get().FixedRotation; }, [](const RigidBody2DRef& r, bool v) { r.Get().FixedRotation = v; },
+			"Never turns, like a platformer's character (set before play)");
+		rigidBody2D.Property("continuous", [](const RigidBody2DRef& r) { return r.Get().ContinuousCollision; }, [](const RigidBody2DRef& r, bool v) { r.Get().ContinuousCollision = v; },
+			"For fast, small bodies that could pass through thin ones (set before play)");
+		rigidBody2D.Property("velocity",
+			[](const RigidBody2DRef& r) { Entity e = r.GetEntity(); r.Get(); return glm::vec3(GetPhysics2D(e) ? GetPhysics2D(e)->GetLinearVelocity(e) : glm::vec2(0.0f), 0.0f); },
+			[](const RigidBody2DRef& r, const glm::vec3& v)
+			{
+				RequireFiniteNumbers(v, "RigidBody2D.velocity");
+				Entity e = r.GetEntity();
+				r.Get();
+				if (GetPhysics2D(e))
+					GetPhysics2D(e)->SetLinearVelocity(e, glm::vec2(v));
+			}, "Units per second on x and y (play mode)");
+		rigidBody2D.Property("angular_velocity",
+			[](const RigidBody2DRef& r) { Entity e = r.GetEntity(); r.Get(); return GetPhysics2D(e) ? glm::degrees(GetPhysics2D(e)->GetAngularVelocity(e)) : 0.0f; },
+			[](const RigidBody2DRef& r, float v)
+			{
+				Detail::RangeValue("A RigidBody2D's angular_velocity", v, -1000000.0f, 1000000.0f, "-1000000 to 1000000 degrees per second");
+				Entity e = r.GetEntity();
+				r.Get();
+				if (GetPhysics2D(e))
+					GetPhysics2D(e)->SetAngularVelocity(e, glm::radians(v));
+			}, "Degrees per second around Z, counterclockwise (play mode)");
+		rigidBody2D.Method("add_force", [](const RigidBody2DRef& r, const glm::vec3& f)
+			{
+				RequireFiniteNumbers(f, "add_force");
+				Entity e = r.GetEntity();
+				r.Get();
+				if (GetPhysics2D(e))
+					GetPhysics2D(e)->AddForce(e, glm::vec2(f));
+			}, "Pushes it (x and y) for this step: call it every fixed update for a steady push", Arg("force"));
+		rigidBody2D.Method("add_impulse", [](const RigidBody2DRef& r, const glm::vec3& i)
+			{
+				RequireFiniteNumbers(i, "add_impulse");
+				Entity e = r.GetEntity();
+				r.Get();
+				if (GetPhysics2D(e))
+					GetPhysics2D(e)->AddImpulse(e, glm::vec2(i));
+			}, "A sudden push (x and y), like a jump", Arg("impulse"));
+		rigidBody2D.Method("add_torque", [](const RigidBody2DRef& r, float t)
+			{
+				Detail::RangeValue("add_torque", t, -1.0e9f, 1.0e9f, "-1000000000 to 1000000000");
+				Entity e = r.GetEntity();
+				r.Get();
+				if (GetPhysics2D(e))
+					GetPhysics2D(e)->AddTorque(e, t);
+			}, "Turns it (counterclockwise above 0) for this step", Arg("torque"));
+		rigidBody2D.Method("teleport", [](const RigidBody2DRef& r, const glm::vec3& position) { r.Get(); SetWorldPosition(r.Owner, position); },
+			"Puts it at 'position' at once", Arg("position"));
+
+		auto boxCollider2D = api.template Class<BoxCollider2DRef>("BoxCollider2D", "A 2D box collider; changes take effect when its body is made");
+		boxCollider2D.Property("half_extents", [](const BoxCollider2DRef& r) { return glm::vec3(r.Get().HalfExtents, 0.0f); },
+			[](const BoxCollider2DRef& r, const glm::vec3& v)
+			{
+				RequireFiniteNumbers(v, "BoxCollider2D.half_extents");
+				if (v.x <= 0.0f || v.y <= 0.0f)
+					throw ScriptValueError("A BoxCollider2D's half_extents need x and y above 0");
+				r.Get().HalfExtents = glm::vec2(v);
+			}, "Half its width and height, in the entity's own units");
+		boxCollider2D.Property("offset", [](const BoxCollider2DRef& r) { return glm::vec3(r.Get().Offset, 0.0f); },
+			[](const BoxCollider2DRef& r, const glm::vec3& v)
+			{
+				RequireFiniteNumbers(v, "BoxCollider2D.offset");
+				r.Get().Offset = glm::vec2(v);
+			}, "From the entity's position, in its own units (x and y)");
+		auto circleCollider2D = api.template Class<CircleCollider2DRef>("CircleCollider2D", "A 2D circle collider; changes take effect when its body is made");
+		circleCollider2D.Property("radius", [](const CircleCollider2DRef& r) { return r.Get().Radius; },
+			[](const CircleCollider2DRef& r, float v) { r.Get().Radius = Detail::RangeValue("A CircleCollider2D's radius", v, 0.001f, 100000.0f, "0.001 to 100000"); }, "");
+		circleCollider2D.Property("offset", [](const CircleCollider2DRef& r) { return glm::vec3(r.Get().Offset, 0.0f); },
+			[](const CircleCollider2DRef& r, const glm::vec3& v)
+			{
+				RequireFiniteNumbers(v, "CircleCollider2D.offset");
+				r.Get().Offset = glm::vec2(v);
+			}, "From the entity's position, in its own units (x and y)");
+		auto capsuleCollider2D = api.template Class<CapsuleCollider2DRef>("CapsuleCollider2D",
+			"A 2D capsule collider, upright: 2 * (half_height + radius) tall; changes take effect when its body is made");
+		capsuleCollider2D.Property("radius", [](const CapsuleCollider2DRef& r) { return r.Get().Radius; },
+			[](const CapsuleCollider2DRef& r, float v) { r.Get().Radius = Detail::RangeValue("A CapsuleCollider2D's radius", v, 0.001f, 100000.0f, "0.001 to 100000"); }, "");
+		capsuleCollider2D.Property("half_height", [](const CapsuleCollider2DRef& r) { return r.Get().HalfHeight; },
+			[](const CapsuleCollider2DRef& r, float v) { r.Get().HalfHeight = Detail::RangeValue("A CapsuleCollider2D's half_height", v, 0.0f, 100000.0f, "0 to 100000"); },
+			"Half the distance between its two round ends' middles");
+		capsuleCollider2D.Property("offset", [](const CapsuleCollider2DRef& r) { return glm::vec3(r.Get().Offset, 0.0f); },
+			[](const CapsuleCollider2DRef& r, const glm::vec3& v)
+			{
+				RequireFiniteNumbers(v, "CapsuleCollider2D.offset");
+				r.Get().Offset = glm::vec2(v);
+			}, "From the entity's position, in its own units (x and y)");
+
 		auto script = api.template Class<ScriptRef>("ScriptComponent", "Attaches a script to the entity");
 		script.Property("path", [](const ScriptRef& r) { return r.Get().ScriptPath; }, [](const ScriptRef& r, const std::string& v) { r.Get().ScriptPath = v; }, "");
 		script.Property("class_name", [](const ScriptRef& r) { return r.Get().ClassName; }, [](const ScriptRef& r, const std::string& v) { r.Get().ClassName = v; }, "");
@@ -2088,6 +2206,8 @@ namespace Bellows::Scripting {
 				Entity resolved = e.Resolve();
 				if (std::string(info.Name) == "RigidBody" && GetPhysics(resolved))
 					GetPhysics(resolved)->DestroyBody(resolved);
+				if (std::string(info.Name) == "RigidBody2D" && GetPhysics2D(resolved))
+					GetPhysics2D(resolved)->DestroyBody(resolved);
 				info.Remove(resolved);
 			}, "", Arg("component"));
 		entity.ReadOnly("components", [](const ScriptEntity& e)
@@ -2149,6 +2269,24 @@ namespace Bellows::Scripting {
 				return hit;
 			}, "Casts a ray against physics colliders (play mode); returns RaycastHit or None. 'ignore' is an entity the ray passes "
 			"through, usually the caster itself: a ray that starts inside a collider hits it at distance 0",
+			Arg("origin"), Arg("direction"), Arg("max_distance", 1000.0f), Arg("ignore", std::optional<ScriptEntity>()));
+
+		api.Function("raycast_2d", [](const glm::vec3& origin, const glm::vec3& direction, float maxDistance, const std::optional<ScriptEntity>& ignore)
+			-> std::optional<RaycastHit>
+			{
+				RequireFiniteNumbers(origin, "raycast_2d origin");
+				RequireFiniteNumbers(direction, "raycast_2d direction");
+				Scene& scene = RequireContextScene();
+				if (!scene.GetPhysics2DWorld())
+					return std::nullopt;
+				const UUID skipped = ignore ? ignore->Resolve().GetUUID() : UUID(0);
+				RaycastHit hit;
+				if (!scene.GetPhysics2DWorld()->Raycast(glm::vec2(origin), glm::vec2(direction), maxDistance, hit, skipped))
+					return std::nullopt;
+				hit.Point.z = origin.z;
+				return hit;
+			}, "Casts a ray on the X-Y plane against 2D colliders (play mode); returns RaycastHit or None. 'ignore' is an entity the ray "
+			"passes through, usually the caster itself",
 			Arg("origin"), Arg("direction"), Arg("max_distance", 1000.0f), Arg("ignore", std::optional<ScriptEntity>()));
 
 		api.Function("get_gravity", []() { return RequireContextScene().GetSettings().Gravity; }, "");

@@ -398,6 +398,45 @@ namespace Bellows {
 				JsonRead(*it, "UseMeshRenderer", component.UseMeshRenderer);
 			}
 
+			if (auto it = json.find("RigidBody2D"); it != json.end())
+			{
+				auto& component = entity.AddOrReplaceComponent<RigidBody2DComponent>();
+				std::string type = RigidBodyTypeToString(component.Type);
+				JsonRead(*it, "Type", type);
+				component.Type = RigidBodyTypeFromString(type);
+				JsonRead(*it, "Mass", component.Mass);
+				JsonRead(*it, "LinearDamping", component.LinearDamping);
+				JsonRead(*it, "AngularDamping", component.AngularDamping);
+				JsonRead(*it, "GravityScale", component.GravityScale);
+				JsonRead(*it, "Friction", component.Friction);
+				JsonRead(*it, "Restitution", component.Restitution);
+				JsonRead(*it, "IsTrigger", component.IsTrigger);
+				JsonRead(*it, "FixedRotation", component.FixedRotation);
+				JsonRead(*it, "ContinuousCollision", component.ContinuousCollision);
+			}
+
+			if (auto it = json.find("BoxCollider2D"); it != json.end())
+			{
+				auto& component = entity.AddOrReplaceComponent<BoxCollider2DComponent>();
+				JsonRead(*it, "HalfExtents", component.HalfExtents);
+				JsonRead(*it, "Offset", component.Offset);
+			}
+
+			if (auto it = json.find("CircleCollider2D"); it != json.end())
+			{
+				auto& component = entity.AddOrReplaceComponent<CircleCollider2DComponent>();
+				JsonRead(*it, "Radius", component.Radius);
+				JsonRead(*it, "Offset", component.Offset);
+			}
+
+			if (auto it = json.find("CapsuleCollider2D"); it != json.end())
+			{
+				auto& component = entity.AddOrReplaceComponent<CapsuleCollider2DComponent>();
+				JsonRead(*it, "Radius", component.Radius);
+				JsonRead(*it, "HalfHeight", component.HalfHeight);
+				JsonRead(*it, "Offset", component.Offset);
+			}
+
 			if (auto it = json.find("Script"); it != json.end())
 			{
 				auto& component = entity.AddOrReplaceComponent<ScriptComponent>();
@@ -928,6 +967,43 @@ namespace Bellows {
 		{
 			Json& j = json["MeshCollider"];
 			j["UseMeshRenderer"] = c->UseMeshRenderer;
+		}
+
+		if (const auto* c = entity.TryGetComponent<RigidBody2DComponent>())
+		{
+			Json& j = json["RigidBody2D"];
+			j["Type"] = RigidBodyTypeToString(c->Type);
+			j["Mass"] = c->Mass;
+			j["LinearDamping"] = c->LinearDamping;
+			j["AngularDamping"] = c->AngularDamping;
+			j["GravityScale"] = c->GravityScale;
+			j["Friction"] = c->Friction;
+			j["Restitution"] = c->Restitution;
+			j["IsTrigger"] = c->IsTrigger;
+			j["FixedRotation"] = c->FixedRotation;
+			j["ContinuousCollision"] = c->ContinuousCollision;
+		}
+
+		if (const auto* c = entity.TryGetComponent<BoxCollider2DComponent>())
+		{
+			Json& j = json["BoxCollider2D"];
+			j["HalfExtents"] = c->HalfExtents;
+			j["Offset"] = c->Offset;
+		}
+
+		if (const auto* c = entity.TryGetComponent<CircleCollider2DComponent>())
+		{
+			Json& j = json["CircleCollider2D"];
+			j["Radius"] = c->Radius;
+			j["Offset"] = c->Offset;
+		}
+
+		if (const auto* c = entity.TryGetComponent<CapsuleCollider2DComponent>())
+		{
+			Json& j = json["CapsuleCollider2D"];
+			j["Radius"] = c->Radius;
+			j["HalfHeight"] = c->HalfHeight;
+			j["Offset"] = c->Offset;
 		}
 
 		if (const auto* c = entity.TryGetComponent<ScriptComponent>())

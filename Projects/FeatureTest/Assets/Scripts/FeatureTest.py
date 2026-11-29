@@ -117,6 +117,7 @@ class FeatureTest(bellows.Script):
         yield from self.test_destruction()
         yield from self.test_prefabs()
         yield from self.test_physics()
+        yield from self.test_physics_2d()
         yield from self.test_collisions_and_triggers()
         yield from self.test_raycasts()
         yield from self.test_gameplay_scripts()
@@ -1113,6 +1114,80 @@ class FeatureTest(bellows.Script):
         bellows.set_gravity(Vec3(0.0, -20.0, 0.0))
         self.check(close(bellows.get_gravity(), (0.0, -20.0, 0.0)), "set_gravity")
         bellows.set_gravity(Vec3(0.0, -9.81, 0.0))
+        ball.destroy()
+
+    def test_physics_2d(self):
+        # 2D bodies (Box2D) live in their own world: a ball on a ground strip, away from the 3D scene.
+        ground = bellows.create_entity("Ground 2D")
+        ground.position = Vec3(100.0, 0.0, 0.0)
+        ground_body = ground.add_component(bellows.RigidBody2D)
+        ground_body.type = "Static"
+        ground.add_component(bellows.BoxCollider2D).half_extents = Vec3(5.0, 0.5, 0.0)
+        ball = bellows.create_entity("Ball 2D")
+        ball.position = Vec3(100.0, 5.0, 2.0)
+        body = ball.add_component(bellows.RigidBody2D)
+        ball.add_component(bellows.CircleCollider2D).radius = 0.25
+        yield from self.wait_until(lambda: close(ball.position.y, 0.75, 0.03) and close(body.velocity, (0.0, 0.0, 0.0), 0.05), 4.0)
+        self.check(close(ball.position.y, 0.75, 0.03) and ball.position.z == 2.0, f"a 2D ball rests on 2D ground ({ball.position})")
+
+        body.velocity = Vec3(0.0, 4.0, 0.0)
+        self.check(close(body.velocity, (0.0, 4.0, 0.0), 1e-3), "RigidBody2D.velocity")
+        yield from self.wait_seconds(0.1)
+        self.check(ball.position.y > 0.9, f"velocity moves a 2D body (y = {ball.position.y:.3f})")
+        body.gravity_scale = 0.0
+        body.velocity = Vec3(0.0)
+        body.teleport(Vec3(100.0, 3.0, 2.0))
+        self.check(close(ball.position, (100.0, 3.0, 2.0)), "RigidBody2D.teleport")
+        body.add_impulse(Vec3(2.0 * body.mass, 0.0, 0.0))
+        self.check(close(body.velocity, (2.0, 0.0, 0.0), 1e-3), "add_impulse sets a 2D body moving")
+        body.angular_velocity = 90.0
+        self.check(close(body.angular_velocity, 90.0, 0.01), "RigidBody2D.angular_velocity is in degrees per second")
+        body.angular_velocity = 0.0
+        for _ in range(5):
+            body.add_torque(5.0)
+            yield
+        self.check(body.angular_velocity > 0.0, "add_torque turns a 2D body counterclockwise")
+        body.velocity = Vec3(0.0)
+        for _ in range(5):
+            body.add_force(Vec3(0.0, 30.0 * body.mass, 0.0))
+            yield
+        self.check(body.velocity.y > 0.0, "add_force pushes a 2D body")
+        self.check(raises(lambda: setattr(body, "friction", -1.0), ValueError) and raises(lambda: setattr(body, "type", "Floating"), ValueError),
+                   "RigidBody2D limits")
+
+        hit = bellows.raycast_2d(Vec3(97.0, 10.0, 7.0), Vec3(0.0, -1.0, 0.0), 50.0)
+        self.check(hit is not None and hit.entity == ground and close(hit.distance, 9.5, 0.01) and close(hit.point, (97.0, 0.5, 7.0), 0.01)
+                   and close(hit.normal, (0.0, 1.0, 0.0), 1e-3), f"raycast_2d hits 2D ground ({hit})")
+        self.check(bellows.raycast_2d(Vec3(97.0, 10.0, 7.0), Vec3(0.0, -1.0, 0.0), 50.0, ignore=ground) is None, "raycast_2d ignore")
+
+        # Every setting, on a body that isn't playing a part.
+        shape = bellows.create_entity("Shapes 2D")
+        settings = shape.add_component(bellows.RigidBody2D)
+        self.check(settings.type == "Dynamic" and close(settings.mass, 1.0) and close(settings.friction, 0.6) and close(settings.gravity_scale, 1.0)
+                   and not settings.is_trigger and not settings.fixed_rotation and not settings.continuous, "RigidBody2D defaults")
+        settings.type, settings.mass, settings.friction, settings.restitution = "Kinematic", 3.0, 0.2, 0.5
+        settings.linear_damping, settings.angular_damping, settings.gravity_scale = 0.4, 0.3, -1.0
+        settings.is_trigger, settings.fixed_rotation, settings.continuous = True, True, True
+        self.check(settings.type == "Kinematic" and close(settings.mass, 3.0) and close(settings.friction, 0.2) and close(settings.restitution, 0.5)
+                   and close(settings.linear_damping, 0.4) and close(settings.angular_damping, 0.3) and close(settings.gravity_scale, -1.0)
+                   and settings.is_trigger and settings.fixed_rotation and settings.continuous, "RigidBody2D properties")
+        box = shape.add_component(bellows.BoxCollider2D)
+        box.half_extents, box.offset = Vec3(1.0, 2.0, 0.0), Vec3(0.5, -0.5, 0.0)
+        circle = shape.add_component(bellows.CircleCollider2D)
+        circle.radius, circle.offset = 0.75, Vec3(0.1, 0.2, 0.0)
+        capsule = shape.add_component(bellows.CapsuleCollider2D)
+        capsule.radius, capsule.half_height, capsule.offset = 0.3, 0.6, Vec3(-0.1, 0.0, 0.0)
+        self.check(close(box.half_extents, (1.0, 2.0, 0.0)) and close(box.offset, (0.5, -0.5, 0.0)) and close(circle.radius, 0.75)
+                   and close(circle.offset, (0.1, 0.2, 0.0)) and close(capsule.radius, 0.3) and close(capsule.half_height, 0.6)
+                   and close(capsule.offset, (-0.1, 0.0, 0.0)), "2D collider properties")
+        self.check(raises(lambda: setattr(box, "half_extents", Vec3(0.0, 1.0, 0.0)), ValueError) and raises(lambda: setattr(circle, "radius", 0.0), ValueError),
+                   "2D collider limits")
+        self.check(shape.components == ["Transform", "RigidBody2D", "BoxCollider2D", "CircleCollider2D", "CapsuleCollider2D"], f"2D physics components ({shape.components})")
+        shape.destroy()
+        ball.remove_component("RigidBody2D")
+        yield
+        self.check(not ball.has_component("RigidBody2D"), "remove_component takes a 2D body out of play")
+        ground.destroy()
         ball.destroy()
 
     def test_collisions_and_triggers(self):

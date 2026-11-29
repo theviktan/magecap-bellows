@@ -442,6 +442,32 @@ function test_physics()
 	ball.destroy()
 end
 
+function test_physics_2d()
+	# 2D bodies live in their own world: a ball on a ground strip, away from the 3D scene.
+	set ground to create_entity("Forge Ground 2D")
+	set ground.position to vector(200, 0, 0)
+	set ground_body to ground.add_component("RigidBody2D")
+	set ground_body.type to "Static"
+	set ground_shape to ground.add_component("BoxCollider2D")
+	set ground_shape.half_extents to vector(5, 0.5, 0)
+	set ball to create_entity("Forge Ball 2D")
+	set ball.position to vector(200, 4, 1)
+	set body to ball.add_component("RigidBody2D")
+	set ball_shape to ball.add_component("CircleCollider2D")
+	set ball_shape.radius to 0.25
+	set landed to function() return near(ball.position.y, 0.75, 0.03) and near(body.velocity, vector(0, 0, 0), 0.05) end
+	wait_for(landed, 4)
+	check(landed() and ball.position.z is 1, "a 2D ball comes to rest on 2D ground ({ball.position})")
+	set body.velocity to vector(0, 4, 0)
+	check(near(body.velocity, vector(0, 4, 0), 0.001), "RigidBody2D velocity")
+	check(fails(function() set body.type to "Floating" end), "a RigidBody2D's type is checked")
+	set hit to raycast_2d(vector(197, 10, 3), vector(0, -1, 0), 50)
+	check(hit is not nothing and hit.entity is ground and near(hit.distance, 9.5, 0.01) and hit.point.z is 3, "raycast_2d hits 2D ground")
+	check(raycast_2d(vector(197, 10, 3), vector(0, -1, 0), 50, ground) is nothing, "raycast_2d passes through the entity it's told to ignore")
+	ground.destroy()
+	ball.destroy()
+end
+
 function test_events()
 	check(events.contains("update"), "when update runs every frame")
 	check(events.contains("physics"), "when physics update runs")
@@ -563,7 +589,9 @@ function test_animation()
 	set plain to create_entity("Forge Plain")
 	check(fails(function() pause animation on plain end), "'pause animation' needs an entity with an Animator")
 	plain.destroy()
-	check(near(animator.bone_position("Top"), dancer.position + vector(0, 1, 0), 0.001), "bone_position: Top turns at the knee")
+	# Let the 0.2-second fade from Wave (which lifts the Base) finish: Bend only turns Top about its own joint.
+	wait 0.3 seconds
+	check(near(animator.bone_position("Top"), dancer.position + vector(0, 1, 0), 0.001), "bone_position: Top turns at the knee ({animator.bone_position("Top")})")
 
 	set animator.loop to false
 	animator.play("Wave", 0)
@@ -601,6 +629,7 @@ function run_tests()
 		test_saved_data()
 		test_destruction()
 		test_physics()
+		test_physics_2d()
 		test_events()
 		test_tweens()
 		test_animation()

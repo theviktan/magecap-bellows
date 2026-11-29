@@ -343,6 +343,20 @@ class BoxCollider:
     def offset(self, value: Vec3 | typing.Sequence[float]) -> None: ...
 
 
+class BoxCollider2D:
+    """A 2D box collider; changes take effect when its body is made"""
+    @property
+    def half_extents(self) -> Vec3:
+        """Half its width and height, in the entity's own units"""
+    @half_extents.setter
+    def half_extents(self, value: Vec3 | typing.Sequence[float]) -> None: ...
+    @property
+    def offset(self) -> Vec3:
+        """From the entity's position, in its own units (x and y)"""
+    @offset.setter
+    def offset(self, value: Vec3 | typing.Sequence[float]) -> None: ...
+
+
 class Camera:
     @property
     def projection(self) -> str: ...
@@ -431,6 +445,37 @@ class CapsuleCollider:
     def half_height(self, value: float) -> None: ...
     @property
     def offset(self) -> Vec3: ...
+    @offset.setter
+    def offset(self, value: Vec3 | typing.Sequence[float]) -> None: ...
+
+
+class CapsuleCollider2D:
+    """A 2D capsule collider, upright: 2 * (half_height + radius) tall; changes take effect when its body is made"""
+    @property
+    def radius(self) -> float: ...
+    @radius.setter
+    def radius(self, value: float) -> None: ...
+    @property
+    def half_height(self) -> float:
+        """Half the distance between its two round ends' middles"""
+    @half_height.setter
+    def half_height(self, value: float) -> None: ...
+    @property
+    def offset(self) -> Vec3:
+        """From the entity's position, in its own units (x and y)"""
+    @offset.setter
+    def offset(self, value: Vec3 | typing.Sequence[float]) -> None: ...
+
+
+class CircleCollider2D:
+    """A 2D circle collider; changes take effect when its body is made"""
+    @property
+    def radius(self) -> float: ...
+    @radius.setter
+    def radius(self, value: float) -> None: ...
+    @property
+    def offset(self) -> Vec3:
+        """From the entity's position, in its own units (x and y)"""
     @offset.setter
     def offset(self, value: Vec3 | typing.Sequence[float]) -> None: ...
 
@@ -765,6 +810,14 @@ class Entity:
     @typing.overload
     def get_component(self, component: typing.Literal['MeshCollider']) -> MeshCollider | None: ...
     @typing.overload
+    def get_component(self, component: typing.Literal['RigidBody2D']) -> RigidBody2D | None: ...
+    @typing.overload
+    def get_component(self, component: typing.Literal['BoxCollider2D']) -> BoxCollider2D | None: ...
+    @typing.overload
+    def get_component(self, component: typing.Literal['CircleCollider2D']) -> CircleCollider2D | None: ...
+    @typing.overload
+    def get_component(self, component: typing.Literal['CapsuleCollider2D']) -> CapsuleCollider2D | None: ...
+    @typing.overload
     def get_component(self, component: typing.Literal['Script']) -> ScriptComponent | None: ...
     @typing.overload
     def get_component(self, component: typing.Literal['ScriptComponent']) -> ScriptComponent | None: ...
@@ -840,6 +893,14 @@ class Entity:
     def add_component(self, component: typing.Literal['CapsuleCollider']) -> CapsuleCollider: ...
     @typing.overload
     def add_component(self, component: typing.Literal['MeshCollider']) -> MeshCollider: ...
+    @typing.overload
+    def add_component(self, component: typing.Literal['RigidBody2D']) -> RigidBody2D: ...
+    @typing.overload
+    def add_component(self, component: typing.Literal['BoxCollider2D']) -> BoxCollider2D: ...
+    @typing.overload
+    def add_component(self, component: typing.Literal['CircleCollider2D']) -> CircleCollider2D: ...
+    @typing.overload
+    def add_component(self, component: typing.Literal['CapsuleCollider2D']) -> CapsuleCollider2D: ...
     @typing.overload
     def add_component(self, component: typing.Literal['Script']) -> ScriptComponent: ...
     @typing.overload
@@ -1512,6 +1573,78 @@ class RigidBody:
     def add_impulse(self, impulse: Vec3 | typing.Sequence[float]) -> None: ...
     def add_torque(self, torque: Vec3 | typing.Sequence[float]) -> None: ...
     def teleport(self, position: Vec3 | typing.Sequence[float]) -> None: ...
+
+
+class RigidBody2D:
+    """2D physics body (Box2D): moves its entity on X and Y and turns it around Z. Needs a 2D collider on the same entity; 2D and 3D bodies don't touch. Gravity is the scene's gravity on X and Y"""
+    @property
+    def type(self) -> str:
+        """"Static" (never moves), "Dynamic" (moved by physics) or "Kinematic" (moved by scripts, pushes dynamic bodies); set before play"""
+    @type.setter
+    def type(self, value: str) -> None: ...
+    @property
+    def mass(self) -> float:
+        """Kilograms (set before play)"""
+    @mass.setter
+    def mass(self, value: float) -> None: ...
+    @property
+    def friction(self) -> float:
+        """0 slides like ice; about 0.6 grips"""
+    @friction.setter
+    def friction(self, value: float) -> None: ...
+    @property
+    def restitution(self) -> float:
+        """Bounciness: 0 stops dead, 1 bounces back as fast"""
+    @restitution.setter
+    def restitution(self, value: float) -> None: ...
+    @property
+    def linear_damping(self) -> float:
+        """Slows its movement, like air"""
+    @linear_damping.setter
+    def linear_damping(self, value: float) -> None: ...
+    @property
+    def angular_damping(self) -> float:
+        """Slows its turning"""
+    @angular_damping.setter
+    def angular_damping(self, value: float) -> None: ...
+    @property
+    def gravity_scale(self) -> float:
+        """1 falls normally, 0 floats, below 0 falls up"""
+    @gravity_scale.setter
+    def gravity_scale(self, value: float) -> None: ...
+    @property
+    def is_trigger(self) -> bool:
+        """Detects overlaps (trigger enter and exit) without colliding (set before play)"""
+    @is_trigger.setter
+    def is_trigger(self, value: bool) -> None: ...
+    @property
+    def fixed_rotation(self) -> bool:
+        """Never turns, like a platformer's character (set before play)"""
+    @fixed_rotation.setter
+    def fixed_rotation(self, value: bool) -> None: ...
+    @property
+    def continuous(self) -> bool:
+        """For fast, small bodies that could pass through thin ones (set before play)"""
+    @continuous.setter
+    def continuous(self, value: bool) -> None: ...
+    @property
+    def velocity(self) -> Vec3:
+        """Units per second on x and y (play mode)"""
+    @velocity.setter
+    def velocity(self, value: Vec3 | typing.Sequence[float]) -> None: ...
+    @property
+    def angular_velocity(self) -> float:
+        """Degrees per second around Z, counterclockwise (play mode)"""
+    @angular_velocity.setter
+    def angular_velocity(self, value: float) -> None: ...
+    def add_force(self, force: Vec3 | typing.Sequence[float]) -> None:
+        """Pushes it (x and y) for this step: call it every fixed update for a steady push"""
+    def add_impulse(self, impulse: Vec3 | typing.Sequence[float]) -> None:
+        """A sudden push (x and y), like a jump"""
+    def add_torque(self, torque: float) -> None:
+        """Turns it (counterclockwise above 0) for this step"""
+    def teleport(self, position: Vec3 | typing.Sequence[float]) -> None:
+        """Puts it at 'position' at once"""
 
 
 class ScriptComponent:
@@ -2533,6 +2666,9 @@ def quit(exit_code: int = 0) -> None:
 
 def raycast(origin: Vec3 | typing.Sequence[float], direction: Vec3 | typing.Sequence[float], max_distance: float = 1000.0, ignore: Entity | None = None) -> RaycastHit | None:
     """Casts a ray against physics colliders (play mode); returns RaycastHit or None. 'ignore' is an entity the ray passes through, usually the caster itself: a ray that starts inside a collider hits it at distance 0"""
+
+def raycast_2d(origin: Vec3 | typing.Sequence[float], direction: Vec3 | typing.Sequence[float], max_distance: float = 1000.0, ignore: Entity | None = None) -> RaycastHit | None:
+    """Casts a ray on the X-Y plane against 2D colliders (play mode); returns RaycastHit or None. 'ignore' is an entity the ray passes through, usually the caster itself"""
 
 def real_time() -> float:
     """Real-world seconds since January 1, 1970 (UTC); keeps counting while the game is closed, unlike time()"""

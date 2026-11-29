@@ -100,8 +100,8 @@ namespace Bellows {
 			return image;
 		}
 
-		// A new 2D project starts with a 2D camera, a ground strip and a pixel-art player on it, drawn
-		// sharp (Nearest, pixel perfect at 16 pixels per unit).
+		// A new 2D project starts with a 2D camera, a ground strip and a pixel-art player above it, drawn
+		// sharp (Nearest, pixel perfect at 16 pixels per unit), that falls onto the ground when it plays.
 		void WriteDefault2DScene(const std::filesystem::path& path, const std::filesystem::path& assets)
 		{
 			Scene scene("Main");
@@ -118,13 +118,15 @@ namespace Bellows {
 			groundSprite.DrawMode = SpriteDrawMode::Sliced;
 			groundSprite.Size = { 20.0f, 1.0f };
 			groundSprite.Color = { 0.36f, 0.62f, 0.33f, 1.0f };
+			ground.AddComponent<RigidBody2DComponent>().Type = RigidBodyType::Static;
+			ground.AddComponent<BoxCollider2DComponent>().HalfExtents = groundSprite.Size * 0.5f;
 
 			const char* playerTexture = "Textures/Player.png";
 			const bool havePlayerImage = MakePlayerImage().SavePNG(assets / playerTexture);
 			if (!havePlayerImage)
 				BW_CORE_WARN("Could not write the 2D starter's player image; the player is a plain square");
 			Entity player = scene.CreateEntity("Player");
-			player.GetTransform().Translation = { 0.0f, -2.0f, 0.0f };
+			player.GetTransform().Translation = { 0.0f, 0.0f, 0.0f };
 			SpriteRendererComponent& playerSprite = player.AddComponent<SpriteRendererComponent>();
 			if (havePlayerImage)
 				playerSprite.TexturePath = playerTexture;
@@ -132,6 +134,12 @@ namespace Bellows {
 			playerSprite.Pivot = { 0.5f, 0.0f };	// Its feet on the ground
 			playerSprite.Filter = TextureFilter::Nearest;
 			playerSprite.OrderInLayer = 1;
+			player.AddComponent<RigidBody2DComponent>().FixedRotation = true;
+			// Around the blob's pixels: columns 1 to 14 and rows 3 to 14 of 16 (from the top), so its outline
+			// rests on the ground.
+			BoxCollider2DComponent& playerCollider = player.AddComponent<BoxCollider2DComponent>();
+			playerCollider.HalfExtents = { 7.0f / 16.0f, 6.0f / 16.0f };
+			playerCollider.Offset = { 0.0f, 7.0f / 16.0f };
 
 			SceneSerializer::Serialize(scene, path);
 		}

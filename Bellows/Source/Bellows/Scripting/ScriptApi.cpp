@@ -258,6 +258,10 @@ namespace Bellows::Scripting {
 			MakeComponentInfo<SphereColliderComponent>("SphereCollider"),
 			MakeComponentInfo<CapsuleColliderComponent>("CapsuleCollider"),
 			MakeComponentInfo<MeshColliderComponent>("MeshCollider"),
+			MakeComponentInfo<RigidBody2DComponent>("RigidBody2D"),
+			MakeComponentInfo<BoxCollider2DComponent>("BoxCollider2D"),
+			MakeComponentInfo<CircleCollider2DComponent>("CircleCollider2D"),
+			MakeComponentInfo<CapsuleCollider2DComponent>("CapsuleCollider2D"),
 			MakeComponentInfo<ScriptComponent>("Script"),
 			MakeComponentInfo<AudioSourceComponent>("AudioSource"),
 			MakeComponentInfo<AnimatorComponent>("Animator"),
@@ -315,6 +319,10 @@ namespace Bellows::Scripting {
 		if (type == typeid(SphereColliderComponent)) return "SphereCollider";
 		if (type == typeid(CapsuleColliderComponent)) return "CapsuleCollider";
 		if (type == typeid(MeshColliderComponent)) return "MeshCollider";
+		if (type == typeid(RigidBody2DComponent)) return "RigidBody2D";
+		if (type == typeid(BoxCollider2DComponent)) return "BoxCollider2D";
+		if (type == typeid(CircleCollider2DComponent)) return "CircleCollider2D";
+		if (type == typeid(CapsuleCollider2DComponent)) return "CapsuleCollider2D";
 		if (type == typeid(ScriptComponent)) return "Script";
 		if (type == typeid(AudioSourceComponent)) return "AudioSource";
 		if (type == typeid(AnimatorComponent)) return "Animator";
@@ -374,9 +382,7 @@ namespace Bellows::Scripting {
 
 	void TeleportIfSimulated(Entity entity)
 	{
-		Scene* scene = entity.GetScene();
-		if (scene->GetPhysicsWorld() && scene->GetPhysicsWorld()->HasBody(entity))
-			scene->GetPhysicsWorld()->TeleportToEntity(entity);
+		entity.GetScene()->TeleportSimulatedBody(entity);
 	}
 
 	void SetWorldPosition(const ScriptEntity& handle, const glm::vec3& position)
@@ -418,6 +424,11 @@ namespace Bellows::Scripting {
 		return entity.GetScene()->GetPhysicsWorld();
 	}
 
+	Physics2DWorld* GetPhysics2D(Entity entity)
+	{
+		return entity.GetScene()->GetPhysics2DWorld();
+	}
+
 	SceneAudio* GetAudio(Entity entity)
 	{
 		return entity.GetScene()->GetAudio();
@@ -427,6 +438,8 @@ namespace Bellows::Scripting {
 	{
 		if (PhysicsWorld* physics = GetPhysics(entity))
 			physics->ApplyBodySettings(entity);
+		if (Physics2DWorld* physics2D = GetPhysics2D(entity))
+			physics2D->ApplyBodySettings(entity);
 	}
 
 	namespace {

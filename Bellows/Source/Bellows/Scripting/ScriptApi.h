@@ -10,6 +10,7 @@
 #include "Bellows/Core/InputNames.h"
 #include "Bellows/Core/KeyCodes.h"
 #include "Bellows/Core/UUID.h"
+#include "Bellows/Physics/Physics2DWorld.h"
 #include "Bellows/Physics/PhysicsWorld.h"
 #include "Bellows/Renderer/Image.h"
 #include "Bellows/Renderer/Material.h"
@@ -251,6 +252,10 @@ namespace Bellows::Scripting {
 	using SphereColliderRef = ComponentRef<SphereColliderComponent>;
 	using CapsuleColliderRef = ComponentRef<CapsuleColliderComponent>;
 	using MeshColliderRef = ComponentRef<MeshColliderComponent>;
+	using RigidBody2DRef = ComponentRef<RigidBody2DComponent>;
+	using BoxCollider2DRef = ComponentRef<BoxCollider2DComponent>;
+	using CircleCollider2DRef = ComponentRef<CircleCollider2DComponent>;
+	using CapsuleCollider2DRef = ComponentRef<CapsuleCollider2DComponent>;
 	using ScriptRef = ComponentRef<ScriptComponent>;
 	using AudioSourceRef = ComponentRef<AudioSourceComponent>;
 	using AnimatorRef = ComponentRef<AnimatorComponent>;
@@ -276,6 +281,7 @@ namespace Bellows::Scripting {
 	// Any component handle (what get_component and add_component return).
 	using ComponentHandle = std::variant<TransformRef, MeshRendererRef, CameraRef, Camera2DRef, SpriteRendererRef, DirectionalLightRef, PointLightRef,
 		SpotLightRef, SkyLightRef, RigidBodyRef, BoxColliderRef, SphereColliderRef, CapsuleColliderRef, MeshColliderRef,
+		RigidBody2DRef, BoxCollider2DRef, CircleCollider2DRef, CapsuleCollider2DRef,
 		ScriptRef, AudioSourceRef, AnimatorRef, NavAgentRef, AudioListenerRef, TextRef, ParticleEmitterRef, TrailRef, BeamRef, EffectShapeRef, DecalRef, UICanvasRef, UIRectRef, UIImageRef, UILayoutRef, UIScrollRef,
 		UIButtonRef, UIToggleRef, UISliderRef, UIDropdownRef, UITextInputRef>;
 
@@ -437,9 +443,10 @@ namespace Bellows::Scripting {
 	void LookAt(const ScriptEntity& handle, const glm::vec3& target, const glm::vec3& up);
 	// Moves the simulated physics body to the entity after its transform was changed by a script.
 	void TeleportIfSimulated(Entity entity);
-	// Pushes edited RigidBody settings to the simulated body (no-op outside play mode).
+	// Pushes edited RigidBody (or RigidBody2D) settings to the simulated body (no-op outside play mode).
 	void ApplyBodySettings(Entity entity);
 	PhysicsWorld* GetPhysics(Entity entity);
+	Physics2DWorld* GetPhysics2D(Entity entity);
 	SceneAudio* GetAudio(Entity entity);
 	// Registers a material under a unique runtime path so MeshRenderers can reference it.
 	std::string RegisterRuntimeMaterial(const Ref<Material>& material);

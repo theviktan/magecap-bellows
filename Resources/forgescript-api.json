@@ -282,6 +282,31 @@
 			"doc": "Casts a ray against physics colliders (play mode); returns RaycastHit or None. 'ignore' is an entity the ray passes through, usually the caster itself: a ray that starts inside a collider hits it at distance 0"
 		},
 		{
+			"name": "raycast_2d",
+			"params": [
+				{
+					"name": "origin",
+					"type": "Vec3"
+				},
+				{
+					"name": "direction",
+					"type": "Vec3"
+				},
+				{
+					"name": "max_distance",
+					"type": "float",
+					"default": 1000.0
+				},
+				{
+					"name": "ignore",
+					"type": "Entity | None",
+					"default": null
+				}
+			],
+			"returns": "RaycastHit | None",
+			"doc": "Casts a ray on the X-Y plane against 2D colliders (play mode); returns RaycastHit or None. 'ignore' is an entity the ray passes through, usually the caster itself"
+		},
+		{
 			"name": "get_gravity",
 			"params": [],
 			"returns": "Vec3",
@@ -1499,6 +1524,192 @@
 					"kind": "property",
 					"type": "bool",
 					"doc": ""
+				}
+			]
+		},
+		{
+			"name": "RigidBody2D",
+			"doc": "2D physics body (Box2D): moves its entity on X and Y and turns it around Z. Needs a 2D collider on the same entity; 2D and 3D bodies don't touch. Gravity is the scene's gravity on X and Y",
+			"members": [
+				{
+					"name": "type",
+					"kind": "property",
+					"type": "str",
+					"doc": "\"Static\" (never moves), \"Dynamic\" (moved by physics) or \"Kinematic\" (moved by scripts, pushes dynamic bodies); set before play"
+				},
+				{
+					"name": "mass",
+					"kind": "property",
+					"type": "float",
+					"doc": "Kilograms (set before play)"
+				},
+				{
+					"name": "friction",
+					"kind": "property",
+					"type": "float",
+					"doc": "0 slides like ice; about 0.6 grips"
+				},
+				{
+					"name": "restitution",
+					"kind": "property",
+					"type": "float",
+					"doc": "Bounciness: 0 stops dead, 1 bounces back as fast"
+				},
+				{
+					"name": "linear_damping",
+					"kind": "property",
+					"type": "float",
+					"doc": "Slows its movement, like air"
+				},
+				{
+					"name": "angular_damping",
+					"kind": "property",
+					"type": "float",
+					"doc": "Slows its turning"
+				},
+				{
+					"name": "gravity_scale",
+					"kind": "property",
+					"type": "float",
+					"doc": "1 falls normally, 0 floats, below 0 falls up"
+				},
+				{
+					"name": "is_trigger",
+					"kind": "property",
+					"type": "bool",
+					"doc": "Detects overlaps (trigger enter and exit) without colliding (set before play)"
+				},
+				{
+					"name": "fixed_rotation",
+					"kind": "property",
+					"type": "bool",
+					"doc": "Never turns, like a platformer's character (set before play)"
+				},
+				{
+					"name": "continuous",
+					"kind": "property",
+					"type": "bool",
+					"doc": "For fast, small bodies that could pass through thin ones (set before play)"
+				},
+				{
+					"name": "velocity",
+					"kind": "property",
+					"type": "Vec3",
+					"doc": "Units per second on x and y (play mode)"
+				},
+				{
+					"name": "angular_velocity",
+					"kind": "property",
+					"type": "float",
+					"doc": "Degrees per second around Z, counterclockwise (play mode)"
+				},
+				{
+					"name": "add_force",
+					"kind": "method",
+					"params": [
+						{
+							"name": "force",
+							"type": "Vec3"
+						}
+					],
+					"returns": "None",
+					"doc": "Pushes it (x and y) for this step: call it every fixed update for a steady push"
+				},
+				{
+					"name": "add_impulse",
+					"kind": "method",
+					"params": [
+						{
+							"name": "impulse",
+							"type": "Vec3"
+						}
+					],
+					"returns": "None",
+					"doc": "A sudden push (x and y), like a jump"
+				},
+				{
+					"name": "add_torque",
+					"kind": "method",
+					"params": [
+						{
+							"name": "torque",
+							"type": "float"
+						}
+					],
+					"returns": "None",
+					"doc": "Turns it (counterclockwise above 0) for this step"
+				},
+				{
+					"name": "teleport",
+					"kind": "method",
+					"params": [
+						{
+							"name": "position",
+							"type": "Vec3"
+						}
+					],
+					"returns": "None",
+					"doc": "Puts it at 'position' at once"
+				}
+			]
+		},
+		{
+			"name": "BoxCollider2D",
+			"doc": "A 2D box collider; changes take effect when its body is made",
+			"members": [
+				{
+					"name": "half_extents",
+					"kind": "property",
+					"type": "Vec3",
+					"doc": "Half its width and height, in the entity's own units"
+				},
+				{
+					"name": "offset",
+					"kind": "property",
+					"type": "Vec3",
+					"doc": "From the entity's position, in its own units (x and y)"
+				}
+			]
+		},
+		{
+			"name": "CircleCollider2D",
+			"doc": "A 2D circle collider; changes take effect when its body is made",
+			"members": [
+				{
+					"name": "radius",
+					"kind": "property",
+					"type": "float",
+					"doc": ""
+				},
+				{
+					"name": "offset",
+					"kind": "property",
+					"type": "Vec3",
+					"doc": "From the entity's position, in its own units (x and y)"
+				}
+			]
+		},
+		{
+			"name": "CapsuleCollider2D",
+			"doc": "A 2D capsule collider, upright: 2 * (half_height + radius) tall; changes take effect when its body is made",
+			"members": [
+				{
+					"name": "radius",
+					"kind": "property",
+					"type": "float",
+					"doc": ""
+				},
+				{
+					"name": "half_height",
+					"kind": "property",
+					"type": "float",
+					"doc": "Half the distance between its two round ends' middles"
+				},
+				{
+					"name": "offset",
+					"kind": "property",
+					"type": "Vec3",
+					"doc": "From the entity's position, in its own units (x and y)"
 				}
 			]
 		},
