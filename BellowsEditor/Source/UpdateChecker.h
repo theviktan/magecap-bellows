@@ -1,7 +1,10 @@
 #pragma once
 
+#include "Bellows/Core/Http.h"
+
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -96,7 +99,12 @@ namespace Bellows {
 			Downloaded,		// The installer (or zip) is at GetDownloadedFile(), checked
 		};
 
+		// How the manifest is read: Http::Get, or a test's own (one that waits, to check a second check
+		// is refused while the first runs).
+		using ManifestFetcher = std::function<Http::Response(const std::string& url, size_t maxBytes)>;
+
 		UpdateChecker();
+		explicit UpdateChecker(ManifestFetcher fetchManifest);
 		~UpdateChecker();
 		UpdateChecker(const UpdateChecker&) = delete;
 		UpdateChecker& operator=(const UpdateChecker&) = delete;

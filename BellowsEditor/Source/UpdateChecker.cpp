@@ -280,6 +280,7 @@ namespace Bellows {
 	// can go away while it runs.
 	struct UpdateChecker::Shared
 	{
+		ManifestFetcher FetchManifest;
 		mutable std::mutex Mutex;
 		State CurrentState = State::Idle;
 		bool Manual = false;
@@ -292,8 +293,14 @@ namespace Bellows {
 	};
 
 	UpdateChecker::UpdateChecker()
+		: UpdateChecker([](const std::string& url, size_t maxBytes) { return Http::Get(url, maxBytes); })
+	{
+	}
+
+	UpdateChecker::UpdateChecker(ManifestFetcher fetchManifest)
 		: m_Shared(std::make_shared<Shared>())
 	{
+		m_Shared->FetchManifest = std::move(fetchManifest);
 	}
 
 	UpdateChecker::~UpdateChecker()
@@ -315,7 +322,7 @@ namespace Bellows {
 		}
 		std::thread([shared = m_Shared, manifestUrl, runningVersion]()
 		{
-			const Http::Response response = Http::Get(manifestUrl, UpdateLogic::c_MaxManifestBytes);
+			const Http::Response response = shared->FetchManifest(manifestUrl, UpdateLogic::c_MaxManifestBytes);
 			std::string error;
 			std::optional<UpdateManifest> manifest;
 			// The server answers 404 while no release has update information: nothing newer to offer.
