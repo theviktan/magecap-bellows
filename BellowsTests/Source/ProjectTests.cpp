@@ -63,6 +63,17 @@ TEST_CASE("A 2D project starts with a 2D camera, a ground strip and a pixel-art 
 	// No 3D lighting: a 2D starter has nothing lit to light.
 	CHECK_FALSE(scene.FindEntityByName("Sun"));
 
+	// Played, the player falls onto the ground and stands on it upright: its outline on the ground's top.
+	CHECK(ground.HasComponent<RigidBody2DComponent>());
+	CHECK(player.GetComponent<RigidBody2DComponent>().FixedRotation);
+	scene.OnRuntimeStart();
+	for (int frame = 0; frame < 180; frame++)
+		scene.OnUpdateRuntime(1.0f / 60.0f);
+	CHECK(player.GetTransform().Translation.y == doctest::Approx(-2.0f - 1.0f / 16.0f).epsilon(0.005));
+	CHECK(player.GetTransform().Translation.x == doctest::Approx(0.0f));
+	CHECK(player.GetTransform().GetRotation() == glm::quat(1.0f, 0.0f, 0.0f, 0.0f));
+	scene.OnRuntimeStop();
+
 	Ref<Project> loaded = Project::Load(directory);
 	REQUIRE(loaded);
 	CHECK(loaded->GetConfig().Dimension == ProjectDimension::TwoD);

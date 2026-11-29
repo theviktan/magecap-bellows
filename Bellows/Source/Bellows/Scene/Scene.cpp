@@ -7,6 +7,7 @@
 #include "Bellows/Math/Math.h"
 #include "Bellows/Navigation/NavAgents.h"
 #include "Bellows/Navigation/SceneNavigation.h"
+#include "Bellows/Physics/Physics2DWorld.h"
 #include "Bellows/Physics/PhysicsWorld.h"
 #include "Bellows/Renderer/Renderer.h"
 #include "Bellows/Scene/Entity.h"
@@ -211,6 +212,8 @@ namespace Bellows {
 			ScriptEngine::OnEntityDestroyed(entity);
 			if (m_PhysicsWorld)
 				m_PhysicsWorld->DestroyBody(entity);
+			if (m_Physics2DWorld)
+				m_Physics2DWorld->DestroyBody(entity);
 			if (m_Audio)
 				m_Audio->OnEntityDestroyed(entity);
 		}
@@ -720,8 +723,10 @@ namespace Bellows {
 		}
 
 		m_PhysicsWorld = CreateScope<PhysicsWorld>(*this);
+		m_Physics2DWorld = CreateScope<Physics2DWorld>(*this);
 		m_NavAgents = CreateScope<SceneNavAgents>();
 		m_PhysicsWorld->SyncBodies();
+		m_Physics2DWorld->SyncBodies();
 		m_Tweens = CreateScope<SceneTweens>();
 		m_CameraShake.Clear();
 
@@ -751,6 +756,7 @@ namespace Bellows {
 		m_Audio.reset();
 		m_NavAgents.reset();
 		m_PhysicsWorld.reset();
+		m_Physics2DWorld.reset();
 		m_IsRunning = false;
 		ResetUIInput();
 		if (s_ActiveScene == this)
@@ -831,6 +837,8 @@ namespace Bellows {
 		UpdateRuntimeCaches();
 		if (m_PhysicsWorld)
 			m_PhysicsWorld->SyncBodies();
+		if (m_Physics2DWorld)
+			m_Physics2DWorld->SyncBodies();
 		if (ScriptEngine::IsInitialized())
 			ScriptEngine::InstantiatePendingScripts(*this);
 		if (m_Audio)
@@ -920,12 +928,17 @@ namespace Bellows {
 		// Bodies shown between steps go back to physics' own pose for the steps, fixed updates and contacts.
 		const bool interpolate = m_Settings.PhysicsInterpolation;
 		if (interpolate)
+		{
 			m_PhysicsWorld->RestoreSimulatedPoses();
+			m_Physics2DWorld->RestoreSimulatedPoses();
+		}
 		while (!m_GamePaused && m_PhysicsAccumulator >= fixedTimestep)
 		{
 			BW_PROFILE_SCOPE("Physics");
 			m_PhysicsWorld->SetGravity(m_Settings.Gravity);
 			m_PhysicsWorld->SyncBodies();
+			m_Physics2DWorld->SetGravity(glm::vec2(m_Settings.Gravity));
+			m_Physics2DWorld->SyncBodies();
 			if (ScriptEngine::IsInitialized())
 			{
 				BW_PROFILE_SCOPE("Fixed Update Scripts");
@@ -935,10 +948,16 @@ namespace Bellows {
 				BW_PROFILE_SCOPE("Physics Step");
 				m_PhysicsWorld->Step(fixedTimestep);
 			}
+			{
+				BW_PROFILE_SCOPE("Physics 2D Step");
+				m_Physics2DWorld->Step(fixedTimestep);
+			}
 			if (ScriptEngine::IsInitialized())
 			{
 				BW_PROFILE_SCOPE("Contact Scripts");
 				for (const ContactEvent& event : m_PhysicsWorld->GetContactEvents())
+					ScriptEngine::OnContactEvent(*this, event);
+				for (const ContactEvent& event : m_Physics2DWorld->GetContactEvents())
 					ScriptEngine::OnContactEvent(*this, event);
 			}
 			Scripting::FlushQueuedScriptEvents();
@@ -946,7 +965,10 @@ namespace Bellows {
 		}
 		// What's left of the step decides how far between their last two steps moving bodies are shown.
 		if (interpolate)
+		{
 			m_PhysicsWorld->InterpolatePoses(m_PhysicsAccumulator / fixedTimestep);
+			m_Physics2DWorld->InterpolatePoses(m_PhysicsAccumulator / fixedTimestep);
+		}
 
 		// Particles and trails after physics, so they leave from where their entity ended up this frame;
 		// 2D cameras too, so they follow where their target is shown.
@@ -1377,6 +1399,14 @@ namespace Bellows {
 			moved[3] = glm::vec4(position, cameraWorld[3].z, 1.0f);
 			SetWorldTransform(camera, moved);
 		}
+	}
+
+	void Scene::TeleportSimulatedBody(Entity entity)
+	{
+		if (m_PhysicsWorld && m_PhysicsWorld->HasBody(entity))
+			m_PhysicsWorld->TeleportToEntity(entity);
+		if (m_Physics2DWorld && m_Physics2DWorld->HasBody(entity))
+			m_Physics2DWorld->TeleportToEntity(entity);
 	}
 
 	void Scene::OnViewportResize(uint32_t width, uint32_t height)

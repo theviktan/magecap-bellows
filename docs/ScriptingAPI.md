@@ -847,6 +847,37 @@ label.text, label.size, label.alignment = "Score: 0", 32.0, "right"
   Collider sizes are multiplied by the entity's scale. Several colliders on one entity form a
   compound shape.
 
+### 2D physics
+2D bodies (Box2D) live in their own world, in the X-Y plane: they move along X and Y and turn
+around Z, and they only touch other 2D bodies. A 2D body keeps its Z, its tilt and its scale, so a
+sprite stays at its depth. Collisions and triggers between 2D bodies send the same events as 3D
+ones (`on_collision_enter`, `on_trigger_enter` and the rest; `when ... collides with` in
+ForgeScript), once per pair of entities however many shapes touch.
+* `RigidBody2D`: `type` (`"Static"`, `"Dynamic"`, `"Kinematic"`), `mass` (0.001 to 1000000),
+  `friction` (0 to 10), `restitution` (bounce, 0 to 10), `linear_damping`, `angular_damping`
+  (0 to 1000), `gravity_scale` (-100 to 100), `is_trigger`, `fixed_rotation` (it never turns),
+  `continuous` (fast bodies don't pass through thin ones); during play: `velocity` (`Vec3`, x and y
+  used), `angular_velocity` (degrees per second, counterclockwise), `add_force(Vec3)`,
+  `add_impulse(Vec3)`, `add_torque(float)`, `teleport(Vec3)`. Friction, restitution, damping and
+  gravity scale apply immediately; the rest apply when the body is created.
+* `BoxCollider2D`: `half_extents` (`Vec3`, x and y used, both above 0), `offset`.
+  `CircleCollider2D`: `radius`, `offset`. `CapsuleCollider2D`: `radius`, `half_height` (the
+  straight part, upright), `offset`. Sizes are multiplied by the entity's X and Y scale, and several
+  2D colliders on one entity form one body.
+* Gravity is the scene's gravity (Scene Settings), using its X and Y.
+
+| Function | Description |
+|----------|-------------|
+| `raycast_2d(origin, direction, max_distance=1000, ignore=None)` | First 2D collider hit along X and Y, as a `RaycastHit` (its `point` keeps the origin's Z) or `None`. Play mode only. `ignore` is an entity the ray passes through, usually the caster. |
+
+```python
+ball = bellows.create_entity("Ball")
+ball.add_component("SpriteRenderer").texture = "Sprites/Ball.png"
+body = ball.add_component("RigidBody2D")
+ball.add_component("CircleCollider2D").radius = 0.25
+body.add_impulse(Vec3(3.0, 5.0, 0.0))
+```
+
 ### `ScriptComponent`
 `path`, `class_name` (empty = first `bellows.Script` subclass in the file), `run_while_paused`
 (keeps updating while the game is paused), `fields` (dict of overridden values),

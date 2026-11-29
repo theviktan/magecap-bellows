@@ -984,6 +984,65 @@ namespace Bellows {
 			}
 		});
 
+		DrawComponent<RigidBody2DComponent>(m_Editor, entity, ICON_ATOM, "Rigid Body 2D", [](RigidBody2DComponent& c)
+		{
+			if (UI::BeginPropertyGrid("RigidBody2D"))
+			{
+				const char* types[] = { "Static", "Dynamic", "Kinematic" };
+				int type = static_cast<int>(c.Type);
+				if (UI::PropertyCombo("Type", type, types, 3, "Static never moves, Dynamic is simulated, Kinematic is moved by scripts and pushes dynamic bodies"))
+					c.Type = static_cast<RigidBodyType>(type);
+				if (c.Type == RigidBodyType::Dynamic)
+				{
+					UI::Property("Mass", c.Mass, 0.05f, 0.001f, 100000.0f, "%.2f kg");
+					UI::Property("Gravity Scale", c.GravityScale, 0.01f, -10.0f, 10.0f, "%.2f", "1 falls normally, 0 floats, below 0 falls up");
+					UI::Property("Linear Damping", c.LinearDamping, 0.01f, 0.0f, 10.0f, "%.2f", "Slows its movement, like air");
+					UI::Property("Angular Damping", c.AngularDamping, 0.01f, 0.0f, 10.0f, "%.2f", "Slows its turning");
+				}
+				UI::PropertySlider("Friction", c.Friction, 0.0f, 2.0f);
+				UI::PropertySlider("Bounciness", c.Restitution, 0.0f, 1.0f);
+				UI::Property("Is Trigger", c.IsTrigger, "Reports overlaps (trigger enter and exit) without colliding");
+				if (c.Type == RigidBodyType::Dynamic)
+				{
+					UI::Property("Fixed Rotation", c.FixedRotation, "Never turns, like a platformer's character");
+					UI::Property("Continuous", c.ContinuousCollision, "Keeps fast, small bodies from passing through thin ones");
+				}
+				UI::EndPropertyGrid();
+			}
+		});
+
+		DrawComponent<BoxCollider2DComponent>(m_Editor, entity, ICON_SQUARE, "Box Collider 2D", [](BoxCollider2DComponent& c)
+		{
+			if (UI::BeginPropertyGrid("BoxCollider2D"))
+			{
+				UI::PropertyVec2("Half Extents", c.HalfExtents, 0.01f, "Half its width and height, in the entity's own units");
+				UI::PropertyVec2("Offset", c.Offset, 0.01f, "From the entity's position");
+				c.HalfExtents = glm::max(c.HalfExtents, glm::vec2(0.001f));
+				UI::EndPropertyGrid();
+			}
+		});
+
+		DrawComponent<CircleCollider2DComponent>(m_Editor, entity, ICON_CIRCLE, "Circle Collider 2D", [](CircleCollider2DComponent& c)
+		{
+			if (UI::BeginPropertyGrid("CircleCollider2D"))
+			{
+				UI::Property("Radius", c.Radius, 0.01f, 0.001f, 100000.0f, "%.3f");
+				UI::PropertyVec2("Offset", c.Offset, 0.01f, "From the entity's position");
+				UI::EndPropertyGrid();
+			}
+		});
+
+		DrawComponent<CapsuleCollider2DComponent>(m_Editor, entity, ICON_CIRCLE, "Capsule Collider 2D", [](CapsuleCollider2DComponent& c)
+		{
+			if (UI::BeginPropertyGrid("CapsuleCollider2D"))
+			{
+				UI::Property("Radius", c.Radius, 0.01f, 0.001f, 100000.0f, "%.3f");
+				UI::Property("Half Height", c.HalfHeight, 0.01f, 0.0f, 100000.0f, "%.3f", "Half the distance between its round ends' middles");
+				UI::PropertyVec2("Offset", c.Offset, 0.01f, "From the entity's position");
+				UI::EndPropertyGrid();
+			}
+		});
+
 		DrawComponent<BoxColliderComponent>(m_Editor, entity, ICON_BOX, "Box Collider", [](BoxColliderComponent& c)
 		{
 			if (UI::BeginPropertyGrid("BoxCollider"))
@@ -2187,6 +2246,12 @@ namespace Bellows {
 		entry.operator()<SphereColliderComponent>(ICON_CIRCLE, "Sphere Collider", "Physics");
 		entry.operator()<CapsuleColliderComponent>(ICON_CIRCLE, "Capsule Collider", "Physics");
 		entry.operator()<MeshColliderComponent>(ICON_SHAPES, "Mesh Collider", "Physics");
+		if (m_ComponentFilter.empty())
+			UI::SectionHeader("Physics 2D");
+		entry.operator()<RigidBody2DComponent>(ICON_ATOM, "Rigid Body 2D", "Physics 2D");
+		entry.operator()<BoxCollider2DComponent>(ICON_SQUARE, "Box Collider 2D", "Physics 2D");
+		entry.operator()<CircleCollider2DComponent>(ICON_CIRCLE, "Circle Collider 2D", "Physics 2D");
+		entry.operator()<CapsuleCollider2DComponent>(ICON_CIRCLE, "Capsule Collider 2D", "Physics 2D");
 		if (m_ComponentFilter.empty())
 			UI::SectionHeader("Behavior");
 		entry.operator()<ScriptComponent>(ICON_FILE_CODE, "Script", "Behavior");

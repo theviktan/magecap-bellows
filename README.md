@@ -44,7 +44,8 @@ can drive end to end.
 * **2D**: 2D projects (New Project → 2D) open in a flat 2D view that pans and zooms. A
   **SpriteRenderer** draws an image (or a sprite sheet's cell) in its exact colors, flipped,
   nine-sliced, sorted by layer and order, and a **Camera2D** zooms, stays pixel perfect, follows an
-  entity and keeps inside limits.
+  entity and keeps inside limits. **2D physics** (Box2D): static, dynamic and kinematic 2D bodies with
+  box, circle and capsule colliders, triggers, collision events and 2D raycasts.
 * **Physics** (Jolt): static, dynamic and kinematic bodies; box, sphere, capsule, triangle-mesh and
   compound colliders; triggers; collision callbacks; raycasts.
 * **Audio** (miniaudio): 2D and 3D sound sources, listener, one-shots.

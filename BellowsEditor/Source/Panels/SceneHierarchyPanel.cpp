@@ -70,7 +70,7 @@ namespace Bellows {
 				if (has && shown != glyph)
 					badges.push_back({ glyph, name });
 			};
-			add(entity.HasComponent<RigidBodyComponent>(), ICON_ATOM, "Physics body");
+			add(entity.HasComponent<RigidBodyComponent>() || entity.HasComponent<RigidBody2DComponent>(), ICON_ATOM, "Physics body");
 			add(entity.HasComponent<AudioSourceComponent>(), ICON_VOLUME_2, "Sound");
 			// A light's own icon already says it is one.
 			const bool showsLight = shown == std::string_view(ICON_SUN) || shown == std::string_view(ICON_LIGHTBULB) || shown == std::string_view(ICON_FLASHLIGHT);
@@ -127,6 +127,7 @@ namespace Bellows {
 		if (entity.HasComponent<UIRectComponent>()) return ICON_SCAN;
 		if (entity.HasComponent<ScriptComponent>()) return ICON_FILE_CODE;
 		if (entity.HasComponent<RigidBodyComponent>()) return ICON_ATOM;
+		if (entity.HasComponent<RigidBody2DComponent>() && !entity.HasComponent<SpriteRendererComponent>()) return ICON_ATOM;
 		return ICON_CIRCLE;
 	}
 
@@ -1485,6 +1486,27 @@ namespace Bellows {
 				}
 				m_Editor.CommitChange("Create sprite");
 			}
+			// Sprites with 2D physics, their colliders matching their squares.
+			auto createPhysics2D = [&](const char* name, RigidBodyType type, const glm::vec2& size, const glm::vec4& color)
+			{
+				Entity entity = create(name);
+				SpriteRendererComponent& sprite = entity.AddComponent<SpriteRendererComponent>();
+				sprite.DrawMode = SpriteDrawMode::Sliced;
+				sprite.Size = size;
+				sprite.Color = color;
+				entity.AddComponent<RigidBody2DComponent>().Type = type;
+				entity.AddComponent<BoxCollider2DComponent>().HalfExtents = size * 0.5f;
+				if (!parent)
+				{
+					const glm::vec3 focus = m_Editor.GetCamera().GetFocusPoint();
+					entity.GetTransform().Translation = glm::vec3(focus.x, focus.y, 0.0f);
+				}
+				m_Editor.CommitChange(std::string("Create ") + name);
+			};
+			if (ImGui::MenuItem(ICON_BOX "  Physics Box"))
+				createPhysics2D("Box", RigidBodyType::Dynamic, glm::vec2(1.0f), glm::vec4(0.94f, 0.55f, 0.20f, 1.0f));
+			if (ImGui::MenuItem(ICON_SQUARE "  Platform"))
+				createPhysics2D("Platform", RigidBodyType::Static, glm::vec2(4.0f, 0.5f), glm::vec4(0.36f, 0.62f, 0.33f, 1.0f));
 			if (ImGui::MenuItem(ICON_SCAN "  Camera 2D"))
 			{
 				Entity entity = create("Camera 2D");

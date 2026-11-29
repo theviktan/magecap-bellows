@@ -80,6 +80,10 @@ set(DEBUG_RENDERER_IN_DEBUG_AND_RELEASE OFF CACHE BOOL "" FORCE)
 set(PROFILER_IN_DEBUG_AND_RELEASE OFF CACHE BOOL "" FORCE)
 add_subdirectory(JoltPhysics/Build EXCLUDE_FROM_ALL)
 
+# --- Box2D (2D physics) ------------------------------------------------------------
+# Added below the top level, Box2D leaves out its samples, tests and heavy validation.
+add_subdirectory(box2d EXCLUDE_FROM_ALL)
+
 # --- pybind11 (embedded CPython) ------------------------------------------------
 set(PYBIND11_FINDPYTHON ON CACHE BOOL "" FORCE)
 add_subdirectory(pybind11 EXCLUDE_FROM_ALL)

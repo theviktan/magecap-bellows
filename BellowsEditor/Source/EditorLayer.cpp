@@ -1186,13 +1186,48 @@ namespace Bellows {
 				renderer.SubmitWireCapsule(rigid * glm::translate(glm::mat4(1.0f), capsule->Offset * scale),
 					capsule->Radius * std::max(scale.x, scale.z), capsule->HalfHeight * scale.y, colliderColor);
 			}
+
+			// 2D colliders, flat in the entity's X-Y plane: sized as Physics2DWorld sizes them.
+			const glm::vec2 scale2D = glm::abs(glm::vec2(scale));
+			auto point2D = [&](const glm::vec2& local) { return glm::vec3(rigid * glm::vec4(local, 0.0f, 1.0f)); };
+			auto arc2D = [&](const glm::vec2& center, float radius, float from, float to)
+			{
+				constexpr int segments = 16;
+				for (int i = 0; i < segments; i++)
+				{
+					const float a0 = from + (to - from) * static_cast<float>(i) / segments;
+					const float a1 = from + (to - from) * static_cast<float>(i + 1) / segments;
+					renderer.SubmitLine(point2D(center + radius * glm::vec2(std::cos(a0), std::sin(a0))),
+						point2D(center + radius * glm::vec2(std::cos(a1), std::sin(a1))), colliderColor);
+				}
+			};
+			if (auto* box = entity.TryGetComponent<BoxCollider2DComponent>())
+			{
+				const glm::vec2 center = box->Offset * scale2D, half = box->HalfExtents * scale2D;
+				const glm::vec2 corners[4] = { center + glm::vec2(-half.x, -half.y), center + glm::vec2(half.x, -half.y),
+					center + glm::vec2(half.x, half.y), center + glm::vec2(-half.x, half.y) };
+				for (int i = 0; i < 4; i++)
+					renderer.SubmitLine(point2D(corners[i]), point2D(corners[(i + 1) % 4]), colliderColor);
+			}
+			if (auto* circle = entity.TryGetComponent<CircleCollider2DComponent>())
+				arc2D(circle->Offset * scale2D, circle->Radius * std::max(scale2D.x, scale2D.y), 0.0f, glm::two_pi<float>());
+			if (auto* capsule = entity.TryGetComponent<CapsuleCollider2DComponent>())
+			{
+				const glm::vec2 center = capsule->Offset * scale2D;
+				const float radius = capsule->Radius * scale2D.x, halfHeight = capsule->HalfHeight * scale2D.y;
+				arc2D(center + glm::vec2(0.0f, halfHeight), radius, 0.0f, glm::pi<float>());
+				arc2D(center - glm::vec2(0.0f, halfHeight), radius, glm::pi<float>(), glm::two_pi<float>());
+				for (float side : { -1.0f, 1.0f })
+					renderer.SubmitLine(point2D(center + glm::vec2(side * radius, -halfHeight)), point2D(center + glm::vec2(side * radius, halfHeight)), colliderColor);
+			}
 		};
 
 		if (m_ShowColliders)
 		{
 			for (Entity entity : scene->GetAllEntities())
 			{
-				if (entity.HasComponent<BoxColliderComponent>() || entity.HasComponent<SphereColliderComponent>() || entity.HasComponent<CapsuleColliderComponent>())
+				if (entity.HasComponent<BoxColliderComponent>() || entity.HasComponent<SphereColliderComponent>() || entity.HasComponent<CapsuleColliderComponent>()
+					|| entity.HasComponent<BoxCollider2DComponent>() || entity.HasComponent<CircleCollider2DComponent>() || entity.HasComponent<CapsuleCollider2DComponent>())
 					drawColliders(entity);
 			}
 		}
@@ -3242,8 +3277,7 @@ namespace Bellows {
 		if (ImGuizmo::IsUsing())
 		{
 			scene->SetWorldTransform(entity, world);
-			if (scene->GetPhysicsWorld() && scene->GetPhysicsWorld()->HasBody(entity))
-				scene->GetPhysicsWorld()->TeleportToEntity(entity);
+			scene->TeleportSimulatedBody(entity);
 			m_GizmoWasUsing = true;
 		}
 		else if (m_GizmoWasUsing)

@@ -322,6 +322,45 @@ namespace Bellows {
 		bool UseMeshRenderer = true;
 	};
 
+	// 2D physics (Box2D): bodies move on the X-Y plane and turn around Z; the entity's Z, X and Y
+	// rotation and its scale are kept. A body needs a 2D collider on the same entity. 2D and 3D bodies
+	// live in separate worlds and don't touch each other; gravity is the scene's Gravity on X and Y.
+	struct RigidBody2DComponent
+	{
+		RigidBodyType Type = RigidBodyType::Dynamic;
+		float Mass = 1.0f;					// Kilograms, for dynamic bodies
+		float LinearDamping = 0.0f;
+		float AngularDamping = 0.05f;
+		float GravityScale = 1.0f;
+		float Friction = 0.6f;
+		float Restitution = 0.0f;			// Bounciness: 0 stops dead, 1 bounces back as fast
+		bool IsTrigger = false;				// Detects overlaps without colliding
+		bool FixedRotation = false;			// Never turns (platformer characters)
+		bool ContinuousCollision = false;	// For fast, small bodies that could pass through thin ones
+	};
+
+	// The 2D colliders: their sizes are in the entity's own units (scaled with it on X and Y), and
+	// Offset moves them from the entity's position, also in its own units.
+	struct BoxCollider2DComponent
+	{
+		glm::vec2 HalfExtents { 0.5f };
+		glm::vec2 Offset { 0.0f };
+	};
+
+	struct CircleCollider2DComponent
+	{
+		float Radius = 0.5f;
+		glm::vec2 Offset { 0.0f };
+	};
+
+	// Upright along Y: 2 * (HalfHeight + Radius) tall.
+	struct CapsuleCollider2DComponent
+	{
+		float Radius = 0.25f;
+		float HalfHeight = 0.25f;
+		glm::vec2 Offset { 0.0f };
+	};
+
 	// -------------------------------------------------------------------------
 	// Scripting and audio
 	// -------------------------------------------------------------------------
@@ -924,6 +963,7 @@ namespace Bellows {
 	using AllComponents = ComponentGroup<TransformComponent, RelationshipComponent, MeshRendererComponent, AnimatorComponent, NavAgentComponent, CameraComponent, Camera2DComponent,
 		SpriteRendererComponent, DirectionalLightComponent, PointLightComponent, SpotLightComponent, SkyLightComponent,
 		RigidBodyComponent, BoxColliderComponent, SphereColliderComponent, CapsuleColliderComponent, MeshColliderComponent,
+		RigidBody2DComponent, BoxCollider2DComponent, CircleCollider2DComponent, CapsuleCollider2DComponent,
 		ScriptComponent, AudioSourceComponent, AudioListenerComponent, TextComponent, ParticleEmitterComponent, TrailComponent, BeamComponent, EffectShapeComponent, DecalComponent,
 		UICanvasComponent, UIRectComponent, UIImageComponent, UILayoutComponent, UIScrollComponent,
 		UIButtonComponent, UIToggleComponent, UISliderComponent, UIDropdownComponent, UITextInputComponent, PrefabComponent>;

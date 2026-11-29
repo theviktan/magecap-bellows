@@ -77,3 +77,7 @@
 [submodule "vendor/recastnavigation"]
 	path = vendor/recastnavigation
 	url = https://github.com/recastnavigation/recastnavigation.git
+[submodule "vendor/box2d"]
+	path = vendor/box2d
+	url = https://github.com/erincatto/box2d
+	shallow = true

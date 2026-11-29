@@ -26,6 +26,7 @@ target_link_libraries(Bellows
 		glfw
 		spdlog::spdlog
 		Jolt
+		box2d
 		pybind11::embed
 		ForgeScript
 		BellowsMsdfgen

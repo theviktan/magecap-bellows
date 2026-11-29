@@ -32,6 +32,7 @@ namespace Bellows {
 	struct InactiveComponent;
 	class SceneNavAgents;
 	class PhysicsWorld;
+	class Physics2DWorld;
 	class SceneAudio;
 	class SceneTweens;
 	struct TextComponent;
@@ -239,6 +240,10 @@ namespace Bellows {
 		const SceneSettings& GetSettings() const { return m_Settings; }
 
 		PhysicsWorld* GetPhysicsWorld() const { return m_PhysicsWorld.get(); }
+		Physics2DWorld* GetPhysics2DWorld() const { return m_Physics2DWorld.get(); }
+		// Puts the entity's body (3D or 2D) where the entity now is, with no interpolation across the
+		// jump: for code that moves a simulated entity (scripts, the editor's gizmo during play).
+		void TeleportSimulatedBody(Entity entity);
 		SceneAudio* GetAudio() const { return m_Audio.get(); }
 		// The running tweens; null when the scene isn't playing.
 		SceneTweens* GetTweens() const { return m_Tweens.get(); }
@@ -379,6 +384,7 @@ namespace Bellows {
 		float m_PhysicsAccumulator = 0.0f;
 
 		Scope<PhysicsWorld> m_PhysicsWorld;
+		Scope<Physics2DWorld> m_Physics2DWorld;
 		Scope<SceneAudio> m_Audio;
 		Scope<SceneTweens> m_Tweens;
 		CameraShake m_CameraShake;
