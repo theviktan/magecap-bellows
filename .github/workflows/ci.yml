@@ -62,6 +62,36 @@ jobs:
           VK_ICD_FILENAMES: /usr/share/vulkan/icd.d/lvp_icd.json
         run: ctest --test-dir build/linux-debug --output-on-failure
 
+  # Optimized builds bring warnings a Debug build never shows (GCC's -O3 analysis found a false alarm in
+  # MeshImporter that stopped a Linux Release build, Nov 29), and warnings are errors, so Linux is built
+  # in Release too, by Ron's decision (Nov 29).
+  linux-release:
+    name: Linux Release (GCC -O3, build and unit tests)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5
+        with:
+          submodules: recursive
+
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1  # v6
+        with:
+          python-version: "3.13"
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build glslang-tools libvulkan-dev mesa-vulkan-drivers \
+            libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libwayland-dev libxkbcommon-dev
+
+      - name: Configure
+        run: cmake --preset linux-release -DPython_ROOT_DIR="$pythonLocation"
+
+      - name: Build
+        run: cmake --build build/linux-release
+
+      - name: Test
+        run: ctest --test-dir build/linux-release -R "BellowsUnitTests|ForgeScript" --output-on-failure
+
   windows:
     name: Windows (MSVC, build and unit tests)
     runs-on: windows-2022

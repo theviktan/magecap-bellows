@@ -1624,10 +1624,12 @@ namespace Bellows {
 				ResumeScripts(shift ? DebugAction::StepOut : DebugAction::StepIn);
 		}
 		HandlePlayKeys(ctrl);
+		// Ctrl+K types nothing, so the search opens from anywhere, the Script Editor's code included
+		// (Ctrl+Shift+K stays the code editor's: it deletes lines).
+		if (ctrl && !shift && ImGui::IsKeyPressed(ImGuiKey_K, false))
+			OpenSearch();
 		if (io.WantTextInput)
 			return;
-		if (ctrl && ImGui::IsKeyPressed(ImGuiKey_K, false))
-			OpenSearch();
 
 		// The Script Editor handles its own editing keys (save, undo, ...); only play mode passes through.
 		if (m_ScriptEditorPanel->IsFocused())

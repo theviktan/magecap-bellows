@@ -105,11 +105,12 @@ namespace Bellows::Scripting {
 			return *shape;
 		}
 
-		inline ParticleBlend RequireParticleBlend(const std::string& name)
+		// 'owner' names what the blend is for, as other choices' messages do ("Unknown beam end_mode").
+		inline ParticleBlend RequireParticleBlend(const char* owner, const std::string& name)
 		{
 			const std::optional<ParticleBlend> blend = ParticleBlendFromString(name);
 			if (!blend)
-				throw ScriptValueError("Unknown particle blend '" + name + "'. Blends: additive, alpha");
+				throw ScriptValueError(std::string("Unknown ") + owner + " blend '" + name + "'. Blends: additive, alpha");
 			return *blend;
 		}
 
@@ -1275,7 +1276,7 @@ namespace Bellows::Scripting {
 			[](const ParticleEmitterRef& r, float v) { r.Get().Intensity = Detail::ParticleValue("intensity", v, 0.0f, Limits::MaxIntensity, "0 to 1000"); },
 			"Brightness, from 0 to 1000; above 1 they glow");
 		particles.Property("blend", [](const ParticleEmitterRef& r) { return std::string(ParticleBlendToString(r.Get().Blend)); },
-			[](const ParticleEmitterRef& r, const std::string& v) { r.Get().Blend = Detail::RequireParticleBlend(v); },
+			[](const ParticleEmitterRef& r, const std::string& v) { r.Get().Blend = Detail::RequireParticleBlend("particle", v); },
 			"'additive' adds light (fire, sparks); 'alpha' covers what's behind (smoke, dust)");
 		particles.Property("texture", [](const ParticleEmitterRef& r) { return r.Get().TexturePath; },
 			[](const ParticleEmitterRef& r, const std::string& v) { r.Get().TexturePath = v; },
@@ -1367,7 +1368,7 @@ namespace Bellows::Scripting {
 			[](const TrailRef& r, float v) { r.Get().Intensity = Detail::RangeValue("A Trail's intensity", v, 0.0f, ParticleEmitterComponent::MaxIntensity, "0 to 1000"); },
 			"Brightness, from 0 to 1000; above 1 it glows");
 		trail.Property("blend", [](const TrailRef& r) { return std::string(ParticleBlendToString(r.Get().Blend)); },
-			[](const TrailRef& r, const std::string& v) { r.Get().Blend = Detail::RequireParticleBlend(v); },
+			[](const TrailRef& r, const std::string& v) { r.Get().Blend = Detail::RequireParticleBlend("trail", v); },
 			"'additive' adds light (glows, magic); 'alpha' covers what's behind (smoke, tire marks)");
 		trail.Property("texture", [](const TrailRef& r) { return r.Get().TexturePath; },
 			[](const TrailRef& r, const std::string& v) { r.Get().TexturePath = v; }, "An image along the trail (an asset path); empty is soft toward its edges");
@@ -1423,7 +1424,7 @@ namespace Bellows::Scripting {
 			[](const BeamRef& r, float v) { r.Get().Intensity = Detail::RangeValue("A Beam's intensity", v, 0.0f, ParticleEmitterComponent::MaxIntensity, "0 to 1000"); },
 			"Brightness, from 0 to 1000; above 1 it glows");
 		beam.Property("blend", [](const BeamRef& r) { return std::string(ParticleBlendToString(r.Get().Blend)); },
-			[](const BeamRef& r, const std::string& v) { r.Get().Blend = Detail::RequireParticleBlend(v); },
+			[](const BeamRef& r, const std::string& v) { r.Get().Blend = Detail::RequireParticleBlend("beam", v); },
 			"'additive' adds light; 'alpha' covers what's behind");
 		beam.Property("texture", [](const BeamRef& r) { return r.Get().TexturePath; },
 			[](const BeamRef& r, const std::string& v) { r.Get().TexturePath = v; }, "An image repeated along it (an asset path); empty is soft toward its edges");
@@ -1514,7 +1515,7 @@ namespace Bellows::Scripting {
 			[](const EffectShapeRef& r, float v) { r.Get().Intensity = Detail::RangeValue("An EffectShape's intensity", v, 0.0f, ParticleEmitterComponent::MaxIntensity, "0 to 1000"); },
 			"Brightness, from 0 to 1000; above 1 it glows");
 		effectShape.Property("blend", [](const EffectShapeRef& r) { return std::string(ParticleBlendToString(r.Get().Blend)); },
-			[](const EffectShapeRef& r, const std::string& v) { r.Get().Blend = Detail::RequireParticleBlend(v); },
+			[](const EffectShapeRef& r, const std::string& v) { r.Get().Blend = Detail::RequireParticleBlend("effect shape", v); },
 			"'additive' adds light (energy, magic); 'alpha' covers what's behind (smoke, dark magic)");
 		effectShape.Property("texture", [](const EffectShapeRef& r) { return r.Get().TexturePath; },
 			[](const EffectShapeRef& r, const std::string& v) { r.Get().TexturePath = v; }, "An image over the surface (an asset path); empty is plain color");

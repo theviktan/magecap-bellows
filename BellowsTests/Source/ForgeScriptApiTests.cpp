@@ -487,3 +487,28 @@ TEST_CASE("raycast can pass through the entity that casts it, so a player finds 
 	CHECK_EQ(h.Output, "Player\nFloor\n1\nnothing\nPlayer\n");
 	scene->OnRuntimeStop();
 }
+
+TEST_CASE("A blend that doesn't exist names what it was for")
+{
+	// MageCap Forge's error cards match these words.
+	Ref<Scene> scene = CreateRef<Scene>("Blends");
+	Entity effects = scene->CreateEntity("Effects");
+	effects.AddComponent<ParticleEmitterComponent>();
+	effects.AddComponent<TrailComponent>();
+	effects.AddComponent<BeamComponent>();
+	effects.AddComponent<EffectShapeComponent>();
+
+	ForgeScriptHarness h(*scene);
+	const ForgeScript::LoadResult result = h.Machine.Load(
+		"set e to find_entity(\"Effects\")\n"
+		"for each name in [\"ParticleEmitter\", \"Trail\", \"Beam\", \"EffectShape\"]\n"
+		"\ttry\n\t\tset e.get_component(name).blend to \"glow\"\n\tcatch problem\n\t\tsay problem\n\tend\n"
+		"end\n", "blends.forge");
+	INFO(h.AllErrors());
+	REQUIRE(result.Success);
+	CHECK_EQ(h.Output,
+		"Unknown particle blend 'glow'. Blends: additive, alpha\n"
+		"Unknown trail blend 'glow'. Blends: additive, alpha\n"
+		"Unknown beam blend 'glow'. Blends: additive, alpha\n"
+		"Unknown effect shape blend 'glow'. Blends: additive, alpha\n");
+}
