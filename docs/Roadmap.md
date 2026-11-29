@@ -220,12 +220,12 @@ Planned, from Ron's priorities (section 2). Ron confirmed this order, with iOS w
 | Release | Contents |
 |---------|----------|
 | 0.7 | **Performance tools and effects:** a CPU and GPU profiler (Tracy is BSD-licensed) with frame stats in the editor; particles (CPU first, GPU later) and decals; the Windows installer and updates from inside the editor. **Visual effects made in Bellows** (Ron, November 28, 2026: building blocks first; then, the same day, release 0.7 after trails, beams and effect shapes): richer particles, trails and ribbons, beams, effect shapes with effect materials |
-| 0.8 | **2D:** sprites, Camera2D, Box2D physics, tilemaps, sprite animation, a 2D editor mode and 2D templates (section 3). **Gameplay essentials:** a character controller, physics joints, shape casts and overlap queries, an animation state machine, entity fields for scripts. **Moved from 0.7:** mesh debris with physics, the Effects editor with `.beffect` assets, and editor redesign steps 5 and 6 |
-| 0.9 | **Lighting and quality:** fog, screen-space reflections, area lights, TAA and upscaling, HDR output, then global illumination; plus LOD and occlusion culling. **Performance and animation:** a job system, GPU particles, navigation links and runtime rebaking; blend spaces, IK, an animation timeline, ragdolls |
+| 0.8 | **2D and the animation pipeline** (Ron, November 28, 2026: "I do want to get the 2D and Animation pipeline done as soon as possible"; releases may bundle several parts, as Forge's do). Editor redesign steps 5 and 6 first. **2D:** sprites, Camera2D, Box2D physics, tilemaps, sprite animation, a 2D editor mode and 2D templates (section 3). **Animation:** a state machine, blend spaces, IK, an animation timeline, ragdolls, layers and masks, root motion, animation events, retargeting. **Gameplay essentials:** a character controller, physics joints, shape casts and overlap queries, entity fields for scripts. **Moved from 0.7:** mesh debris with physics and the Effects editor with `.beffect` assets |
+| 0.9 | **Lighting and quality:** fog, screen-space reflections, area lights, TAA and upscaling, HDR output, then global illumination; plus LOD and occlusion culling. **Performance:** a job system, GPU particles, navigation links and runtime rebaking (its animation work moved to 0.8 by Ron, November 28, 2026) |
 | 0.10 | **Android** on Vulkan, with touch input and Android export. **Shipping a game:** localization, audio bus effects |
 | 0.11 | **Web** through a WebGPU backend, with Web export. **Game UI:** themes, rich text, accessibility |
 | 1.0 | Stable API, migration guides, LTS policy, nested prefabs and prefab variants, the editor plugin API; then the ecosystem (documentation site, tutorials, community) |
-| Later | macOS and iOS (Metal through MoltenVK), consoles, multiplayer, multiple open scenes. **Not yet in a release** (added by Ron, November 28, 2026): terrain, foliage, water, splines, a shader graph, video, cloth, level blockout, reflection probes, lightmaps, Steam, VR and AR; Direct3D 12, an asset import pipeline, large-world coordinates, a memory tracker and frame debugger; animation layers and masks, root motion, animation events, retargeting; a native plugin SDK, an asset library and the ecosystem |
+| Later | macOS and iOS (Metal through MoltenVK), consoles, multiplayer, multiple open scenes. **Not yet in a release** (added by Ron, November 28, 2026): terrain, foliage, water, splines, a shader graph, video, cloth, level blockout, reflection probes, lightmaps, Steam, VR and AR; Direct3D 12, an asset import pipeline, large-world coordinates, a memory tracker and frame debugger; a native plugin SDK, an asset library and the ecosystem |
 
 Each row's features are listed one by one in section 8, which CI holds every release to.
 
@@ -290,16 +290,20 @@ Statuses: Planned, In progress, Done. Releases: a version (0.8, 1.0) or Later.
 | Physics joints | Fixed, hinge, slider, spring, distance and rope joints between bodies, with limits and motors | 0.8 | Planned | |
 | Shape casts and overlaps | Sweeping a sphere, box or capsule through the world, and finding what overlaps a shape | 0.8 | Planned | |
 | Animation state machine | States, transitions on parameters and crossfades, edited in the editor and driven from scripts | 0.8 | Planned | |
+| Blend spaces | Blending clips by one or two parameters (walk to run by speed and direction) | 0.8 | Planned | Moved to 0.8 by Ron, November 28, 2026 ("I do want to get the 2D and Animation pipeline done as soon as possible"; "Sounds good") |
+| IK | Two-bone IK, look-at and foot placement | 0.8 | Planned | Moved to 0.8 by Ron, November 28, 2026 ("I do want to get the 2D and Animation pipeline done as soon as possible"; "Sounds good") |
+| Animation timeline | Keyframing any property, with events, in an Animation workspace | 0.8 | Planned | Moved to 0.8 by Ron, November 28, 2026 ("I do want to get the 2D and Animation pipeline done as soon as possible"; "Sounds good") |
+| Ragdolls | Skeletons that fall with physics, using the joints | 0.8 | Planned | Moved to 0.8 by Ron, November 28, 2026 ("I do want to get the 2D and Animation pipeline done as soon as possible"; "Sounds good") |
+| Animation layers and masks | Clips playing on parts of the skeleton at once: an upper body shooting while the legs run | 0.8 | Planned | Moved to 0.8 by Ron, November 28, 2026 ("I do want to get the 2D and Animation pipeline done as soon as possible"; "Sounds good") |
+| Root motion | A clip's own movement moving the entity, so feet don't slide | 0.8 | Planned | Moved to 0.8 by Ron, November 28, 2026 ("I do want to get the 2D and Animation pipeline done as soon as possible"; "Sounds good") |
+| Animation events | Events at chosen frames of a clip: footstep sounds, the frame a hit lands | 0.8 | Planned | Moved to 0.8 by Ron, November 28, 2026 ("I do want to get the 2D and Animation pipeline done as soon as possible"; "Sounds good") |
+| Animation retargeting | One skeleton's animations played on another rig with different proportions | 0.8 | Planned | Moved to 0.8 by Ron, November 28, 2026 ("I do want to get the 2D and Animation pipeline done as soon as possible"; "Sounds good") |
 | Entity fields for scripts | Script settings that hold an entity (or a ForgeScript kind or contract), picked in the Inspector | 0.8 | Planned | Needs a design with FSC |
 | Lighting and quality | Fog, screen-space reflections, area lights, TAA and upscaling, HDR output, global illumination | 0.9 | Planned | |
 | LOD and occlusion culling | Fewer triangles far away; nothing drawn that's hidden | 0.9 | Planned | |
 | Job system | Scene update, culling and asset loading on many threads | 0.9 | Planned | |
 | GPU particles | Particles simulated on the GPU, for hundreds of thousands | 0.9 | Planned | |
 | Navigation links and rebaking | Jumps and ladders between navmesh areas; rebaking while the game runs | 0.9 | Planned | |
-| Blend spaces | Blending clips by one or two parameters (walk to run by speed and direction) | 0.9 | Planned | |
-| IK | Two-bone IK, look-at and foot placement | 0.9 | Planned | |
-| Animation timeline | Keyframing any property, with events, in an Animation workspace | 0.9 | Planned | |
-| Ragdolls | Skeletons that fall with physics, using the joints | 0.9 | Planned | |
 | Android | Vulkan on Android, touch input, Android export | 0.10 | Planned | |
 | Localization | String tables, switching language at run time, per-language fonts, pseudolocalization | 0.10 | Planned | |
 | Audio bus effects | Reverb, low-pass and high-pass filters, delay, compressor and limiter on mixer buses | 0.10 | Planned | |
@@ -330,10 +334,6 @@ Statuses: Planned, In progress, Done. Releases: a version (0.8, 1.0) or Later.
 | Asset import pipeline | Source files imported to cached runtime formats, stable asset IDs, dependency tracking, packed archives for shipping | Later | Planned | Added by Ron, November 28, 2026; release not chosen yet |
 | Large-world coordinates | Double-precision positions so huge worlds don't jitter far from the origin | Later | Planned | Added by Ron, November 28, 2026; release not chosen yet |
 | Memory tracker and frame debugger | Memory use by system and asset, and a frame's draws, passes and resources inspected step by step | Later | Planned | Added by Ron, November 28, 2026; release not chosen yet |
-| Animation layers and masks | Clips playing on parts of the skeleton at once: an upper body shooting while the legs run | Later | Planned | Added by Ron, November 28, 2026; release not chosen yet |
-| Root motion | A clip's own movement moving the entity, so feet don't slide | Later | Planned | Added by Ron, November 28, 2026; release not chosen yet |
-| Animation events | Events at chosen frames of a clip: footstep sounds, the frame a hit lands | Later | Planned | Added by Ron, November 28, 2026; release not chosen yet |
-| Animation retargeting | One skeleton's animations played on another rig with different proportions | Later | Planned | Added by Ron, November 28, 2026; release not chosen yet |
 | Native plugin SDK | A stable C API for native modules (like GDExtension), in C, C++ or Rust | Later | Planned | Added by Ron, November 28, 2026; release not chosen yet |
 | Asset library | Finding and installing shared plugins, scripts and assets from inside the editor | Later | Planned | Added by Ron, November 28, 2026; release not chosen yet |
 | Ecosystem | A documentation site, tutorials and a community (Ron's priority 6: once Bellows can compete on features) | Later | Planned | Added by Ron, November 28, 2026; release not chosen yet |
