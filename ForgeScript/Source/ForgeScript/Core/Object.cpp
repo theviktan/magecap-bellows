@@ -3,6 +3,9 @@
 #include "ForgeScript/API/Native.h"
 #include "ForgeScript/VM/Task.h"
 
+#include <algorithm>
+#include <utility>
+
 namespace ForgeScript {
 
 	bool Map::Get(const Value& key, Value& outValue) const
@@ -117,6 +120,86 @@ namespace ForgeScript {
 			Type->Finalizer(Data);
 	}
 
+	static bool ComesBefore(const PriorityQueue::Entry& a, const PriorityQueue::Entry& b)
+	{
+		return a.Priority < b.Priority || (a.Priority == b.Priority && a.Order < b.Order);
+	}
+
+	void PriorityQueue::Push(double priority, const Value& item)
+	{
+		Heap.push_back({ priority, NextOrder++, item });
+		size_t child = Heap.size() - 1;
+		while (child > 0)
+		{
+			size_t parent = (child - 1) / 2;
+			if (!ComesBefore(Heap[child], Heap[parent]))
+				break;
+			std::swap(Heap[child], Heap[parent]);
+			child = parent;
+		}
+	}
+
+	PriorityQueue::Entry PriorityQueue::Pop()
+	{
+		Entry top = Heap.front();
+		Heap.front() = Heap.back();
+		Heap.pop_back();
+		size_t parent = 0;
+		while (true)
+		{
+			size_t first = parent;
+			for (size_t child : { parent * 2 + 1, parent * 2 + 2 })
+			{
+				if (child < Heap.size() && ComesBefore(Heap[child], Heap[first]))
+					first = child;
+			}
+			if (first == parent)
+				break;
+			std::swap(Heap[parent], Heap[first]);
+			parent = first;
+		}
+		return top;
+	}
+
+	std::vector<PriorityQueue::Entry> PriorityQueue::Sorted() const
+	{
+		std::vector<Entry> entries = Heap;
+		std::sort(entries.begin(), entries.end(), ComesBefore);
+		return entries;
+	}
+
+	std::ptrdiff_t ValueSet::Find(const Value& value) const
+	{
+		auto bucket = Buckets.find(ContentHash(value));
+		if (bucket == Buckets.end())
+			return -1;
+		for (size_t index : bucket->second)
+		{
+			if (ContentsEqual(Items[index], value))
+				return static_cast<std::ptrdiff_t>(index);
+		}
+		return -1;
+	}
+
+	void ValueSet::AddNew(const Value& value)
+	{
+		Buckets[ContentHash(value)].push_back(Items.size());
+		Items.push_back(value);
+	}
+
+	bool ValueSet::Remove(const Value& value)
+	{
+		std::ptrdiff_t index = Find(value);
+		if (index < 0)
+			return false;
+		// Removing shifts every later member down one, so the positions are worked out again.
+		Items.erase(Items.begin() + index);
+		Buckets.clear();
+		for (size_t i = 0; i < Items.size(); i++)
+			Buckets[ContentHash(Items[i])].push_back(i);
+		return true;
+	}
+
 	const char* TypeName(const Value& value)
 	{
 		switch (value.GetType())
@@ -144,6 +227,10 @@ namespace ForgeScript {
 			case ObjectType::NativeObject:   return "object";
 			case ObjectType::Module:         return "module";
 			case ObjectType::Task:           return "task";
+			case ObjectType::Grid:           return "grid";
+			case ObjectType::Queue:          return "queue";
+			case ObjectType::PriorityQueue:  return "priority queue";
+			case ObjectType::ValueSet:       return "set";
 		}
 		return "unknown";
 	}

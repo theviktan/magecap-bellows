@@ -145,7 +145,11 @@ namespace ForgeScript {
 		Vector,
 		Nothing,
 		Kind,
-		Object
+		Object,
+		Grid,
+		Queue,
+		PriorityQueue,
+		Set
 	};
 
 	enum class WaitMode : uint8_t

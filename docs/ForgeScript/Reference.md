@@ -58,10 +58,10 @@ Everything in the language on one page. For explanations and examples, see the [
 | Less | `a is below b`, `a is less than b`, `a < b` |
 | At least / most | `a is at least b` (`>=`), `a is at most b` (`<=`) |
 | Range | `x is between 1 and 10`, `x is not between 1 and 10` (both ends included, in either order; numbers or text) |
-| Membership | `list contains x`, `x is in list`, `x is not in list` (also maps and text) |
+| Membership | `list contains x`, `x is in list`, `x is not in list` (also maps, sets and text) |
 | Empty | `x is empty`, `x is not empty` |
 | Numbers | `x is even`, `x is odd`, `x is a whole number`, and each with `is not` (a name `even`/`odd` of your own keeps the comparison) |
-| Type | `x is a number` / `text` / `boolean` / `list` / `map` / `function` / `vector` / `object` / `kind`, `x is a Enemy`, `x is an Enemy`, `x is a Damageable` (a contract) |
+| Type | `x is a number` / `text` / `boolean` / `list` / `map` / `function` / `vector` / `object` / `kind` / `grid` / `queue` / `priority queue` / `set`, `x is a Enemy`, `x is an Enemy`, `x is a Damageable` (a contract) |
 | Logic | `and`, `or`, `not` |
 | Pick a value | `"big" if x > 3 otherwise "small"` (only the picked value runs; chains: `a if p otherwise b if q otherwise c`; `else` works too) |
 | Property | `player.health`, `player's health`, `my health` (= `self.health`) |
@@ -75,7 +75,7 @@ Precedence from loosest to tightest: `... if ... otherwise ...` → `or` → `an
 
 ## Values
 
-`nothing` · `true` / `yes` · `false` / `no` · numbers (`42`, `3.5`, `1_000`, `0xFF`, `1e3`) · text (`"..."`) · lists (`[1, 2]`) · maps (`{ key: value }`) · vectors (`vector(x, y, z)`) · functions · kinds and objects.
+`nothing` · `true` / `yes` · `false` / `no` · numbers (`42`, `3.5`, `1_000`, `0xFF`, `1e3`) · text (`"..."`) · lists (`[1, 2]`) · maps (`{ key: value }`) · vectors (`vector(x, y, z)`) · grids, queues, priority queues and sets (1.9.0) · functions · kinds and objects.
 
 Only `false` and `nothing` are false. Positions start at **1**; negative positions count from the end.
 
@@ -101,6 +101,7 @@ Long text: `"""` ... `"""`, over any number of lines. `"` needs no escape; `{ }`
 | Time | `time()` (seconds since start), `frame()` |
 | Dates and the real clock | `real_time()` (seconds since 1970, keeps counting while paused or closed), `date([moment])` and `utc_date([moment])` (a map: year, month, day, hour, minute, second, weekday, weekday_number, month_name, day_of_year), `format_date(moment [, pattern])` (`YYYY` `MM` `DD` `hh` `mm` `ss` `Month` `Mon` `Weekday` `Wkd`; default `"YYYY-MM-DD hh:mm"`), `days_between(from, to)` (calendar days, local time) |
 | Vectors | `vector(x, y [, z])`, `distance(a, b)`, `distance from (a) to (b)` |
+| Grids, queues and sets (1.9.0) | `grid(width, height [, fill])` (spots from (1, 1) at the top left; 1 to 10,000 a side, 1,000,000 spots in all), `queue()` (first in, first out), `priority_queue()` (lowest priority first, equal ones in the order added), `set_of([list])` (each value once, matched as `is` matches) |
 
 ## Methods
 
@@ -111,6 +112,14 @@ Long text: `"""` ... `"""`, over any number of lines. `"` needs no escape; `{ }`
 **Maps:** `length` · `keys()` · `values()` · `has(key)` · `get(key [, default])` · `merge(other)` · `remove(key)` · `clear()` · `copy()` · `is_empty()`
 
 **Vectors:** `x` · `y` · `z` · `length` · `normalized()` · `dot(v)` · `cross(v)` · `distance_to(v)` · `lerp(v, t)` · `copy()`
+
+**Grids** (a spot is `x, y` or an `[x, y]` list): `width` · `height` · `at(spot)` · `put(spot, value)` · `inside(spot)` · `neighbors(spot [, corners])` (4, or 8 with `true`; in reading order; off-grid spots left out) · `find(value)` · `count(value)` · `fill(value)` · `positions()` · `rows()` · `copy()`. `for each` needs `positions()` or `rows()`
+
+**Queues:** `length` · `add(x)` · `next()` · `peek()` · `count()` · `is_empty()` · `clear()` · `copy()`; `for each` goes front to back without taking anything
+
+**Priority queues:** `length` · `add(item, priority)` · `next()` · `peek()` · `count()` · `is_empty()` · `clear()` · `copy()`
+
+**Sets:** `length` · `add(x)` · `remove(x)` · `contains(x)` · `count()` · `is_empty()` · `clear()` · `to_list()` · `union(s)` · `intersection(s)` · `difference(s)` · `copy()`; `for each` in the order added. Lists and maps go in, and come out, as copies
 
 **Kinds:** `Kind.name`. Objects can define `setup(...)` (runs on `new`) and `to_text()` (how they print).
 

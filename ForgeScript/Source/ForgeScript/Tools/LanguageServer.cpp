@@ -20,7 +20,13 @@ namespace ForgeScript {
 
 	namespace {
 
-		// The positions of the names in "set x, y to ...", from the first name; empty when it isn't that.
+		// The language's own types whose methods Help describes, as GuessType names them.
+		bool IsLanguageType(std::string_view type)
+		{
+			return type == "text" || type == "list" || type == "map" || type == "vector" || type == "grid" || type == "queue" ||
+				type == "priority queue" || type == "set";
+		}
+
 		// Where 'to' is in 'set name to ...' or, with a type for checkers, 'set name as list of text to ...',
 		// from the name at tokens[name]; 0 when the line isn't that.
 		size_t TypedSetTo(const std::vector<Token>& tokens, size_t name)
@@ -1524,6 +1530,21 @@ namespace ForgeScript {
 		}
 		if (word == "vector" && rest.starts_with("("))
 			return "vector";
+		// The collections' makers, unless the script has its own function of that name.
+		static const std::pair<const char*, const char*> s_Makers[] = {
+			{ "grid", "grid" }, { "queue", "queue" }, { "priority_queue", "priority queue" }, { "set_of", "set" },
+		};
+		for (const auto& [maker, made] : s_Makers)
+		{
+			if (word != maker || !rest.starts_with("("))
+				continue;
+			const bool own = std::any_of(symbols.begin(), symbols.end(), [&](const Symbol& symbol)
+			{
+				return symbol.Name == word && symbol.Owner.empty() && symbol.SymbolKind != Symbol::Kind::Parameter;
+			});
+			if (!own)
+				return made;
+		}
 
 		std::string type;
 		if (rest.starts_with("("))
@@ -1659,7 +1680,7 @@ namespace ForgeScript {
 					item(memberEntry.Name, memberEntry.IsProperty ? c_CompletionProperty : c_CompletionMethod, memberEntry.Signature, memberEntry.Doc);
 				return items;
 			}
-			if (known == "text" || known == "list" || known == "map" || known == "vector" || known == "number")
+			if (IsLanguageType(known) || known == "number")
 			{
 				for (const HelpEntry& help : GetLanguageHelp())
 				{
@@ -2882,7 +2903,7 @@ namespace ForgeScript {
 			else
 			{
 				// Not known: every method of that name, from the engine, the language and the script's kinds.
-				if (known.empty() || known == "text" || known == "list" || known == "map" || known == "vector")
+				if (known.empty() || IsLanguageType(known))
 				{
 					for (const HelpEntry& help : GetLanguageHelp())
 					{

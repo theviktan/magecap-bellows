@@ -565,6 +565,42 @@ TEST_CASE("LanguageServerNarrowsCompletionToWhatAValueIs")
 	CHECK(Has(thing, "scale"));
 }
 
+TEST_CASE("LanguageServerCompletesTheCollectionsMethods")
+{
+	Session session;
+	const std::string uri = "file:///tmp/collections.forge";
+	session.Open(uri,
+		"set board to grid(8, 8, \"empty\")\n" // 1
+		"set turns to queue()\n"               // 2
+		"set open to priority_queue()\n"       // 3
+		"set seen to set_of([[1, 1]])\n"       // 4
+		"function queue()\n"                   // 5
+		"\treturn [1]\n"                       // 6
+		"end\n"                                // 7
+		"say board.\n"                         // 8
+		"say turns.\n"                         // 9
+		"say open.\n"                          // 10
+		"say seen.\n");                        // 11
+	auto at = [&](int line, int character) { return Labels(session.At("textDocument/completion", uri, line - 1, character)); };
+	const std::vector<std::string> board = at(8, 10);
+	CHECK(Has(board, "neighbors"));
+	CHECK(Has(board, "width"));
+	CHECK_FALSE(Has(board, "upper"));
+	CHECK_FALSE(Has(board, "union"));
+	// The script's own queue() makes a list, so turns gets everything, list methods among them.
+	const std::vector<std::string> turns = at(9, 10);
+	CHECK(Has(turns, "add"));
+	CHECK(Has(turns, "upper"));
+	const std::vector<std::string> open = at(10, 9);
+	CHECK(Has(open, "peek"));
+	CHECK_FALSE(Has(open, "neighbors"));
+	const std::vector<std::string> seen = at(11, 9);
+	CHECK(Has(seen, "union"));
+	CHECK(Has(seen, "to_list"));
+	CHECK_FALSE(Has(seen, "peek"));
+	CHECK_NE(HoverText(session.At("textDocument/hover", uri, 0, 14)).find("grid(width, height, fill)"), std::string::npos);
+}
+
 TEST_CASE("LanguageServerShowsForgeScriptTypeNames")
 {
 	Session session;

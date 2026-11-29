@@ -1602,3 +1602,25 @@ TEST_CASE("PropertiesOnKindsKeepOldMeaningsAndExplainMistakes")
 	CHECK_CONTAINS(Output("kind K\n\tproperty total\n\t\treturn 1\n\tend\nend\ntry\n\tsay new K().totl\ncatch problem\n\tsay problem\nend\n"),
 		"Did you mean 'total'?");
 }
+
+TEST_CASE("AScriptsOwnCollectionNamesKeepTheirMeaning")
+{
+	// Roadmap 3.0 item 8 added grid, queue, priority_queue and set_of, and 'is a grid', 'is a queue',
+	// 'is a priority queue' and 'is a set'. A script's own names keep what they meant before.
+	ForgeTest::ScriptRun run = ForgeTest::RunScript(
+		"set queue to [\"mine\"]\n"
+		"say queue\n"
+		"kind grid\n\tset size to 3\nend\n"
+		"set g to new grid()\n"
+		"say g.size\n"
+		"say g is a grid\n"
+		"function made(set_of)\n\treturn set_of + 1\nend\n"
+		"say made(1)\n"
+		"function doubled(priority)\n\treturn priority * 2\nend\n"
+		"say doubled(4)\n"
+		"function test(grid)\n\treturn 5 is a grid\nend\n"
+		"try\n\tsay test(3)\ncatch problem\n\tsay problem\nend\n");
+	CHECK_MESSAGE(run.Success, run.AllErrors());
+	CHECK_EQ(run.Output, std::string("[\"mine\"]\n3\ntrue\n2\n8\n"
+		"'is a' needs a kind (like Enemy), a contract (like Damageable) or a type (number, text, list, map, function, vector, grid, queue, priority queue, set).\n"));
+}

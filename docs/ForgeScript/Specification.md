@@ -135,6 +135,10 @@ Every value has one of these types. `type(x)` gives the type's name as text.
 | list | `"list"` | `[1, 2, 3]`, `[]` |
 | map | `"map"` | `{ name: "Bo", hp: 10 }`, `{}` |
 | vector | `"vector"` | `vector(1, 2, 3)` |
+| grid | `"grid"` | `grid(8, 8, "empty")` |
+| queue | `"queue"` | `queue()` |
+| priority queue | `"priority queue"` | `priority_queue()` |
+| set | `"set"` | `set_of([1, 2])`, `set_of()` |
 | function | `"function"` | a function's name, or `function(x) ... end` |
 | kind | `"kind"` | a kind's name |
 | object | `"object"` | `new Enemy()` |
@@ -146,11 +150,15 @@ A host program can add its own types; MageCap Bellows adds entities and engine t
 - **Lists** hold any values, in order. Positions start at **1**; `-1` is the last item, `-2` the one before it.
 - **Maps** hold values under keys and remember the order keys were added. Keys may be text, numbers, booleans or vectors. In `{ name: 1 }` the key is the text `"name"`; use `m[1]` for a number key. Reading a missing key gives `nothing`.
 - **Vectors** have three numbers, `x`, `y` and `z`. `vector(x, y)` makes `z` zero.
-- **Lists, maps and objects are shared, not copied.** `set b to a` makes `b` the same list as `a`, so changing one changes the other. `copy(a)` or `a.copy()` makes a separate copy.
+- **Grids, queues, priority queues and sets** (1.9.0) are made only by their built-ins:
+  - A grid is `width` by `height` spots (each a whole number from 1 to 10,000, and at most 1,000,000 spots in all), each holding a value, `fill` or nothing at first. Spot (x, y) has x from 1 at the left and y from 1 at the top. A spot is given as two numbers or as one list of two numbers. Reading or writing a spot that isn't on the grid (a number that isn't whole, below 1, or past the width or height) is an error. `neighbors` gives the spots beside one in reading order (the row above left to right, then left and right, then the row below), leaving out spots off the grid.
+  - A queue gives values back in the order they were added. A priority queue gives back the item with the lowest priority (a number, not NaN) first, and of equal priorities the one added first. `next()` on an empty one is an error; `peek()` gives nothing.
+  - A set holds values in the order they were first added, never two that are equal under `is` (4.3). A list or map is copied all the way down when it goes in (a list that holds itself gives a copy that holds itself), and `for each` and `to_list()` give copies of them, so a member never changes.
+- **Lists, maps, objects, grids, queues and sets are shared, not copied.** `set b to a` makes `b` the same list as `a`, so changing one changes the other. `copy(a)` or `a.copy()` makes a separate copy (one level deep: a copied grid holds the same lists as the original).
 
 ### 3.1 True and false
 
-Only `false` and `nothing` count as false. Everything else counts as true, including `0`, `""` and `[]`. Use `is empty` to test for empty text, lists and maps.
+Only `false` and `nothing` count as false. Everything else counts as true, including `0`, `""` and `[]`. Use `is empty` to test for empty text, lists, maps, queues and sets.
 
 ### 3.2 Text forms of values
 
@@ -165,11 +173,15 @@ Only `false` and `nothing` count as false. Everything else counts as true, inclu
 | list | `[1, "a", nothing]` |
 | map | `{"b": 1, "a": 2}`, in the order keys were added |
 | vector | `(1, 2, 3)` |
+| grid | `grid [["a", "b"], ["c", "d"]]`, row by row from the top |
+| queue | `queue ["Ana", "Bo"]`, front first |
+| priority queue | `priority queue [2: "near", 9: "far"]`, each item after its priority, in the order `next()` gives them |
+| set | `set [1, 2]`, in the order added |
 | object | its kind's `to_text()` if it has one, otherwise `Enemy {name: "Goblin", health: 50}` |
 
 `show(x)` prints a value the way a programmer reads it, with text in quotes.
 
-A list, map or object that holds itself is written as `[...]`, `{...}` or `Node {...}` where it
+A list, map or object that holds itself is written as `[...]`, `{...}` or `Node {...}` (a grid, queue or set: `grid [...]`, `queue [...]`, `set [...]`) where it
 comes back inside itself: after `set l to [1]` and `l.add(l)`, `say l` prints `[1, [...]]`. (An
 object whose kind has `to_text()` is written by that function, as always.) Values
 nested more than 16 deep are shortened to `...`. Text longer than 100 million bytes is a mistake:
@@ -220,6 +232,7 @@ Any other combination is an error that names both types.
 - Values of different types are never equal: `1 is "1"` is `false`. No conversion happens.
 - Numbers are equal when they are the same double; text when it has the same characters.
 - Lists are equal when they have equal items in the same order. Maps are equal when they have the same keys with equal values, in any order. Vectors are equal when their three numbers are.
+- Grids are equal when they have the same width and height and equal values in the same spots. Queues are equal when they hold equal values in the same order; priority queues when `next()` would give equal items with equal priorities in the same order. Sets are equal when they have the same members, in any order.
 - Objects, functions and kinds are equal only to themselves.
 
 ### 4.4 Comparisons
@@ -241,12 +254,13 @@ Order comparisons work between two numbers, or between two texts (character by c
 |---|---|
 | `list contains x`, `x is in list` | the list has an item equal to `x` |
 | `map contains k`, `k is in map` | the map has the key `k` |
+| `set contains x`, `x is in set` | the set has a member equal to `x` |
 | `text contains t`, `t is in text` | `t` appears in the text |
 | `x is not in y` | the opposite of `x is in y` |
-| `x is empty` / `x is not empty` | text, list or map with no characters, items or keys (other values are never empty) |
+| `x is empty` / `x is not empty` | text, list, map, queue, priority queue or set with no characters, items or keys (other values are never empty) |
 | `x is even` / `x is odd` | `x` is a finite whole number and `x % 2` is `0` (even) or not (odd); a value that isn't a number is an error. Only when no local, parameter, enclosing local or script name `even` / `odd` exists, and the next token isn't `.`, `'s`, `(`, `[` or an arithmetic operator; otherwise it is the comparison `x is even` |
 | `x is a whole number` | `x` is a finite number equal to its floor; false for other values |
-| `x is a number` | `type(x)` is that type name: `number`, `text`, `boolean`, `list`, `map`, `function`, `vector`, `object`, `kind` |
+| `x is a number` | `type(x)` is that type name: `number`, `text`, `boolean`, `list`, `map`, `function`, `vector`, `object`, `kind`, `set`, `priority queue`, and `grid` and `queue` when no local, parameter, enclosing local or script name `grid` / `queue` exists (otherwise it is `x is a` that value, as before 1.9.0) |
 | `x is a Enemy`, `x is an Enemy` | `x` is an object of that kind, or of a kind that extends it |
 
 ### 4.6 Logic
@@ -357,7 +371,7 @@ until expression [do]  block  end
 ```
 
 - `for ... from ... to ...` counts both ends included. Without `by`, it counts up by 1, or down by 1 when the end is smaller than the start.
-- `for each` goes through a list (the second name, if given, is the position), a map (key and value), text (each character), or an object made from a kind (each field's name as text, and its value, in the order the fields were first set: a parent kind's first; methods aren't fields). Anything else is an error.
+- `for each` goes through a list (the second name, if given, is the position), a map (key and value), text (each character), an object made from a kind (each field's name as text, and its value, in the order the fields were first set: a parent kind's first; methods aren't fields), a queue (front to back, taking nothing out; the second name is the position) or a set (in the order added; the second name is the position). Anything else is an error, a grid and a priority queue included.
 - `stop` leaves the innermost loop; `skip` goes on with its next round.
 
 ### 5.6 Match
@@ -650,4 +664,5 @@ A mistake or warning whose message says exactly what to write instead also carri
 | Variables from outside that one function uses | 255 | a mistake |
 | Values in one call, parameters of one function, values of one event | 255 | a mistake |
 | Names taken apart at once | 255 | a mistake |
+| Spots in one grid | 10,000 a side, 1,000,000 in all | an error that says the size it would be |
 | Instructions without a `wait` | set by the host (MageCap Bellows: 50,000,000 per frame; the `forgescript` tool: none) | an error that stops the task |

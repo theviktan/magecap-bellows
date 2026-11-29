@@ -240,6 +240,15 @@ namespace ForgeScript {
 		Value MakeList(std::vector<Value> items = {});
 		Value MakeMap();
 		Value MakeVector(double x, double y, double z);
+		// The collections of Roadmap 3.0 item 8. A grid's size is checked by the caller (grid() allows
+		// 1 to 10,000 on each side and at most c_MaxGridSpots spots).
+		Value MakeGrid(int32_t width, int32_t height, const Value& fill);
+		Value MakeQueue();
+		Value MakePriorityQueue();
+		Value MakeSet();
+		// A copy of a value with its lists and maps copied all the way down (a list inside a list too),
+		// so nothing in the copy is shared with the original. Other values are themselves.
+		Value CopyDeep(const Value& value);
 		Value MakeNative(const NativeType& type, void* data);
 		Value MakeFunction(const std::string& name, int arity, NativeFn fn);
 		// Attaches a value to a native function so scripts can reach it as function.name.
@@ -509,6 +518,10 @@ namespace ForgeScript {
 		std::unordered_map<String*, NativeFunction*> MapMethods;
 		std::unordered_map<String*, NativeFunction*> VectorMethods;
 		std::unordered_map<String*, NativeFunction*> TaskMethods;
+		std::unordered_map<String*, NativeFunction*> GridMethods;
+		std::unordered_map<String*, NativeFunction*> QueueMethods;
+		std::unordered_map<String*, NativeFunction*> PriorityQueueMethods;
+		std::unordered_map<String*, NativeFunction*> SetMethods;
 
 	private:
 		VMConfig m_Config;

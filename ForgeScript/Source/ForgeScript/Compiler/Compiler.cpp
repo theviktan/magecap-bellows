@@ -5088,6 +5088,33 @@ namespace ForgeScript {
 			return false;
 		}
 
+		// After 'is a': 'grid', 'queue', 'priority queue' or 'set' (Roadmap 3.0 item 8). 'grid' and 'queue'
+		// are the type tests only when no variable, parameter or script name of that word is in reach, so
+		// 'x is a grid' where 'grid' is the script's own kind means what it did before. 'set' and 'priority
+		// queue' could never follow 'is a' before. 'outWords' is how many words the type takes.
+		bool IsCollectionTypeWord(TypeCheck& outType, int& outWords) const
+		{
+			outWords = 1;
+			if (Check(TokenType::Set))
+			{
+				outType = TypeCheck::Set;
+				return true;
+			}
+			if (CheckWord("priority") && CheckWordAt(1, "queue"))
+			{
+				outType = TypeCheck::PriorityQueue;
+				outWords = 2;
+				return true;
+			}
+			if (!CheckWord("grid") && !CheckWord("queue"))
+				return false;
+			const std::string name(Current().Lexeme);
+			if (ResolveLocal(m_State, name) != -1 || IsVisibleInEnclosing(name) || IsModuleName(name))
+				return false;
+			outType = name == "grid" ? TypeCheck::Grid : TypeCheck::Queue;
+			return true;
+		}
+
 		bool CheckWordAt(size_t ahead, const char* word) const
 		{
 			const Token& token = Peek(ahead);
@@ -5305,9 +5332,11 @@ namespace ForgeScript {
 			{
 				Advance();
 				TypeCheck type;
-				if (IsTypeWord(Current(), type))
+				int words = 1;
+				if (IsTypeWord(Current(), type) || IsCollectionTypeWord(type, words))
 				{
-					Advance();
+					for (int i = 0; i < words; i++)
+						Advance();
 					EmitOp(OpCode::IsType);
 					EmitByte(static_cast<uint8_t>(type));
 				}
