@@ -14,19 +14,19 @@ term. It can compete by being excellent at a focused set of things and by offeri
 not: an editor built to be driven by AI agents, a natural-language scripting language, and tight
 integration with MageCap Forge.
 
-| Area | Godot 4.7 / 4.8 | Bellows 0.6.0 | Gap |
+| Area | Godot 4.7 / 4.8 | Bellows 0.7.0 | Gap |
 |------|-----------------|---------------|-----|
-| 3D rendering | Forward+/Mobile/Compatibility renderers, SDFGI/VoxelGI/lightmaps, AreaLight3D, HDR output, SSR, volumetric fog, decals, texture streaming (4.8), contact shadows (4.8) | PBR, IBL, directional/point/spot/sky lights, cascaded soft shadows, SSAO, bloom, tonemapping, FXAA, transparency, unlit materials, texture filtering and wrap modes, frustum culling | Large: GI, area lights, SSR, fog, decals, particles, LOD, occlusion culling, texture streaming, HDR output, TAA/upscaling |
+| 3D rendering | Forward+/Mobile/Compatibility renderers, SDFGI/VoxelGI/lightmaps, AreaLight3D, HDR output, SSR, volumetric fog, decals, texture streaming (4.8), contact shadows (4.8) | PBR, IBL, directional/point/spot/sky lights, cascaded soft shadows, SSAO, bloom, tonemapping, FXAA, transparency, unlit materials, texture filtering and wrap modes, frustum culling, decals; CPU particles, trails, beams and effect shapes with dissolve and distortion | Large: GI, area lights, SSR, fog, reflection probes, lightmaps, LOD, occlusion culling, texture streaming, HDR output, TAA/upscaling, GPU particles, terrain, foliage, water, a shader graph |
 | 2D | Full 2D engine: sprites, TileMapLayer, 2D lights/shadows, 2D physics, Line2D, polygons, parallax, one-way collisions | None (screen-space game UI only) | Complete subsystem missing (section 3) |
 | Game UI | Control nodes, containers, themes, RichTextLabel, auto-fit fonts (4.8), accessibility (AccessKit) | Canvases, anchored rects, panels, images, buttons, toggles, sliders, dropdowns, text inputs, scroll views, layouts, MSDF text, Main Menu and HUD templates, a UI view in the editor | Themes, rich text, accessibility |
-| Animation | AnimationPlayer/Tree, skeletal animation, blend spaces, IK (4.6), tweens with signal waits (4.7) | Skeletal animation (GPU skinning), clip crossfades, Animator with preview, tweens | Animation timeline, state machines, blend spaces, IK |
-| Physics | Jolt (default since 4.6), Godot Physics 2D | Jolt 3D, triggers, raycasts | 2D physics, joints, character controller, shape casts |
+| Animation | AnimationPlayer/Tree, skeletal animation, blend spaces, IK (4.6), tweens with signal waits (4.7) | Skeletal animation (GPU skinning), clip crossfades, Animator with preview, tweens | Animation timeline, state machines, blend spaces, IK, layers and masks, root motion, frame events, retargeting |
+| Physics | Jolt (default since 4.6), Godot Physics 2D | Jolt 3D, triggers, raycasts | 2D physics, joints, character controller, shape casts, cloth and soft bodies |
 | Navigation | Navmesh, agents, avoidance | Recast/Detour navmesh baking, path queries, Nav Agents with avoidance | Navigation links, runtime rebaking |
 | Audio | Buses, effects, streams, spatial audio | 2D/3D sources, listener, one-shots, streaming of large files, buses (volume, mute) | Bus effects |
 | Scripting | GDScript (with LSP, debugger, refactoring), C#, GDExtension (C/C++/Rust) | ForgeScript and Python 3.13 on one API, hot reload, script events, LSP, refactoring, a debugger with conditional breakpoints, log points and Watch | Native plugin API |
-| Editor | Docks, scene tabs, inspector, Asset Store (4.7), runtime 2D manipulation (4.8), symbol renaming (4.8), profiler, remote scene tree | Docked editor, inspector, content browser, console, undo, play mode, prefabs, Project Manager, built-in Script Editor, agent server | Multiple scenes, profiler, plugin API, asset store |
+| Editor | Docks, scene tabs, inspector, Asset Store (4.7), runtime 2D manipulation (4.8), symbol renaming (4.8), profiler, remote scene tree | Docked editor, inspector, content browser, console, undo, play mode, prefabs, Project Manager, built-in Script Editor, agent server, CPU and GPU profiler, Hierarchy groups | Multiple scenes, plugin API, asset store, level blockout (CSG), frame debugger |
 | Platforms | Windows, macOS, Linux, Android, iOS, Web, XR (Android XR, Steam Frame), visionOS (4.8) | Windows, Linux (Vulkan); export for the editor's own platform only | Mobile and Web (planned, section 2), then macOS, consoles, XR |
-| Other | Multiplayer, localization (pseudolocalization in 4.8), input map, resources, signals | Prefabs, JSON scenes, input actions, export | Networking, localization |
+| Other | Multiplayer, localization (pseudolocalization in 4.8), input map, resources, signals | Prefabs, JSON scenes, input actions, gamepads, export, a Windows installer with updates from inside the editor | Networking, localization, video playback, Steam integration |
 | AI automation | None built in | Agent server, `bellows.editor` API, CLI, skills | Bellows leads |
 
 ## 2. Ron's priorities (decided November 24, 2026)
@@ -225,7 +225,7 @@ Planned, from Ron's priorities (section 2). Ron confirmed this order, with iOS w
 | 0.10 | **Android** on Vulkan, with touch input and Android export. **Shipping a game:** localization, audio bus effects |
 | 0.11 | **Web** through a WebGPU backend, with Web export. **Game UI:** themes, rich text, accessibility |
 | 1.0 | Stable API, migration guides, LTS policy, nested prefabs and prefab variants, the editor plugin API; then the ecosystem (documentation site, tutorials, community) |
-| Later | macOS and iOS (Metal through MoltenVK), consoles, multiplayer, multiple open scenes |
+| Later | macOS and iOS (Metal through MoltenVK), consoles, multiplayer, multiple open scenes. **Not yet in a release** (added by Ron, November 28, 2026): terrain, foliage, water, splines, a shader graph, video, cloth, level blockout, reflection probes, lightmaps, Steam, VR and AR; Direct3D 12, an asset import pipeline, large-world coordinates, a memory tracker and frame debugger; animation layers and masks, root motion, animation events, retargeting; a native plugin SDK, an asset library and the ecosystem |
 
 Each row's features are listed one by one in section 8, which CI holds every release to.
 
@@ -314,6 +314,29 @@ Statuses: Planned, In progress, Done. Releases: a version (0.8, 1.0) or Later.
 | Consoles | Partner-only branch under the console makers' agreements | Later | Planned | |
 | Multiplayer | Networking and replication | Later | Planned | |
 | Multiple open scenes | Several scenes open in the editor at once | Later | Planned | |
+| Terrain | Heightmap terrain sculpted and painted in the editor, with texture layers, holes and collision | Later | Planned | Added by Ron, November 28, 2026; release not chosen yet |
+| Foliage and grass | Painting thousands of plants and rocks onto surfaces, drawn instanced, swaying in the wind | Later | Planned | Added by Ron, November 28, 2026; release not chosen yet |
+| Water | Water surfaces with waves, reflections, depth color and shoreline foam, and buoyancy for bodies | Later | Planned | Added by Ron, November 28, 2026; release not chosen yet |
+| Splines and paths | Curves drawn in the editor that entities follow, and meshes (roads, rails, rivers) laid along them | Later | Planned | Added by Ron, November 28, 2026; release not chosen yet |
+| Shader graph | A node-based material editor: custom surface and effect shaders without writing GLSL | Later | Planned | Added by Ron, November 28, 2026; release not chosen yet |
+| Video playback | Playing video files on game UI and on surfaces: intros, cutscenes, in-world screens | Later | Planned | Added by Ron, November 28, 2026; release not chosen yet |
+| Cloth and soft bodies | Cloth for flags, capes and curtains, and squashy soft bodies | Later | Planned | Added by Ron, November 28, 2026; release not chosen yet |
+| Level blockout (CSG) | Boxes, cylinders and stairs combined and cut in the editor to rough out levels, then exported to meshes | Later | Planned | Added by Ron, November 28, 2026; release not chosen yet |
+| Reflection probes | Local reflections captured in the editor for shiny surfaces indoors and out | Later | Planned | Added by Ron, November 28, 2026; release not chosen yet |
+| Lightmap baking | Baked lighting and shadows for static scenes, fast on low-end machines | Later | Planned | Added by Ron, November 28, 2026; release not chosen yet |
+| Steam integration | Achievements, cloud saves, stats and the overlay through Steamworks | Later | Planned | Added by Ron, November 28, 2026; release not chosen yet |
+| VR and AR | OpenXR headsets and controllers | Later | Planned | Added by Ron, November 28, 2026; release not chosen yet |
+| Direct3D 12 backend | A second renderer backend on Windows (NVRHI supports it); shaders through DXC or Slang | Later | Planned | Added by Ron, November 28, 2026; release not chosen yet |
+| Asset import pipeline | Source files imported to cached runtime formats, stable asset IDs, dependency tracking, packed archives for shipping | Later | Planned | Added by Ron, November 28, 2026; release not chosen yet |
+| Large-world coordinates | Double-precision positions so huge worlds don't jitter far from the origin | Later | Planned | Added by Ron, November 28, 2026; release not chosen yet |
+| Memory tracker and frame debugger | Memory use by system and asset, and a frame's draws, passes and resources inspected step by step | Later | Planned | Added by Ron, November 28, 2026; release not chosen yet |
+| Animation layers and masks | Clips playing on parts of the skeleton at once: an upper body shooting while the legs run | Later | Planned | Added by Ron, November 28, 2026; release not chosen yet |
+| Root motion | A clip's own movement moving the entity, so feet don't slide | Later | Planned | Added by Ron, November 28, 2026; release not chosen yet |
+| Animation events | Events at chosen frames of a clip: footstep sounds, the frame a hit lands | Later | Planned | Added by Ron, November 28, 2026; release not chosen yet |
+| Animation retargeting | One skeleton's animations played on another rig with different proportions | Later | Planned | Added by Ron, November 28, 2026; release not chosen yet |
+| Native plugin SDK | A stable C API for native modules (like GDExtension), in C, C++ or Rust | Later | Planned | Added by Ron, November 28, 2026; release not chosen yet |
+| Asset library | Finding and installing shared plugins, scripts and assets from inside the editor | Later | Planned | Added by Ron, November 28, 2026; release not chosen yet |
+| Ecosystem | A documentation site, tutorials and a community (Ron's priority 6: once Bellows can compete on features) | Later | Planned | Added by Ron, November 28, 2026; release not chosen yet |
 <!-- checklist:end -->
 
 ## Sources
