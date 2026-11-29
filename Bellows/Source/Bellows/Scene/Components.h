@@ -170,6 +170,62 @@ namespace Bellows {
 		glm::mat4 GetProjection(float aspectRatio) const;
 	};
 
+	// Makes the entity's Camera a 2D camera (it's added with one): always orthographic, looking down -Z,
+	// with zoom, pixel-perfect sizing, following an entity and staying inside limits. The Camera's
+	// OrthographicSize is the view's height at zoom 1. Scene::GetPrimaryCamera works out its view.
+	struct Camera2DComponent
+	{
+		float Zoom = 1.0f;					// Above 1 is closer: the view is OrthographicSize / Zoom high
+		// Pixel perfect: each sprite pixel (at PixelsPerUnit) is drawn as a whole number of screen pixels,
+		// as large as fits the view's height, and the camera moves in whole screen pixels, so pixel art
+		// stays sharp and doesn't shimmer. Use it with Nearest sprites of the same PixelsPerUnit.
+		bool PixelPerfect = false;
+		float PixelsPerUnit = 100.0f;
+		// Follow: during play the camera moves to the entity's position (plus FollowOffset) on X and Y.
+		// FollowSmoothing is a time in seconds: after it, about two thirds of the gap is closed; 0 sticks to it.
+		UUID Follow = 0;
+		glm::vec2 FollowOffset { 0.0f };
+		float FollowSmoothing = 0.0f;
+		// Limits: the view stays inside this rectangle (world X and Y), centered when it's larger.
+		bool UseLimits = false;
+		glm::vec2 LimitMin { -10.0f, -10.0f };
+		glm::vec2 LimitMax { 10.0f, 10.0f };
+	};
+
+	// How a sprite fills its size.
+	enum class SpriteDrawMode : uint8_t
+	{
+		Simple = 0,		// The image (or its region) at PixelsPerUnit, scaled with the entity
+		Sliced,			// Nine-slice: the corners (Border) keep their size and the middle stretches to Size
+	};
+
+	// A 2D image in the entity's X-Y plane (facing +Z), drawn after the 3D scene's lighting and tone
+	// mapping, so its colors are exactly the image's (pixel art stays exact), and sorted by
+	// SortingLayer, then OrderInLayer, then distance. Its size is its pixels / PixelsPerUnit.
+	struct SpriteRendererComponent
+	{
+		std::string TexturePath;			// An image in the assets; empty = a one-unit square of Color
+		glm::vec4 Color { 1.0f };			// sRGB with alpha; multiplies the image
+		// The part of the image shown, in pixels from its top-left: x, y, width, height. A width or
+		// height of 0 shows the whole image (a sprite sheet's cell, or an atlas region, otherwise).
+		glm::vec4 Region { 0.0f };
+		glm::vec2 Pivot { 0.5f, 0.5f };		// The point of the sprite at the entity's position: 0,0 bottom-left
+		float PixelsPerUnit = 100.0f;		// Image pixels in one world unit
+		bool FlipX = false;
+		bool FlipY = false;
+		TextureFilter Filter = TextureFilter::Linear;	// Nearest keeps pixel art sharp
+		int SortingLayer = 0;				// Higher layers draw over lower ones
+		int OrderInLayer = 0;				// Within a layer, higher draws over lower
+		SpriteDrawMode DrawMode = SpriteDrawMode::Simple;
+		glm::vec2 Size { 1.0f };			// Sliced: the size in world units
+		glm::vec4 Border { 0.0f };			// Sliced: the corners' size in image pixels: left, top, right, bottom
+		bool Visible = true;
+
+		// Runtime cache (not serialized)
+		Ref<Texture2D> RuntimeTexture;
+		std::string LoadedTexturePath;
+	};
+
 	// Shines along the entity's forward direction (-Z).
 	struct DirectionalLightComponent
 	{
@@ -865,8 +921,8 @@ namespace Bellows {
 	{
 	};
 
-	using AllComponents = ComponentGroup<TransformComponent, RelationshipComponent, MeshRendererComponent, AnimatorComponent, NavAgentComponent, CameraComponent,
-		DirectionalLightComponent, PointLightComponent, SpotLightComponent, SkyLightComponent,
+	using AllComponents = ComponentGroup<TransformComponent, RelationshipComponent, MeshRendererComponent, AnimatorComponent, NavAgentComponent, CameraComponent, Camera2DComponent,
+		SpriteRendererComponent, DirectionalLightComponent, PointLightComponent, SpotLightComponent, SkyLightComponent,
 		RigidBodyComponent, BoxColliderComponent, SphereColliderComponent, CapsuleColliderComponent, MeshColliderComponent,
 		ScriptComponent, AudioSourceComponent, AudioListenerComponent, TextComponent, ParticleEmitterComponent, TrailComponent, BeamComponent, EffectShapeComponent, DecalComponent,
 		UICanvasComponent, UIRectComponent, UIImageComponent, UILayoutComponent, UIScrollComponent,

@@ -371,6 +371,55 @@ class Camera:
     def primary(self, value: bool) -> None: ...
 
 
+class Camera2D:
+    """Makes the entity's Camera a 2D camera: orthographic, looking down -Z, with zoom, pixel-perfect sizing, following an entity and limits. The Camera's orthographic_size is its view's height at zoom 1"""
+    @property
+    def zoom(self) -> float:
+        """Above 1 is closer: the view is orthographic_size / zoom high"""
+    @zoom.setter
+    def zoom(self, value: float) -> None: ...
+    @property
+    def pixel_perfect(self) -> bool:
+        """Each sprite pixel covers a whole number of screen pixels and the camera moves in whole pixels, so pixel art stays sharp"""
+    @pixel_perfect.setter
+    def pixel_perfect(self, value: bool) -> None: ...
+    @property
+    def pixels_per_unit(self) -> float:
+        """For pixel_perfect: the same value as the pixel-art sprites"""
+    @pixels_per_unit.setter
+    def pixels_per_unit(self, value: float) -> None: ...
+    @property
+    def follow_offset(self) -> Vec3:
+        """Added to the followed entity's position (x and y)"""
+    @follow_offset.setter
+    def follow_offset(self, value: Vec3 | typing.Sequence[float]) -> None: ...
+    @property
+    def follow_smoothing(self) -> float:
+        """Seconds to close about two thirds of the gap to the followed entity; 0 sticks to it"""
+    @follow_smoothing.setter
+    def follow_smoothing(self, value: float) -> None: ...
+    @property
+    def use_limits(self) -> bool:
+        """Keeps the view inside limit_min to limit_max"""
+    @use_limits.setter
+    def use_limits(self, value: bool) -> None: ...
+    @property
+    def limit_min(self) -> Vec3:
+        """The limits' bottom-left corner (world x and y)"""
+    @limit_min.setter
+    def limit_min(self, value: Vec3 | typing.Sequence[float]) -> None: ...
+    @property
+    def limit_max(self) -> Vec3:
+        """The limits' top-right corner (world x and y)"""
+    @limit_max.setter
+    def limit_max(self, value: Vec3 | typing.Sequence[float]) -> None: ...
+    @property
+    def follow(self) -> Entity | None:
+        """The entity it moves to during play (x and y, plus follow_offset), or nothing"""
+    @follow.setter
+    def follow(self, value: Entity | None) -> None: ...
+
+
 class CapsuleCollider:
     @property
     def radius(self) -> float: ...
@@ -694,6 +743,10 @@ class Entity:
     @typing.overload
     def get_component(self, component: typing.Literal['Camera']) -> Camera | None: ...
     @typing.overload
+    def get_component(self, component: typing.Literal['Camera2D']) -> Camera2D | None: ...
+    @typing.overload
+    def get_component(self, component: typing.Literal['SpriteRenderer']) -> SpriteRenderer | None: ...
+    @typing.overload
     def get_component(self, component: typing.Literal['DirectionalLight']) -> DirectionalLight | None: ...
     @typing.overload
     def get_component(self, component: typing.Literal['PointLight']) -> PointLight | None: ...
@@ -765,6 +818,10 @@ class Entity:
     def add_component(self, component: typing.Literal['MeshRenderer']) -> MeshRenderer: ...
     @typing.overload
     def add_component(self, component: typing.Literal['Camera']) -> Camera: ...
+    @typing.overload
+    def add_component(self, component: typing.Literal['Camera2D']) -> Camera2D: ...
+    @typing.overload
+    def add_component(self, component: typing.Literal['SpriteRenderer']) -> SpriteRenderer: ...
     @typing.overload
     def add_component(self, component: typing.Literal['DirectionalLight']) -> DirectionalLight: ...
     @typing.overload
@@ -1537,6 +1594,79 @@ class SpotLight:
         """Degrees"""
     @outer_angle.setter
     def outer_angle(self, value: float) -> None: ...
+
+
+class SpriteRenderer:
+    """A 2D image in the entity's X-Y plane, in its own colors (pixel art stays exact), sorted by sorting_layer, then order_in_layer, then distance. Its size is its pixels / pixels_per_unit, scaled with the entity"""
+    @property
+    def texture(self) -> str:
+        """The image (an asset path); empty draws a one-unit square of color"""
+    @texture.setter
+    def texture(self, value: str) -> None: ...
+    @property
+    def color(self) -> Vec4 | typing.Sequence[float]:
+        """Multiplies the image; alpha is its opacity"""
+    @color.setter
+    def color(self, value: Vec4 | typing.Sequence[float]) -> None: ...
+    @property
+    def region(self) -> list[float]:
+        """The part of the image shown [x, y, width, height] in pixels from its top-left; a width of 0 shows it all (sprite sheets)"""
+    @region.setter
+    def region(self, value: typing.Sequence[float]) -> None: ...
+    @property
+    def pivot(self) -> Vec3:
+        """The point at the entity's position: (0, 0) bottom-left, (0.5, 0.5) the middle, (1, 1) top-right"""
+    @pivot.setter
+    def pivot(self, value: Vec3 | typing.Sequence[float]) -> None: ...
+    @property
+    def pixels_per_unit(self) -> float:
+        """Image pixels in one world unit"""
+    @pixels_per_unit.setter
+    def pixels_per_unit(self, value: float) -> None: ...
+    @property
+    def flip_x(self) -> bool:
+        """Mirrors it left to right (a character turning around)"""
+    @flip_x.setter
+    def flip_x(self, value: bool) -> None: ...
+    @property
+    def flip_y(self) -> bool:
+        """Mirrors it top to bottom"""
+    @flip_y.setter
+    def flip_y(self, value: bool) -> None: ...
+    @property
+    def filter(self) -> str:
+        """"Linear" (smooth) or "Nearest" (sharp pixel art)"""
+    @filter.setter
+    def filter(self, value: str) -> None: ...
+    @property
+    def sorting_layer(self) -> int:
+        """Higher layers are drawn over lower ones (background, world, foreground)"""
+    @sorting_layer.setter
+    def sorting_layer(self, value: int) -> None: ...
+    @property
+    def order_in_layer(self) -> int:
+        """In one layer, higher orders are drawn over lower ones"""
+    @order_in_layer.setter
+    def order_in_layer(self, value: int) -> None: ...
+    @property
+    def draw_mode(self) -> str:
+        """"Simple", or "Sliced": the border keeps its size and the middle stretches to size (panels, frames)"""
+    @draw_mode.setter
+    def draw_mode(self, value: str) -> None: ...
+    @property
+    def size(self) -> Vec3:
+        """For "Sliced": width and height in world units"""
+    @size.setter
+    def size(self, value: Vec3 | typing.Sequence[float]) -> None: ...
+    @property
+    def border(self) -> list[float]:
+        """For "Sliced": the image's edges [left, top, right, bottom] in pixels that keep their size"""
+    @border.setter
+    def border(self, value: typing.Sequence[float]) -> None: ...
+    @property
+    def visible(self) -> bool: ...
+    @visible.setter
+    def visible(self, value: bool) -> None: ...
 
 
 class Text:

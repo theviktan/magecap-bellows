@@ -243,6 +243,15 @@ namespace Bellows {
 		};
 		m_TextInputLayout = device->createInputLayout(textAttributes, 6, textVS);
 
+		nvrhi::ShaderHandle spriteVS = Renderer::GetShader("Sprite.vert");
+		const nvrhi::VertexAttributeDesc spriteAttributes[] = {
+			nvrhi::VertexAttributeDesc().setName("POSITION").setFormat(nvrhi::Format::RGB32_FLOAT).setOffset(offsetof(SpriteVertex, Position)).setElementStride(sizeof(SpriteVertex)),
+			nvrhi::VertexAttributeDesc().setName("TEXCOORD").setFormat(nvrhi::Format::RG32_FLOAT).setOffset(offsetof(SpriteVertex, TexCoord)).setElementStride(sizeof(SpriteVertex)),
+			nvrhi::VertexAttributeDesc().setName("COLOR").setFormat(nvrhi::Format::RGBA32_FLOAT).setOffset(offsetof(SpriteVertex, Color)).setElementStride(sizeof(SpriteVertex)),
+			nvrhi::VertexAttributeDesc().setName("ENTITY_ID").setFormat(nvrhi::Format::R32_UINT).setOffset(offsetof(SpriteVertex, EntityID)).setElementStride(sizeof(SpriteVertex)),
+		};
+		m_SpriteInputLayout = device->createInputLayout(spriteAttributes, 4, spriteVS);
+
 		nvrhi::ShaderHandle particleVS = Renderer::GetShader("Particle.vert");
 		const nvrhi::VertexAttributeDesc particleAttributes[] = {
 			nvrhi::VertexAttributeDesc().setName("POSITION").setFormat(nvrhi::Format::RGB32_FLOAT).setOffset(offsetof(ParticleVertex, Position)).setElementStride(sizeof(ParticleVertex)),
@@ -409,6 +418,30 @@ namespace Bellows {
 			m_TextIDPipeline = device->createGraphicsPipeline(desc, nvrhi::FramebufferInfo().addColorFormat(c_EntityIDFormat).setDepthFormat(c_DepthFormat));
 		}
 
+		// Sprites: like text, blended over the final image and into the entity ID image, tested against
+		// the scene's depth without writing it, so they're drawn in their sorted order.
+		{
+			nvrhi::GraphicsPipelineDesc desc;
+			desc.VS = spriteVS;
+			desc.PS = Renderer::GetShader("Sprite.frag");
+			desc.inputLayout = m_SpriteInputLayout;
+			desc.bindingLayouts = { Renderer::GetTextBindingLayout() };
+			desc.renderState.rasterState.setCullNone().setDepthClipEnable(true);
+			desc.renderState.depthStencilState.setDepthTestEnable(true).setDepthWriteEnable(false).setDepthFunc(nvrhi::ComparisonFunc::LessOrEqual);
+			desc.renderState.blendState.targets[0] = alphaBlend;
+			m_SpritePipeline = device->createGraphicsPipeline(desc, nvrhi::FramebufferInfo().addColorFormat(c_LDRFormat).setDepthFormat(c_DepthFormat));
+
+			desc.PS = Renderer::GetShader("SpriteID.frag");
+			desc.renderState.blendState.targets[0] = nvrhi::BlendState::RenderTarget();
+			m_SpriteIDPipeline = device->createGraphicsPipeline(desc, nvrhi::FramebufferInfo().addColorFormat(c_EntityIDFormat).setDepthFormat(c_DepthFormat));
+
+			// Then the sprites' depth where they're at least half covered (the ID shader's cut), so what's
+			// drawn after them (world text, the editor's grid and lines) is hidden behind them.
+			desc.renderState.depthStencilState.setDepthWriteEnable(true);
+			desc.renderState.blendState.targets[0] = nvrhi::BlendState::RenderTarget().setColorWriteMask(nvrhi::ColorMask(0));
+			m_SpriteDepthPipeline = device->createGraphicsPipeline(desc, nvrhi::FramebufferInfo().addColorFormat(c_EntityIDFormat).setDepthFormat(c_DepthFormat));
+		}
+
 		// Particles: into the HDR image over the transparent pass, tested against the scene's depth
 		// without writing it. The shader writes premultiplied color, so additive adds it and alpha
 		// covers by its alpha; either way the image's alpha is left alone.
@@ -464,7 +497,7 @@ namespace Bellows {
 			&& m_PrepassPipelines.IsComplete() && m_OpaquePipelines.IsComplete() && m_TransparentPipelines.IsComplete()
 			&& m_SSAOPipeline && m_SSAOBlurPipeline && m_BloomDownsamplePipeline && m_BloomUpsamplePipeline
 			&& m_TonemapPipeline && m_FXAAPipeline && m_GridPipeline && m_LinePipeline && m_OutlinePipeline
-			&& m_TextPipeline && m_TextIDPipeline && m_UIPipeline && m_UIIDPipeline && m_ParticleAdditivePipeline && m_ParticleAlphaPipeline && m_ParticleDistortPipeline
+			&& m_TextPipeline && m_TextIDPipeline && m_SpritePipeline && m_SpriteIDPipeline && m_SpriteDepthPipeline && m_UIPipeline && m_UIIDPipeline && m_ParticleAdditivePipeline && m_ParticleAlphaPipeline && m_ParticleDistortPipeline
 			&& m_DecalCopyPipeline,
 			"SceneRenderer: failed to create one or more pipelines");
 	}
@@ -680,6 +713,8 @@ namespace Bellows {
 		m_LineVertices.clear();
 		m_TextVertices.clear();
 		m_TextDraws.clear();
+		m_SpriteVertices.clear();
+		m_SpriteDraws.clear();
 		m_ParticleVertices.clear();
 		m_ParticleDraws.clear();
 		m_Decals.clear();
@@ -693,6 +728,7 @@ namespace Bellows {
 		// Forget textures nothing but this renderer holds any more (a font or image no longer used).
 		std::erase_if(m_TextureSets, [](const auto& entry) { return entry.second.Owner.use_count() <= 1; });
 		std::erase_if(m_RepeatTextureSets, [](const auto& entry) { return entry.second.Owner.use_count() <= 1; });
+		std::erase_if(m_PointTextureSets, [](const auto& entry) { return entry.second.Owner.use_count() <= 1; });
 	}
 
 	void SceneRenderer::SetEnvironment(const EnvironmentSettings& environment)
@@ -1141,6 +1177,7 @@ namespace Bellows {
 		timed("Particles", [&] { RenderParticles(commandList); });
 		timed("Bloom", [&] { RenderBloom(commandList); });
 		timed("Tone Mapping", [&] { RenderTonemap(commandList); });
+		timed("Sprites", [&] { RenderSprites(commandList); });
 		timed("Text", [&] { RenderText(commandList); });
 		timed("Overlays", [&] { RenderOverlays(commandList); });
 		timed("Game UI", [&] { RenderUI(commandList); });
@@ -1911,6 +1948,121 @@ namespace Bellows {
 	nvrhi::IBindingSet* SceneRenderer::GetTextBindingSet(const Ref<Font>& font)
 	{
 		return GetTextureBindingSet(font->GetAtlasTexture()->GetHandle(), font);
+	}
+
+	nvrhi::IBindingSet* SceneRenderer::GetPointTextureBindingSet(nvrhi::ITexture* texture, std::shared_ptr<const void> owner)
+	{
+		auto it = m_PointTextureSets.find(texture);
+		if (it != m_PointTextureSets.end())
+			return it->second.Set;
+
+		nvrhi::BindingSetDesc desc;
+		desc.addItem(nvrhi::BindingSetItem::Texture_SRV(0, texture));
+		desc.addItem(nvrhi::BindingSetItem::Sampler(1, Renderer::GetPointClampSampler()));
+		desc.addItem(nvrhi::BindingSetItem::PushConstants(c_PushConstantSlot, sizeof(ShaderInterop::TextData)));
+		TextureBinding binding { std::move(owner), Renderer::GetDevice()->createBindingSet(desc, Renderer::GetTextBindingLayout()) };
+		return m_PointTextureSets.emplace(texture, std::move(binding)).first->second.Set;
+	}
+
+	void SceneRenderer::SubmitSprites(const SpriteVertex* vertices, size_t count, const Ref<Texture2D>& texture, TextureFilter filter,
+		int sortingLayer, int orderInLayer)
+	{
+		count -= count % 6;
+		if (!vertices || count == 0)
+			return;
+		SpriteDraw draw;
+		draw.TextureRef = texture ? texture : Renderer::GetWhiteTexture();
+		draw.Filter = filter;
+		draw.SortingLayer = sortingLayer;
+		draw.OrderInLayer = orderInLayer;
+		glm::vec3 center(0.0f);
+		for (size_t i = 0; i < count; i++)
+			center += vertices[i].Position;
+		// Depth along the view, not straight-line distance: sprites in one plane facing a 2D camera are at
+		// one depth, so they keep their submission order.
+		draw.Distance = -(m_Camera.View * glm::vec4(center / static_cast<float>(count), 1.0f)).z;
+		draw.Sequence = static_cast<uint32_t>(m_SpriteDraws.size());
+		draw.FirstVertex = static_cast<uint32_t>(m_SpriteVertices.size());
+		draw.VertexCount = static_cast<uint32_t>(count);
+		m_SpriteVertices.insert(m_SpriteVertices.end(), vertices, vertices + count);
+		m_SpriteDraws.push_back(std::move(draw));
+		m_Statistics.Sprites += static_cast<uint32_t>(count / 6);
+	}
+
+	void SceneRenderer::RenderSprites(nvrhi::ICommandList* commandList)
+	{
+		if (m_SpriteDraws.empty())
+			return;
+
+		// Layer, then order in the layer, then far to near (no depth writes), then the order submitted.
+		std::sort(m_SpriteDraws.begin(), m_SpriteDraws.end(), [](const SpriteDraw& a, const SpriteDraw& b)
+		{
+			if (a.SortingLayer != b.SortingLayer)
+				return a.SortingLayer < b.SortingLayer;
+			if (a.OrderInLayer != b.OrderInLayer)
+				return a.OrderInLayer < b.OrderInLayer;
+			if (a.Distance != b.Distance)
+				return a.Distance > b.Distance;
+			return a.Sequence < b.Sequence;
+		});
+
+		// The vertices in drawing order, so neighbors with one texture and filter make one draw.
+		struct Batch
+		{
+			nvrhi::IBindingSet* Set = nullptr;
+			uint32_t FirstVertex = 0;
+			uint32_t VertexCount = 0;
+		};
+		std::vector<Batch> batches;
+		m_SortedSpriteVertices.clear();
+		m_SortedSpriteVertices.reserve(m_SpriteVertices.size());
+		for (const SpriteDraw& draw : m_SpriteDraws)
+		{
+			nvrhi::ITexture* texture = draw.TextureRef->GetHandle();
+			nvrhi::IBindingSet* set = draw.Filter == TextureFilter::Nearest ? GetPointTextureBindingSet(texture, draw.TextureRef)
+				: GetTextureBindingSet(texture, draw.TextureRef);
+			const uint32_t first = static_cast<uint32_t>(m_SortedSpriteVertices.size());
+			m_SortedSpriteVertices.insert(m_SortedSpriteVertices.end(), m_SpriteVertices.begin() + draw.FirstVertex,
+				m_SpriteVertices.begin() + draw.FirstVertex + draw.VertexCount);
+			if (!batches.empty() && batches.back().Set == set)
+				batches.back().VertexCount += draw.VertexCount;
+			else
+				batches.push_back({ set, first, draw.VertexCount });
+		}
+
+		if (m_SortedSpriteVertices.size() > m_SpriteVertexCapacity)
+		{
+			m_SpriteVertexCapacity = std::max<size_t>(m_SortedSpriteVertices.size() * 2, 6 * 1024);
+			m_SpriteVertexBuffer = Renderer::GetDevice()->createBuffer(nvrhi::BufferDesc()
+				.setByteSize(m_SpriteVertexCapacity * sizeof(SpriteVertex))
+				.setIsVertexBuffer(true)
+				.setInitialState(nvrhi::ResourceStates::VertexBuffer)
+				.setKeepInitialState(true)
+				.setDebugName("SpriteVertices"));
+		}
+		commandList->writeBuffer(m_SpriteVertexBuffer, m_SortedSpriteVertices.data(), m_SortedSpriteVertices.size() * sizeof(SpriteVertex));
+
+		ShaderInterop::TextData constants {};
+		constants.ViewProjection = m_Camera.Projection * m_Camera.View;
+		// Colors and IDs in sorted order without writing depth (a higher layer goes over a nearer sprite),
+		// then the depth of all of them.
+		for (const auto& [pipeline, framebuffer] : { std::pair(m_SpritePipeline.Get(), m_FinalDepthFramebuffer.Get()),
+			std::pair(m_SpriteIDPipeline.Get(), m_EntityIDDepthFramebuffer.Get()), std::pair(m_SpriteDepthPipeline.Get(), m_EntityIDDepthFramebuffer.Get()) })
+		{
+			for (const Batch& batch : batches)
+			{
+				nvrhi::GraphicsState state;
+				state.pipeline = pipeline;
+				state.framebuffer = framebuffer;
+				state.viewport.addViewportAndScissorRect(nvrhi::Viewport(static_cast<float>(m_ViewportWidth), static_cast<float>(m_ViewportHeight)));
+				state.bindings = { batch.Set };
+				state.vertexBuffers = { nvrhi::VertexBufferBinding().setBuffer(m_SpriteVertexBuffer).setSlot(0).setOffset(0) };
+				commandList->setGraphicsState(state);
+				commandList->setPushConstants(&constants, sizeof(constants));
+				commandList->draw(nvrhi::DrawArguments().setVertexCount(batch.VertexCount).setStartVertexLocation(batch.FirstVertex));
+				m_Statistics.DrawCalls++;
+			}
+		}
 	}
 
 	void SceneRenderer::RenderText(nvrhi::ICommandList* commandList)

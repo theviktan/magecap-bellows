@@ -309,6 +309,14 @@ landing = create("Landing Mark", position=(-1.5, 0.0, 4.0))
 mark = landing.add_component(bellows.Decal)
 mark.texture, mark.size, mark.color = "Textures/TargetMark.png", Vec3(1.6, 0.4, 1.6), Vec4(1.0, 1.0, 1.0, 0.9)
 
+# Sprites: the landing mark again as an upright sign, in its own colors, over a dark backing sprite
+sign = create("Sign", position=(-6.0, 1.6, -6.0))
+sign_sprite = sign.add_component(bellows.SpriteRenderer)
+sign_sprite.texture, sign_sprite.pixels_per_unit, sign_sprite.order_in_layer = "Textures/TargetMark.png", 160.0, 1
+backing = create("Sign Backing", parent=sign)
+backing_sprite = backing.add_component(bellows.SpriteRenderer)
+backing_sprite.color, backing_sprite.draw_mode, backing_sprite.size = Vec4(0.1, 0.12, 0.16, 0.85), "Sliced", Vec3(1.8, 1.8, 0.0)
+
 # Text: a title over the PBR showcase and a camera-facing label over the speaker
 title = create("Title", position=(0.0, 3.2, -3.0))
 title_text = title.add_component(bellows.Text)

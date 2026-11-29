@@ -388,6 +388,62 @@ end
 `projection` (`"Perspective"`/`"Orthographic"`), `fov` (vertical, degrees), `orthographic_size`
 (visible height in meters), `near_clip`, `far_clip`, `primary`.
 
+### `Camera2D`
+Makes the entity's `Camera` a 2D camera (adding a `Camera2D` adds a `Camera` too, and removing the
+`Camera` removes it). A 2D camera is always orthographic and looks straight down -Z; its rotation is
+left out. The `Camera`'s `orthographic_size` is the view's height at zoom 1, and its `far_clip` is how
+deep it sees: half in front of its Z and half behind, so sprites at the camera's own Z show too.
+* `zoom` (0.01 to 100): above 1 is closer; the view is `orthographic_size / zoom` high.
+* `pixel_perfect`, `pixels_per_unit` (1 to 10000): each sprite pixel (at `pixels_per_unit`) covers
+  the same whole number of screen pixels, the largest that still shows the height asked for, and the
+  view moves in whole screen pixels, so pixel art stays sharp and doesn't shimmer. Use it with
+  `"Nearest"` sprites of the same `pixels_per_unit`.
+* `follow` (an `Entity` or `None`), `follow_offset` (`Vec3`, x and y used), `follow_smoothing`
+  (0 to 10 seconds): during play the camera moves to the entity's position plus the offset. With
+  smoothing, about two thirds of the gap closes in that many seconds, the same at any frame rate;
+  0 sticks to the entity. A camera can't follow its own entity.
+* `use_limits`, `limit_min`, `limit_max` (`Vec3`, x and y used): the view stays inside this
+  rectangle of the world, and is centered on it when the view is wider than it.
+
+`shake_camera` shakes a 2D camera too.
+
+### `SpriteRenderer`
+A 2D image in the entity's X-Y plane, facing +Z. Sprites are drawn after the 3D scene is lit and
+tone mapped, so they show their image's own colors exactly (pixel art stays exact), and they're
+hidden by 3D geometry in front of them. They're sorted by `sorting_layer`, then `order_in_layer`,
+then depth (far to near), then the order they were made in. A sprite's size is its pixels /
+`pixels_per_unit`, scaled with the entity; it can be clicked in the editor and picked like a mesh.
+* `texture` (an image asset; empty draws a one-unit square of `color`), `color` (`Vec4`, multiplies
+  the image; alpha is its opacity).
+* `region` (a list `[x, y, width, height]` in pixels from the image's top-left): the part shown, such
+  as a sprite sheet's cell; a width or height of 0 shows the whole image.
+* `pivot` (`Vec3`, x and y used): the point at the entity's position, `(0, 0)` bottom-left,
+  `(0.5, 0.5)` the middle (the default), `(1, 1)` top-right.
+* `pixels_per_unit` (0.01 to 10000, default 100), `flip_x`, `flip_y`.
+* `filter`: `"Linear"` (smooth) or `"Nearest"` (sharp pixel art).
+* `sorting_layer` (-1000 to 1000), `order_in_layer` (-32768 to 32767): higher ones are drawn over
+  lower ones.
+* `draw_mode`: `"Simple"`, or `"Sliced"`: nine-slice, where `border` (a list `[left, top, right,
+  bottom]` in pixels) keeps its size and the middle stretches to `size` (`Vec3`, x and y used, in
+  world units). Panels and frames that grow without stretching their corners.
+* `visible`.
+
+Values out of range, unknown names or NaN raise `ValueError`.
+
+```python
+hero = bellows.create_entity("Hero")
+sprite = hero.add_component("SpriteRenderer")
+sprite.texture = "Sprites/Hero.png"
+sprite.region = [0, 0, 16, 16]        # The first 16 x 16 cell of the sheet
+sprite.pixels_per_unit = 16
+sprite.filter = "Nearest"
+
+view = bellows.create_entity("Camera 2D")
+view.add_component("Camera2D")
+view.get_component("Camera2D").follow = hero
+view.get_component("Camera").primary = True
+```
+
 ### Lights
 * `DirectionalLight`: `color`, `intensity`, `cast_shadows` — shines along the entity's forward (-Z).
 * `PointLight`: `color`, `intensity`, `range`.

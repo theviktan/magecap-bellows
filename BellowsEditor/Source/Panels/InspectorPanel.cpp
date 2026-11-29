@@ -534,6 +534,12 @@ namespace Bellows {
 			if (remove)
 			{
 				entity.RemoveComponent<T>();
+				// A 2D camera rides on its Camera, so it goes with it.
+				if constexpr (std::is_same_v<T, CameraComponent>)
+				{
+					if (entity.HasComponent<Camera2DComponent>())
+						entity.RemoveComponent<Camera2DComponent>();
+				}
 				editor.CommitChange(std::string("Remove ") + name);
 			}
 		}
@@ -805,21 +811,90 @@ namespace Bellows {
 			}
 		});
 
-		DrawComponent<CameraComponent>(m_Editor, entity, ICON_CAMERA, "Camera", [](CameraComponent& c)
+		DrawComponent<CameraComponent>(m_Editor, entity, ICON_CAMERA, "Camera", [&](CameraComponent& c)
 		{
 			if (UI::BeginPropertyGrid("Camera"))
 			{
-				const char* projections[] = { "Perspective", "Orthographic" };
-				int projection = static_cast<int>(c.Projection);
-				if (UI::PropertyCombo("Projection", projection, projections, 2))
-					c.Projection = static_cast<ProjectionType>(projection);
-				if (c.Projection == ProjectionType::Perspective)
-					UI::PropertyAngle("Field of View", c.FieldOfView, 1.0f, 179.0f, "Vertical field of view");
+				if (entity.HasComponent<Camera2DComponent>())
+				{
+					// A 2D camera is always orthographic, looking down -Z.
+					UI::Property("Size", c.OrthographicSize, 0.1f, 0.01f, 10000.0f, "%.2f", "Visible height in world units at zoom 1");
+					UI::Property("Depth", c.FarClip, 1.0f, 1.0f, 100000.0f, "%.1f", "How far it sees, half in front of its Z and half behind");
+				}
 				else
-					UI::Property("Size", c.OrthographicSize, 0.1f, 0.01f, 10000.0f, "%.2f", "Visible height in world units");
-				UI::Property("Near Clip", c.NearClip, 0.01f, 0.001f, 100.0f);
-				UI::Property("Far Clip", c.FarClip, 1.0f, 1.0f, 100000.0f, "%.1f");
+				{
+					const char* projections[] = { "Perspective", "Orthographic" };
+					int projection = static_cast<int>(c.Projection);
+					if (UI::PropertyCombo("Projection", projection, projections, 2))
+						c.Projection = static_cast<ProjectionType>(projection);
+					if (c.Projection == ProjectionType::Perspective)
+						UI::PropertyAngle("Field of View", c.FieldOfView, 1.0f, 179.0f, "Vertical field of view");
+					else
+						UI::Property("Size", c.OrthographicSize, 0.1f, 0.01f, 10000.0f, "%.2f", "Visible height in world units");
+					UI::Property("Near Clip", c.NearClip, 0.01f, 0.001f, 100.0f);
+					UI::Property("Far Clip", c.FarClip, 1.0f, 1.0f, 100000.0f, "%.1f");
+				}
 				UI::Property("Primary", c.Primary, "The primary camera renders the game");
+				UI::EndPropertyGrid();
+			}
+		});
+
+		DrawComponent<Camera2DComponent>(m_Editor, entity, ICON_SCAN, "Camera 2D", [&](Camera2DComponent& c)
+		{
+			if (UI::BeginPropertyGrid("Camera2D"))
+			{
+				UI::Property("Zoom", c.Zoom, 0.01f, 0.01f, 100.0f, "%.2f", "Above 1 is closer: the view is the Camera's Size / Zoom high");
+				UI::Property("Pixel Perfect", c.PixelPerfect,
+					"Each sprite pixel covers a whole number of screen pixels and the camera moves in whole pixels, so pixel art stays sharp");
+				if (c.PixelPerfect)
+					UI::Property("Pixels Per Unit", c.PixelsPerUnit, 1.0f, 1.0f, 10000.0f, "%.0f", "Use the same value as your pixel-art sprites");
+				UI::PropertyEntity("Follow", c.Follow, *entity.GetScene(), entity, "During play the camera moves to this entity on X and Y");
+				if (c.Follow)
+				{
+					UI::PropertyVec2("Follow Offset", c.FollowOffset, 0.05f, "Added to the followed entity's position");
+					UI::Property("Smoothing", c.FollowSmoothing, 0.01f, 0.0f, 10.0f, "%.2f s",
+						"Seconds to close about two thirds of the gap; 0 sticks to the entity");
+				}
+				UI::Property("Use Limits", c.UseLimits, "Keeps the view inside a rectangle of the world");
+				if (c.UseLimits)
+				{
+					UI::PropertyVec2("Limit Min", c.LimitMin, 0.1f, "The rectangle's bottom-left corner (world X and Y)");
+					UI::PropertyVec2("Limit Max", c.LimitMax, 0.1f, "The rectangle's top-right corner (world X and Y)");
+				}
+				UI::EndPropertyGrid();
+			}
+		});
+
+		DrawComponent<SpriteRendererComponent>(m_Editor, entity, ICON_IMAGE, "Sprite Renderer", [&](SpriteRendererComponent& c)
+		{
+			if (UI::BeginPropertyGrid("SpriteRenderer"))
+			{
+				UI::PropertyAsset("Texture", c.TexturePath, AssetType::Texture, "The image; empty draws a plain square of Color");
+				UI::PropertyColor("Color", c.Color, false, "Multiplies the image; alpha is its opacity");
+				const char* modes[] = { "Simple", "Sliced" };
+				int mode = static_cast<int>(c.DrawMode);
+				if (UI::PropertyCombo("Draw Mode", mode, modes, 2, "Sliced: the border keeps its size and the middle stretches (panels, frames)"))
+					c.DrawMode = static_cast<SpriteDrawMode>(mode);
+				if (c.DrawMode == SpriteDrawMode::Sliced)
+				{
+					UI::PropertyVec2("Size", c.Size, 0.05f, "Width and height in world units");
+					UI::PropertyVec4("Border", c.Border, 1.0f, "Pixels of the image kept at their size: left, top, right, bottom");
+				}
+				UI::PropertyVec4("Region", c.Region, 1.0f, "Part of the image in pixels from its top-left: x, y, width, height (0 width shows it all)");
+				UI::PropertyVec2("Pivot", c.Pivot, 0.01f, "The point at the entity's position: 0,0 bottom-left, 1,1 top-right");
+				UI::Property("Pixels Per Unit", c.PixelsPerUnit, 1.0f, 0.01f, 10000.0f, "%.1f", "Image pixels in one world unit");
+				UI::Property("Flip X", c.FlipX);
+				UI::Property("Flip Y", c.FlipY);
+				const char* filters[] = { "Linear", "Nearest" };
+				int filter = static_cast<int>(c.Filter);
+				if (UI::PropertyCombo("Filter", filter, filters, 2, "Nearest keeps pixel art sharp"))
+					c.Filter = static_cast<TextureFilter>(filter);
+				UI::Property("Sorting Layer", c.SortingLayer, -1000, 1000, "Higher layers are drawn over lower ones");
+				UI::Property("Order In Layer", c.OrderInLayer, -32768, 32767, "In one layer, higher orders are drawn over lower ones");
+				UI::Property("Visible", c.Visible);
+				c.Region = glm::max(c.Region, glm::vec4(0.0f));
+				c.Border = glm::max(c.Border, glm::vec4(0.0f));
+				c.Size = glm::max(c.Size, glm::vec2(0.0f));
 				UI::EndPropertyGrid();
 			}
 		});
@@ -2070,6 +2145,12 @@ namespace Bellows {
 						component.Offset = bounds.GetCenter();
 					}
 				}
+				if constexpr (std::is_same_v<T, Camera2DComponent>)
+				{
+					// A 2D camera rides on a Camera.
+					if (!entity.HasComponent<CameraComponent>())
+						entity.AddComponent<CameraComponent>();
+				}
 				if constexpr (std::is_same_v<T, TextComponent>)
 				{
 					// Screen text is sized in reference pixels, not meters.
@@ -2087,6 +2168,8 @@ namespace Bellows {
 		entry.operator()<MeshRendererComponent>(ICON_BOX, "Mesh Renderer", "Rendering");
 		entry.operator()<AnimatorComponent>(ICON_PERSON_STANDING, "Animator", "Rendering");
 		entry.operator()<CameraComponent>(ICON_CAMERA, "Camera", "Rendering");
+		entry.operator()<Camera2DComponent>(ICON_SCAN, "Camera 2D", "Rendering");
+		entry.operator()<SpriteRendererComponent>(ICON_IMAGE, "Sprite Renderer", "Rendering");
 		entry.operator()<DirectionalLightComponent>(ICON_SUN, "Directional Light", "Rendering");
 		entry.operator()<PointLightComponent>(ICON_LIGHTBULB, "Point Light", "Rendering");
 		entry.operator()<SpotLightComponent>(ICON_FLASHLIGHT, "Spot Light", "Rendering");

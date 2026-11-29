@@ -67,6 +67,21 @@ check([e.name for e in editor.selection()] == ["Player"], "selection")
 editor.clear_selection()
 check(editor.selection() == [], "clear selection")
 
+# The Inspector draws an entity field (a 2D camera's follow, a beam's target) and goes on
+follower = bellows.create_entity("Follower")
+follower.add_component("Camera2D").follow = player
+beam_entity = bellows.create_entity("Tether")
+tether = beam_entity.add_component("Beam")
+tether.end_mode, tether.target = "entity", player
+for shown in (follower, beam_entity):
+    editor.select(shown)
+    editor.run_frames(2)
+check(follower.get_component("Camera2D").follow == player, "the Inspector shows entity fields")
+editor.clear_selection()
+follower.destroy()
+beam_entity.destroy()
+editor.run_frames(1)
+
 # Hierarchy groups ---------------------------------------------------------------------
 heroes = bellows.create_group("Heroes", "users")
 heroes.note = "The player and friends"

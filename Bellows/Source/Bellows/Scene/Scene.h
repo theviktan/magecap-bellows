@@ -224,6 +224,9 @@ namespace Bellows {
 		// The primary camera's view. 'withShake' adds a running camera shake: for the rendered game view
 		// only, so scripts' screen_to_world_ray and world_to_screen stay steady.
 		bool GetPrimaryCamera(float aspectRatio, RenderCamera& outCamera, bool withShake = false);
+		// What a camera entity sees on a viewport of 'viewportSize' pixels (without a camera shake); a 2D
+		// camera's view is worked out from its Camera2D. False without a Camera.
+		bool GetCameraView(Entity cameraEntity, glm::vec2 viewportSize, RenderCamera& outCamera);
 		Entity GetPrimaryCameraEntity();
 
 		void OnViewportResize(uint32_t width, uint32_t height);
@@ -281,6 +284,8 @@ namespace Bellows {
 		// Moves every Animator on by 'seconds' and poses its mesh. During play they all run; otherwise only
 		// those the editor previews do, and the rest go back to their rest pose.
 		void UpdateAnimators(float seconds);
+		// Moves 2D cameras that follow an entity (during play).
+		void UpdateCameras2D(float seconds);
 		// Moves every particle emitter on by 'seconds' (in the editor too, so effects show while editing).
 		void UpdateParticles(float seconds);
 		void UpdateTrails(float seconds);

@@ -41,6 +41,9 @@ can drive end to end.
   pillars, portals. Presets start you off.
 * **Decals**: project an image (footprints, cracks, posters, road paint) onto the surfaces inside a
   box, lit and shadowed with them, with a fade on surfaces turned away and a sort order.
+* **2D sprites**: a **SpriteRenderer** draws an image (or a sprite sheet's cell) in its exact colors,
+  flipped, nine-sliced, sorted by layer and order, and a **Camera2D** zooms, stays pixel perfect,
+  follows an entity and keeps inside limits.
 * **Physics** (Jolt): static, dynamic and kinematic bodies; box, sphere, capsule, triangle-mesh and
   compound colliders; triggers; collision callbacks; raycasts.
 * **Audio** (miniaudio): 2D and 3D sound sources, listener, one-shots.
