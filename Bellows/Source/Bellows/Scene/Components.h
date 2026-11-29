@@ -41,6 +41,15 @@ namespace Bellows {
 		// child's is always 0: it follows its top-level ancestor (Scene::GetEntityGroup).
 		UUID Group = 0;
 		bool Pinned = false;			// Editor-only: listed at the top of the Hierarchy
+		// Off: the entity and everything under it are left out, in the editor's view and in the game:
+		// nothing of theirs draws, simulates, sounds or runs scripts (Scene::SetActive).
+		bool Active = true;
+	};
+
+	// Kept by the scene, never saved or copied: on each entity that is inactive itself or under an
+	// inactive parent, so systems skip them with a view's exclude (Scene::GetActiveEntitiesWith).
+	struct InactiveComponent
+	{
 	};
 
 	// Local transform relative to the parent entity (or the world for root entities).

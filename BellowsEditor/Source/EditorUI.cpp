@@ -122,7 +122,9 @@ namespace Bellows::UI {
 				std::snprintf(text, sizeof(text), format, values[i]);
 				widest = std::max(widest, ImGui::CalcTextSize(text).x);
 			}
-			const float needed = AxisTagWidth() + widest + AxisTextPadding() * 2.0f;
+			// The numbers are centered, so a little padding on each side is enough: rows stay side by side
+			// until a value really can't fit (a scrollbar's few pixels mustn't stack one row of the Transform).
+			const float needed = AxisTagWidth() + widest + AxisTextPadding();
 			if (sideBySide >= needed)
 				return { sideBySide, false };
 			return { available, true };

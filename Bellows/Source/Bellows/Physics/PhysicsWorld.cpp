@@ -259,16 +259,27 @@ namespace Bellows {
 
 	void PhysicsWorld::SyncBodies()
 	{
+		// An inactive entity has no body: it leaves the simulation when it's turned off, and comes back
+		// (afresh, at rest) when it's turned on again.
 		std::vector<Entity> pending;
+		std::vector<Entity> deactivated;
 		auto view = m_Scene.GetAllEntitiesWith<RigidBodyComponent>();
 		for (entt::entity handle : view)
 		{
 			Entity entity(handle, &m_Scene);
 			if (m_Scene.IsPendingDestroy(entity))
 				continue;
-			if (!m_Jolt->Bodies.contains(entity.GetUUID()))
+			const bool hasBody = m_Jolt->Bodies.contains(entity.GetUUID());
+			if (!m_Scene.IsActiveInHierarchy(entity))
+			{
+				if (hasBody)
+					deactivated.push_back(entity);
+			}
+			else if (!hasBody)
 				pending.push_back(entity);
 		}
+		for (Entity entity : deactivated)
+			DestroyBody(entity);
 		for (Entity entity : pending)
 			CreateBody(entity);
 		if (!pending.empty())

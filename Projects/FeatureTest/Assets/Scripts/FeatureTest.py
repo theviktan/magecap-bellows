@@ -259,6 +259,12 @@ class FeatureTest(bellows.Script):
         self.check(parent.keep_across_scenes, "keep_across_scenes")
         parent.keep_across_scenes = False
 
+        self.check(parent.active and grandchild.active_in_hierarchy, "entities start active")
+        parent.active = False
+        self.check(not parent.active and grandchild.active and not grandchild.active_in_hierarchy, "active turns an entity off with everything under it")
+        parent.active = True
+        self.check(grandchild.active_in_hierarchy, "active turns it on again")
+
         self.check(parent.tags == [] and not parent.has_tag("enemy"), "entities start with no tags")
         self.check(parent.add_tag(" enemy ") and not parent.add_tag("enemy") and child.add_tag("enemy"), "add_tag trims and adds each tag once")
         self.check(parent.add_tag("boss") and parent.tags == ["enemy", "boss"] and parent.has_tag("boss"), "tags keep their order")

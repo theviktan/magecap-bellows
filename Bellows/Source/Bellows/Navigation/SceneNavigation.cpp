@@ -78,7 +78,7 @@ namespace Bellows {
 	NavMeshGeometry CollectNavigationGeometry(Scene& scene)
 	{
 		NavMeshGeometry geometry;
-		for (entt::entity handle : scene.GetAllEntitiesWith<RigidBodyComponent>())
+		for (entt::entity handle : scene.GetActiveEntitiesWith<RigidBodyComponent>())
 		{
 			Entity entity(handle, &scene);
 			const RigidBodyComponent& body = entity.GetComponent<RigidBodyComponent>();

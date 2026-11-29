@@ -204,6 +204,11 @@ namespace Bellows {
   never pointers.
 * During play, `DestroyEntity` is deferred to the end of the frame; scripts may create and destroy
   entities freely.
+* An entity's **Active** switch (`TagComponent::Active`, `Scene::SetActive`) turns it off with
+  everything under it. The scene keeps an `InactiveComponent` marker on each entity that is off, itself
+  or by a parent, so a system that draws, simulates, sounds or updates entities walks
+  `Scene::GetActiveEntitiesWith<...>()` (or excludes `InactiveComponent`), and a single check is
+  `Scene::IsActiveInHierarchy`. The editor's listings (Hierarchy, search) still show inactive entities.
 * The editor serializes the edited scene for undo (one snapshot per committed change) and plays a
   copy (`Scene::Copy`), so play never modifies the edited scene.
 * The CPU profiler (`Core/Profiler.h`, shown in **View → Profiler**) times the main thread's frame.
