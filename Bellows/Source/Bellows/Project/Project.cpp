@@ -39,7 +39,11 @@ namespace Bellows {
 			ground.AddComponent<MeshRendererComponent>().MeshPath = "Builtin/Plane";
 			ground.GetTransform().Scale = { 20.0f, 1.0f, 20.0f };
 			ground.AddComponent<RigidBodyComponent>().Type = RigidBodyType::Static;
-			ground.AddComponent<BoxColliderComponent>().HalfExtents = { 0.5f, 0.01f, 0.5f };
+			// A meter thick with its top at 0, where the plane is: a thin box lets fast objects fall through,
+			// and a ray cast from just under a player's feet would miss it.
+			BoxColliderComponent& groundCollider = ground.AddComponent<BoxColliderComponent>();
+			groundCollider.HalfExtents = { 0.5f, 0.5f, 0.5f };
+			groundCollider.Offset = { 0.0f, -0.5f, 0.0f };
 
 			Entity cube = scene.CreateEntity("Cube");
 			cube.AddComponent<MeshRendererComponent>().MeshPath = "Builtin/Cube";

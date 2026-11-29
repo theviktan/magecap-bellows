@@ -7,8 +7,10 @@
 #include "Bellows/Core/FileSystem.h"
 #include "Bellows/Core/InputMap.h"
 #include "Bellows/Core/Platform.h"
+#include "Bellows/Physics/PhysicsWorld.h"
 #include "Bellows/Project/Project.h"
 #include "Bellows/Project/ProjectExporter.h"
+#include "Bellows/Scene/Components.h"
 #include "Bellows/Scene/Entity.h"
 #include "Bellows/Scene/SceneSerializer.h"
 #include "Bellows/Scripting/ScriptEngine.h"
@@ -67,6 +69,20 @@ TEST_CASE("Projects are created, saved and loaded")
 	REQUIRE(SceneSerializer::Deserialize(*scene, loaded->GetAssetDirectory() / loaded->GetConfig().StartScene));
 	CHECK(scene->FindEntityByName("Main Camera"));
 	CHECK(scene->FindEntityByName("Sun"));
+
+	// The Ground's collider is a meter thick with its top at 0: a ray from just under the surface, or one
+	// from above, finds it at the top.
+	Entity ground = scene->FindEntityByName("Ground");
+	REQUIRE(ground);
+	const BoxColliderComponent& collider = ground.GetComponent<BoxColliderComponent>();
+	CHECK(collider.Offset.y + collider.HalfExtents.y == doctest::Approx(0.0f));
+	CHECK(collider.HalfExtents.y * 2.0f == doctest::Approx(1.0f));
+	scene->OnRuntimeStart();
+	RaycastHit hit;
+	REQUIRE(scene->GetPhysicsWorld()->Raycast({ 3.0f, 5.0f, 2.0f }, { 0.0f, -1.0f, 0.0f }, 10.0f, hit));
+	CHECK(hit.Point.y == doctest::Approx(0.0f).epsilon(0.01));
+	CHECK(scene->GetPhysicsWorld()->Raycast({ 3.0f, -0.05f, 2.0f }, { 0.0f, -1.0f, 0.0f }, 0.2f, hit));
+	scene->OnRuntimeStop();
 
 	CHECK_FALSE(Project::Load(directory / "Missing.bproject"));
 	Project::SetActive(nullptr);
