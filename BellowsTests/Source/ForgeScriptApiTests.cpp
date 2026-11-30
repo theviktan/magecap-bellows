@@ -10,7 +10,10 @@
 #include "Bellows/Scripting/ForgeScriptBindings.h"
 #include "Bellows/Scripting/ScriptApi.h"
 
+#include "ForgeScript/Compiler/Phrase.h"
+
 #include <fstream>
+#include <set>
 #include <sstream>
 
 using namespace Bellows;
@@ -533,6 +536,31 @@ TEST_CASE("Engine phrases are listed for tools")
 			CHECK(phrase.Doc.find("same as tween") != std::string::npos);
 			CHECK((phrase.Doc.find(", style)") != std::string::npos) == (phrase.Pattern.find("with (style)") != std::string::npos));
 		}
+	}
+}
+
+TEST_CASE("Every listed engine phrase is registered: none is refused by the VM")
+{
+	// The VM refuses some words inside a phrase (for, if, end...). RegisterForgeScriptApi only verifies
+	// registration with BW_CORE_VERIFY, so a refused phrase would otherwise just be missing, listed
+	// for tools but unusable in scripts.
+	ForgeScript::VM machine;
+	const size_t before = machine.GetPhraseTable().GetPatterns().size();
+	Scripting::RegisterForgeScriptApi(machine);
+	const std::vector<ForgeScript::PhrasePattern>& patterns = machine.GetPhraseTable().GetPatterns();
+	std::set<std::string> registered;
+	for (const ForgeScript::PhrasePattern& pattern : patterns)
+		registered.insert(pattern.MangledName());
+
+	const std::vector<Scripting::ForgeScriptPhraseInfo> phrases = Scripting::GetForgeScriptPhrases();
+	CHECK(patterns.size() - before == phrases.size());
+	for (const Scripting::ForgeScriptPhraseInfo& phrase : phrases)
+	{
+		CAPTURE(phrase.Pattern);
+		ForgeScript::PhrasePattern parsed;
+		std::string error;
+		REQUIRE(ForgeScript::ParsePhrasePattern(phrase.Pattern, parsed, error));
+		CHECK(registered.count(parsed.MangledName()) == 1);
 	}
 }
 
