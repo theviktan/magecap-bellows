@@ -20,6 +20,7 @@ namespace Bellows {
 			std::unordered_map<std::string, Ref<Environment>> Environments;
 			std::unordered_map<std::string, Ref<Font>> Fonts;
 			std::unordered_map<std::string, Ref<const UITheme>> Themes;
+			std::unordered_map<std::string, Ref<TileSet>> TileSets;
 			std::unordered_set<std::string> ReportedMissing;
 			ModelFront DefaultModelFront = ModelFront::NegativeZ;
 		};
@@ -61,6 +62,7 @@ namespace Bellows {
 			case AssetType::Script:			return "Script";
 			case AssetType::Font:			return "Font";
 			case AssetType::Theme:			return "Theme";
+			case AssetType::TileSet:		return "TileSet";
 		}
 		return "None";
 	}
@@ -119,6 +121,7 @@ namespace Bellows {
 		if (extension == ".forge" || extension == ".py") return AssetType::Script;
 		if (extension == ".ttf" || extension == ".otf") return AssetType::Font;
 		if (extension == ".btheme") return AssetType::Theme;
+		if (extension == ".btileset") return AssetType::TileSet;
 		return AssetType::None;
 	}
 
@@ -434,9 +437,74 @@ namespace Bellows {
 		return result;
 	}
 
+	Ref<TileSet> AssetManager::GetTileSet(const std::string& assetPath)
+	{
+		if (assetPath.empty())
+			return nullptr;
+
+		AssetCache& cache = GetCache();
+		auto it = cache.TileSets.find(assetPath);
+		if (it != cache.TileSets.end())
+			return it->second;
+
+		Ref<TileSet> tileSet = LoadTileSetFile(GetAbsolutePath(assetPath));
+		if (!tileSet)
+		{
+			ReportMissing(assetPath, "TileSet");
+			return nullptr;
+		}
+		cache.TileSets[assetPath] = tileSet;
+		return tileSet;
+	}
+
+	Ref<TileSet> AssetManager::FindLoadedTileSet(const std::string& assetPath)
+	{
+		const AssetCache& cache = GetCache();
+		auto it = cache.TileSets.find(assetPath);
+		return it != cache.TileSets.end() ? it->second : nullptr;
+	}
+
+	bool AssetManager::SaveTileSet(const Ref<TileSet>& tileSet, const std::string& assetPath)
+	{
+		if (!tileSet || assetPath.empty() || IsBuiltinPath(assetPath))
+			return false;
+		if (!FileSystem::WriteTextFile(GetAbsolutePath(assetPath), tileSet->ToJson().dump(1, '\t')))
+		{
+			BW_CORE_ERROR("Failed to save tileset '{}'", assetPath);
+			return false;
+		}
+		GetCache().TileSets[assetPath] = tileSet;
+		GetCache().ReportedMissing.erase(assetPath);
+		return true;
+	}
+
+	Ref<TileSet> AssetManager::LoadTileSetFile(const std::filesystem::path& absolutePath)
+	{
+		const std::optional<std::string> text = FileSystem::ReadTextFile(absolutePath);
+		if (!text)
+			return nullptr;
+		const Json json = Json::parse(*text, nullptr, false);
+		if (json.is_discarded() || !json.is_object())
+		{
+			BW_CORE_ERROR("TileSet file '{}' is not valid JSON", absolutePath.string());
+			return nullptr;
+		}
+		JsonReadIssues issues;
+		Ref<TileSet> tileSet = TileSet::FromJson(json);
+		if (!issues.IsEmpty())
+		{
+			std::string keys;
+			for (const JsonReadIssues::Issue& issue : issues.GetIssues())
+				keys += (keys.empty() ? "" : ", ") + issue.Key;
+			BW_CORE_WARN("TileSet '{}': unusable values for {}; they keep their defaults", absolutePath.filename().string(), keys);
+		}
+		return tileSet;
+	}
+
 	void AssetManager::Invalidate(const std::string& assetPath)
 	{
 		AssetCache& cache = GetCache();
+		cache.TileSets.erase(assetPath);
 		cache.Fonts.erase(assetPath);
 		cache.Themes.erase(assetPath);
 		cache.Meshes.erase(assetPath);
@@ -456,6 +524,7 @@ namespace Bellows {
 		cache.Environments.clear();
 		cache.Fonts.clear();
 		cache.Themes.clear();
+		cache.TileSets.clear();
 		cache.ReportedMissing.clear();
 	}
 

@@ -318,6 +318,17 @@ namespace Bellows::UI {
 		return changed;
 	}
 
+	bool PropertyIntPair(const char* label, glm::ivec2& value, int min, int max, const char* tooltip)
+	{
+		BeginRow(label, tooltip);
+		ImGui::SetNextItemWidth(-FLT_MIN);
+		const bool changed = ImGui::DragInt2("##value", glm::value_ptr(value), 0.2f, min, max, "%d", ImGuiSliderFlags_AlwaysClamp);
+		EndRow();
+		if (changed)
+			value = glm::clamp(value, glm::ivec2(min), glm::ivec2(max));
+		return changed;
+	}
+
 	bool PropertyVec3(const char* label, glm::vec3& value, float resetValue, float speed, const char* tooltip, const char* format)
 	{
 		BeginRow(label, tooltip);
@@ -986,6 +997,7 @@ namespace Bellows::UI {
 			case AssetType::Script:			return ICON_FILE_CODE;
 			case AssetType::Font:			return ICON_FILE_TYPE;
 			case AssetType::Theme:			return ICON_PALETTE;
+			case AssetType::TileSet:		return ICON_BRICK_WALL;
 			default:						return ICON_FILE;
 		}
 	}
@@ -1004,6 +1016,7 @@ namespace Bellows::UI {
 			case AssetType::Script:			return IM_COL32(120, 210, 230, 255);
 			case AssetType::Font:			return IM_COL32(235, 225, 200, 255);
 			case AssetType::Theme:			return IM_COL32(214, 170, 90, 255);
+			case AssetType::TileSet:		return IM_COL32(126, 196, 92, 255);
 			default:						return Theme::TextMuted;
 		}
 	}

@@ -31,6 +31,8 @@ namespace Bellows::UI {
 	// Radians stored, degrees shown.
 	bool PropertyAngle(const char* label, float& radians, float minDegrees = 0.0f, float maxDegrees = 0.0f, const char* tooltip = nullptr);
 	bool PropertyVec2(const char* label, glm::vec2& value, float speed = 0.05f, const char* tooltip = nullptr);
+	// Two whole numbers side by side (a size in pixels, say), each kept from 'min' to 'max'.
+	bool PropertyIntPair(const char* label, glm::ivec2& value, int min, int max, const char* tooltip = nullptr);
 	bool PropertyVec3(const char* label, glm::vec3& value, float resetValue = 0.0f, float speed = 0.05f, const char* tooltip = nullptr,
 		const char* format = "%.3f");
 	// A scale: three axis fields and a lock. While 'uniform' is on, changing one axis scales the other

@@ -63,6 +63,29 @@ def target_mark(x, y):
     return (250, 200, 40, int(round(255 * min(coverage * 1.6, 1.0))))
 
 
+def tile_pixels(x, y):
+    """A 2 x 2 pixel-art tileset of 16-pixel tiles: 0 stone bricks, 1 grass on dirt, 2 dirt, 3 a flower (clear around it)."""
+    tile, lx, ly = (x // 16) + 2 * (y // 16), x % 16, y % 16
+    speckle = ((x * 7919 + y * 104729) >> 3) % 5
+    if tile == 0:
+        mortar = ly % 8 == 7 or (lx + (ly // 8) * 8) % 16 == 15
+        return (68, 68, 76, 255) if mortar else (118 + speckle * 3, 118 + speckle * 3, 128 + speckle * 2, 255)
+    if tile == 1:
+        if ly < 3 + (lx * 5 % 3 == 0):
+            return (78, 168 + speckle * 4, 66, 255)
+        return (122 + speckle * 4, 84 + speckle * 2, 50, 255)
+    if tile == 2:
+        return (114 + speckle * 5, 78 + speckle * 3, 46, 255)
+    dx, dy = lx - 7.5, ly - 5.5
+    if dx * dx + dy * dy < 2.5:
+        return (250, 214, 60, 255)
+    if dx * dx + dy * dy < 9.5:
+        return (236, 96, 150, 255)
+    if 7 <= lx <= 8 and ly >= 9:
+        return (60, 150, 60, 255)
+    return (0, 0, 0, 0)
+
+
 def write_chime(path: pathlib.Path):
     """A short, soft two-tone chime (generated, so it can ship under any license)."""
     rate, duration = 44100, 0.9
@@ -82,6 +105,7 @@ def write_chime(path: pathlib.Path):
 
 write_png(ASSETS / "Textures" / "GroundTiles.png", 512, 512, ground_tiles)
 write_png(ASSETS / "Textures" / "TargetMark.png", 256, 256, target_mark, alpha=True)
+write_png(ASSETS / "Textures" / "Tiles.png", 32, 32, tile_pixels, alpha=True)
 write_chime(ASSETS / "Audio" / "Chime.wav")
 editor.reload_asset("Textures/GroundTiles.png")
 
@@ -316,6 +340,18 @@ sign_sprite.texture, sign_sprite.pixels_per_unit, sign_sprite.order_in_layer = "
 backing = create("Sign Backing", parent=sign)
 backing_sprite = backing.add_component(bellows.SpriteRenderer)
 backing_sprite.color, backing_sprite.draw_mode, backing_sprite.size = Vec4(0.1, 0.12, 0.16, 0.85), "Sliced", Vec3(1.8, 1.8, 0.0)
+
+# Tilemaps: a little stone wall with grass on top and a flower, from a generated 2 x 2 tileset
+tiles = bellows.TileSet("Textures/Tiles.png", Vec3(16.0, 16.0, 0.0))
+for solid in (0, 1, 2):
+    tiles.set_collision(solid, "Solid")
+tiles.save("Tiles/FeatureTest.btileset")
+wall = create("Tile Map", position=(-8.6, 0.0, -6.0))
+wall_tiles = wall.add_component(bellows.TileMap)
+wall_tiles.tileset, wall_tiles.cell_size = "Tiles/FeatureTest.btileset", Vec3(0.5, 0.5, 0.0)
+wall_tiles.fill(0, 0, 3, 1, 0)
+wall_tiles.fill(0, 2, 3, 2, 1)
+wall_tiles.set_cell(1, 3, 3)
 
 # Text: a title over the PBR showcase and a camera-facing label over the speaker
 title = create("Title", position=(0.0, 3.2, -3.0))

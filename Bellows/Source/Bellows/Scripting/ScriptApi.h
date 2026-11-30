@@ -243,6 +243,7 @@ namespace Bellows::Scripting {
 	using CameraRef = ComponentRef<CameraComponent>;
 	using Camera2DRef = ComponentRef<Camera2DComponent>;
 	using SpriteRendererRef = ComponentRef<SpriteRendererComponent>;
+	using TileMapRef = ComponentRef<TileMapComponent>;
 	using DirectionalLightRef = ComponentRef<DirectionalLightComponent>;
 	using PointLightRef = ComponentRef<PointLightComponent>;
 	using SpotLightRef = ComponentRef<SpotLightComponent>;
@@ -279,7 +280,7 @@ namespace Bellows::Scripting {
 	using UITextInputRef = ComponentRef<UITextInputComponent>;
 
 	// Any component handle (what get_component and add_component return).
-	using ComponentHandle = std::variant<TransformRef, MeshRendererRef, CameraRef, Camera2DRef, SpriteRendererRef, DirectionalLightRef, PointLightRef,
+	using ComponentHandle = std::variant<TransformRef, MeshRendererRef, CameraRef, Camera2DRef, SpriteRendererRef, TileMapRef, DirectionalLightRef, PointLightRef,
 		SpotLightRef, SkyLightRef, RigidBodyRef, BoxColliderRef, SphereColliderRef, CapsuleColliderRef, MeshColliderRef,
 		RigidBody2DRef, BoxCollider2DRef, CircleCollider2DRef, CapsuleCollider2DRef,
 		ScriptRef, AudioSourceRef, AnimatorRef, NavAgentRef, AudioListenerRef, TextRef, ParticleEmitterRef, TrailRef, BeamRef, EffectShapeRef, DecalRef, UICanvasRef, UIRectRef, UIImageRef, UILayoutRef, UIScrollRef,
@@ -405,6 +406,14 @@ namespace Bellows::Scripting {
 	struct ScriptMaterial
 	{
 		Ref<Material> Instance;
+		std::string Path;
+	};
+
+	// A tileset as scripts see it. Loaded or saved under a path, it's the one every TileMap naming that
+	// path uses, so changes show on them at once.
+	struct ScriptTileSet
+	{
+		Ref<TileSet> Instance;
 		std::string Path;
 	};
 

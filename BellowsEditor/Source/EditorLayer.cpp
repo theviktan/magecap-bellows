@@ -12,6 +12,7 @@
 #include "Panels/SettingsPanel.h"
 #include "Panels/ProfilerPanel.h"
 #include "Panels/StatisticsPanel.h"
+#include "Panels/TilePalettePanel.h"
 #include "ProjectManager.h"
 
 #include "Bellows/Asset/AssetManager.h"
@@ -23,12 +24,14 @@
 #include "Bellows/Core/Platform.h"
 #include "Bellows/Core/Process.h"
 #include "Bellows/Core/Profiler.h"
+#include "Bellows/ImGui/ImGuiRenderer.h"
 #include "Bellows/Math/Math.h"
 #include "Bellows/Navigation/SceneNavigation.h"
 #include "Bellows/Physics/PhysicsWorld.h"
 #include "Bellows/Renderer/RenderDevice.h"
 #include "Bellows/Renderer/Renderer.h"
 #include "Bellows/Scene/SceneSerializer.h"
+#include "Bellows/Scene/TileMapSystem.h"
 #include "Bellows/Scene/SpriteSystem.h"
 #include "Bellows/Scripting/PythonWatchdog.h"
 #include "Bellows/Scripting/ScriptApi.h"
@@ -117,6 +120,7 @@ namespace Bellows {
 		m_ProfilerPanel = CreateScope<ProfilerPanel>();
 		m_ScriptEditorPanel = CreateScope<ScriptEditorPanel>(*this);
 		m_DebuggerPanel = CreateScope<DebuggerPanel>(*this);
+		m_TilePalettePanel = CreateScope<TilePalettePanel>(*this);
 		// Linear: the UI draws texture values as they are, so decoding sRGB here would darken the icons.
 		const std::filesystem::path iconFolder = Platform::GetExecutableDirectory() / "Resources" / "Icons";
 		if (FileSystem::Exists(iconFolder / "Bellows.png"))
@@ -198,6 +202,7 @@ namespace Bellows {
 		m_StatisticsPanel.reset();
 		m_ProfilerPanel.reset();
 		m_DebuggerPanel.reset();
+		m_TilePalettePanel.reset();
 		m_Logo.reset();
 		m_ForgeScriptIcon.reset();
 		m_RuntimeScene.reset();
@@ -1768,10 +1773,25 @@ namespace Bellows {
 
 		if (!m_Camera.IsFlying() && !ctrl && !ImGuizmo::IsUsing())
 		{
+			const TileTool toolBefore = m_TilePalettePanel->GetTool();
 			if (ImGui::IsKeyPressed(ImGuiKey_Q, false)) m_GizmoMode = GizmoMode::None;
 			if (ImGui::IsKeyPressed(ImGuiKey_W, false)) m_GizmoMode = GizmoMode::Translate;
 			if (ImGui::IsKeyPressed(ImGuiKey_E, false)) m_GizmoMode = GizmoMode::Rotate;
 			if (ImGui::IsKeyPressed(ImGuiKey_R, false)) m_GizmoMode = GizmoMode::Scale;
+			Entity selected = GetPrimarySelection();
+			if (selected && selected.HasComponent<TileMapComponent>() && m_SceneState == SceneState::Edit && !m_TileStroke.IsActive())
+			{
+				// Unity's keys for the tile tools; a gizmo key or Escape goes back to selecting.
+				if (ImGui::IsKeyPressed(ImGuiKey_Q, false) || ImGui::IsKeyPressed(ImGuiKey_W, false) || ImGui::IsKeyPressed(ImGuiKey_E, false)
+					|| ImGui::IsKeyPressed(ImGuiKey_R, false) || ImGui::IsKeyPressed(ImGuiKey_Escape, false))
+					m_TilePalettePanel->SetTool(TileTool::Select);
+				if (ImGui::IsKeyPressed(ImGuiKey_B, false)) m_TilePalettePanel->SetTool(TileTool::Paint);
+				if (ImGui::IsKeyPressed(ImGuiKey_D, false)) m_TilePalettePanel->SetTool(TileTool::Erase);
+				if (ImGui::IsKeyPressed(ImGuiKey_U, false)) m_TilePalettePanel->SetTool(TileTool::Rectangle);
+				if (ImGui::IsKeyPressed(ImGuiKey_I, false)) m_TilePalettePanel->SetTool(TileTool::Pick);
+				if (toolBefore == TileTool::Select && m_TilePalettePanel->GetTool() != TileTool::Select)
+					m_ShowTilePalette = true;
+			}
 		}
 	}
 
@@ -1866,6 +1886,22 @@ namespace Bellows {
 			m_StatisticsPanel->OnImGuiRender(&m_ShowStatistics);
 		if (m_ShowProfiler)
 			m_ProfilerPanel->OnImGuiRender(&m_ShowProfiler);
+		// Selecting a Tile Map shows the palette to paint it with (once per selection: closing it keeps it closed).
+		Entity primary = GetPrimarySelection();
+		const UUID tileMapSelected = primary && primary.HasComponent<TileMapComponent>() ? primary.GetUUID() : UUID(0);
+		if (tileMapSelected != 0 && tileMapSelected != m_TilePaletteShownFor)
+			m_ShowTilePalette = true;
+		m_TilePaletteShownFor = tileMapSelected;
+		if (m_ShowTilePalette)
+		{
+			// A layout saved before the palette existed has no place for it: it joins the Content panel's tabs.
+			if (!ImGui::FindWindowByName(TilePalettePanel::WindowName))
+			{
+				if (const ImGuiWindow* content = ImGui::FindWindowByName("Content"); content && content->DockId != 0)
+					ImGui::SetNextWindowDockID(content->DockId, ImGuiCond_FirstUseEver);
+			}
+			m_TilePalettePanel->OnImGuiRender(&m_ShowTilePalette);
+		}
 		DrawViewport();
 		m_ScriptEditorPanel->OnImGuiRender();
 		DrawDialogs();
@@ -1914,6 +1950,7 @@ namespace Bellows {
 		ImGui::DockBuilderDockWindow("Content", bottom);
 		ImGui::DockBuilderDockWindow("Console", bottom);
 		ImGui::DockBuilderDockWindow(DebuggerPanel::WindowName, bottom);
+		ImGui::DockBuilderDockWindow(TilePalettePanel::WindowName, bottom);
 		ImGui::DockBuilderDockWindow("Viewport", center);
 		ImGui::DockBuilderDockWindow(ScriptEditorPanel::WindowName, center);
 		ImGui::DockBuilderFinish(dockspaceID);
@@ -2049,6 +2086,7 @@ namespace Bellows {
 			}
 			ImGui::MenuItem(ICON_ACTIVITY "  Statistics", nullptr, &m_ShowStatistics);
 			ImGui::MenuItem(ICON_GAUGE "  Profiler", nullptr, &m_ShowProfiler);
+			ImGui::MenuItem(ICON_PAINTBRUSH "  Tile Palette", nullptr, &m_ShowTilePalette);
 			ImGui::Separator();
 			if (ImGui::MenuItem(ICON_LAYOUT_GRID "  Reset Layout"))
 			{
@@ -2533,6 +2571,7 @@ namespace Bellows {
 		});
 		toggle("Statistics", m_ShowStatistics);
 		toggle("Profiler", m_ShowProfiler);
+		toggle("Tile Palette", m_ShowTilePalette);
 		command("Reset Layout", "View", true, [this]
 		{
 			m_Settings.Panels = EditorPanelVisibility();
@@ -2883,7 +2922,8 @@ namespace Bellows {
 			}
 		}
 
-		const bool canPick = m_SceneState == SceneState::Edit || !IsUsingGameCamera();
+		const bool tilePainting = UpdateTilePainting();
+		const bool canPick = (m_SceneState == SceneState::Edit || !IsUsingGameCamera()) && !tilePainting;
 		const ImVec2 pointer = ImGui::GetMousePos();
 		const bool overOverlay = std::any_of(m_ViewportOverlays.begin(), m_ViewportOverlays.end(), [&](const glm::vec4& rect)
 		{
@@ -3231,8 +3271,10 @@ namespace Bellows {
 	{
 		// UI entities are placed by their UI rect, not their transform, so the 3D gizmo would mislead.
 		Entity entity = GetPrimarySelection();
-		// The UI view looks through the game camera, and is for laying out UI.
-		if (!entity || m_GizmoMode == GizmoMode::None || IsUsingGameCamera() || IsInUIView() || GetActiveScene()->IsInsideUICanvas(entity))
+		// The UI view looks through the game camera, and is for laying out UI. While painting tiles the
+		// handles would only be in the way of the strokes.
+		if (!entity || m_GizmoMode == GizmoMode::None || IsUsingGameCamera() || IsInUIView() || GetActiveScene()->IsInsideUICanvas(entity)
+			|| IsTilePainting())
 		{
 			if (m_GizmoWasUsing && !ImGuizmo::IsUsing())
 				m_GizmoWasUsing = false;
@@ -3285,6 +3327,157 @@ namespace Bellows {
 			m_GizmoWasUsing = false;
 			CommitChange("Transform");
 		}
+	}
+
+	bool EditorLayer::IsTilePainting() const
+	{
+		if (m_SceneState != SceneState::Edit || IsInUIView() || IsUsingGameCamera() || m_TilePalettePanel->GetTool() == TileTool::Select)
+			return false;
+		Entity entity = GetPrimarySelection();
+		return entity && entity.HasComponent<TileMapComponent>();
+	}
+
+	bool EditorLayer::UpdateTilePainting()
+	{
+		const Ref<Scene>& scene = GetActiveScene();
+		// A stroke ends as one undo step when the mouse lets go, or when its map stops being the one
+		// painted (another selection, another tool, play started, the map removed).
+		const auto finishStroke = [&]
+		{
+			if (!m_TileStroke.IsActive())
+				return;
+			Entity strokeEntity = scene ? scene->TryGetEntityByUUID(m_TileStrokeEntity) : Entity();
+			auto* strokeMap = strokeEntity ? strokeEntity.TryGetComponent<TileMapComponent>() : nullptr;
+			const bool emptied = m_TileStroke.GetTool() == TileTool::Erase || m_TileStroke.GetTile() < 0;
+			const bool filled = m_TileStroke.GetTool() == TileTool::Rectangle;
+			if (strokeMap && m_TileStroke.End(strokeMap->Cells))
+				CommitChange(emptied ? "Erase tiles" : filled ? "Fill tiles" : "Paint tiles");
+			else
+				m_TileStroke.Cancel();
+		};
+		Entity entity = GetPrimarySelection();
+		if (!scene || !IsTilePainting())
+		{
+			finishStroke();
+			return false;
+		}
+		const TileTool tool = m_TilePalettePanel->GetTool();
+		if (m_TileStroke.IsActive() && (entity.GetUUID() != m_TileStrokeEntity || m_TileStroke.GetTool() != tool))
+			finishStroke();
+
+		// The cell under the mouse: the camera's ray through it, met with the map's X-Y plane.
+		TileMapComponent& map = entity.GetComponent<TileMapComponent>();
+		const glm::mat4 world = scene->GetWorldTransform(entity);
+		const glm::mat4 viewProjection = m_Camera.GetProjectionMatrix() * m_Camera.GetViewMatrix();
+		const ImVec2 mouse = ImGui::GetMousePos();
+		const glm::vec2 point = (glm::vec2(mouse.x, mouse.y) - m_ViewportPosition) / glm::max(m_ViewportSize, glm::vec2(1.0f));
+		const auto [rayOrigin, rayDirection] = TilePainting::ViewportRay(viewProjection, point);
+		std::optional<glm::ivec2> cell;
+		if (const std::optional<glm::vec2> local = TilePainting::RayToPlane(world, rayOrigin, rayDirection))
+		{
+			const glm::ivec2 under = TileMapSystem::LocalToCell(map, *local);
+			if (TileCells::IsInRange(under))
+				cell = under;
+		}
+
+		const bool overOverlay = std::any_of(m_ViewportOverlays.begin(), m_ViewportOverlays.end(), [&](const glm::vec4& rect)
+		{
+			return mouse.x >= rect.x && mouse.y >= rect.y && mouse.x <= rect.z && mouse.y <= rect.w;
+		});
+		const bool canPress = m_ViewportHovered && !overOverlay && !m_CameraControlActive && !ImGui::GetIO().KeyAlt;
+		if (cell && canPress && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+		{
+			if (tool == TileTool::Pick)
+			{
+				const int picked = map.Cells.Get(*cell);
+				if (picked >= 0)
+				{
+					m_TilePalettePanel->SetTile(picked);
+					m_TilePalettePanel->SetTool(TileTool::Paint);
+				}
+			}
+			else
+			{
+				const int tile = tool == TileTool::Rectangle && ImGui::GetIO().KeyShift ? -1 : m_TilePalettePanel->GetTile();
+				m_TileStroke.Begin(tool, tile, *cell, map.Cells);
+				m_TileStrokeEntity = entity.GetUUID();
+			}
+		}
+		if (m_TileStroke.IsActive())
+		{
+			if (cell)
+				m_TileStroke.MoveTo(*cell, map.Cells);
+			if (!ImGui::IsMouseDown(ImGuiMouseButton_Left))
+				finishStroke();
+		}
+
+		// The overlay: the cells the tool works on, outlined over the scene (a ghost of the tile for Paint).
+		ImDrawList* drawList = ImGui::GetWindowDrawList();
+		const glm::vec2 cellSize = TileMapSystem::GetCellSize(map);
+		const auto toScreen = [&](glm::vec2 localPoint, ImVec2& out)
+		{
+			const glm::vec4 clip = viewProjection * world * glm::vec4(localPoint, 0.0f, 1.0f);
+			if (clip.w <= 1e-6f)
+				return false;
+			const glm::vec2 ndc = glm::vec2(clip) / clip.w;
+			const glm::vec2 screen = m_ViewportPosition + glm::vec2(ndc.x + 1.0f, 1.0f - ndc.y) * 0.5f * m_ViewportSize;
+			out = ImVec2(screen.x, screen.y);
+			return true;
+		};
+		const auto cellsQuad = [&](glm::ivec2 first, glm::ivec2 last, ImVec2 (&corners)[4])
+		{
+			const glm::vec2 min = glm::vec2(glm::min(first, last)) * cellSize;
+			const glm::vec2 max = glm::vec2(glm::max(first, last) + 1) * cellSize;
+			return toScreen(min, corners[0]) && toScreen({ max.x, min.y }, corners[1]) && toScreen(max, corners[2]) && toScreen({ min.x, max.y }, corners[3]);
+		};
+		const float thickness = 2.0f * Theme::GetScale();
+		const ImU32 eraseColor = IM_COL32(240, 96, 84, 235);
+		ImVec2 corners[4];
+		if (m_TileStroke.IsActive() && m_TileStroke.GetTool() == TileTool::Rectangle)
+		{
+			const auto [first, last] = m_TileStroke.GetRectangle();
+			const bool tooBig = m_TileStroke.IsRectangleTooBig();
+			const ImU32 color = tooBig || m_TileStroke.GetTile() < 0 ? eraseColor : Theme::Accent;
+			if (cellsQuad(first, last, corners))
+			{
+				drawList->AddQuadFilled(corners[0], corners[1], corners[2], corners[3], Theme::WithAlpha(color, 48));
+				drawList->AddQuad(corners[0], corners[1], corners[2], corners[3], color, thickness);
+			}
+			const glm::ivec2 span = glm::abs(last - first) + 1;
+			if (tooBig)
+				ImGui::SetTooltip("Too big to fill at once: 1,000,000 cells at most");
+			else
+				ImGui::SetTooltip("%d x %d", span.x, span.y);
+		}
+		else if (cell && m_ViewportHovered && cellsQuad(*cell, *cell, corners))
+		{
+			ImU32 outline = Theme::Text;
+			if (tool == TileTool::Erase)
+			{
+				outline = eraseColor;
+				drawList->AddQuadFilled(corners[0], corners[1], corners[2], corners[3], Theme::WithAlpha(eraseColor, 60));
+			}
+			else if (tool == TileTool::Paint || tool == TileTool::Rectangle)
+			{
+				TileMapSystem::Refresh(map);
+				const glm::ivec2 image = TileMapSystem::GetImageSize(map);
+				const std::optional<glm::ivec4> rect = map.RuntimeTileSet ? map.RuntimeTileSet->GetTileRect(m_TilePalettePanel->GetTile(), image) : std::nullopt;
+				if (rect && map.RuntimeTexture)
+				{
+					// The tile's top-left pixel at the cell's top-left corner (corners run counterclockwise from bottom-left).
+					const glm::vec2 uvMin = glm::vec2(rect->x, rect->y) / glm::vec2(image);
+					const glm::vec2 uvMax = glm::vec2(rect->x + rect->z, rect->y + rect->w) / glm::vec2(image);
+					ImGuiRenderer::SetNearestSampling(drawList, true);
+					drawList->AddImageQuad(ImTextureRef(reinterpret_cast<ImTextureID>(map.RuntimeTexture->GetHandle())),
+						corners[3], corners[2], corners[1], corners[0], ImVec2(uvMin.x, uvMin.y), ImVec2(uvMax.x, uvMin.y),
+						ImVec2(uvMax.x, uvMax.y), ImVec2(uvMin.x, uvMax.y), IM_COL32(255, 255, 255, 170));
+					ImGuiRenderer::SetNearestSampling(drawList, false);
+				}
+				outline = Theme::Accent;
+			}
+			drawList->AddQuad(corners[0], corners[1], corners[2], corners[3], outline, thickness);
+		}
+		return true;
 	}
 
 	void EditorLayer::SetSkyEnvironment(const std::string& assetPath)

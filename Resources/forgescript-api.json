@@ -1057,6 +1057,126 @@
 			}
 		},
 		{
+			"name": "TileSet",
+			"doc": "An image cut into a grid of numbered tiles (from 0, left to right, then top to bottom) and which of them are solid. TileMaps name it by its path: save it, then set a TileMap's tileset to that path",
+			"members": [
+				{
+					"name": "load",
+					"kind": "static",
+					"params": [
+						{
+							"name": "path",
+							"type": "str"
+						}
+					],
+					"returns": "TileSet",
+					"doc": "Loads a .btileset from the project (the same one its TileMaps use)"
+				},
+				{
+					"name": "path",
+					"kind": "property",
+					"type": "str",
+					"readonly": true,
+					"doc": "Where it was loaded from or saved to; empty before that"
+				},
+				{
+					"name": "texture",
+					"kind": "property",
+					"type": "str",
+					"doc": "The image its tiles are cut from (an asset path)"
+				},
+				{
+					"name": "tile_size",
+					"kind": "property",
+					"type": "Vec3",
+					"doc": "A tile's width and height in the image, in whole pixels (1 to 4096)"
+				},
+				{
+					"name": "margin",
+					"kind": "property",
+					"type": "Vec3",
+					"doc": "Pixels left empty around the image's edge (x: left and right, y: top and bottom)"
+				},
+				{
+					"name": "spacing",
+					"kind": "property",
+					"type": "Vec3",
+					"doc": "Pixels left empty between neighboring tiles"
+				},
+				{
+					"name": "filter",
+					"kind": "property",
+					"type": "str",
+					"doc": "\"Nearest\" (sharp pixel art, the default) or \"Linear\" (smooth: give tiles spacing in the image)"
+				},
+				{
+					"name": "get_collision",
+					"kind": "method",
+					"params": [
+						{
+							"name": "tile",
+							"type": "int"
+						}
+					],
+					"returns": "str",
+					"doc": "What the tile does to 2D bodies: \"Solid\" or \"None\""
+				},
+				{
+					"name": "set_collision",
+					"kind": "method",
+					"params": [
+						{
+							"name": "tile",
+							"type": "int"
+						},
+						{
+							"name": "collision",
+							"type": "str"
+						}
+					],
+					"returns": "None",
+					"doc": "Makes the tile \"Solid\" (it blocks 2D bodies) or \"None\""
+				},
+				{
+					"name": "solid_tiles",
+					"kind": "property",
+					"type": "list[int]",
+					"readonly": true,
+					"doc": "The tiles marked solid, in order"
+				},
+				{
+					"name": "save",
+					"kind": "method",
+					"params": [
+						{
+							"name": "path",
+							"type": "str"
+						}
+					],
+					"returns": "None",
+					"doc": "Writes it to a .btileset file in the project; TileMaps naming that path use it from then on"
+				}
+			],
+			"constructor": {
+				"params": [
+					{
+						"name": "texture",
+						"type": "str",
+						"default": ""
+					},
+					{
+						"name": "tile_size",
+						"type": "Vec3",
+						"default": [
+							16.0,
+							16.0,
+							0.0
+						]
+					}
+				]
+			}
+		},
+		{
 			"name": "Transform",
 			"doc": "Position, rotation and scale relative to the parent",
 			"members": [
@@ -3096,6 +3216,199 @@
 					"kind": "property",
 					"type": "bool",
 					"doc": ""
+				}
+			]
+		},
+		{
+			"name": "TileMap",
+			"doc": "A grid of tiles from a tileset (.btileset) in the entity's X-Y plane: cell (0, 0)'s bottom-left corner is at the entity, x to the right and y up. Drawn like sprites; its tileset's solid tiles collide with 2D bodies",
+			"members": [
+				{
+					"name": "tileset",
+					"kind": "property",
+					"type": "str",
+					"doc": "The tileset its tiles come from (a .btileset asset path)"
+				},
+				{
+					"name": "cell_size",
+					"kind": "property",
+					"type": "Vec3",
+					"doc": "Width and height of a cell in world units, before the entity's scale"
+				},
+				{
+					"name": "color",
+					"kind": "property",
+					"type": "Vec4 | list[float]",
+					"doc": "Multiplies every tile; alpha is their opacity"
+				},
+				{
+					"name": "sorting_layer",
+					"kind": "property",
+					"type": "int",
+					"doc": "Like a sprite's: higher layers are drawn over lower ones"
+				},
+				{
+					"name": "order_in_layer",
+					"kind": "property",
+					"type": "int",
+					"doc": "In one layer, higher orders are drawn over lower ones"
+				},
+				{
+					"name": "visible",
+					"kind": "property",
+					"type": "bool",
+					"doc": ""
+				},
+				{
+					"name": "collision",
+					"kind": "property",
+					"type": "bool",
+					"doc": "Its solid tiles collide with 2D bodies (as a static body, or as the entity's RigidBody2D)"
+				},
+				{
+					"name": "cell_count",
+					"kind": "property",
+					"type": "int",
+					"readonly": true,
+					"doc": "How many cells have a tile"
+				},
+				{
+					"name": "set_cell",
+					"kind": "method",
+					"params": [
+						{
+							"name": "x",
+							"type": "int"
+						},
+						{
+							"name": "y",
+							"type": "int"
+						},
+						{
+							"name": "tile",
+							"type": "int"
+						}
+					],
+					"returns": "None",
+					"doc": "Puts a tile (its number in the tileset, from 0) in the cell; -1 empties it"
+				},
+				{
+					"name": "get_cell",
+					"kind": "method",
+					"params": [
+						{
+							"name": "x",
+							"type": "int"
+						},
+						{
+							"name": "y",
+							"type": "int"
+						}
+					],
+					"returns": "int",
+					"doc": "The cell's tile, or -1 when it's empty"
+				},
+				{
+					"name": "erase_cell",
+					"kind": "method",
+					"params": [
+						{
+							"name": "x",
+							"type": "int"
+						},
+						{
+							"name": "y",
+							"type": "int"
+						}
+					],
+					"returns": "None",
+					"doc": "Empties the cell"
+				},
+				{
+					"name": "fill",
+					"kind": "method",
+					"params": [
+						{
+							"name": "x1",
+							"type": "int"
+						},
+						{
+							"name": "y1",
+							"type": "int"
+						},
+						{
+							"name": "x2",
+							"type": "int"
+						},
+						{
+							"name": "y2",
+							"type": "int"
+						},
+						{
+							"name": "tile",
+							"type": "int"
+						}
+					],
+					"returns": "int",
+					"doc": "Puts a tile in every cell of the rectangle between two corner cells (both included; -1 empties them). Returns how many cells changed"
+				},
+				{
+					"name": "clear",
+					"kind": "method",
+					"params": [],
+					"returns": "None",
+					"doc": "Empties every cell"
+				},
+				{
+					"name": "used_cells",
+					"kind": "property",
+					"type": "list[Vec3]",
+					"readonly": true,
+					"doc": "Every cell with a tile, as vectors (x, y, 0), row by row from the bottom"
+				},
+				{
+					"name": "is_solid",
+					"kind": "method",
+					"params": [
+						{
+							"name": "x",
+							"type": "int"
+						},
+						{
+							"name": "y",
+							"type": "int"
+						}
+					],
+					"returns": "bool",
+					"doc": "Whether the cell has a tile its tileset marks solid"
+				},
+				{
+					"name": "world_to_cell",
+					"kind": "method",
+					"params": [
+						{
+							"name": "position",
+							"type": "Vec3"
+						}
+					],
+					"returns": "Vec3",
+					"doc": "The cell a world position is in, as a vector (x, y, 0)"
+				},
+				{
+					"name": "cell_to_world",
+					"kind": "method",
+					"params": [
+						{
+							"name": "x",
+							"type": "int"
+						},
+						{
+							"name": "y",
+							"type": "int"
+						}
+					],
+					"returns": "Vec3",
+					"doc": "The world position of a cell's center"
 				}
 			]
 		},

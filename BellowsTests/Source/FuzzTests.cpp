@@ -25,6 +25,8 @@
 #include "Bellows/Renderer/Texture.h"
 #include "Bellows/Scene/Scene.h"
 #include "Bellows/Scene/SceneSerializer.h"
+#include "Bellows/Scene/TileMapSystem.h"
+#include "Bellows/Scene/TileSet.h"
 #include "Bellows/Serialization/JsonUtils.h"
 #include "Bellows/Text/Font.h"
 #include "Bellows/UI/UITheme.h"
@@ -39,6 +41,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <limits>
+#include <optional>
 #include <random>
 #include <string>
 #include <vector>
@@ -782,6 +785,62 @@ TEST_CASE("Fuzz: damaged materials, themes, import settings and project files ar
 				Project::Load(folder / "Input.bproject");
 				break;
 			}
+		}
+	});
+	AssetManager::SetAssetDirectory({});
+}
+
+TEST_CASE("Fuzz: damaged tilesets and tile cell runs are read or refused, never crash")
+{
+	TileSet tiles;
+	tiles.SetTexturePath("Tiles/Ground.png");
+	tiles.SetTileSize({ 16, 16 });
+	tiles.SetMargin({ 1, 1 });
+	tiles.SetSpacing({ 2, 2 });
+	for (int tile : { 0, 3, 17, 40 })
+		tiles.SetCollision(tile, TileCollision::Solid);
+	const Json tileSet = tiles.ToJson();
+	TileCells cells;
+	TileMapSystem::Fill(cells, { -3, -1 }, { 6, 0 }, 4);
+	cells.Set({ 40, 12 }, 1023);
+	const std::vector<std::string> runs = TileMapSystem::SaveCells(cells);
+
+	const std::filesystem::path folder = GetFuzzDirectory("TileSets");
+	AssetManager::SetAssetDirectory(folder);
+	RunFuzzer(0x711Eu, 600, 2, [&](Mutator& mutator, size_t target)
+	{
+		if (target == 0)
+		{
+			const std::string text = mutator.MutateJson(tileSet);
+			WriteInput(folder / "Input.btileset", text.data(), text.size());
+			if (const Ref<TileSet> read = AssetManager::LoadTileSetFile(folder / "Input.btileset"))
+			{
+				// Whatever was read cuts any image into tiles within it.
+				for (glm::ivec2 image : { glm::ivec2(64, 64), glm::ivec2(1, 1), glm::ivec2(16384, 3) })
+				{
+					const int count = read->GetTileCount(image);
+					for (int tile : { 0, count - 1, count, TileSet::MaxTiles - 1 })
+					{
+						if (const std::optional<glm::ivec4> rect = read->GetTileRect(tile, image))
+							CHECK((rect->x >= 0 && rect->y >= 0 && rect->x + rect->z <= image.x && rect->y + rect->w <= image.y));
+					}
+				}
+			}
+		}
+		else
+		{
+			const std::string& run = runs[mutator.Below(runs.size())];
+			const Bytes bytes = mutator.MutateBytes(Bytes(run.begin(), run.end()));
+			const std::string text(bytes.begin(), bytes.end());
+			WriteInput(folder / "Input.cells", text.data(), text.size());
+			TileCells read;
+			if (TileMapSystem::LoadCellRun(text, read))
+			{
+				for (const auto& [key, tile] : read)
+					CHECK((TileCells::IsInRange({ key.second, key.first }) && tile >= 0 && tile < TileSet::MaxTiles));
+			}
+			else
+				CHECK(read.IsEmpty());
 		}
 	});
 	AssetManager::SetAssetDirectory({});

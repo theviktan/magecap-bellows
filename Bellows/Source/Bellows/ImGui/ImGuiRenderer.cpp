@@ -27,6 +27,10 @@ namespace Bellows {
 		// Identifier for ImGui's "reset render state" draw callback. The full state is set for every draw, so it needs no work.
 		void ResetRenderStateCallback(const ImDrawList*, const ImDrawCmd*) {}
 
+		// Identifiers for SetNearestSampling's draw callbacks; the draw loop recognizes them.
+		void NearestSamplingCallback(const ImDrawList*, const ImDrawCmd*) {}
+		void LinearSamplingCallback(const ImDrawList*, const ImDrawCmd*) {}
+
 	}
 
 	ImGuiRenderer::ImGuiRenderer()
@@ -54,6 +58,7 @@ namespace Bellows {
 		m_BindingLayout = device->createBindingLayout(layoutDesc);
 
 		m_Sampler = device->createSampler(nvrhi::SamplerDesc().setAllFilters(true).setAllAddressModes(nvrhi::SamplerAddressMode::Wrap));
+		m_NearestSampler = device->createSampler(nvrhi::SamplerDesc().setAllFilters(false).setAllAddressModes(nvrhi::SamplerAddressMode::Clamp));
 
 		ImGuiIO& io = ImGui::GetIO();
 		io.BackendRendererName = "Bellows NVRHI";
@@ -64,6 +69,11 @@ namespace Bellows {
 	ImGuiRenderer::~ImGuiRenderer()
 	{
 		Shutdown();
+	}
+
+	void ImGuiRenderer::SetNearestSampling(ImDrawList* drawList, bool nearest)
+	{
+		drawList->AddCallback(nearest ? NearestSamplingCallback : LinearSamplingCallback, nullptr);
 	}
 
 	void ImGuiRenderer::Shutdown()
@@ -83,6 +93,7 @@ namespace Bellows {
 			}
 		}
 		m_BindingSets.clear();
+		m_NearestBindingSets.clear();
 		m_Pipeline = nullptr;
 		m_GpuTimer.reset();
 	}
@@ -141,6 +152,7 @@ namespace Bellows {
 			if (backendData)
 			{
 				m_BindingSets.erase(backendData->Texture.Get());
+				m_NearestBindingSets.erase(backendData->Texture.Get());
 				delete backendData;
 			}
 			texture->BackendUserData = nullptr;
@@ -149,10 +161,11 @@ namespace Bellows {
 		}
 	}
 
-	nvrhi::IBindingSet* ImGuiRenderer::GetBindingSet(nvrhi::ITexture* texture)
+	nvrhi::IBindingSet* ImGuiRenderer::GetBindingSet(nvrhi::ITexture* texture, bool nearest)
 	{
-		auto it = m_BindingSets.find(texture);
-		if (it != m_BindingSets.end())
+		auto& bindingSets = nearest ? m_NearestBindingSets : m_BindingSets;
+		auto it = bindingSets.find(texture);
+		if (it != bindingSets.end())
 		{
 			it->second.LastUsedFrame = m_FrameCounter;
 			return it->second.BindingSet;
@@ -161,14 +174,14 @@ namespace Bellows {
 		nvrhi::BindingSetDesc desc;
 		desc.addItem(nvrhi::BindingSetItem::PushConstants(c_PushConstantSlot, sizeof(ImGuiPushConstants)));
 		desc.addItem(nvrhi::BindingSetItem::Texture_SRV(1, texture));
-		desc.addItem(nvrhi::BindingSetItem::Sampler(2, m_Sampler));
+		desc.addItem(nvrhi::BindingSetItem::Sampler(2, nearest ? m_NearestSampler : m_Sampler));
 
 		CachedBindingSet entry;
 		entry.Texture = texture;
 		entry.BindingSet = Renderer::GetDevice()->createBindingSet(desc, m_BindingLayout);
 		entry.LastUsedFrame = m_FrameCounter;
 		nvrhi::IBindingSet* result = entry.BindingSet;
-		m_BindingSets.emplace(texture, std::move(entry));
+		bindingSets.emplace(texture, std::move(entry));
 		return result;
 	}
 
@@ -243,11 +256,16 @@ namespace Bellows {
 			uint32_t globalIndexOffset = 0;
 			for (const ImDrawList* drawList : drawData->CmdLists)
 			{
+				bool nearest = false;
 				for (const ImDrawCmd& command : drawList->CmdBuffer)
 				{
 					if (command.UserCallback)
 					{
-						if (command.UserCallback != ResetRenderStateCallback)
+						if (command.UserCallback == NearestSamplingCallback || command.UserCallback == LinearSamplingCallback)
+							nearest = command.UserCallback == NearestSamplingCallback;
+						else if (command.UserCallback == ResetRenderStateCallback)
+							nearest = false;
+						else
 							command.UserCallback(drawList, &command);
 						continue;
 					}
@@ -271,7 +289,7 @@ namespace Bellows {
 					state.viewport.addViewport(viewport);
 					state.viewport.addScissorRect(nvrhi::Rect(static_cast<int>(clipMin.x), static_cast<int>(clipMax.x),
 						static_cast<int>(clipMin.y), static_cast<int>(clipMax.y)));
-					state.bindings = { GetBindingSet(texture) };
+					state.bindings = { GetBindingSet(texture, nearest) };
 					state.vertexBuffers = { nvrhi::VertexBufferBinding().setBuffer(m_VertexBuffer).setSlot(0).setOffset(0) };
 					state.indexBuffer = nvrhi::IndexBufferBinding().setBuffer(m_IndexBuffer)
 						.setFormat(sizeof(ImDrawIdx) == 2 ? nvrhi::Format::R16_UINT : nvrhi::Format::R32_UINT).setOffset(0);
@@ -295,12 +313,15 @@ namespace Bellows {
 		Renderer::GetDevice()->executeCommandList(commandList);
 
 		// Forget binding sets for user textures that have not been drawn for a while.
-		for (auto it = m_BindingSets.begin(); it != m_BindingSets.end();)
+		for (auto* bindingSets : { &m_BindingSets, &m_NearestBindingSets })
 		{
-			if (m_FrameCounter - it->second.LastUsedFrame > 120)
-				it = m_BindingSets.erase(it);
-			else
-				++it;
+			for (auto it = bindingSets->begin(); it != bindingSets->end();)
+			{
+				if (m_FrameCounter - it->second.LastUsedFrame > 120)
+					it = bindingSets->erase(it);
+				else
+					++it;
+			}
 		}
 	}
 
