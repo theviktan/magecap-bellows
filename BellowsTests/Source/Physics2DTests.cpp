@@ -324,6 +324,7 @@ TEST_CASE("2D physics components are saved and loaded")
 	body.IsTrigger = true;
 	body.FixedRotation = true;
 	body.ContinuousCollision = true;
+	body.OneWay = true;
 	entity.AddComponent<BoxCollider2DComponent>() = { glm::vec2(1.0f, 2.0f), glm::vec2(0.5f, -0.5f) };
 	entity.AddComponent<CircleCollider2DComponent>() = { 0.75f, glm::vec2(0.1f, 0.2f) };
 	entity.AddComponent<CapsuleCollider2DComponent>() = { 0.3f, 0.6f, glm::vec2(-0.1f, 0.0f) };
@@ -344,10 +345,103 @@ TEST_CASE("2D physics components are saved and loaded")
 	CHECK(readBody.IsTrigger);
 	CHECK(readBody.FixedRotation);
 	CHECK(readBody.ContinuousCollision);
+	CHECK(readBody.OneWay);
 	CHECK(read.GetComponent<BoxCollider2DComponent>().HalfExtents == glm::vec2(1.0f, 2.0f));
 	CHECK(read.GetComponent<BoxCollider2DComponent>().Offset == glm::vec2(0.5f, -0.5f));
 	CHECK(read.GetComponent<CircleCollider2DComponent>().Radius == 0.75f);
 	CHECK(read.GetComponent<CapsuleCollider2DComponent>().HalfHeight == 0.6f);
 	CHECK(read.GetComponent<CapsuleCollider2DComponent>().Offset == glm::vec2(-0.1f, 0.0f));
 	CHECK(SceneSerializer::SerializeToJson(loaded)["Entities"].dump() == json["Entities"].dump());
+}
+
+TEST_CASE("One-way 2D platforms: bodies jump up through them and land on top, pass the sides, and drop through on request")
+{
+	World2D world;
+	// A thin one-way platform whose top is at y = 3.25, and a box on the ground under it.
+	Entity platform = world.AddBox("Platform", { 0.0f, 3.0f, 0.0f }, RigidBodyType::Static);
+	platform.GetComponent<RigidBody2DComponent>().OneWay = true;
+	platform.GetComponent<BoxCollider2DComponent>().HalfExtents = { 2.0f, 0.25f };
+	Entity box = world.AddBox("Box", { 0.0f, 0.5f, 0.0f });
+	box.GetComponent<RigidBody2DComponent>().FixedRotation = true;
+	world.World->OnRuntimeStart();
+	Physics2DWorld& physics = *world.World->GetPhysics2DWorld();
+	world.Run(0.5f);
+	REQUIRE(box.GetTransform().Translation.y == doctest::Approx(0.5f).epsilon(0.02));
+
+	SUBCASE("Up through from below, then landing on its top")
+	{
+		physics.SetLinearVelocity(box, { 0.0f, 10.0f });
+		std::vector<ContactEvent> events = world.RunCollecting(0.25f);
+		CHECK(box.GetTransform().Translation.y > 2.5f);		// Into it, not stopped under it (at 2.25)
+		events = world.RunCollecting(2.5f);
+		CHECK(box.GetTransform().Translation.y == doctest::Approx(3.75f).epsilon(0.02));
+		CHECK(Count(events, ContactEventType::CollisionEnter) == 1);	// Only the landing touches it
+
+		// Asked to drop through, it falls back to the ground, and then lands on platforms again.
+		physics.DropThrough(box, 0.25f);
+		CHECK(physics.IsDroppingThrough(box));
+		world.Run(1.5f);
+		CHECK_FALSE(physics.IsDroppingThrough(box));
+		CHECK(box.GetTransform().Translation.y == doctest::Approx(0.5f).epsilon(0.02));
+		physics.SetLinearVelocity(box, { 0.0f, 10.0f });
+		world.Run(2.5f);
+		CHECK(box.GetTransform().Translation.y == doctest::Approx(3.75f).epsilon(0.02));
+	}
+
+	SUBCASE("Falling fast from high up still lands")
+	{
+		box.GetTransform().Translation = { 0.0f, 40.0f, 0.0f };
+		physics.TeleportToEntity(box);
+		physics.SetLinearVelocity(box, { 0.0f, -20.0f });
+		world.Run(3.0f);
+		CHECK(box.GetTransform().Translation.y == doctest::Approx(3.75f).epsilon(0.02));
+	}
+
+	SUBCASE("Bodies cross it from the side")
+	{
+		box.GetComponent<RigidBody2DComponent>().GravityScale = 0.0f;
+		physics.ApplyBodySettings(box);
+		box.GetTransform().Translation = { -5.0f, 3.0f, 0.0f };
+		physics.TeleportToEntity(box);
+		physics.SetLinearVelocity(box, { 6.0f, 0.0f });
+		const std::vector<ContactEvent> events = world.RunCollecting(2.0f);
+		CHECK(box.GetTransform().Translation.x > 5.0f);
+		CHECK(Count(events, ContactEventType::CollisionEnter) == 0);
+	}
+
+	SUBCASE("Turned solid during play, it blocks from below; turned upside down, bodies fall through it")
+	{
+		platform.GetComponent<RigidBody2DComponent>().OneWay = false;
+		physics.ApplyBodySettings(platform);
+		physics.SetLinearVelocity(box, { 0.0f, 10.0f });
+		world.Run(0.25f);
+		CHECK(box.GetTransform().Translation.y < 2.3f);	// Its top stopped at the platform's bottom
+
+		platform.GetComponent<RigidBody2DComponent>().OneWay = true;
+		physics.ApplyBodySettings(platform);
+		platform.GetTransform().SetRotation(glm::angleAxis(glm::pi<float>(), glm::vec3(0.0f, 0.0f, 1.0f)));
+		world.Run(1.0f);
+		box.GetTransform().Translation = { 0.0f, 6.0f, 0.0f };
+		physics.TeleportToEntity(box);
+		world.Run(2.0f);
+		CHECK(box.GetTransform().Translation.y == doctest::Approx(0.5f).epsilon(0.02));
+	}
+
+	SUBCASE("A box rides a kinematic one-way platform as it rises")
+	{
+		platform.GetComponent<RigidBody2DComponent>().Type = RigidBodyType::Kinematic;
+		world.World->OnRuntimeStop();
+		world.World->OnRuntimeStart();
+		Physics2DWorld& restarted = *world.World->GetPhysics2DWorld();
+		restarted.SetLinearVelocity(box, { 0.0f, 10.0f });
+		world.Run(2.5f);
+		REQUIRE(box.GetTransform().Translation.y == doctest::Approx(3.75f).epsilon(0.02));
+		for (int frame = 0; frame < 60; frame++)
+		{
+			platform.GetTransform().Translation.y += 2.0f / 60.0f;
+			world.Run(1.0f / 60.0f);
+		}
+		world.Run(1.0f);	// It flies a little as the platform stops, and lands again
+		CHECK(box.GetTransform().Translation.y == doctest::Approx(5.75f).epsilon(0.02));
+	}
 }

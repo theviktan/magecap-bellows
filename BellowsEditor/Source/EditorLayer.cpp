@@ -1224,6 +1224,19 @@ namespace Bellows {
 						point2D(center + radius * glm::vec2(std::cos(a1), std::sin(a1))), colliderColor);
 				}
 			};
+			// A one-way collider gets an arrow up from its top: the way bodies pass through it.
+			const auto* rigidBody2D = entity.TryGetComponent<RigidBody2DComponent>();
+			const bool oneWay = rigidBody2D && rigidBody2D->OneWay && !rigidBody2D->IsTrigger;
+			auto oneWayArrow = [&](const glm::vec2& top, float width)
+			{
+				if (!oneWay)
+					return;
+				const float length = std::clamp(width * 0.35f, 0.05f, 0.5f), head = length * 0.4f;
+				const glm::vec2 tip = top + glm::vec2(0.0f, length);
+				renderer.SubmitLine(point2D(top), point2D(tip), colliderColor);
+				renderer.SubmitLine(point2D(tip), point2D(tip + glm::vec2(-head, -head)), colliderColor);
+				renderer.SubmitLine(point2D(tip), point2D(tip + glm::vec2(head, -head)), colliderColor);
+			};
 			if (auto* box = entity.TryGetComponent<BoxCollider2DComponent>())
 			{
 				const glm::vec2 center = box->Offset * scale2D, half = box->HalfExtents * scale2D;
@@ -1231,9 +1244,14 @@ namespace Bellows {
 					center + glm::vec2(half.x, half.y), center + glm::vec2(-half.x, half.y) };
 				for (int i = 0; i < 4; i++)
 					renderer.SubmitLine(point2D(corners[i]), point2D(corners[(i + 1) % 4]), colliderColor);
+				oneWayArrow(center + glm::vec2(0.0f, half.y), half.x * 2.0f);
 			}
 			if (auto* circle = entity.TryGetComponent<CircleCollider2DComponent>())
-				arc2D(circle->Offset * scale2D, circle->Radius * std::max(scale2D.x, scale2D.y), 0.0f, glm::two_pi<float>());
+			{
+				const float radius = circle->Radius * std::max(scale2D.x, scale2D.y);
+				arc2D(circle->Offset * scale2D, radius, 0.0f, glm::two_pi<float>());
+				oneWayArrow(circle->Offset * scale2D + glm::vec2(0.0f, radius), radius * 2.0f);
+			}
 			if (auto* capsule = entity.TryGetComponent<CapsuleCollider2DComponent>())
 			{
 				const glm::vec2 center = capsule->Offset * scale2D;
@@ -1242,6 +1260,7 @@ namespace Bellows {
 				arc2D(center - glm::vec2(0.0f, halfHeight), radius, glm::pi<float>(), glm::two_pi<float>());
 				for (float side : { -1.0f, 1.0f })
 					renderer.SubmitLine(point2D(center + glm::vec2(side * radius, -halfHeight)), point2D(center + glm::vec2(side * radius, halfHeight)), colliderColor);
+				oneWayArrow(center + glm::vec2(0.0f, halfHeight + radius), radius * 2.0f);
 			}
 		};
 

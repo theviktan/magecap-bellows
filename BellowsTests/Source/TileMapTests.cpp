@@ -149,9 +149,11 @@ TEST_CASE("A tileset is saved and read, and damaged values keep their defaults")
 	tiles.SetFilter(TextureFilter::Linear);
 	tiles.SetCollision(7, TileCollision::Solid);
 	tiles.SetCollision(2, TileCollision::Solid);
+	tiles.SetCollision(9, TileCollision::Platform);
 	const Json json = tiles.ToJson();
-	CHECK(json["Tiles"].size() == 2);
-	CHECK(json["Tiles"][0]["Tile"] == 2);	// In order, solid tiles only
+	CHECK(json["Tiles"].size() == 3);
+	CHECK(json["Tiles"][2]["Collision"] == "Platform");
+	CHECK(json["Tiles"][0]["Tile"] == 2);	// In order, colliding tiles only
 
 	JsonReadIssues issues;
 	const Ref<TileSet> read = TileSet::FromJson(json);
@@ -164,6 +166,7 @@ TEST_CASE("A tileset is saved and read, and damaged values keep their defaults")
 	CHECK(read->GetFilter() == TextureFilter::Linear);
 	CHECK(read->GetCollision(7) == TileCollision::Solid);
 	CHECK(read->GetCollision(2) == TileCollision::Solid);
+	CHECK(read->GetCollision(9) == TileCollision::Platform);
 	CHECK(read->GetCollision(3) == TileCollision::None);
 
 	const Json damaged = Json::parse(R"({ "Texture": 5, "TileSize": [0, "x"], "Margin": [-4, 2], "Filter": "Blurry",
@@ -305,7 +308,7 @@ TEST_CASE("Solid tiles merge into few rectangles; other tiles have no collision"
 	TileSet tiles;
 	tiles.SetCollision(1, TileCollision::Solid);
 	TileCells cells;
-	CHECK(TileMapSystem::SolidRectangles(cells, tiles).empty());
+	CHECK(TileMapSystem::CollisionRectangles(cells, tiles, TileCollision::Solid).empty());
 
 	// A floor three rows deep with a two-cell gap, a pillar on it, and grass (tile 0) that doesn't collide.
 	TileMapSystem::Fill(cells, { 0, 0 }, { 9, 2 }, 1);
@@ -313,7 +316,7 @@ TEST_CASE("Solid tiles merge into few rectangles; other tiles have no collision"
 	TileMapSystem::Fill(cells, { 8, 3 }, { 8, 5 }, 1);
 	TileMapSystem::Fill(cells, { 0, 3 }, { 3, 3 }, 0);
 	cells.Set({ 20, 1 }, 1);
-	CHECK(Sorted(TileMapSystem::SolidRectangles(cells, tiles)) == std::vector<glm::ivec4> {
+	CHECK(Sorted(TileMapSystem::CollisionRectangles(cells, tiles, TileCollision::Solid)) == std::vector<glm::ivec4> {
 		{ 0, 0, 4, 3 }, { 6, 0, 4, 3 }, { 20, 1, 1, 1 }, { 8, 3, 1, 3 } });
 
 	// Rows that stop matching start a new rectangle; a skipped row ends the one below it.
@@ -321,14 +324,24 @@ TEST_CASE("Solid tiles merge into few rectangles; other tiles have no collision"
 	TileMapSystem::Fill(steps, { 0, 0 }, { 3, 1 }, 1);
 	TileMapSystem::Fill(steps, { 0, 2 }, { 1, 2 }, 1);
 	TileMapSystem::Fill(steps, { 0, 4 }, { 1, 4 }, 1);
-	CHECK(Sorted(TileMapSystem::SolidRectangles(steps, tiles)) == std::vector<glm::ivec4> {
+	CHECK(Sorted(TileMapSystem::CollisionRectangles(steps, tiles, TileCollision::Solid)) == std::vector<glm::ivec4> {
 		{ 0, 0, 4, 2 }, { 0, 2, 2, 1 }, { 0, 4, 2, 1 } });
 
 	// Every solid cell is in exactly one rectangle.
 	int64_t covered = 0;
-	for (const glm::ivec4& rectangle : TileMapSystem::SolidRectangles(cells, tiles))
+	for (const glm::ivec4& rectangle : TileMapSystem::CollisionRectangles(cells, tiles, TileCollision::Solid))
 		covered += static_cast<int64_t>(rectangle.z) * rectangle.w;
 	CHECK(covered == 3 * 8 + 3 + 1);
+
+	// Platform tiles merge on their own, apart from the solid ones beside them.
+	tiles.SetCollision(2, TileCollision::Platform);
+	TileCells mixed;
+	TileMapSystem::Fill(mixed, { 0, 0 }, { 5, 0 }, 2);
+	mixed.Set({ 6, 0 }, 1);
+	mixed.Set({ 7, 0 }, 2);
+	CHECK(Sorted(TileMapSystem::CollisionRectangles(mixed, tiles, TileCollision::Platform)) == std::vector<glm::ivec4> {
+		{ 0, 0, 6, 1 }, { 7, 0, 1, 1 } });
+	CHECK(TileMapSystem::CollisionRectangles(mixed, tiles, TileCollision::Solid) == std::vector<glm::ivec4> { { 6, 0, 1, 1 } });
 }
 
 TEST_CASE("Tile quads: one per painted cell whose tile is in the image, with that tile's pixels")
@@ -473,6 +486,38 @@ TEST_CASE("Bodies land on solid tiles, stay put while other tiles change, and fa
 	REQUIRE(physics.Raycast({ -1.5f, 5.0f }, { 0.0f, -1.0f }, 10.0f, hit));
 	CHECK(hit.Entity == world.Map.GetUUID());
 	CHECK(hit.Distance == doctest::Approx(5.0f));
+}
+
+TEST_CASE("Platform tiles: bodies jump up through them, land on them, and walk along them without catching")
+{
+	TileWorld world("TilePlatforms");
+	world.Tiles->SetCollision(2, TileCollision::Platform);
+	// A ledge of platform tiles from x = -3 to 3 whose top is at y = 3, over the solid floor.
+	TileMapSystem::Fill(world.GetMap().Cells, { -3, 2 }, { 3, 2 }, 2);
+	Entity box = world.AddBox("Box", { -1.5f, 0.4f, 0.0f });
+	box.GetComponent<RigidBody2DComponent>().FixedRotation = true;
+	box.GetComponent<RigidBody2DComponent>().Friction = 0.0f;
+	world.World->OnRuntimeStart();
+	Physics2DWorld& physics = *world.World->GetPhysics2DWorld();
+	world.Run(0.5f);
+	REQUIRE(box.GetTransform().Translation.y == doctest::Approx(0.4f).epsilon(0.02));
+
+	physics.SetLinearVelocity(box, { 0.0f, 9.0f });
+	std::vector<ContactEvent> events = world.Run(2.5f);
+	CHECK(box.GetTransform().Translation.y == doctest::Approx(3.4f).epsilon(0.02));
+	CHECK(Count(events, ContactEventType::CollisionEnter) == 1);	// Its landing (it left the floor without an exit yet)
+
+	// Sliding along the ledge's seven tiles it keeps its speed: they're one shape, with no seams to catch on.
+	physics.SetLinearVelocity(box, { 2.0f, 0.0f });
+	world.Run(1.0f);
+	CHECK(physics.GetLinearVelocity(box).x == doctest::Approx(2.0f).epsilon(0.02));
+	CHECK(box.GetTransform().Translation.y == doctest::Approx(3.4f).epsilon(0.02));
+
+	// Dropping through lands it back on the solid floor.
+	physics.DropThrough(box, 0.3f);
+	physics.SetLinearVelocity(box, { 0.0f, 0.0f });
+	world.Run(1.5f);
+	CHECK(box.GetTransform().Translation.y == doctest::Approx(0.4f).epsilon(0.02));
 }
 
 TEST_CASE("Tile collision can be off, a trigger, or scaled, and goes with its TileMap")

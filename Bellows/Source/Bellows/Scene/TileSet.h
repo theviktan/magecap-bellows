@@ -21,6 +21,7 @@ namespace Bellows {
 	{
 		None = 0,	// Bodies pass through it (grass, background)
 		Solid,		// The whole cell blocks them (walls, ground)
+		Platform,	// One-way: bodies land on its top but pass through it from below and the sides
 	};
 
 	const char* TileCollisionToString(TileCollision collision);

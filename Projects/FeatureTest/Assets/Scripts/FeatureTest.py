@@ -1163,6 +1163,23 @@ class FeatureTest(bellows.Script):
         yield from self.wait_until(lambda: close(ball.position.y, 0.75, 0.03) and close(body.velocity, (0.0, 0.0, 0.0), 0.05), 4.0)
         self.check(close(ball.position.y, 0.75, 0.03) and ball.position.z == 2.0, f"a 2D ball rests on 2D ground ({ball.position})")
 
+        # A one-way plank over it: the ball jumps up through it, lands on it, and drops back through on request.
+        plank = bellows.create_entity("Plank 2D")
+        plank.position = Vec3(100.0, 2.0, 0.0)
+        plank_body = plank.add_component(bellows.RigidBody2D)
+        plank_body.type, plank_body.one_way = "Static", True
+        plank.add_component(bellows.BoxCollider2D).half_extents = Vec3(1.0, 0.1, 0.0)
+        yield
+        body.velocity = Vec3(0.0, 8.0, 0.0)
+        yield from self.wait_until(lambda: close(ball.position.y, 2.35, 0.03) and close(body.velocity, (0.0, 0.0, 0.0), 0.05), 4.0)
+        self.check(close(ball.position.y, 2.35, 0.03), f"a 2D body jumps up through a one-way platform and lands on it ({ball.position})")
+        body.drop_through()
+        self.check(body.dropping_through, "RigidBody2D.drop_through")
+        yield from self.wait_until(lambda: close(ball.position.y, 0.75, 0.03) and not body.dropping_through, 4.0)
+        self.check(close(ball.position.y, 0.75, 0.03) and not body.dropping_through, f"drop_through lets it fall through the platform ({ball.position})")
+        self.check(raises(lambda: body.drop_through(-1.0), ValueError), "drop_through limits")
+        plank.destroy()
+
         body.velocity = Vec3(0.0, 4.0, 0.0)
         self.check(close(body.velocity, (0.0, 4.0, 0.0), 1e-3), "RigidBody2D.velocity")
         yield from self.wait_seconds(0.1)
@@ -1197,13 +1214,14 @@ class FeatureTest(bellows.Script):
         shape = bellows.create_entity("Shapes 2D")
         settings = shape.add_component(bellows.RigidBody2D)
         self.check(settings.type == "Dynamic" and close(settings.mass, 1.0) and close(settings.friction, 0.6) and close(settings.gravity_scale, 1.0)
-                   and not settings.is_trigger and not settings.fixed_rotation and not settings.continuous, "RigidBody2D defaults")
+                   and not settings.is_trigger and not settings.fixed_rotation and not settings.continuous and not settings.one_way
+                   and not settings.dropping_through, "RigidBody2D defaults")
         settings.type, settings.mass, settings.friction, settings.restitution = "Kinematic", 3.0, 0.2, 0.5
         settings.linear_damping, settings.angular_damping, settings.gravity_scale = 0.4, 0.3, -1.0
-        settings.is_trigger, settings.fixed_rotation, settings.continuous = True, True, True
+        settings.is_trigger, settings.fixed_rotation, settings.continuous, settings.one_way = True, True, True, True
         self.check(settings.type == "Kinematic" and close(settings.mass, 3.0) and close(settings.friction, 0.2) and close(settings.restitution, 0.5)
                    and close(settings.linear_damping, 0.4) and close(settings.angular_damping, 0.3) and close(settings.gravity_scale, -1.0)
-                   and settings.is_trigger and settings.fixed_rotation and settings.continuous, "RigidBody2D properties")
+                   and settings.is_trigger and settings.fixed_rotation and settings.continuous and settings.one_way, "RigidBody2D properties")
         box = shape.add_component(bellows.BoxCollider2D)
         box.half_extents, box.offset = Vec3(1.0, 2.0, 0.0), Vec3(0.5, -0.5, 0.0)
         circle = shape.add_component(bellows.CircleCollider2D)
@@ -1235,6 +1253,8 @@ class FeatureTest(bellows.Script):
         self.check(tiles.path == "Tiles/FeatureTest.btileset" and tiles.texture == "Textures/Tiles.png" and close(tiles.tile_size, (16.0, 16.0, 0.0))
                    and tiles.filter == "Nearest" and tiles.solid_tiles == [0, 1, 2] and tiles.get_collision(3) == "None", "TileSet.load")
         self.check(tile_map.is_solid(0, 0) and tile_map.is_solid(2, 2) and not tile_map.is_solid(1, 3) and not tile_map.is_solid(9, 9), "TileMap.is_solid")
+        self.check(tile_map.get_collision(0, 0) == "Solid" and tile_map.get_collision(1, 3) == "None" and tile_map.get_collision(9, 9) == "None",
+                   "TileMap.get_collision")
         # The wall's cells are half a unit wide, from (-8.6, 0, -6).
         self.check(close(tile_map.world_to_cell(Vec3(-8.4, 0.9, -6.0)), (0.0, 1.0, 0.0)) and close(tile_map.world_to_cell(Vec3(-8.7, -0.1, -6.0)), (-1.0, -1.0, 0.0)),
                    "TileMap.world_to_cell")
@@ -1279,6 +1299,10 @@ class FeatureTest(bellows.Script):
         self.check(scratch_map.is_solid(0, 0), "a TileMap uses a saved TileSet")
         made.set_collision(3, "None")
         self.check(not scratch_map.is_solid(0, 0) and bellows.TileSet.load(saved_path).get_collision(3) == "None", "TileSet changes reach its TileMaps at once")
+        made.set_collision(3, "Platform")
+        self.check(made.get_collision(3) == "Platform" and made.platform_tiles == [3] and made.solid_tiles == []
+                   and scratch_map.get_collision(0, 0) == "Platform" and not scratch_map.is_solid(0, 0), "one-way platform tiles")
+        made.set_collision(3, "None")
 
         # Terrains: tiles 4 to 19 are a sides set, tile 4 + the sides it joins (N 1, E 2, S 4, W 8).
         made.add_terrain("Ground", "Sides")

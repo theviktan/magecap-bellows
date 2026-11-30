@@ -109,7 +109,9 @@ namespace Bellows {
 		if (grid.Hovered >= 0)
 		{
 			const int terrain = tileSet.GetTerrainBits(grid.Hovered).Terrain;
-			ImGui::SetTooltip("Tile %d%s%s%s", grid.Hovered, tileSet.GetCollision(grid.Hovered) == TileCollision::Solid ? " (solid)" : "",
+			const TileCollision collision = tileSet.GetCollision(grid.Hovered);
+			ImGui::SetTooltip("Tile %d%s%s%s", grid.Hovered,
+				collision == TileCollision::Solid ? " (solid)" : collision == TileCollision::Platform ? " (one-way platform)" : "",
 				terrain >= 0 ? ", " : "", terrain >= 0 ? tileSet.GetTerrains()[static_cast<size_t>(terrain)].Name.c_str() : "");
 		}
 		if (grid.Clicked >= 0)

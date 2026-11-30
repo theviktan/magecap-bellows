@@ -15,9 +15,10 @@ namespace Bellows {
 
 	// 2D rigid-body simulation for one running scene, backed by Box2D. Bodies come from RigidBody2D plus
 	// 2D collider components when play starts or when they appear later. A TileMap whose tiles collide
-	// is a body too (static, unless it has a RigidBody2D): its solid tiles are its shapes, rebuilt when
-	// they change. A body moves its entity on X
-	// and Y and turns it around Z; the entity's Z, its other rotation and its scale stay as they are.
+	// is a body too (static, unless it has a RigidBody2D): its solid and platform tiles are its shapes,
+	// rebuilt when they change. One-way shapes (a OneWay body's colliders, Platform tiles) hold bodies up
+	// from above only. A body moves its entity on X and Y and turns it around Z; the entity's Z, its
+	// other rotation and its scale stay as they are.
 	// Contact and trigger events use the 3D world's ContactEvent, so scripts hear them the same way.
 	class Physics2DWorld
 	{
@@ -61,9 +62,13 @@ namespace Bellows {
 		float GetAngularVelocity(Entity entity) const;
 		// Puts the body where its entity is now (with no interpolation across the jump).
 		void TeleportToEntity(Entity entity);
-		// Applies the RigidBody2D's friction, restitution, damping and gravity scale to the live body.
-		// (Type, mass, the trigger setting, fixed rotation and colliders take effect when it's created.)
+		// Applies the RigidBody2D's friction, restitution, damping, gravity scale and one-way setting to the
+		// live body. (Type, mass, the trigger setting, fixed rotation and colliders take effect when it's created.)
 		void ApplyBodySettings(Entity entity);
+		// The body passes through one-way platforms (both ways) for 'seconds': a platformer's "drop down".
+		// 0 or less ends it now.
+		void DropThrough(Entity entity, float seconds);
+		bool IsDroppingThrough(Entity entity) const;
 		bool HasBody(Entity entity) const;
 		uint32_t GetBodyCount() const;
 	private:

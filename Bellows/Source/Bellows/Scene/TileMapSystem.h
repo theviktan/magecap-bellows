@@ -80,9 +80,10 @@ namespace Bellows {
 		// Adds one such run to 'cells'. False, adding nothing, when the line isn't one or reaches out of range.
 		bool LoadCellRun(std::string_view line, TileCells& cells);
 
-		// The solid cells merged into few rectangles (x, y of the bottom-left cell, width, height in cells):
-		// runs along each row, joined with the identical runs of the rows above them.
-		std::vector<glm::ivec4> SolidRectangles(const TileCells& cells, const TileSet& tileSet);
+		// The cells whose tiles have this collision (Solid or Platform) merged into few rectangles (x, y of
+		// the bottom-left cell, width, height in cells): runs along each row, joined with the identical
+		// runs of the rows above them.
+		std::vector<glm::ivec4> CollisionRectangles(const TileCells& cells, const TileSet& tileSet, TileCollision collision);
 
 	}
 

@@ -396,6 +396,9 @@ namespace Bellows {
 		bool IsTrigger = false;				// Detects overlaps without colliding
 		bool FixedRotation = false;			// Never turns (platformer characters)
 		bool ContinuousCollision = false;	// For fast, small bodies that could pass through thin ones
+		// Its colliders (or tiles) are one-way platforms: other bodies land on top (the entity's up, +Y)
+		// and pass through them from below and the sides.
+		bool OneWay = false;
 	};
 
 	// The 2D colliders: their sizes are in the entity's own units (scaled with it on X and Y), and
