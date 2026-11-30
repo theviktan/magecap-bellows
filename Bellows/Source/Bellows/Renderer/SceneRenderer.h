@@ -71,6 +71,7 @@ namespace Bellows {
 		bool ShowGrid = false;
 		bool GridOnXY = false;				// The 2D view's grid: on the X-Y plane, behind everything
 		float GridCellSize = 1.0f;
+		int GridMajorEvery = 10;				// Cells between the grid's heavier lines
 		bool ShowSelectionOutline = true;
 		bool ShowSelectionGlow = true;		// A faint glow fading out around the selection's outline
 		bool ShowUI = true;					// Screen UI (the editor can hide it while editing the 3D scene)

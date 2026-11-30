@@ -4,6 +4,7 @@
 #include "HierarchyLogic.h"
 #include "Panels/SceneHierarchyPanel.h"
 #include "UITemplates.h"
+#include "View2D.h"
 
 #include "Bellows/Asset/AssetManager.h"
 #include "Bellows/Core/Application.h"
@@ -15,6 +16,8 @@
 #include "Bellows/Scripting/ScriptGlue.h"
 
 #include <pybind11/stl.h>
+
+#include <cmath>
 
 namespace py = pybind11;
 
@@ -314,6 +317,42 @@ namespace Bellows {
 				"Switches the viewport to the 2D view (flat, looking at the X-Y plane) or back to 3D");
 			m.def("view_2d", [] { return Editor().GetCamera().Is2D(); }, "Whether the viewport shows the 2D view");
 			m.def("camera_target", [] { return Editor().GetCamera().GetFocusPoint(); });
+			m.def("grid_step_2d", [] { return Editor().GetSettings().GridStep2D; },
+				"The 2D view's grid step in world units: the grid's spacing, which moving snaps to there");
+			m.def("set_grid_step_2d", [](float step)
+			{
+				if (!std::isfinite(step) || step < View2D::MinGridStep || step > View2D::MaxGridStep)
+					throw py::value_error("The 2D grid step is from 1/1024 to 1000 world units");
+				Editor().GetSettings().GridStep2D = step;
+				Editor().GetSettings().Save();
+			}, py::arg("step"), "Sets the 2D view's grid step (world units; 1/16 is one pixel at 16 pixels per unit)");
+			m.def("guides", []
+			{
+				const SceneGuides& guides = Editor().GetEditorScene()->GetGuides();
+				py::dict result;
+				result["vertical"] = guides.Vertical;
+				result["horizontal"] = guides.Horizontal;
+				return result;
+			}, "The edited scene's 2D guides: {'vertical': [x, ...], 'horizontal': [y, ...]}");
+			m.def("set_guides", [](const std::vector<float>& vertical, const std::vector<float>& horizontal)
+			{
+				EditorLayer& editor = Editor();
+				if (editor.GetSceneState() != SceneState::Edit)
+					throw std::runtime_error("Guides are set in edit mode; stop playing first");
+				for (const std::vector<float>* list : { &vertical, &horizontal })
+				{
+					if (list->size() > SceneGuides::MaxPerAxis)
+						throw py::value_error("A scene has at most " + std::to_string(SceneGuides::MaxPerAxis) + " guides each way");
+					for (float value : *list)
+					{
+						if (!std::isfinite(value) || std::abs(value) > 1.0e9f)
+							throw py::value_error("Guides are at finite positions within 1e9 world units");
+					}
+				}
+				editor.GetEditorScene()->GetGuides() = SceneGuides { vertical, horizontal };
+				editor.CommitChange("Set guides");
+			}, py::arg("vertical") = std::vector<float>(), py::arg("horizontal") = std::vector<float>(),
+				"Replaces the edited scene's 2D guides: vertical ones at X positions, horizontal ones at Y (saved with the scene)");
 			m.def("screenshot", [](const std::string& path, uint32_t width, uint32_t height)
 			{
 				EditorLayer& editor = Editor();

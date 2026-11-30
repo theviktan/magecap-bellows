@@ -49,6 +49,18 @@ namespace Bellows {
 		NavMeshSettings Navigation;				// The agents its navmesh is baked for
 	};
 
+	// The editor's guides for the 2D view: lines across the X-Y plane to line things up against, saved
+	// with the scene. They're for editing only: the game never sees them.
+	struct SceneGuides
+	{
+		static constexpr size_t MaxPerAxis = 256;
+		std::vector<float> Vertical;	// Each at an X
+		std::vector<float> Horizontal;	// Each at a Y
+
+		bool IsEmpty() const { return Vertical.empty() && Horizontal.empty(); }
+		bool operator==(const SceneGuides&) const = default;
+	};
+
 	// A collection of entities plus the systems that animate them during play.
 	class Scene
 	{
@@ -120,6 +132,9 @@ namespace Bellows {
 		std::vector<Entity> GetGroupEntities(UUID group, bool withDescendants = false);
 		// Replaces every group (scene files, undo); entities filed under a group that is gone are in none.
 		void SetGroups(std::vector<SceneGroup> groups);
+		SceneGuides& GetGuides() { return m_Guides; }
+		const SceneGuides& GetGuides() const { return m_Guides; }
+
 		// Whether the entity's group (its top-level ancestor's) is hidden or locked in the editor.
 		bool IsHiddenInEditor(Entity entity);
 		bool IsLockedInEditor(Entity entity);
@@ -359,6 +374,7 @@ namespace Bellows {
 		bool m_ActiveStatesDirty = true;	// An Active flag, a parent or the entities changed since RefreshActiveStates
 		std::vector<UUID> m_PendingDestroy;
 		std::vector<SceneGroup> m_Groups;
+		SceneGuides m_Guides;
 		SceneSettings m_Settings;
 
 		uint32_t m_ViewportWidth = 1280;

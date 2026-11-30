@@ -1,5 +1,7 @@
 #include "EditorSettings.h"
 
+#include "View2D.h"
+
 #include "Bellows/Core/BuildInfo.h"
 #include "Bellows/Core/FileSystem.h"
 #include "Bellows/Core/Platform.h"
@@ -177,6 +179,8 @@ namespace Bellows {
 		JsonRead(json, "TranslateSnap", settings.TranslateSnap);
 		JsonRead(json, "RotateSnap", settings.RotateSnap);
 		JsonRead(json, "ScaleSnap", settings.ScaleSnap);
+		JsonRead(json, "GridStep2D", settings.GridStep2D);
+		JsonRead(json, "ShowRulers", settings.ShowRulers);
 		// A step of 0 (or a hand-edited NaN) would make the gizmo stick, so each is held to a sane range.
 		const EditorSettings defaults;
 		const auto step = [](float value, float minimum, float maximum, float fallback)
@@ -186,6 +190,7 @@ namespace Bellows {
 		settings.TranslateSnap = step(settings.TranslateSnap, 0.001f, 1000.0f, defaults.TranslateSnap);
 		settings.RotateSnap = step(settings.RotateSnap, 0.1f, 180.0f, defaults.RotateSnap);
 		settings.ScaleSnap = step(settings.ScaleSnap, 0.001f, 100.0f, defaults.ScaleSnap);
+		settings.GridStep2D = View2D::ClampGridStep(settings.GridStep2D, defaults.GridStep2D);
 		JsonRead(json, "SelectionGlow", settings.SelectionGlow);
 		JsonRead(json, "UniformScale", settings.UniformScale);
 		JsonRead(json, "ShowContentFolderTree", settings.ShowContentFolderTree);
@@ -227,6 +232,8 @@ namespace Bellows {
 		json["TranslateSnap"] = TranslateSnap;
 		json["RotateSnap"] = RotateSnap;
 		json["ScaleSnap"] = ScaleSnap;
+		json["GridStep2D"] = GridStep2D;
+		json["ShowRulers"] = ShowRulers;
 		json["SelectionGlow"] = SelectionGlow;
 		json["UniformScale"] = UniformScale;
 		json["ShowContentFolderTree"] = ShowContentFolderTree;

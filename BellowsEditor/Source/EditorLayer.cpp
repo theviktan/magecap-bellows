@@ -14,6 +14,7 @@
 #include "Panels/StatisticsPanel.h"
 #include "Panels/TilePalettePanel.h"
 #include "ProjectManager.h"
+#include "View2D.h"
 
 #include "Bellows/Asset/AssetManager.h"
 #include "Bellows/Core/Application.h"
@@ -1156,6 +1157,9 @@ namespace Bellows {
 		SceneRendererSettings& settings = m_ViewportRenderer->GetSettings();
 		settings.ShowGrid = m_Settings.ShowGrid && m_SceneState == SceneState::Edit && !uiView;
 		settings.GridOnXY = m_Camera.Is2D() && !m_ViewportShowsGameView;
+		// The 2D view's grid shows its snapping step; the 3D grid is in meters.
+		settings.GridCellSize = settings.GridOnXY ? m_Settings.GridStep2D : 1.0f;
+		settings.GridMajorEvery = settings.GridOnXY ? View2D::MajorEvery(m_Settings.GridStep2D) : 10;
 		settings.ShowSelectionOutline = !m_ViewportShowsGameView && !uiView;
 		settings.ShowSelectionGlow = m_Settings.SelectionGlow;
 		settings.ShowUI = m_ViewportShowsGameView || uiView || m_Settings.ShowUI;
@@ -2108,6 +2112,17 @@ namespace Bellows {
 			if (ImGui::MenuItem(ICON_LAYERS "  2D View", nullptr, m_Camera.Is2D()))
 				m_Camera.Set2D(!m_Camera.Is2D());
 			ImGui::MenuItem(ICON_GRID_3X3 "  Grid", nullptr, &m_Settings.ShowGrid);
+			if (ImGui::MenuItem(ICON_RULER "  Rulers and Guides", "2D view", m_Settings.ShowRulers))
+			{
+				m_Settings.ShowRulers = !m_Settings.ShowRulers;
+				m_Settings.Save();
+			}
+			const bool hasGuides = m_SceneState == SceneState::Edit && m_EditorScene && !m_EditorScene->GetGuides().IsEmpty();
+			if (ImGui::MenuItem(ICON_TRASH_2 "  Remove All Guides", nullptr, false, hasGuides))
+			{
+				m_EditorScene->GetGuides() = SceneGuides();
+				CommitChange("Remove all guides");
+			}
 			ImGui::MenuItem(ICON_MONITOR "  Game UI", nullptr, &m_Settings.ShowUI);
 			ImGui::MenuItem(ICON_LAYOUT_TEMPLATE "  UI View", nullptr, &m_Settings.UIView);
 			if (ImGui::BeginMenu(ICON_SCAN "  UI View Size"))
@@ -2942,7 +2957,22 @@ namespace Bellows {
 			ImGui::EndDragDropTarget();
 		}
 
+		// The 2D view's guides take the mouse first (they're thin, and the gizmo's handles still win), and
+		// draw under the gizmo.
+		m_GuidesHaveMouse = false;
+		if (ShowsRulers())
+		{
+			const ViewportGuides::Frame frame = GetGuidesFrame();
+			m_GuidesHaveMouse = m_ViewportGuides.Update(frame, GetActiveScene()->GetGuides());
+			const std::string change = m_ViewportGuides.TakeFinishedChange();
+			if (!change.empty())
+				CommitChange(change);
+			m_ViewportGuides.DrawGuides(frame, GetActiveScene()->GetGuides(), m_SnappedVerticalGuide, m_SnappedHorizontalGuide);
+		}
+
+		ImGuizmo::Enable(!m_GuidesHaveMouse);
 		DrawGizmo();
+		ImGuizmo::Enable(true);
 
 		bool rectToolHasMouse = false;
 		if (IsInUIView() && GetActiveScene())
@@ -2960,7 +2990,7 @@ namespace Bellows {
 		}
 
 		const bool tilePainting = UpdateTilePainting();
-		const bool canPick = (m_SceneState == SceneState::Edit || !IsUsingGameCamera()) && !tilePainting;
+		const bool canPick = (m_SceneState == SceneState::Edit || !IsUsingGameCamera()) && !tilePainting && !m_GuidesHaveMouse;
 		const ImVec2 pointer = ImGui::GetMousePos();
 		const bool overOverlay = std::any_of(m_ViewportOverlays.begin(), m_ViewportOverlays.end(), [&](const glm::vec4& rect)
 		{
@@ -2977,6 +3007,8 @@ namespace Bellows {
 		if (m_ViewportHovered && (ImGui::IsMouseClicked(ImGuiMouseButton_Right) || ImGui::IsMouseClicked(ImGuiMouseButton_Middle)))
 			ImGui::SetWindowFocus();
 
+		if (ShowsRulers())
+			m_ViewportGuides.DrawRulers(GetGuidesFrame());
 		DrawViewportToolbar();
 
 		if (!GetActiveScene())
@@ -2997,6 +3029,14 @@ namespace Bellows {
 		const float margin = 10.0f * scale;
 		const ImU32 floatFill = Theme::WithAlpha(Theme::Panel, 235);
 		m_ViewportOverlays.clear();
+		// The 2D view's rulers: the toolbars sit below the top one, and clicks on them aren't picks.
+		const float rulerSize = ShowsRulers() ? ViewportGuides::GetRulerSize() : 0.0f;
+		if (rulerSize > 0.0f)
+		{
+			m_ViewportOverlays.emplace_back(m_ViewportPosition.x, m_ViewportPosition.y, m_ViewportPosition.x + m_ViewportSize.x, m_ViewportPosition.y + rulerSize);
+			m_ViewportOverlays.emplace_back(m_ViewportPosition.x, m_ViewportPosition.y, m_ViewportPosition.x + rulerSize, m_ViewportPosition.y + m_ViewportSize.y);
+		}
+		m_RulerOverlayCount = m_ViewportOverlays.size();
 		const auto floatingBox = [&](ImVec2 min, ImVec2 max)
 		{
 			m_ViewportOverlays.emplace_back(min.x, min.y, max.x, max.y);
@@ -3009,7 +3049,10 @@ namespace Bellows {
 		const float snapValue = m_GizmoMode == GizmoMode::Rotate ? m_Settings.RotateSnap : (m_GizmoMode == GizmoMode::Scale ? m_Settings.ScaleSnap : m_Settings.TranslateSnap);
 		char snapText[32];
 		std::snprintf(snapText, sizeof(snapText), snapUnit, static_cast<double>(snapValue));
-		const std::string snapLabel = std::string(ICON_MAGNET "  ") + snapText;
+		// The 2D view moves on its grid: its step, in pixels where it's a whole number of them.
+		const bool gridSnap2D = m_Camera.Is2D() && m_GizmoMode != GizmoMode::Rotate && m_GizmoMode != GizmoMode::Scale;
+		const std::string snapLabel = std::string(ICON_MAGNET "  ")
+			+ (gridSnap2D ? View2D::StepLabel(m_Settings.GridStep2D, GetPixelsPerUnit2D()) : std::string(snapText));
 		const bool localSpace = m_GizmoLocal || m_GizmoMode == GizmoMode::Scale;
 		const char* spaceLabel = localSpace ? "Local" : "World";
 		const float toolsWidth = buttonSize * 4.0f + padding * 5.0f;
@@ -3018,7 +3061,7 @@ namespace Bellows {
 		const float playWidth = GetPlayControlsWidth(buttonSize);
 		const float barWidth = padding + toolsWidth + padding + snapWidth + padding + spaceWidth + 9.0f * scale + playWidth + padding;
 		const float barHeight = buttonSize + padding * 4.0f;
-		const ImVec2 barMin(std::floor(m_ViewportPosition.x + (m_ViewportSize.x - barWidth) * 0.5f), m_ViewportPosition.y + margin);
+		const ImVec2 barMin(std::floor(m_ViewportPosition.x + (m_ViewportSize.x - barWidth) * 0.5f), m_ViewportPosition.y + rulerSize + margin);
 		floatingBox(barMin, ImVec2(barMin.x + barWidth, barMin.y + barHeight));
 
 		ImGui::PushID("ViewportToolbar");
@@ -3052,14 +3095,66 @@ namespace Bellows {
 			m_Settings.Save();
 		}
 		ImGui::PopStyleColor(2);
-		ImGui::SetItemTooltip(m_Settings.Snap ? "Snapping is on (hold Ctrl to move freely). Right-click to set the steps."
-			: "Snapping is off (hold Ctrl to snap). Right-click to set the steps.");
+		if (m_Camera.Is2D())
+			ImGui::SetItemTooltip(m_Settings.Snap ? "Snapping is on: moving lands on the grid and on guides (hold Ctrl to move freely). "
+				"Right-click to set the grid step." : "Snapping is off (hold Ctrl to snap to the grid and guides). Right-click to set the grid step.");
+		else
+			ImGui::SetItemTooltip(m_Settings.Snap ? "Snapping is on (hold Ctrl to move freely). Right-click to set the steps."
+				: "Snapping is off (hold Ctrl to snap). Right-click to set the steps.");
 		if (ImGui::BeginPopupContextItem("##SnapSteps"))
 		{
 			UI::TextMuted("Snap steps");
 			bool changed = false;
 			ImGui::SetNextItemWidth(140.0f * scale);
-			changed |= ImGui::DragFloat("Move (m)", &m_Settings.TranslateSnap, 0.01f, 0.001f, 1000.0f, "%.3g", ImGuiSliderFlags_AlwaysClamp);
+			if (m_Camera.Is2D())
+			{
+				// The 2D grid's step, which the grid shows; quick picks in pixels at the Camera 2D's size.
+				changed |= ImGui::DragFloat("Grid step (units)", &m_Settings.GridStep2D, 0.01f, View2D::MinGridStep, View2D::MaxGridStep, "%.4g",
+					ImGuiSliderFlags_AlwaysClamp | ImGuiSliderFlags_Logarithmic);
+				if (ImGui::IsItemDeactivatedAfterEdit())
+					m_Settings.Save();
+				ImGui::SetItemTooltip("World units between the 2D grid's lines; moving snaps to them");
+				const float pixelsPerUnit = GetPixelsPerUnit2D();
+				std::vector<float> presets;
+				if (pixelsPerUnit > 0.0f)
+				{
+					for (float pixels : { 1.0f, std::round(pixelsPerUnit * 0.5f), std::round(pixelsPerUnit) })
+					{
+						if (pixels >= 1.0f && std::find(presets.begin(), presets.end(), pixels / pixelsPerUnit) == presets.end())
+							presets.push_back(pixels / pixelsPerUnit);
+					}
+				}
+				for (float units : { 0.5f, 1.0f })
+				{
+					if (std::find(presets.begin(), presets.end(), units) == presets.end())
+						presets.push_back(units);
+				}
+				ImGui::PushStyleColor(ImGuiCol_Button, Theme::ToVec4(Theme::Field));
+				ImGui::PushStyleColor(ImGuiCol_ButtonHovered, Theme::ToVec4(Theme::Hover));
+				for (size_t i = 0; i < presets.size(); i++)
+				{
+					if (i > 0)
+						ImGui::SameLine();
+					const bool chosen = std::abs(m_Settings.GridStep2D - presets[i]) < 1e-6f;
+					if (chosen)
+						ImGui::PushStyleColor(ImGuiCol_Text, Theme::ToVec4(Theme::Accent));
+					const std::string label = View2D::StepLabel(presets[i], pixelsPerUnit) + "##Preset" + std::to_string(i);
+					if (ImGui::SmallButton(label.c_str()))
+					{
+						m_Settings.GridStep2D = presets[i];
+						m_Settings.Save();
+					}
+					if (chosen)
+						ImGui::PopStyleColor();
+				}
+				ImGui::PopStyleColor(2);
+			}
+			else
+			{
+				changed |= ImGui::DragFloat("Move (m)", &m_Settings.TranslateSnap, 0.01f, 0.001f, 1000.0f, "%.3g", ImGuiSliderFlags_AlwaysClamp);
+				if (ImGui::IsItemDeactivatedAfterEdit())
+					m_Settings.Save();
+			}
 			ImGui::SetNextItemWidth(140.0f * scale);
 			changed |= ImGui::DragFloat("Rotate (deg)", &m_Settings.RotateSnap, 0.5f, 0.1f, 180.0f, "%.3g", ImGuiSliderFlags_AlwaysClamp);
 			ImGui::SetNextItemWidth(140.0f * scale);
@@ -3334,7 +3429,7 @@ namespace Bellows {
 		// handles for depth would point straight at the camera.
 		const bool flat = m_Camera.Is2D();
 		ImGuizmo::OPERATION operation = flat ? ImGuizmo::TRANSLATE_X | ImGuizmo::TRANSLATE_Y : ImGuizmo::TRANSLATE;
-		float snapValue = m_Settings.TranslateSnap;
+		float snapValue = GetMoveSnapStep();
 		if (m_GizmoMode == GizmoMode::Rotate)
 		{
 			operation = flat ? ImGuizmo::ROTATE_Z : ImGuizmo::ROTATE;
@@ -3348,13 +3443,34 @@ namespace Bellows {
 		// Ctrl flips snapping for as long as it's held: on when it's off, off when it's on.
 		const bool snap = m_Settings.Snap != ImGui::GetIO().KeyCtrl;
 		const float snapValues[3] = { snapValue, snapValue, snapValue };
+		// Moving along the world's axes in the 2D view snaps the position itself (onto the grid and the
+		// guides) rather than the distance moved, so things line up with the grid however they started.
+		const bool snapPosition2D = snap && flat && m_GizmoMode == GizmoMode::Translate && !m_GizmoLocal;
+		const glm::vec3 before(world[3]);
 
 		ImGuizmo::Manipulate(glm::value_ptr(view), glm::value_ptr(projection), operation,
 			m_GizmoLocal || m_GizmoMode == GizmoMode::Scale ? ImGuizmo::LOCAL : ImGuizmo::WORLD,
-			glm::value_ptr(world), nullptr, snap ? snapValues : nullptr);
+			glm::value_ptr(world), nullptr, snap && !snapPosition2D ? snapValues : nullptr);
 
 		if (ImGuizmo::IsUsing())
 		{
+			if (!m_GizmoWasUsing)
+				m_GizmoStartTranslation = before;
+			m_SnappedVerticalGuide.reset();
+			m_SnappedHorizontalGuide.reset();
+			if (snapPosition2D)
+			{
+				// Only the axes the drag moves along snap: dragging the X arrow leaves Y where it was.
+				const glm::vec2 moved = glm::vec2(world[3]) - glm::vec2(m_GizmoStartTranslation);
+				const glm::bvec2 axes(std::abs(moved.x) > 1e-6f, std::abs(moved.y) > 1e-6f);
+				const float reach = View2D::GuideReachPixels * Theme::GetScale() * m_Camera.GetViewHeight2D() / std::max(m_ViewportSize.y, 1.0f);
+				const View2D::SnapResult snapped = View2D::Snap(glm::vec2(world[3]), axes, m_Settings.GridStep2D,
+					ShowsRulers() ? scene->GetGuides() : SceneGuides(), reach);
+				world[3].x = snapped.Position.x;
+				world[3].y = snapped.Position.y;
+				m_SnappedVerticalGuide = snapped.VerticalGuide;
+				m_SnappedHorizontalGuide = snapped.HorizontalGuide;
+			}
 			scene->SetWorldTransform(entity, world);
 			scene->TeleportSimulatedBody(entity);
 			m_GizmoWasUsing = true;
@@ -3362,8 +3478,49 @@ namespace Bellows {
 		else if (m_GizmoWasUsing)
 		{
 			m_GizmoWasUsing = false;
+			m_SnappedVerticalGuide.reset();
+			m_SnappedHorizontalGuide.reset();
 			CommitChange("Transform");
 		}
+	}
+
+	bool EditorLayer::ShowsRulers() const
+	{
+		return m_Settings.ShowRulers && m_Camera.Is2D() && m_SceneState == SceneState::Edit && !IsUsingGameCamera() && !IsInUIView()
+			&& GetActiveScene();
+	}
+
+	ViewportGuides::Frame EditorLayer::GetGuidesFrame() const
+	{
+		ViewportGuides::Frame frame;
+		frame.ViewportPosition = m_ViewportPosition;
+		frame.ViewportSize = m_ViewportSize;
+		frame.ViewProjection = m_Camera.GetProjectionMatrix() * m_Camera.GetViewMatrix();
+		frame.GridStep = m_Settings.Snap != ImGui::GetIO().KeyCtrl ? m_Settings.GridStep2D : 0.0f;
+		// The floating toolbars (after the rulers' strips in the list) keep their clicks.
+		const ImVec2 mouse = ImGui::GetMousePos();
+		const bool overToolbar = std::any_of(m_ViewportOverlays.begin() + static_cast<std::ptrdiff_t>(std::min(m_RulerOverlayCount, m_ViewportOverlays.size())),
+			m_ViewportOverlays.end(), [&](const glm::vec4& rect)
+		{
+			return mouse.x >= rect.x && mouse.y >= rect.y && mouse.x <= rect.z && mouse.y <= rect.w;
+		});
+		frame.Hovered = m_ViewportHovered && !overToolbar && !ImGui::GetIO().KeyAlt;
+		frame.CameraActive = m_CameraControlActive;
+		frame.GizmoHovered = ImGuizmo::IsOver() && GetPrimarySelection() && m_GizmoMode != GizmoMode::None;
+		return frame;
+	}
+
+	float EditorLayer::GetPixelsPerUnit2D() const
+	{
+		const Ref<Scene>& scene = GetActiveScene();
+		Entity camera = scene ? scene->GetPrimaryCameraEntity() : Entity();
+		const auto* camera2D = camera ? camera.TryGetComponent<Camera2DComponent>() : nullptr;
+		return camera2D && std::isfinite(camera2D->PixelsPerUnit) && camera2D->PixelsPerUnit > 0.0f ? camera2D->PixelsPerUnit : 0.0f;
+	}
+
+	float EditorLayer::GetMoveSnapStep() const
+	{
+		return m_Camera.Is2D() ? m_Settings.GridStep2D : m_Settings.TranslateSnap;
 	}
 
 	bool EditorLayer::IsTilePainting() const
@@ -3422,7 +3579,7 @@ namespace Bellows {
 		{
 			return mouse.x >= rect.x && mouse.y >= rect.y && mouse.x <= rect.z && mouse.y <= rect.w;
 		});
-		const bool canPress = m_ViewportHovered && !overOverlay && !m_CameraControlActive && !ImGui::GetIO().KeyAlt;
+		const bool canPress = m_ViewportHovered && !overOverlay && !m_GuidesHaveMouse && !m_CameraControlActive && !ImGui::GetIO().KeyAlt;
 		if (cell && canPress && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
 		{
 			if (tool == TileTool::Pick)

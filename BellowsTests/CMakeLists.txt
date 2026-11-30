@@ -37,7 +37,9 @@ set(EDITOR_LOGIC_SOURCES
 	"${PROJECT_SOURCE_DIR}/BellowsEditor/Source/UITemplates.cpp"
 	"${PROJECT_SOURCE_DIR}/BellowsEditor/Source/UITemplates.h"
 	"${PROJECT_SOURCE_DIR}/BellowsEditor/Source/UpdateChecker.cpp"
-	"${PROJECT_SOURCE_DIR}/BellowsEditor/Source/UpdateChecker.h")
+	"${PROJECT_SOURCE_DIR}/BellowsEditor/Source/UpdateChecker.h"
+	"${PROJECT_SOURCE_DIR}/BellowsEditor/Source/View2D.cpp"
+	"${PROJECT_SOURCE_DIR}/BellowsEditor/Source/View2D.h")
 
 add_executable(BellowsTests ${TEST_SOURCES} ${EDITOR_LOGIC_SOURCES})
 target_include_directories(BellowsTests PRIVATE "${PROJECT_SOURCE_DIR}/BellowsEditor/Source")

@@ -154,6 +154,54 @@ namespace Bellows {
 			return json;
 		}
 
+		Json SerializeGuides(const SceneGuides& guides)
+		{
+			Json json = Json::object();
+			if (!guides.Vertical.empty())
+				json["Vertical"] = guides.Vertical;
+			if (!guides.Horizontal.empty())
+				json["Horizontal"] = guides.Horizontal;
+			return json;
+		}
+
+		// The 2D view's guides of a scene file: finite numbers, at most MaxPerAxis on each axis.
+		SceneGuides DeserializeGuides(const Json& json)
+		{
+			SceneGuides guides;
+			if (!json.is_object())
+			{
+				BW_CORE_WARN("Scene guides: 'Guides' is not an object, so the scene has none");
+				return guides;
+			}
+			bool skipped = false;
+			const auto read = [&](const char* key, std::vector<float>& out)
+			{
+				auto it = json.find(key);
+				if (it == json.end())
+					return;
+				if (!it->is_array())
+				{
+					skipped = true;
+					return;
+				}
+				for (const Json& value : *it)
+				{
+					if (!value.is_number() || !std::isfinite(value.get<double>()) || std::abs(value.get<double>()) > 1.0e9
+						|| out.size() >= SceneGuides::MaxPerAxis)
+					{
+						skipped = true;
+						continue;
+					}
+					out.push_back(value.get<float>());
+				}
+			};
+			read("Vertical", guides.Vertical);
+			read("Horizontal", guides.Horizontal);
+			if (skipped)
+				BW_CORE_WARN("Scene guides: some guides were left out (not finite numbers, or past {} on an axis)", SceneGuides::MaxPerAxis);
+			return guides;
+		}
+
 		// The groups of a scene file, as the scene's own rules would leave them: a group without a usable
 		// name, a repeated name or ID, or one past MaxGroups is left out (with a warning); an unknown icon
 		// becomes the default, a color is kept between 0 and 1, and a note is cut to MaxNoteLength.
@@ -1552,6 +1600,8 @@ namespace Bellows {
 		json["Settings"] = SerializeSettings(scene.GetSettings());
 		if (!scene.GetGroups().empty())
 			json["Groups"] = SerializeGroups(scene.GetGroups());
+		if (!scene.GetGuides().IsEmpty())
+			json["Guides"] = SerializeGuides(scene.GetGuides());
 
 		Json entities = Json::array();
 		for (Entity root : scene.GetRootEntities())
@@ -1589,6 +1639,7 @@ namespace Bellows {
 		const Json& entities = json["Entities"];
 		if (!entities.is_array())
 			return false;
+		scene.GetGuides() = json.contains("Guides") ? DeserializeGuides(json["Guides"]) : SceneGuides();
 
 		// The file's groups. On a scene change (skipExistingTrees), groups the kept entities are in stay;
 		// a file group with a kept group's name is that group, so its entities join it.

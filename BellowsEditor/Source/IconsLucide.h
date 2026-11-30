@@ -148,5 +148,6 @@
 #define ICON_ERASER                      "\xee\x8a\x8f"	// U+E28F
 #define ICON_PIPETTE                     "\xee\x84\xbb"	// U+E13B
 #define ICON_SQUARE_DASHED               "\xee\x87\x8b"	// U+E1CB
+#define ICON_RULER                       "\xee\x85\x8b"	// U+E14B
 #define ICON_BRICK_WALL                  "\xee\x96\x81"	// U+E581
 #define ICON_GRID_2X2                    "\xee\x93\xbf"	// U+E4FF
