@@ -230,6 +230,43 @@ say "Level " + text(7).pad_start(3, "0")       # Level 007
 say "Name".pad_end(10, ".") + "Score"          # Name......Score
 ```
 
+**Reading text with patterns.** (1.9.0) A pattern describes the shape of some text, so a script can check it and take it apart in one step. Plain text in a pattern has to be there exactly, case and spaces included, and pieces go in `< >`:
+
+| Piece | Fits |
+|---|---|
+| `<number>` | `12`, `-3`, `4.5` |
+| `<whole number>` | `12`, `-3` |
+| `<digits>` | `0` to `9`, one or more (`007` keeps its zeros) |
+| `<word>` | letters, digits and `_` |
+| `<letters>` | letters only (any character past A to Z, like `é` or `ß`, counts as a letter) |
+| `<space>` | one or more spaces or tabs (a plain space in a pattern is exactly one) |
+| `<any>` | any text, as little as fits, maybe none |
+| `<one of red, green or blue>` | one of those |
+| `<maybe s>` | that text, or nothing |
+| `<<` | a plain `<` |
+
+Put `as` and a name in a piece to get it back from `parts`, which gives a map when the whole text fits and `nothing` when it doesn't. Numbers come back as numbers:
+
+```forge
+set inventory to { potion: 1 }
+set command to "Give 3 potion"
+set bits to command.lower().parts("give <whole number as count> <word as item>")
+if bits is not nothing then
+	add bits["count"] to inventory[bits["item"]]
+end
+say inventory["potion"]                                          # 4
+
+say "coins".matches("coin<maybe s>")                             # true
+say "hp 12, mp 5".find_all("<number>")                           # ["12", "5"]
+say "hp 12".find_pattern("<number>")                             # 4
+say "Hit for 10".replace_pattern("<number as n>", "<n>0")        # Hit for 100
+say "a, b,c".split_pattern(",<maybe  >")                         # ["a", "b", "c"]
+```
+
+`replace_pattern` can also take a function, which gets the named pieces and gives the new text: `line.replace_pattern("<number as n>", function(parts) return parts["n"] * 2 end)`. To ignore case, make the text lower case first, as above.
+
+Pieces take as much as they can and give some back when the rest of the pattern needs it, so `"abc123".parts("<word as w><digits as d>")` gives `w` `"abc12"` and `d` `"3"`. For the same reason `<word as item><maybe s>` keeps the `s` in `item`: `<maybe s>` is just as happy with nothing. A pattern with a mistake, like `<nmber>`, is an error that lists the real pieces, and a pattern that would take too long on a long text stops with an error instead of freezing the game.
+
 ---
 
 ## 5. Making decisions with `if`

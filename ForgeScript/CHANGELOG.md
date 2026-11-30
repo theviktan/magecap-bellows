@@ -45,6 +45,14 @@ with new language or tool features, the patch number with fixes.
   script never makes the name, gets "'_cache' starts with _, so it belongs to "helpers". ...", once
   per name. A script's own `_` names, its kinds' included, never warn. Suggestions after `h.` and the
   names a plain `use` brings in leave out the other script's `_` names. Scripts run as before.
+- **Text patterns** (Roadmap 3.0, item 12; Ron, 8:32 PM Nov 29): six new text methods,
+  `matches`, `parts`, `find_pattern`, `find_all`, `replace_pattern` and `split_pattern`, read a
+  pattern: plain text that matches itself, with pieces in `< >` (`<number>`, `<whole number>`,
+  `<digits>`, `<word>`, `<letters>`, `<space>`, `<any>`, `<one of a, b or c>`, `<maybe s>`, and `<<`
+  for a plain `<`). `<number as amount>` names a piece; `parts` gives the named pieces as a map,
+  numbers as numbers. The matcher (`Core/Pattern.cpp`) uses no recursion and a budget of 10,000,000
+  steps a call, so a long text can't overflow the stack and a slow pattern stops with an error. The
+  other text methods keep reading plain text, and nothing new is a reserved word.
 
 ## 1.8.0 (2026-11-28)
 

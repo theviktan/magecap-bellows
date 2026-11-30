@@ -1,6 +1,7 @@
 #include "ForgeScript/VM/VM.h"
 
 #include "ForgeScript/Core/Easing.h"
+#include "ForgeScript/Core/Pattern.h"
 #include "ForgeScript/Core/Utf8.h"
 #include "ForgeScript/Tools/Json.h"
 
@@ -2969,6 +2970,176 @@ namespace ForgeScript {
 			for (size_t at = text.find(part); at != std::string::npos; at = text.find(part, at + part.size()))
 				count++;
 			return Value::FromNumber(count);
+		});
+
+		// Text patterns (1.9.0): plain text that matches itself, with pieces like <number as amount>.
+		// Core/Pattern.cpp does the matching; these methods turn its fits into script values. One budget
+		// covers a whole call, so a pattern that would take too long on a text stops with an error
+		// instead of freezing the game.
+		auto readPattern = [](CallContext& c, const char* method, bool searches) -> Pattern::Compiled
+		{
+			Pattern::Compiled pattern;
+			std::string error;
+			if (!Pattern::Compile(c.Text(0), pattern, error))
+				c.Error(error);
+			if (searches && pattern.Pieces.empty())
+				c.Error(std::string(method) + " needs a pattern to look for, like: line." + method + "(\"<number>\")");
+			return pattern;
+		};
+		auto tooLong = [](CallContext& c) -> Value
+		{
+			c.Error("The pattern \"" + c.Text(0) + "\" takes too long on this text, so it was stopped. "
+				"Use fewer <any> pieces, or put plain text between them.");
+		};
+		// The named pieces of a fit: numbers for <number> and <whole number>, text for the rest.
+		auto partsOf = [](VM& vm, const Pattern::Compiled& pattern, std::string_view text, const Pattern::Fit& fit) -> Value
+		{
+			Value parts = vm.MakeMap();
+			for (size_t i = 0; i < pattern.Pieces.size(); i++)
+			{
+				const Pattern::Piece& piece = pattern.Pieces[i];
+				if (piece.Name.empty())
+					continue;
+				const std::string part(text.substr(fit.Pieces[i].first, fit.Pieces[i].second - fit.Pieces[i].first));
+				const bool isNumber = piece.Kind == Pattern::PieceKind::Number || piece.Kind == Pattern::PieceKind::WholeNumber;
+				As<Map>(parts)->Set(vm.MakeText(piece.Name), isNumber ? Value::FromNumber(std::strtod(part.c_str(), nullptr)) : vm.MakeText(part));
+			}
+			return parts;
+		};
+
+		RegisterMethod(TextMethods, "matches", 1, [selfText, readPattern, tooLong](CallContext& c)
+		{
+			const Pattern::Compiled pattern = readPattern(c, "matches", false);
+			Pattern::Budget budget;
+			Pattern::Fit fit;
+			const Pattern::Outcome outcome = Pattern::MatchWhole(pattern, selfText(c), budget, fit);
+			if (outcome == Pattern::Outcome::TooLong)
+				return tooLong(c);
+			return Value::FromBool(outcome == Pattern::Outcome::Fits);
+		});
+		RegisterMethod(TextMethods, "parts", 1, [selfText, readPattern, tooLong, partsOf](CallContext& c)
+		{
+			const Pattern::Compiled pattern = readPattern(c, "parts", false);
+			const std::string& text = selfText(c);
+			Pattern::Budget budget;
+			Pattern::Fit fit;
+			const Pattern::Outcome outcome = Pattern::MatchWhole(pattern, text, budget, fit);
+			if (outcome == Pattern::Outcome::TooLong)
+				return tooLong(c);
+			if (outcome == Pattern::Outcome::NoFit)
+				return Value();
+			return partsOf(c.GetVM(), pattern, text, fit);
+		});
+		RegisterMethod(TextMethods, "find_pattern", 1, [selfText, readPattern, tooLong](CallContext& c)
+		{
+			const Pattern::Compiled pattern = readPattern(c, "find_pattern", true);
+			const std::string& text = selfText(c);
+			Pattern::Budget budget;
+			Pattern::Fit fit;
+			const Pattern::Outcome outcome = Pattern::Search(pattern, text, 0, budget, fit);
+			if (outcome == Pattern::Outcome::TooLong)
+				return tooLong(c);
+			if (outcome == Pattern::Outcome::NoFit)
+				return Value();
+			return Value::FromNumber(static_cast<double>(Utf8::Length(std::string_view(text).substr(0, fit.Start)) + 1));
+		});
+		RegisterMethod(TextMethods, "find_all", 1, [selfText, readPattern, tooLong](CallContext& c)
+		{
+			VM& vm = c.GetVM();
+			const Pattern::Compiled pattern = readPattern(c, "find_all", true);
+			const std::string& text = selfText(c);
+			Pattern::Budget budget;
+			Pattern::Fit fit;
+			Value found = vm.MakeList();
+			for (size_t from = 0; ; from = fit.End)
+			{
+				const Pattern::Outcome outcome = Pattern::Search(pattern, text, from, budget, fit);
+				if (outcome == Pattern::Outcome::TooLong)
+					return tooLong(c);
+				if (outcome == Pattern::Outcome::NoFit)
+					break;
+				As<List>(found)->Items.push_back(vm.MakeText(std::string_view(text).substr(fit.Start, fit.End - fit.Start)));
+			}
+			return found;
+		});
+		RegisterMethod(TextMethods, "replace_pattern", 2, [selfText, readPattern, tooLong, partsOf](CallContext& c)
+		{
+			VM& vm = c.GetVM();
+			const Pattern::Compiled pattern = readPattern(c, "replace_pattern", true);
+			const bool byFunction = c.IsCallable(1);
+			if (!byFunction && !IsObjectType(c.Arg(1), ObjectType::String))
+				c.Error("replace_pattern needs text or a function to put in place of each fit, like: "
+					"line.replace_pattern(\"<number as n> gold\", \"<n> coins\"), but got " + vm.TypeOf(c.Arg(1)) + ".");
+			// A copy: the function can run any script, and the text must stay as it was while it does.
+			const std::string text = selfText(c);
+			const std::string with = byFunction ? std::string() : c.Text(1);
+			Pattern::Budget budget;
+			Pattern::Fit fit;
+			std::string result;
+			size_t from = 0;
+			while (true)
+			{
+				const Pattern::Outcome outcome = Pattern::Search(pattern, text, from, budget, fit);
+				if (outcome == Pattern::Outcome::TooLong)
+					return tooLong(c);
+				if (outcome == Pattern::Outcome::NoFit)
+					break;
+				result.append(text, from, fit.Start - from);
+				if (byFunction)
+				{
+					const Value made = vm.CallFromNative(c.Arg(1), { partsOf(vm, pattern, text, fit) });
+					result += IsObjectType(made, ObjectType::String) ? As<String>(made)->Text : vm.ToText(made);
+				}
+				else
+				{
+					// <name> puts that named piece back, as it was written; any other <...> stays as typed,
+					// so a tag like <b> in UI text is safe.
+					for (size_t i = 0; i < with.size(); i++)
+					{
+						const size_t close = with[i] == '<' ? with.find('>', i + 1) : std::string::npos;
+						size_t piece = pattern.Pieces.size();
+						if (close != std::string::npos)
+						{
+							const std::string_view name = std::string_view(with).substr(i + 1, close - i - 1);
+							for (size_t p = 0; p < pattern.Pieces.size() && piece == pattern.Pieces.size(); p++)
+								if (!name.empty() && pattern.Pieces[p].Name == name)
+									piece = p;
+						}
+						if (piece == pattern.Pieces.size())
+						{
+							result += with[i];
+							continue;
+						}
+						result.append(text, fit.Pieces[piece].first, fit.Pieces[piece].second - fit.Pieces[piece].first);
+						i = close;
+					}
+				}
+				from = fit.End;
+			}
+			result.append(text, from, std::string::npos);
+			return vm.MakeText(result);
+		});
+		RegisterMethod(TextMethods, "split_pattern", 1, [selfText, readPattern, tooLong](CallContext& c)
+		{
+			VM& vm = c.GetVM();
+			const Pattern::Compiled pattern = readPattern(c, "split_pattern", true);
+			const std::string& text = selfText(c);
+			Pattern::Budget budget;
+			Pattern::Fit fit;
+			Value pieces = vm.MakeList();
+			size_t from = 0;
+			while (true)
+			{
+				const Pattern::Outcome outcome = Pattern::Search(pattern, text, from, budget, fit);
+				if (outcome == Pattern::Outcome::TooLong)
+					return tooLong(c);
+				if (outcome == Pattern::Outcome::NoFit)
+					break;
+				As<List>(pieces)->Items.push_back(vm.MakeText(std::string_view(text).substr(from, fit.Start - from)));
+				from = fit.End;
+			}
+			As<List>(pieces)->Items.push_back(vm.MakeText(std::string_view(text).substr(from)));
+			return pieces;
 		});
 
 		// ------------------------------------------------------------------ Maps

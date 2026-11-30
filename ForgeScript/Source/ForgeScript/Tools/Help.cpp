@@ -212,6 +212,12 @@ namespace ForgeScript {
 				Method("text", "capitalize", "text.capitalize()", "The text with its first letter in capitals (a to z only): \"sword of fire\".capitalize() is \"Sword of fire\"."),
 				Method("text", "title", "text.title()", "The text with the first letter of each word in capitals (a to z only): \"sword of fire\".title() is \"Sword Of Fire\"."),
 				Method("text", "count", "text.count(part)", "How many times part is in the text, without overlapping: \"banana\".count(\"an\") is 2."),
+				Method("text", "matches", "text.matches(pattern)", "True when the whole text fits the pattern (1.9.0). Plain text in a pattern matches itself, and pieces go in < >: <number>, <whole number>, <digits>, <word>, <letters>, <space>, <any>, <one of red, green or blue>, <maybe s>, and << for a plain <. \"coins\".matches(\"coin<maybe s>\") is true."),
+				Method("text", "parts", "text.parts(pattern)", "When the whole text fits the pattern, a map of its named pieces, otherwise nothing (1.9.0). Name a piece with as: \"gold=120\".parts(\"<word as key>=<number as value>\") is {\"key\": \"gold\", \"value\": 120}. <number> and <whole number> give numbers; the other pieces give text."),
+				Method("text", "find_pattern", "text.find_pattern(pattern)", "Where the first fit of the pattern starts, counting letters from 1 like find, or nothing (1.9.0): \"hp 12\".find_pattern(\"<number>\") is 4."),
+				Method("text", "find_all", "text.find_all(pattern)", "A list of every piece of the text that fits the pattern, left to right and never overlapping (1.9.0): \"hp 12, mp 5\".find_all(\"<number>\") is [\"12\", \"5\"]."),
+				Method("text", "replace_pattern", "text.replace_pattern(pattern, with)", "The text with every fit of the pattern replaced (1.9.0). In with, <name> puts that named piece back and any other <...> stays as typed: \"10 gold\".replace_pattern(\"<number as n> gold\", \"<n> coins\") is \"10 coins\". with can also be a function that gets the map of named pieces and gives the new text."),
+				Method("text", "split_pattern", "text.split_pattern(pattern)", "Like split, cutting the text wherever the pattern fits (1.9.0): \"a, b,c\".split_pattern(\",<maybe  >\") is [\"a\", \"b\", \"c\"]."),
 
 				// Lists
 				Property("list", "length", "list.length", "How many items the list has (also size and count)."),
