@@ -1402,6 +1402,7 @@ end
 - The event name is all the words after `when`, up to `with` or `by`.
 - Names after `with` or `by` receive the values that come with the event. Separate them with `,` or `and`.
 - MageCap Bellows sends these events to entity scripts: `created`, `update` (with the frame time), `physics update`, `destroyed`, `collided` and `collision ends` (with the other entity), and `entered` and `exited` for triggers. The full table is in [Scripting API: ForgeScript entity scripts](../ScriptingAPI.md#forgescript-entity-scripts).
+- (Bellows 0.8) A moving body's `position` depends on the event. In `when update` it's where the body is shown, smoothly between its last two physics steps (Scene Settings → Physics → Interpolation, on by default). In `when physics update` it's where physics has it. So push with forces and compare against physics in `physics update`, and move cameras and effects in `update`.
 
 Scripts can send events too:
 

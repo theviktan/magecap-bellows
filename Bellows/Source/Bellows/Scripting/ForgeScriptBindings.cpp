@@ -60,6 +60,15 @@ namespace Bellows::Scripting {
 			return value.IsNothing() ? std::string("nothing") : vm.TypeOf(value);
 		}
 
+		// A type's name with "a" or "an" before it, by its sound: "an Entity", "a Material", and "a UIButton",
+		// since UI is said "you eye".
+		std::string WithArticle(const std::string& type)
+		{
+			const bool vowel = !type.empty() && std::string_view("aeiouAEIOU").find(type[0]) != std::string_view::npos &&
+				!(type.size() > 1 && (type[0] == 'U' || type[0] == 'u') && (type[1] == 'I' || type[1] == 'i'));
+			return (vowel ? "an " : "a ") + type;
+		}
+
 		[[noreturn]] void Mismatch(FS::VM& vm, const std::string& what, const std::string& expected, const FS::Value& value)
 		{
 			throw FS::RuntimeError(what + " needs " + expected + ", but got " + Describe(vm, value) + ".");
@@ -134,7 +143,7 @@ namespace Bellows::Scripting {
 			{
 				const FS::NativeType& type = TypeFor<T>();
 				if (!FS::IsObjectType(value, FS::ObjectType::NativeObject) || FS::As<FS::NativeObject>(value)->Type != &type)
-					Mismatch(vm, what, "a " + type.Name, value);
+					Mismatch(vm, what, WithArticle(type.Name), value);
 				return *static_cast<T*>(FS::As<FS::NativeObject>(value)->Data);
 			}
 
@@ -739,6 +748,17 @@ namespace Bellows::Scripting {
 			FS::NativeFn Function;
 		};
 
+		// What a value is, for the end of a phrase's message ("This is text."): "nothing", "text", or the
+		// type with "a" or "an", like "a number" or "an Entity".
+		std::string WhatThisIs(FS::VM& vm, const FS::Value& value)
+		{
+			if (value.IsNothing())
+				return "nothing";
+			if (FS::IsObjectType(value, FS::ObjectType::String))
+				return "text";
+			return WithArticle(vm.TypeOf(value));
+		}
+
 		// The entity a phrase is about ('example' shows the phrase written right).
 		ScriptEntity PhraseEntityAt(FS::CallContext& context, size_t index, const char* phrase, const char* what, const std::string& example)
 		{
@@ -747,7 +767,7 @@ namespace Bellows::Scripting {
 			if (!FS::IsObjectType(value, FS::ObjectType::NativeObject) || FS::As<FS::NativeObject>(value)->Type != &TypeFor<ScriptEntity>())
 			{
 				throw FS::RuntimeError(std::string("'") + phrase + "' needs " + what + ", like: " + example + ". This is " +
-					(value.IsNothing() ? std::string("nothing") : "a " + vm.TypeOf(value)) + ".");
+					WhatThisIs(vm, value) + ".");
 			}
 			return Convert<ScriptEntity>::From(vm, value, std::string("'") + phrase + "'");
 		}
@@ -789,7 +809,7 @@ namespace Bellows::Scripting {
 			if (!FS::IsObjectType(value, FS::ObjectType::NativeObject) || FS::As<FS::NativeObject>(value)->Type != &TypeFor<ScriptEntity>())
 			{
 				throw FS::RuntimeError(std::string("'") + phrase + "' needs an entity, like: " + example + ". This is " +
-					(value.IsNothing() ? std::string("nothing") : "a " + vm.TypeOf(value)) + ".");
+					WhatThisIs(vm, value) + ".");
 			}
 			const ScriptEntity entity = Convert<ScriptEntity>::From(vm, value, std::string("'") + phrase + "'");
 			Entity resolved = Guard([&] { return entity.Resolve(); });
@@ -819,7 +839,7 @@ namespace Bellows::Scripting {
 			if (!FS::IsObjectType(image, FS::ObjectType::String))
 			{
 				throw FS::RuntimeError("'paint' needs an image's asset path in quotes, like: " + example + ". This is " +
-					(image.IsNothing() ? std::string("nothing") : "a " + vm.TypeOf(image)) + ".");
+					WhatThisIs(vm, image) + ".");
 			}
 			const std::string texture = context.Text(0);
 			if (!texture.empty() && !AssetManager::Exists(texture))
@@ -842,7 +862,7 @@ namespace Bellows::Scripting {
 			else
 			{
 				throw FS::RuntimeError("'paint' needs a position or a raycast hit after 'at', like: " + example + ". This is " +
-					(place.IsNothing() ? std::string("nothing (did the raycast miss?)") : "a " + vm.TypeOf(place)) + ".");
+					(place.IsNothing() ? std::string("nothing (did the raycast miss?)") : WhatThisIs(vm, place)) + ".");
 			}
 
 			std::optional<glm::vec3> boxSize;
@@ -856,7 +876,7 @@ namespace Bellows::Scripting {
 				else if (FS::IsObjectType(*size, FS::ObjectType::Vector) || FS::IsObjectType(*size, FS::ObjectType::List))
 					boxSize = Convert<glm::vec3>::From(vm, *size, "'paint'");
 				else
-					throw FS::RuntimeError("'sized' takes a number of meters or a vector, like: paint \"Textures/Footprint.png\" at feet sized 0.4. This is a " + vm.TypeOf(*size) + ".");
+					throw FS::RuntimeError("'sized' takes a number of meters or a vector, like: paint \"Textures/Footprint.png\" at feet sized 0.4. This is " + WhatThisIs(vm, *size) + ".");
 				if (!std::isfinite(boxSize->x) || !std::isfinite(boxSize->y) || !std::isfinite(boxSize->z) ||
 					glm::any(glm::lessThan(*boxSize, glm::vec3(DecalComponent::MinSize))) || glm::any(glm::greaterThan(*boxSize, glm::vec3(DecalComponent::MaxSize))))
 					throw FS::RuntimeError("A decal's size is from 0.001 to 1000 meters on each side.");
@@ -1190,7 +1210,7 @@ namespace Bellows::Scripting {
 						if (!count.IsNumber() || number != std::floor(number) || number < 1.0 || number > 10000.0)
 						{
 							throw FS::RuntimeError("'emit' takes a whole number of particles from 1 to 10000, like: emit 30 particles from sparks. This is " +
-								(count.IsNumber() ? FS::FormatNumber(number) : (count.IsNothing() ? std::string("nothing") : "a " + context.GetVM().TypeOf(count))) + ".");
+								(count.IsNumber() ? FS::FormatNumber(number) : WhatThisIs(context.GetVM(), count)) + ".");
 						}
 						const ParticleEmitterRef emitter = PhraseEmitter(context, 1, "emit particles from", "emit 30 particles from sparks");
 						Guard([&] { ParticleSystem::Emit(emitter.Get(), static_cast<uint32_t>(number)); });

@@ -9,6 +9,7 @@
 #include "Bellows/Scripting/ScriptApi.h"
 
 #include <fstream>
+#include <sstream>
 
 using namespace Bellows;
 
@@ -365,6 +366,7 @@ TEST_CASE("ForgeScript particle and decal phrases drive emitters, paint decals a
 		"try\n\temit 0 particles from fire\ncatch problem\n\tsay problem\nend\n"
 		"try\n\temit 2.5 particles from fire\ncatch problem\n\tsay problem\nend\n"
 		"try\n\tpause particles on 5\ncatch problem\n\tsay problem\nend\n"
+		"try\n\tpause particles on \"Fire\"\ncatch problem\n\tsay problem\nend\n"
 		// Decals: on a position, sized, and on a raycast hit, where the mark turns to face the wall.
 		"set mark to paint \"Textures/Scorch.png\" at vector(1, 0, 2)\n"
 		"say mark.name\nsay mark.position\nsay mark.get_component(\"Decal\").texture\nsay mark.get_component(\"Decal\").size\n"
@@ -378,6 +380,7 @@ TEST_CASE("ForgeScript particle and decal phrases drive emitters, paint decals a
 		"try\n\tpaint \"Textures/Scorch.png\" at raycast(vector(0, 0, 0), vector(0, 1, 0), 1)\ncatch problem\n\tsay problem\nend\n"
 		"try\n\tpaint \"Textures/Notes.txt\" at vector(0, 0, 0)\ncatch problem\n\tsay problem\nend\n"
 		"try\n\tpaint \"\" at vector(0, 0, 0) sized 0\ncatch problem\n\tsay problem\nend\n"
+		"try\n\tpaint \"\" at vector(0, 0, 0) sized \"big\"\ncatch problem\n\tsay problem\nend\n"
 		"try\n\tpaint 3 at vector(0, 0, 0)\ncatch problem\n\tsay problem\nend\n"
 		// The words keep their old meanings: a script's own functions, variables and methods.
 		"function clear(x)\n\treturn x + 1\nend\n"
@@ -404,6 +407,7 @@ TEST_CASE("ForgeScript particle and decal phrases drive emitters, paint decals a
 		"'emit' takes a whole number of particles from 1 to 10000, like: emit 30 particles from sparks. This is 0.\n"
 		"'emit' takes a whole number of particles from 1 to 10000, like: emit 30 particles from sparks. This is 2.5.\n"
 		"'pause particles on' needs an entity, like: pause particles on campfire. This is a number.\n"
+		"'pause particles on' needs an entity, like: pause particles on campfire. This is text.\n"
 		"Scorch\n(1, 0, 2)\nTextures/Scorch.png\n(1, 1, 1)\n"
 		"Decal\n(0.4, 0.2, 0.4)\n(1, 2, 3)\n"
 		"(5, 0, 0)\ntrue\n"
@@ -411,10 +415,61 @@ TEST_CASE("ForgeScript particle and decal phrases drive emitters, paint decals a
 		"'paint' needs a position or a raycast hit after 'at', like: paint \"Textures/Scorch.png\" at hit. This is nothing (did the raycast miss?).\n"
 		"'paint' needs an image (.png, .jpg, .tga or .bmp), and 'Textures/Notes.txt' isn't one.\n"
 		"A decal's size is from 0.001 to 1000 meters on each side.\n"
+		"'sized' takes a number of meters or a vector, like: paint \"Textures/Footprint.png\" at feet sized 0.4. This is text.\n"
 		"'paint' needs an image's asset path in quotes, like: paint \"Textures/Scorch.png\" at hit. This is a number.\n"
 		"2\n6\n7\n4\n[]\n0\n"));
 	scene->OnRuntimeStop();
 	AssetManager::SetAssetDirectory({});
+}
+
+TEST_CASE("The Cookbook's ground check finds the floor under a player, and nothing in the air")
+{
+	// Recipe 2's own code, read from the Cookbook, so the recipe as written is what's tested: it once
+	// cast from the player's middle without passing 'self', so the ray hit the player and never the floor.
+	std::ifstream file(std::filesystem::path(BELLOWS_SOURCE_DIR) / "docs/ForgeScript/Cookbook.md");
+	REQUIRE(file);
+	std::stringstream text;
+	text << file.rdbuf();
+	const std::string cookbook = text.str();
+	const size_t recipe = cookbook.find("### 2. Jump only when on the ground");
+	REQUIRE(recipe != std::string::npos);
+	const size_t start = cookbook.find("```forge\n", recipe);
+	REQUIRE(start != std::string::npos);
+	const size_t end = cookbook.find("```", start + 9);
+	REQUIRE(end != std::string::npos);
+	const std::string code = cookbook.substr(start + 9, end - start - 9);
+
+	// A 2-meter-tall player standing on a floor whose top is at 0.
+	Ref<Scene> scene = CreateRef<Scene>("Ground check");
+	Entity player = scene->CreateEntity("Player");
+	player.GetTransform().Translation = { 0.0f, 1.0f, 0.0f };
+	player.AddComponent<RigidBodyComponent>().Type = RigidBodyType::Dynamic;
+	player.AddComponent<BoxColliderComponent>().HalfExtents = { 0.5f, 1.0f, 0.5f };
+	Entity floor = scene->CreateEntity("Floor");
+	floor.GetTransform().Translation = { 0.0f, -0.5f, 0.0f };
+	floor.AddComponent<RigidBodyComponent>().Type = RigidBodyType::Static;
+	floor.AddComponent<BoxColliderComponent>().HalfExtents = { 10.0f, 0.5f, 10.0f };
+	scene->OnRuntimeStart();
+
+	ForgeScriptHarness h(*scene);
+	ForgeScript::Module* module = h.Machine.CreateModule("Jump.forge");
+	h.Machine.SetGlobal(module, "self", Scripting::MakeForgeScriptEntity(h.Machine, Scripting::ScriptEntity(player)));
+	h.Machine.RunInModule(module, code +
+		"say on_ground()\n"
+		"set my position to vector(0, 3, 0)\n"
+		"say on_ground()\n"
+		"set my position to vector(0, 1.05, 0)\n"
+		"say on_ground()\n"
+		// The value to pass through has to be an entity, and the message says so with the right article.
+		"try\n\tsay raycast(my position, vector(0, -1, 0), 1, 5)\ncatch problem\n\tsay problem\nend\n"
+		"try\n\tsay raycast(my position, vector(0, -1, 0), 1, \"Player\")\ncatch problem\n\tsay problem\nend\n", "Jump.forge");
+
+	INFO(h.AllErrors());
+	CHECK(h.Errors.empty());
+	CHECK_EQ(h.Output, std::string("true\nfalse\ntrue\n"
+		"'raycast' value 'ignore' needs an Entity, but got number.\n"
+		"'raycast' value 'ignore' needs an Entity, but got text.\n"));
+	scene->OnRuntimeStop();
 }
 
 TEST_CASE("Engine phrases are listed for tools")
