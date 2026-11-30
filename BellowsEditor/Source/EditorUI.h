@@ -70,6 +70,8 @@ namespace Bellows::UI {
 	void PopPrimaryButtonColors();
 	void Tooltip(const char* text);
 	void TextMuted(const char* text);
+	// Muted text that wraps at the window's edge, for a sentence of help.
+	void TextMutedWrapped(const char* text);
 	void SectionHeader(const char* text);
 	void HelpMarker(const char* text);
 

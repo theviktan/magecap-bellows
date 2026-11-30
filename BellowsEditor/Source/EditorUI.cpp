@@ -953,6 +953,15 @@ namespace Bellows::UI {
 		ImGui::PopStyleColor();
 	}
 
+	void TextMutedWrapped(const char* text)
+	{
+		ImGui::PushStyleColor(ImGuiCol_Text, Theme::ToVec4(Theme::TextMuted));
+		ImGui::PushTextWrapPos(0.0f);
+		ImGui::TextUnformatted(text);
+		ImGui::PopTextWrapPos();
+		ImGui::PopStyleColor();
+	}
+
 	void SectionHeader(const char* text)
 	{
 		ImGui::Spacing();

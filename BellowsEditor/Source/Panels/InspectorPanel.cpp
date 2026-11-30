@@ -927,6 +927,18 @@ namespace Bellows {
 				c.Size = glm::max(c.Size, glm::vec2(0.0f));
 				UI::EndPropertyGrid();
 			}
+			// The region (and a sliced sprite's border), picked on the image.
+			const char* label = m_ShowSpriteRegion ? ICON_CROP "  Hide Region Picker" : ICON_CROP "  Pick Region";
+			if (ImGui::Button(label, ImVec2(ImGui::GetContentRegionAvail().x, 0.0f)))
+				m_ShowSpriteRegion = !m_ShowSpriteRegion;
+			ImGui::SetItemTooltip("Choose the part of the image the sprite shows: a cell of a sprite sheet, a block of cells or any "
+				"rectangle%s", c.DrawMode == SpriteDrawMode::Sliced ? ", and drag the border that keeps its size" : "");
+			if (m_ShowSpriteRegion)
+			{
+				if (entity.HasComponent<SpriteAnimatorComponent>())
+					UI::TextMutedWrapped("While its Sprite Animator has a frame to show, the frame is drawn instead of this region.");
+				m_SpriteRegionEditor.Draw(c, entity.GetUUID());
+			}
 		});
 
 		DrawComponent<SpriteAnimatorComponent>(m_Editor, entity, ICON_FILM, "Sprite Animator", [&](SpriteAnimatorComponent& c)
