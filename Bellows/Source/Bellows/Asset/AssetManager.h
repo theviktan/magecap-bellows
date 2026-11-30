@@ -6,6 +6,7 @@
 #include "Bellows/Renderer/Material.h"
 #include "Bellows/Renderer/Mesh.h"
 #include "Bellows/Renderer/Texture.h"
+#include "Bellows/Scene/SpriteFrames.h"
 #include "Bellows/Scene/TileSet.h"
 #include "Bellows/Text/Font.h"
 #include "Bellows/UI/UITheme.h"
@@ -30,6 +31,7 @@ namespace Bellows {
 		Font,			// .ttf .otf
 		Theme,			// .btheme
 		TileSet,		// .btileset
+		SpriteFrames,	// .bspriteframes
 	};
 
 	const char* AssetTypeToString(AssetType type);
@@ -77,6 +79,13 @@ namespace Bellows {
 		static Ref<TileSet> FindLoadedTileSet(const std::string& assetPath);
 		static bool SaveTileSet(const Ref<TileSet>& tileSet, const std::string& assetPath);
 		static Ref<TileSet> LoadTileSetFile(const std::filesystem::path& absolutePath);
+
+		// Sprite animation clips (.bspriteframes), shared by every SpriteAnimator that names them.
+		static Ref<SpriteFrames> GetSpriteFrames(const std::string& assetPath);
+		// The set loaded (or saved) under a path, without reading the file; null when there's none.
+		static Ref<SpriteFrames> FindLoadedSpriteFrames(const std::string& assetPath);
+		static bool SaveSpriteFrames(const Ref<SpriteFrames>& frames, const std::string& assetPath);
+		static Ref<SpriteFrames> LoadSpriteFramesFile(const std::filesystem::path& absolutePath);
 
 		// Registers an in-memory material under a path (e.g. materials created by scripts at runtime).
 		static void RegisterMaterial(const std::string& assetPath, const Ref<Material>& material);

@@ -998,6 +998,7 @@ namespace Bellows::UI {
 			case AssetType::Font:			return ICON_FILE_TYPE;
 			case AssetType::Theme:			return ICON_PALETTE;
 			case AssetType::TileSet:		return ICON_BRICK_WALL;
+			case AssetType::SpriteFrames:	return ICON_FILM;
 			default:						return ICON_FILE;
 		}
 	}
@@ -1017,6 +1018,7 @@ namespace Bellows::UI {
 			case AssetType::Font:			return IM_COL32(235, 225, 200, 255);
 			case AssetType::Theme:			return IM_COL32(214, 170, 90, 255);
 			case AssetType::TileSet:		return IM_COL32(126, 196, 92, 255);
+			case AssetType::SpriteFrames:	return IM_COL32(236, 150, 92, 255);
 			default:						return Theme::TextMuted;
 		}
 	}

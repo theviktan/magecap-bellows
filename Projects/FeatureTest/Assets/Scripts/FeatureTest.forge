@@ -484,6 +484,22 @@ function test_tilemaps()
 	check(tileset.get_collision(0) is "Solid" and tileset.solid_tiles is [0, 1, 2], "TileSet.load")
 end
 
+function test_sprite_animation()
+	set coin to find_entity("Coin")
+	set animator to coin.get_component("SpriteAnimator")
+	check(animator.clips is ["Spin", "Flash"] and animator.clip is "Spin" and animator.playing, "the Coin's SpriteAnimator plays its first clip")
+	animator.pause()
+	set animator.frame to 1
+	wait 2 frames
+	check(not animator.playing and animator.frame is 1, "a SpriteAnimator's frame, held by pause")
+	animator.resume()
+	check(fails(function() animator.play("Jump") end), "SpriteAnimator.play refuses a clip the set doesn't have")
+	animator.play("Flash")
+	wait_for(function() return events.contains("animation finished Flash") end, 2)
+	check(events.contains("animation finished Flash") and animator.frame is 2, "when animation finished with who, clip (a sprite's)")
+	animator.play("Spin")
+end
+
 function test_events()
 	check(events.contains("update"), "when update runs every frame")
 	check(events.contains("physics"), "when physics update runs")
@@ -619,7 +635,7 @@ function test_animation()
 end
 
 when animation finished with who, clip
-	if who.valid and who.name is "Dancer" then add "animation finished {clip}" to events end
+	if who.valid and (who.name is "Dancer" or who.name is "Coin") then add "animation finished {clip}" to events end
 end
 
 when tween finished with who, property, id
@@ -647,6 +663,7 @@ function run_tests()
 		test_physics()
 		test_physics_2d()
 		test_tilemaps()
+		test_sprite_animation()
 		test_events()
 		test_tweens()
 		test_animation()

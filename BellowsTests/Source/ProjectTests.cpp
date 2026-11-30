@@ -13,12 +13,14 @@
 #include "Bellows/Scene/Components.h"
 #include "Bellows/Scene/Entity.h"
 #include "Bellows/Scene/SceneSerializer.h"
+#include "Bellows/Scene/SpriteFrames.h"
 #include "Bellows/Scene/TileSet.h"
 #include "Bellows/Scripting/ScriptEngine.h"
 
 #include <stb_image.h>
 
 #include <cstdlib>
+#include <set>
 
 #if !defined(_WIN32)
 	#include <sys/wait.h>
@@ -26,23 +28,46 @@
 
 using namespace Bellows;
 
-TEST_CASE("A 2D project starts with a 2D camera, tiled ground and a pixel-art player, and says it's 2D")
+TEST_CASE("A 2D project starts with a 2D camera, tiled ground and an animated pixel-art player, and says it's 2D")
 {
 	const std::filesystem::path directory = BellowsTests::GetTestOutputDirectory() / "Projects" / "Flat";
 	Ref<Project> project = Project::Create(directory, "Flat Game", ProjectDimension::TwoD);
 	REQUIRE(project);
 	CHECK(project->GetConfig().Dimension == ProjectDimension::TwoD);
 
-	// The player's image: 16 x 16, with clear pixels around an opaque body.
+	// The player's sheet: four 16 x 16 cells (rest, squashed, stretched, blinking), each with clear pixels
+	// around an opaque body standing on the same bottom row.
 	const std::filesystem::path playerPath = directory / "Assets" / "Textures" / "Player.png";
 	REQUIRE(FileSystem::Exists(playerPath));
 	int width = 0, height = 0, channels = 0;
 	stbi_uc* pixels = stbi_load(playerPath.string().c_str(), &width, &height, &channels, 4);
 	REQUIRE(pixels);
-	CHECK(width == 16);
+	CHECK(width == 64);
 	CHECK(height == 16);
-	CHECK(pixels[3] == 0);											// Top-left corner: clear
-	CHECK(pixels[(9 * 16 + 8) * 4 + 3] == 255);						// Middle of the body: opaque
+	const auto alpha = [&](int cell, int x, int y) { return pixels[(y * 64 + cell * 16 + x) * 4 + 3]; };
+	const auto topRow = [&](int cell)
+	{
+		for (int y = 0; y < 16; y++)
+		{
+			for (int x = 0; x < 16; x++)
+			{
+				if (alpha(cell, x, y) != 0)
+					return y;
+			}
+		}
+		return -1;
+	};
+	for (int cell = 0; cell < 4; cell++)
+	{
+		CAPTURE(cell);
+		CHECK(alpha(cell, 0, 0) == 0);			// Top-left corner: clear
+		CHECK(alpha(cell, 8, 9) == 255);		// Middle of the body: opaque
+		CHECK(alpha(cell, 8, 14) == 255);		// Its bottom outline, the same in every cell
+		CHECK(alpha(cell, 8, 15) == 0);
+	}
+	CHECK(topRow(1) == topRow(0) + 1);			// Squashed
+	CHECK(topRow(2) == topRow(0) - 1);			// Stretched
+	CHECK(topRow(3) == topRow(0));
 	stbi_image_free(pixels);
 
 	Scene scene("Loaded");
@@ -60,6 +85,22 @@ TEST_CASE("A 2D project starts with a 2D camera, tiled ground and a pixel-art pl
 	CHECK(playerSprite.TexturePath == "Textures/Player.png");
 	CHECK(playerSprite.Filter == TextureFilter::Nearest);
 	CHECK(playerSprite.PixelsPerUnit == 16.0f);
+	CHECK(playerSprite.Region == glm::vec4(0.0f, 0.0f, 16.0f, 16.0f));
+	// It plays its Idle clip, which loops through all four cells.
+	const SpriteAnimatorComponent& playerAnimator = player.GetComponent<SpriteAnimatorComponent>();
+	CHECK(playerAnimator.FramesPath == "Sprites/Player.bspriteframes");
+	CHECK(playerAnimator.PlayOnStart);
+	const Ref<SpriteFrames> playerFrames = SpriteFrames::FromJson(Json::parse(*FileSystem::ReadTextFile(directory / "Assets" / "Sprites" / "Player.bspriteframes")));
+	REQUIRE(playerFrames);
+	REQUIRE(playerFrames->GetClips().size() == 1);
+	const SpriteClip& idle = playerFrames->GetClips()[0];
+	CHECK(idle.Name == "Idle");
+	CHECK(idle.Texture == "Textures/Player.png");
+	CHECK(idle.Loop);
+	std::set<int> cells;
+	for (const SpriteFrame& frame : idle.Frames)
+		cells.insert(frame.Cell);
+	CHECK(cells == std::set<int> { 0, 1, 2, 3 });
 
 	// The ground: a TileMap from the starter tileset (its image 4 x 2 tiles of 16 pixels), solid where it
 	// should be, with decorations that aren't.
@@ -126,6 +167,7 @@ TEST_CASE("Projects are created, saved and loaded")
 	CHECK(project->GetConfig().Dimension == ProjectDimension::ThreeD);
 	CHECK_FALSE(FileSystem::Exists(directory / "Assets" / "Textures" / "Player.png"));
 	CHECK_FALSE(FileSystem::Exists(directory / "Assets" / "Tiles"));
+	CHECK_FALSE(FileSystem::Exists(directory / "Assets" / "Sprites"));
 	CHECK(AssetManager::GetAssetDirectory() == std::filesystem::absolute(directory / "Assets"));
 
 	project->GetConfig().WindowWidth = 1024;

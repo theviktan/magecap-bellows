@@ -1,6 +1,8 @@
 #include "bwpch.h"
 #include "Bellows/Scene/SpriteSystem.h"
 
+#include "Bellows/Asset/AssetManager.h"
+
 namespace Bellows {
 
 	const char* SpriteDrawModeToString(SpriteDrawMode mode)
@@ -144,6 +146,71 @@ namespace Bellows {
 						{ us[column], vs[row] }, { us[column + 1], vs[row + 1] }, color, entityID);
 				}
 			}
+		}
+
+		std::optional<AnimatorFrame> GetAnimatorFrame(const SpriteAnimatorComponent& animator)
+		{
+			if (!animator.RuntimeFrames || animator.RuntimeClip < 0)
+				return std::nullopt;
+			const std::vector<SpriteClip>& clips = animator.RuntimeFrames->GetClips();
+			if (static_cast<size_t>(animator.RuntimeClip) >= clips.size())
+				return std::nullopt;
+			const SpriteClip& clip = clips[animator.RuntimeClip];
+			const int frameIndex = animator.RuntimeState.Frame;
+			if (frameIndex < 0 || static_cast<size_t>(frameIndex) >= clip.Frames.size())
+				return std::nullopt;
+			const SpriteFrame& frame = clip.Frames[frameIndex];
+			AnimatorFrame shown;
+			if (!frame.Texture.empty())
+				shown.Texture = frame.Texture;
+			else
+			{
+				shown.Texture = clip.Texture;
+				shown.Grid = clip.Grid;
+				shown.Cell = frame.Cell;
+			}
+			if (shown.Texture.empty())
+				return std::nullopt;
+			return shown;
+		}
+
+		const SpriteRendererComponent& ResolveDrawn(SpriteRendererComponent& sprite, SpriteAnimatorComponent* animator,
+			SpriteRendererComponent& scratch, Ref<Texture2D>& texture)
+		{
+			if (animator)
+			{
+				if (const std::optional<AnimatorFrame> frame = GetAnimatorFrame(*animator))
+				{
+					if (animator->RuntimeTexturePath != frame->Texture)
+					{
+						animator->RuntimeTexture = AssetManager::GetTexture(frame->Texture, TextureColorSpace::Linear);
+						animator->RuntimeTexturePath = frame->Texture;
+					}
+					if (animator->RuntimeTexture)
+					{
+						const glm::ivec2 image(static_cast<int>(animator->RuntimeTexture->GetWidth()), static_cast<int>(animator->RuntimeTexture->GetHeight()));
+						std::optional<glm::ivec4> cell;
+						if (frame->Grid)
+							cell = frame->Grid->GetCellRect(frame->Cell, image, 1 << 20);
+						// A cell the sheet doesn't have leaves the sprite as it is.
+						if (!frame->Grid || cell)
+						{
+							scratch = sprite;
+							scratch.TexturePath = frame->Texture;
+							scratch.Region = cell ? glm::vec4(*cell) : glm::vec4(0.0f);
+							texture = animator->RuntimeTexture;
+							return scratch;
+						}
+					}
+				}
+			}
+			if (sprite.LoadedTexturePath != sprite.TexturePath)
+			{
+				sprite.RuntimeTexture = sprite.TexturePath.empty() ? nullptr : AssetManager::GetTexture(sprite.TexturePath, TextureColorSpace::Linear);
+				sprite.LoadedTexturePath = sprite.TexturePath;
+			}
+			texture = sprite.RuntimeTexture;
+			return sprite;
 		}
 
 		CameraView ComputeView(const CameraComponent& camera, const Camera2DComponent& camera2D, glm::vec2 position, glm::vec2 viewportSize)

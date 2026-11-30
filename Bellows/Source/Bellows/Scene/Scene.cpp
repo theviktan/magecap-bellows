@@ -692,6 +692,13 @@ namespace Bellows {
 			animator.RuntimePreview = false;
 		}
 		UpdateAnimators(0.0f);
+		for (entt::entity handle : m_Registry.view<SpriteAnimatorComponent>())
+		{
+			SpriteAnimatorComponent& animator = m_Registry.get<SpriteAnimatorComponent>(handle);
+			animator.RuntimeStarted = false;
+			animator.RuntimePreview = false;
+		}
+		UpdateSpriteAnimators(0.0f);
 		// Likewise every emitter: the editor's preview particles don't carry into play.
 		for (entt::entity handle : m_Registry.view<ParticleEmitterComponent>())
 			ParticleSystem::Reset(m_Registry.get<ParticleEmitterComponent>(handle), Entity(handle, this).GetUUID());
@@ -881,6 +888,7 @@ namespace Bellows {
 			BW_PROFILE_SCOPE("Animation");
 			m_CameraShake.Update(deltaTime);
 			UpdateAnimators(deltaTime);
+			UpdateSpriteAnimators(deltaTime);
 		}
 
 		// Tweens next, so scripts see this frame's values; while the game is paused only those marked
@@ -1076,6 +1084,7 @@ namespace Bellows {
 		RefreshActiveStates();
 		UpdateRuntimeCaches();
 		UpdateAnimators(timestep.GetSeconds());
+		UpdateSpriteAnimators(timestep.GetSeconds());
 		UpdateParticles(timestep.GetSeconds());
 		UpdateTrails(timestep.GetSeconds());
 		UpdateBeams(timestep.GetSeconds());
@@ -1231,6 +1240,90 @@ namespace Bellows {
 				finished.emplace_back(m_Registry.get<IDComponent>(handle).ID, animator.RuntimePlayer.GetClip()->GetName());
 			if (!animator.RuntimePlayer.ComputeSkinMatrices(*skin->Rig, animator.RuntimeSkinMatrices))
 				animator.RuntimeSkinMatrices.clear();
+		}
+
+		for (const auto& [id, clip] : finished)
+		{
+			Scripting::ScriptEntity entity;
+			entity.SceneID = m_SceneID;
+			entity.ID = id;
+			Scripting::EmitScriptEvent("animation finished", { entity, clip });
+		}
+	}
+
+	void Scene::UpdateSpriteAnimators(float seconds)
+	{
+		// Clips that reached their end, told to scripts once every animator has moved (a handler may
+		// add or remove animators).
+		std::vector<std::pair<UUID, std::string>> finished;
+		auto animators = m_Registry.view<SpriteAnimatorComponent>(entt::exclude<InactiveComponent>);
+		for (entt::entity handle : animators)
+		{
+			SpriteAnimatorComponent& animator = animators.get<SpriteAnimatorComponent>(handle);
+			// The set follows its path, and an edit saved in the editor (the cache then holds the new set).
+			if (animator.LoadedFramesPath != animator.FramesPath)
+			{
+				animator.RuntimeFrames = animator.FramesPath.empty() ? nullptr : AssetManager::GetSpriteFrames(animator.FramesPath);
+				animator.LoadedFramesPath = animator.FramesPath;
+				animator.RuntimeStarted = false;
+			}
+			else if (Ref<SpriteFrames> loaded = AssetManager::FindLoadedSpriteFrames(animator.FramesPath); loaded && loaded != animator.RuntimeFrames)
+				animator.RuntimeFrames = loaded;
+			if (!animator.RuntimeFrames)
+			{
+				animator.RuntimeClip = -1;
+				animator.RuntimeStarted = false;
+				continue;
+			}
+			const SpriteFrames& frames = *animator.RuntimeFrames;
+			const std::vector<SpriteClip>& clips = frames.GetClips();
+			const auto startClip = [&]() { return animator.Clip.empty() ? (clips.empty() ? -1 : 0) : frames.FindClip(animator.Clip); };
+
+			const bool active = m_IsRunning || animator.RuntimePreview;
+			if (!active)
+			{
+				// The editor shows the start frame, still.
+				animator.RuntimeClip = startClip();
+				animator.RuntimeClipName = animator.RuntimeClip >= 0 ? clips[animator.RuntimeClip].Name : std::string();
+				animator.RuntimeState = SpriteAnimation::PlayState();
+				if (animator.RuntimeClip >= 0)
+					animator.RuntimeState.Frame = std::clamp(animator.StartFrame, 0, std::max(static_cast<int>(clips[animator.RuntimeClip].Frames.size()) - 1, 0));
+				animator.RuntimeFramesVersion = frames.GetVersion();
+				animator.RuntimeStarted = false;
+				continue;
+			}
+
+			if (!animator.RuntimeStarted)
+			{
+				animator.RuntimeClip = startClip();
+				animator.RuntimeClipName = animator.RuntimeClip >= 0 ? clips[animator.RuntimeClip].Name : std::string();
+				animator.RuntimeState = SpriteAnimation::PlayState();
+				if (animator.RuntimeClip >= 0)
+				{
+					SpriteAnimation::Start(clips[animator.RuntimeClip], animator.RuntimeState, std::max(animator.StartFrame, 0), animator.Speed);
+					if (m_IsRunning && !animator.PlayOnStart)
+						animator.RuntimeState.Playing = false;
+				}
+				animator.RuntimeFramesVersion = frames.GetVersion();
+				animator.RuntimeStarted = true;
+			}
+			else if (animator.RuntimeFramesVersion != frames.GetVersion())
+			{
+				// The set was edited: the clip is found again by name (its frame is kept inside it).
+				animator.RuntimeClip = animator.RuntimeClipName.empty() ? -1 : frames.FindClip(animator.RuntimeClipName);
+				animator.RuntimeFramesVersion = frames.GetVersion();
+			}
+			if (animator.RuntimeClip < 0)
+				continue;
+
+			const SpriteClip& clip = clips[animator.RuntimeClip];
+			if (SpriteAnimation::Advance(clip, animator.RuntimeState, seconds, animator.Speed))
+			{
+				if (m_IsRunning)
+					finished.emplace_back(m_Registry.get<IDComponent>(handle).ID, clip.Name);
+				else
+					SpriteAnimation::Start(clip, animator.RuntimeState, animator.Speed < 0.0f ? -1 : 0, animator.Speed);	// The preview goes round
+			}
 		}
 
 		for (const auto& [id, clip] : finished)
@@ -1554,25 +1647,24 @@ namespace Bellows {
 		// Sprites. Their images load as raw bytes (not converted from sRGB), as the pass draws after tone
 		// mapping onto an image that holds sRGB values: the screen shows the image's own colors.
 		std::vector<SpriteVertex> spriteVertices;
+		SpriteRendererComponent animatedSprite;
 		auto sprites = m_Registry.view<SpriteRendererComponent>();
 		for (entt::entity handle : sprites)
 		{
 			SpriteRendererComponent& sprite = sprites.get<SpriteRendererComponent>(handle);
 			if (!sprite.Visible || m_UIEntities.contains(handle) || skip(handle))
 				continue;
-			if (sprite.LoadedTexturePath != sprite.TexturePath)
-			{
-				sprite.RuntimeTexture = sprite.TexturePath.empty() ? nullptr : AssetManager::GetTexture(sprite.TexturePath, TextureColorSpace::Linear);
-				sprite.LoadedTexturePath = sprite.TexturePath;
-			}
-			const glm::vec2 imageSize = sprite.RuntimeTexture
-				? glm::vec2(static_cast<float>(sprite.RuntimeTexture->GetWidth()), static_cast<float>(sprite.RuntimeTexture->GetHeight()))
+			Ref<Texture2D> texture;
+			const SpriteRendererComponent& drawn = SpriteSystem::ResolveDrawn(sprite, m_Registry.try_get<SpriteAnimatorComponent>(handle),
+				animatedSprite, texture);
+			const glm::vec2 imageSize = texture
+				? glm::vec2(static_cast<float>(texture->GetWidth()), static_cast<float>(texture->GetHeight()))
 				: glm::vec2(0.0f);
 			Entity entity(handle, this);
 			spriteVertices.clear();
-			SpriteSystem::BuildVertices(sprite, imageSize, GetWorldTransform(entity), entity.GetRenderID(), spriteVertices);
-			renderer.SubmitSprites(spriteVertices.data(), spriteVertices.size(), sprite.RuntimeTexture, sprite.Filter,
-				sprite.SortingLayer, sprite.OrderInLayer);
+			SpriteSystem::BuildVertices(drawn, imageSize, GetWorldTransform(entity), entity.GetRenderID(), spriteVertices);
+			renderer.SubmitSprites(spriteVertices.data(), spriteVertices.size(), texture, drawn.Filter,
+				drawn.SortingLayer, drawn.OrderInLayer);
 		}
 
 		// Tilemaps: each one batch of its tileset's image, sorted with the sprites.

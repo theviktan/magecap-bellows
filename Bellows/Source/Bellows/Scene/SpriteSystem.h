@@ -6,6 +6,7 @@
 #include <glm/glm.hpp>
 
 #include <optional>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -27,6 +28,21 @@ namespace Bellows {
 		// Appends the sprite's quads (six vertices each, one quad, or up to nine when sliced) in world space.
 		void BuildVertices(const SpriteRendererComponent& sprite, glm::vec2 imageSize, const glm::mat4& world, uint32_t entityID,
 			std::vector<SpriteVertex>& out);
+
+		// The frame a SpriteAnimator shows now: an image, and for a cell of a sheet, the sheet's grid and
+		// the cell. Nothing when it has no frame (no set, no such clip, an empty clip or no image).
+		struct AnimatorFrame
+		{
+			std::string Texture;
+			std::optional<SheetGrid> Grid;	// Unset: the whole image
+			int Cell = 0;
+		};
+		std::optional<AnimatorFrame> GetAnimatorFrame(const SpriteAnimatorComponent& animator);
+
+		// The sprite as it's drawn, with its image loaded (needs a GPU; null for none): the sprite itself,
+		// or, while 'animator' (may be null) shows a frame, a copy in 'scratch' showing that frame.
+		const SpriteRendererComponent& ResolveDrawn(SpriteRendererComponent& sprite, SpriteAnimatorComponent* animator,
+			SpriteRendererComponent& scratch, Ref<Texture2D>& texture);
 
 		// What a 2D camera shows: the center of its view on X and Y, and half its width and height.
 		struct CameraView

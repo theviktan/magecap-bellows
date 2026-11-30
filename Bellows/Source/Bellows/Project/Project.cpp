@@ -15,6 +15,11 @@
 
 #include <glm/gtc/matrix_transform.hpp>
 
+#include <algorithm>
+#include <array>
+#include <string>
+#include <utility>
+
 namespace Bellows {
 
 	Ref<Project> Project::s_ActiveProject;
@@ -75,31 +80,89 @@ namespace Bellows {
 			"................",
 		};
 
-		Image MakePlayerImage()
+		// The player's idle sheet: four 16 x 16 cells side by side: 0 at rest, 1 squashed (its top a pixel
+		// lower), 2 stretched (a pixel higher), 3 blinking. Squash and stretch take a row out of, or add one
+		// to, its plain middle (row 9), so its feet never move.
+		constexpr int c_PlayerFrames = 4;
+		constexpr int c_PlayerPlainRow = 9;
+
+		std::array<std::string, 16> PlayerFrame(int frame)
+		{
+			std::array<std::string, 16> rows;
+			for (size_t row = 0; row < rows.size(); row++)
+				rows[row] = c_PlayerPixels[row];
+			if (frame == 1)
+			{
+				rows[c_PlayerPlainRow].clear();
+				std::rotate(rows.begin(), rows.begin() + c_PlayerPlainRow, rows.begin() + c_PlayerPlainRow + 1);
+				rows[0] = std::string(16, '.');
+			}
+			else if (frame == 2)
+			{
+				std::rotate(rows.begin(), rows.begin() + 1, rows.begin() + c_PlayerPlainRow + 1);
+				rows[c_PlayerPlainRow] = rows[c_PlayerPlainRow - 1];
+			}
+			else if (frame == 3)
+			{
+				// Eyes shut: the whites go, and a dark line is left where the pupils were.
+				for (int row : { 7, 8 })
+				{
+					for (char& pixel : rows[row])
+						pixel = pixel == 'w' ? (row == 8 ? 'k' : 'b') : pixel == 'k' && row == 7 ? 'b' : pixel;
+				}
+			}
+			return rows;
+		}
+
+		Image MakePlayerSheet()
 		{
 			Image image;
-			image.Width = 16;
+			image.Width = 16 * c_PlayerFrames;
 			image.Height = 16;
-			image.Pixels.reserve(16 * 16 * 4);
-			for (const char* row : c_PlayerPixels)
+			image.Pixels.resize(static_cast<size_t>(image.Width) * image.Height * 4, 0);
+			for (int frame = 0; frame < c_PlayerFrames; frame++)
 			{
-				for (int x = 0; x < 16; x++)
+				const std::array<std::string, 16> rows = PlayerFrame(frame);
+				for (int y = 0; y < 16; y++)
 				{
-					glm::u8vec4 color(0);
-					switch (row[x])
+					for (int x = 0; x < 16; x++)
 					{
-						case 'o': color = { 52, 30, 26, 255 }; break;	// Outline
-						case 'b': color = { 240, 140, 52, 255 }; break;	// Body
-						case 'h': color = { 255, 204, 128, 255 }; break;	// Highlight
-						case 's': color = { 186, 92, 36, 255 }; break;	// Shade and mouth
-						case 'w': color = { 255, 250, 240, 255 }; break;	// Eye
-						case 'k': color = { 28, 20, 24, 255 }; break;	// Pupil
-						default: break;
+						glm::u8vec4 color(0);
+						switch (rows[y][x])
+						{
+							case 'o': color = { 52, 30, 26, 255 }; break;	// Outline
+							case 'b': color = { 240, 140, 52, 255 }; break;	// Body
+							case 'h': color = { 255, 204, 128, 255 }; break;	// Highlight
+							case 's': color = { 186, 92, 36, 255 }; break;	// Shade and mouth
+							case 'w': color = { 255, 250, 240, 255 }; break;	// Eye
+							case 'k': color = { 28, 20, 24, 255 }; break;	// Pupil
+							default: break;
+						}
+						const size_t index = (static_cast<size_t>(y) * image.Width + static_cast<size_t>(frame * 16 + x)) * 4;
+						image.Pixels[index + 0] = color.r;
+						image.Pixels[index + 1] = color.g;
+						image.Pixels[index + 2] = color.b;
+						image.Pixels[index + 3] = color.a;
 					}
-					image.Pixels.insert(image.Pixels.end(), { color.r, color.g, color.b, color.a });
 				}
 			}
 			return image;
+		}
+
+		// The player's Idle clip: it rests, breathes (squash, rest, stretch), rests, and blinks; 1.5 s at 8 fps.
+		SpriteFrames MakePlayerFrames(const char* sheet)
+		{
+			SpriteClip idle;
+			idle.Name = "Idle";
+			idle.Texture = sheet;
+			idle.Grid.CellSize = { 16, 16 };
+			idle.Fps = 8.0f;
+			for (const auto& [cell, duration] : { std::pair(0, 4.0f), std::pair(1, 1.0f), std::pair(0, 1.0f), std::pair(2, 1.0f),
+				std::pair(0, 4.0f), std::pair(3, 1.0f) })
+				idle.Frames.push_back({ "", cell, duration });
+			SpriteFrames frames;
+			frames.AddClip(std::move(idle));
+			return frames;
 		}
 
 		// The 2D starter's tileset: original 16 x 16 pixel-art tiles, four across and two down. The top row
@@ -250,19 +313,30 @@ namespace Bellows {
 			groundTiles.Cells.Set({ 12, 2 }, RockTile);
 			groundTiles.Cells.Set({ 16, 3 }, TuftTile);
 
+			// The player is an animated sprite: its Idle clip plays; without the animator it shows cell 0.
 			const char* playerTexture = "Textures/Player.png";
-			const bool havePlayerImage = MakePlayerImage().SavePNG(assets / playerTexture);
+			const char* playerFrames = "Sprites/Player.bspriteframes";
+			const bool havePlayerImage = MakePlayerSheet().SavePNG(assets / playerTexture);
 			if (!havePlayerImage)
 				BW_CORE_WARN("Could not write the 2D starter's player image; the player is a plain square");
+			const bool havePlayerFrames = havePlayerImage
+				&& FileSystem::WriteTextFile(assets / playerFrames, MakePlayerFrames(playerTexture).ToJson().dump(1, '\t'));
+			if (havePlayerImage && !havePlayerFrames)
+				BW_CORE_WARN("Could not write the 2D starter's player animation; the player stands still");
 			Entity player = scene.CreateEntity("Player");
 			player.GetTransform().Translation = { 0.0f, 0.0f, 0.0f };
 			SpriteRendererComponent& playerSprite = player.AddComponent<SpriteRendererComponent>();
 			if (havePlayerImage)
+			{
 				playerSprite.TexturePath = playerTexture;
+				playerSprite.Region = { 0.0f, 0.0f, 16.0f, 16.0f };
+			}
 			playerSprite.PixelsPerUnit = 16.0f;
 			playerSprite.Pivot = { 0.5f, 0.0f };	// Its feet on the ground
 			playerSprite.Filter = TextureFilter::Nearest;
 			playerSprite.OrderInLayer = 1;
+			if (havePlayerFrames)
+				player.AddComponent<SpriteAnimatorComponent>().FramesPath = playerFrames;
 			player.AddComponent<RigidBody2DComponent>().FixedRotation = true;
 			// Around the blob's pixels: columns 1 to 14 and rows 3 to 14 of 16 (from the top), so its outline
 			// rests on the ground.
@@ -323,7 +397,10 @@ namespace Bellows {
 		const std::filesystem::path assets = project->GetAssetDirectory();
 		std::vector<const char*> folders = { "Scenes", "Scripts", "Models", "Materials", "Textures", "Environments", "Audio", "Prefabs" };
 		if (dimension == ProjectDimension::TwoD)
+		{
 			folders.push_back("Tiles");
+			folders.push_back("Sprites");
+		}
 		for (const char* folder : folders)
 		{
 			if (!FileSystem::CreateDirectories(assets / folder))

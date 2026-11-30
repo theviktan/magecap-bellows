@@ -66,6 +66,10 @@ TEST_CASE("Hierarchy search: words, tag:, has: and group:")
 	CHECK(ParseFilter("has:tilemap").Unknown.empty());
 	CHECK(Matches(scene, level, ParseFilter("has:tilemap")));
 	CHECK_FALSE(Matches(scene, hero, ParseFilter("has:tilemap")));
+	// has:animation finds sprite animation as well as 3D.
+	CHECK_FALSE(Matches(scene, hero, ParseFilter("has:animation")));
+	hero.AddComponent<SpriteAnimatorComponent>();
+	CHECK(Matches(scene, hero, ParseFilter("has:animation")));
 }
 
 TEST_CASE("Entities are classified for the By type view, the first kind that fits winning")

@@ -831,6 +831,20 @@ namespace Bellows {
 		return entity;
 	}
 
+	Entity EditorLayer::CreateAnimatedSpriteEntity(const std::string& framesPath, const glm::vec3& position)
+	{
+		const Ref<Scene>& scene = GetActiveScene();
+		if (!scene)
+			return {};
+		Entity entity = scene->CreateEntity(std::filesystem::path(framesPath).stem().string());
+		entity.AddComponent<SpriteRendererComponent>().Filter = TextureFilter::Nearest;
+		entity.AddComponent<SpriteAnimatorComponent>().FramesPath = framesPath;
+		entity.GetTransform().Translation = position;
+		Select(entity);
+		CommitChange("Create animated sprite");
+		return entity;
+	}
+
 	bool EditorLayer::SetModelFront(const std::string& meshPath, ModelFront front)
 	{
 		if (AssetManager::IsBuiltinPath(meshPath) || AssetManager::GetAssetType(meshPath) != AssetType::Mesh || !AssetManager::Exists(meshPath))
@@ -937,11 +951,15 @@ namespace Bellows {
 			bounds = meshRenderer->RuntimeMesh->GetBoundingBox().Transformed(world);
 		if (auto* sprite = entity.TryGetComponent<SpriteRendererComponent>(); sprite && !bounds.IsValid())
 		{
-			const glm::vec2 imageSize = sprite->RuntimeTexture
-				? glm::vec2(static_cast<float>(sprite->RuntimeTexture->GetWidth()), static_cast<float>(sprite->RuntimeTexture->GetHeight()))
+			// The sprite as drawn: an animated one's current frame.
+			SpriteRendererComponent scratch;
+			Ref<Texture2D> texture;
+			const SpriteRendererComponent& drawn = SpriteSystem::ResolveDrawn(*sprite, entity.TryGetComponent<SpriteAnimatorComponent>(), scratch, texture);
+			const glm::vec2 imageSize = texture
+				? glm::vec2(static_cast<float>(texture->GetWidth()), static_cast<float>(texture->GetHeight()))
 				: glm::vec2(0.0f);
 			std::vector<SpriteVertex> vertices;
-			SpriteSystem::BuildVertices(*sprite, imageSize, world, 0, vertices);
+			SpriteSystem::BuildVertices(drawn, imageSize, world, 0, vertices);
 			for (const SpriteVertex& vertex : vertices)
 				bounds.Expand(vertex.Position);
 		}
@@ -3540,6 +3558,9 @@ namespace Bellows {
 					SetSkyEnvironment(assetPath);
 				else if (m_Camera.Is2D())
 					CreateSpriteEntity(assetPath, position);	// In the 2D view an image becomes a sprite where it's dropped
+				break;
+			case AssetType::SpriteFrames:
+				CreateAnimatedSpriteEntity(assetPath, position);
 				break;
 			case AssetType::Material:
 			{

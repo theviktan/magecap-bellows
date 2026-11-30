@@ -47,7 +47,8 @@ can drive end to end.
   entity and keeps inside limits. **2D physics** (Box2D): static, dynamic and kinematic 2D bodies with
   box, circle and capsule colliders, triggers, collision events and 2D raycasts. **Tilemaps**:
   tilesets with solid tiles, Tile Map layers that draw in one batch and collide, and a Tile Palette
-  to paint, erase, fill and pick tiles in the viewport.
+  to paint, erase, fill and pick tiles in the viewport. **Sprite animation**: Sprite Frames clips
+  from sheet cells or separate images, edited with a live preview, played by a SpriteAnimator.
 * **Physics** (Jolt): static, dynamic and kinematic bodies; box, sphere, capsule, triangle-mesh and
   compound colliders; triggers; collision callbacks; raycasts.
 * **Audio** (miniaudio): 2D and 3D sound sources, listener, one-shots.

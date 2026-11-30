@@ -26,6 +26,7 @@
 #include "Bellows/Scene/Scene.h"
 #include "Bellows/Scene/SceneSerializer.h"
 #include "Bellows/Scene/TileMapSystem.h"
+#include "Bellows/Scene/SpriteFrames.h"
 #include "Bellows/Scene/TileSet.h"
 #include "Bellows/Serialization/JsonUtils.h"
 #include "Bellows/Text/Font.h"
@@ -841,6 +842,59 @@ TEST_CASE("Fuzz: damaged tilesets and tile cell runs are read or refused, never 
 			}
 			else
 				CHECK(read.IsEmpty());
+		}
+	});
+	AssetManager::SetAssetDirectory({});
+}
+
+TEST_CASE("Fuzz: damaged sprite frames are read or refused, never crash, and what's read plays")
+{
+	SpriteFrames frames;
+	SpriteClip run;
+	run.Name = "Run";
+	run.Texture = "Sprites/Hero.png";
+	run.Grid.CellSize = { 24, 32 };
+	run.Grid.Margin = { 1, 1 };
+	run.Grid.Spacing = { 2, 2 };
+	run.Fps = 12.0f;
+	for (int cell = 0; cell < 6; cell++)
+		run.Frames.push_back({ "", cell, cell == 3 ? 2.0f : 1.0f });
+	frames.AddClip(run);
+	SpriteClip hit;
+	hit.Name = "Hit";
+	hit.Loop = false;
+	hit.Frames.push_back({ "Sprites/Hit 1.png", 0, 1.0f });
+	hit.Frames.push_back({ "Sprites/Hit 2.png", 0, 0.5f });
+	frames.AddClip(hit);
+	const Json json = frames.ToJson();
+
+	const std::filesystem::path folder = GetFuzzDirectory("SpriteFrames");
+	AssetManager::SetAssetDirectory(folder);
+	RunFuzzer(0x5F2Au, 600, 1, [&](Mutator& mutator, size_t)
+	{
+		const std::string text = mutator.MutateJson(json);
+		WriteInput(folder / "Input.bspriteframes", text.data(), text.size());
+		const Ref<SpriteFrames> read = AssetManager::LoadSpriteFramesFile(folder / "Input.bspriteframes");
+		if (!read)
+			return;
+		CHECK(read->GetClips().size() <= SpriteFrames::MaxClips);
+		for (const SpriteClip& clip : read->GetClips())
+		{
+			CHECK((!clip.Name.empty() && clip.Frames.size() <= SpriteClip::MaxFrames));
+			CHECK((clip.Fps >= SpriteClip::MinFps && clip.Fps <= SpriteClip::MaxFps));
+			// Whatever was read plays forward and backward, and its cells stay inside any image.
+			for (float speed : { 1.0f, -3.0f })
+			{
+				SpriteAnimation::PlayState state;
+				SpriteAnimation::Start(clip, state, 0, speed);
+				SpriteAnimation::Advance(clip, state, 12.345f, speed);
+				CHECK((clip.Frames.empty() || (state.Frame >= 0 && static_cast<size_t>(state.Frame) < clip.Frames.size())));
+			}
+			for (const SpriteFrame& frame : clip.Frames)
+			{
+				if (const std::optional<glm::ivec4> rect = clip.Grid.GetCellRect(frame.Cell, { 200, 100 }, 1 << 20))
+					CHECK((rect->x >= 0 && rect->y >= 0 && rect->x + rect->z <= 200 && rect->y + rect->w <= 100));
+			}
 		}
 	});
 	AssetManager::SetAssetDirectory({});

@@ -653,6 +653,7 @@ namespace Bellows {
 			FlushMaterialSave();
 		if (m_PendingTileSetSave && !ImGui::IsAnyItemActive())
 			FlushTileSetSave();
+		m_SpriteFramesEditor.SaveWhenIdle();
 
 		if (!UI::BeginPanel("Inspector", open))
 		{
@@ -687,6 +688,17 @@ namespace Bellows {
 				DrawTileSetEditor(tileSet, asset);
 			else
 				UI::TextMuted("This tileset could not be read: see the Console.");
+		}
+		else if (assetType == AssetType::SpriteFrames)
+		{
+			ImGui::PushFont(Theme::GetFonts().SemiBold, 0.0f);
+			ImGui::Text(ICON_FILM "  %s", asset.c_str());
+			ImGui::PopFont();
+			ImGui::Separator();
+			if (Ref<SpriteFrames> frames = AssetManager::GetSpriteFrames(asset))
+				m_SpriteFramesEditor.Draw(frames, asset);
+			else
+				UI::TextMuted("These sprite frames could not be read: see the Console.");
 		}
 		else
 		{
@@ -915,6 +927,11 @@ namespace Bellows {
 				c.Size = glm::max(c.Size, glm::vec2(0.0f));
 				UI::EndPropertyGrid();
 			}
+		});
+
+		DrawComponent<SpriteAnimatorComponent>(m_Editor, entity, ICON_FILM, "Sprite Animator", [&](SpriteAnimatorComponent& c)
+		{
+			DrawSpriteAnimator(entity, c);
 		});
 
 		DrawComponent<TileMapComponent>(m_Editor, entity, ICON_BRICK_WALL, "Tile Map", [&](TileMapComponent& c)
@@ -1912,6 +1929,85 @@ namespace Bellows {
 		}
 	}
 
+	void InspectorPanel::DrawSpriteAnimator(Entity entity, SpriteAnimatorComponent& c)
+	{
+		const Ref<SpriteFrames> frames = c.FramesPath.empty() ? nullptr : AssetManager::GetSpriteFrames(c.FramesPath);
+		if (UI::BeginPropertyGrid("SpriteAnimator"))
+		{
+			UI::PropertyAsset("Frames", c.FramesPath, AssetType::SpriteFrames,
+				"The sprite frames (.bspriteframes) its clips come from. Make them with the Content panel's + > Sprite Frames, or right-click an image > Create Sprite Frames");
+			if (frames && !frames->GetClips().empty())
+			{
+				// "First Clip" is an empty Clip; a name the set doesn't have stays listed, marked missing.
+				std::vector<std::string> names = { "First Clip" };
+				int selected = 0;
+				for (const SpriteClip& clip : frames->GetClips())
+				{
+					if (clip.Name == c.Clip)
+						selected = static_cast<int>(names.size());
+					names.push_back(clip.Name);
+				}
+				if (selected == 0 && !c.Clip.empty())
+				{
+					selected = static_cast<int>(names.size());
+					names.push_back(c.Clip + " (missing)");
+				}
+				std::vector<const char*> items;
+				for (const std::string& name : names)
+					items.push_back(name.c_str());
+				if (UI::PropertyCombo("Clip", selected, items.data(), static_cast<int>(items.size()), "The clip played (or shown) when the game starts"))
+				{
+					if (selected == 0)
+						c.Clip.clear();
+					else if (selected <= static_cast<int>(frames->GetClips().size()))
+						c.Clip = frames->GetClips()[static_cast<size_t>(selected - 1)].Name;
+				}
+			}
+			else
+				UI::Property("Clip", c.Clip, "The clip played (or shown) when the game starts; empty plays the set's first");
+			UI::Property("Start Frame", c.StartFrame, 0, static_cast<int>(SpriteClip::MaxFrames) - 1,
+				"The frame the clip starts on (from 0), and the one shown here while editing");
+			UI::Property("Play On Start", c.PlayOnStart, "Starts the clip when the game starts; otherwise it shows the start frame until a script plays one");
+			UI::PropertySlider("Speed", c.Speed, -SpriteAnimatorComponent::MaxSpeed, SpriteAnimatorComponent::MaxSpeed, "%.2f", "Times as fast; negative plays backward");
+			// The preview plays here without changing the scene: nothing it does is saved or undone.
+			if (frames && m_Editor.GetSceneState() == SceneState::Edit)
+				UI::Property("Preview", c.RuntimePreview, "Plays the clip in the viewport while the game isn't running");
+			if (m_Editor.GetSceneState() != SceneState::Edit && c.RuntimeFrames && c.RuntimeClip >= 0
+				&& static_cast<size_t>(c.RuntimeClip) < c.RuntimeFrames->GetClips().size())
+			{
+				const SpriteClip& clip = c.RuntimeFrames->GetClips()[c.RuntimeClip];
+				char state[320];
+				std::snprintf(state, sizeof(state), "%s, frame %d of %zu%s", clip.Name.c_str(), c.RuntimeState.Frame + 1, clip.Frames.size(),
+					c.RuntimeState.Playing ? "" : (c.RuntimeState.Ended ? " (ended)" : " (paused)"));
+				UI::PropertyText("Now", state);
+			}
+			UI::EndPropertyGrid();
+		}
+
+		if (!entity.HasComponent<SpriteRendererComponent>())
+		{
+			UI::TextMuted("It plays on a Sprite Renderer: add one to this entity to see it.");
+			if (ImGui::Button(ICON_PLUS "  Add Sprite Renderer", ImVec2(-FLT_MIN, 0.0f)))
+			{
+				entity.AddComponent<SpriteRendererComponent>().Filter = TextureFilter::Nearest;
+				m_Editor.CommitChange("Add Sprite Renderer");
+			}
+		}
+		if (c.FramesPath.empty())
+			UI::TextMuted("Choose its Frames: a .bspriteframes file of clips.");
+		else if (!frames)
+			UI::TextMuted("Its frames could not be read: see the Console.");
+		else if (frames->GetClips().empty())
+			UI::TextMuted("Its frames have no clips yet: add one under Sprite Frames Settings.");
+		else if (!c.Clip.empty() && frames->FindClip(c.Clip) < 0)
+			UI::TextMuted("Its set has no clip with that name, so the sprite shows its own image.");
+		if (frames && ImGui::TreeNodeEx("Sprite Frames Settings", ImGuiTreeNodeFlags_SpanAvailWidth))
+		{
+			m_SpriteFramesEditor.Draw(frames, c.FramesPath, c.Clip);
+			ImGui::TreePop();
+		}
+	}
+
 	void InspectorPanel::DrawAnimator(Entity entity, AnimatorComponent& c)
 	{
 		const MeshRendererComponent* meshRenderer = entity.TryGetComponent<MeshRendererComponent>();
@@ -2358,6 +2454,12 @@ namespace Bellows {
 					if (!entity.HasComponent<CameraComponent>())
 						entity.AddComponent<CameraComponent>();
 				}
+				if constexpr (std::is_same_v<T, SpriteAnimatorComponent>)
+				{
+					// It plays on a sprite.
+					if (!entity.HasComponent<SpriteRendererComponent>())
+						entity.AddComponent<SpriteRendererComponent>().Filter = TextureFilter::Nearest;
+				}
 				if constexpr (std::is_same_v<T, TextComponent>)
 				{
 					// Screen text is sized in reference pixels, not meters.
@@ -2377,6 +2479,7 @@ namespace Bellows {
 		entry.operator()<CameraComponent>(ICON_CAMERA, "Camera", "Rendering");
 		entry.operator()<Camera2DComponent>(ICON_SCAN, "Camera 2D", "Rendering");
 		entry.operator()<SpriteRendererComponent>(ICON_IMAGE, "Sprite Renderer", "Rendering");
+		entry.operator()<SpriteAnimatorComponent>(ICON_FILM, "Sprite Animator", "Rendering");
 		entry.operator()<TileMapComponent>(ICON_BRICK_WALL, "Tile Map", "Rendering");
 		entry.operator()<DirectionalLightComponent>(ICON_SUN, "Directional Light", "Rendering");
 		entry.operator()<PointLightComponent>(ICON_LIGHTBULB, "Point Light", "Rendering");

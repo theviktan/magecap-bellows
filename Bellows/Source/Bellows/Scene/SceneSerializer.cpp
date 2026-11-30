@@ -303,6 +303,19 @@ namespace Bellows {
 				JsonRead(*it, "Visible", component.Visible);
 			}
 
+			if (auto it = json.find("SpriteAnimator"); it != json.end())
+			{
+				auto& component = entity.AddOrReplaceComponent<SpriteAnimatorComponent>();
+				JsonRead(*it, "Frames", component.FramesPath);
+				JsonRead(*it, "Clip", component.Clip);
+				JsonRead(*it, "StartFrame", component.StartFrame);
+				JsonRead(*it, "PlayOnStart", component.PlayOnStart);
+				JsonRead(*it, "Speed", component.Speed);
+				component.StartFrame = std::clamp(component.StartFrame, 0, static_cast<int>(SpriteClip::MaxFrames) - 1);
+				component.Speed = std::isfinite(component.Speed)
+					? std::clamp(component.Speed, -SpriteAnimatorComponent::MaxSpeed, SpriteAnimatorComponent::MaxSpeed) : 1.0f;
+			}
+
 			if (auto it = json.find("TileMap"); it != json.end())
 			{
 				auto& component = entity.AddOrReplaceComponent<TileMapComponent>();
@@ -902,6 +915,16 @@ namespace Bellows {
 			j["Size"] = c->Size;
 			j["Border"] = c->Border;
 			j["Visible"] = c->Visible;
+		}
+
+		if (const auto* c = entity.TryGetComponent<SpriteAnimatorComponent>())
+		{
+			Json& j = json["SpriteAnimator"];
+			j["Frames"] = c->FramesPath;
+			j["Clip"] = c->Clip;
+			j["StartFrame"] = c->StartFrame;
+			j["PlayOnStart"] = c->PlayOnStart;
+			j["Speed"] = c->Speed;
 		}
 
 		if (const auto* c = entity.TryGetComponent<TileMapComponent>())

@@ -84,12 +84,13 @@ namespace Bellows {
 			add(entity.HasComponent<EffectShapeComponent>(), ICON_CIRCLE_DASHED, "Effect shape");
 			add(entity.HasComponent<DecalComponent>(), ICON_STICKER, "Decal");
 			add(entity.HasComponent<SpriteRendererComponent>(), ICON_IMAGE, "Sprite");
+			add(entity.HasComponent<SpriteAnimatorComponent>(), ICON_FILM, "Sprite animation");
 			add(entity.HasComponent<TileMapComponent>(), ICON_BRICK_WALL, "Tile map");
 			return badges;
 		}
 
-		// The project's first tileset in path order, or empty when it has none.
-		std::string FindFirstTileSet()
+		// The project's first asset of a type in path order, or empty when it has none.
+		std::string FindFirstAsset(AssetType type)
 		{
 			std::vector<std::string> found;
 			std::error_code error;
@@ -97,7 +98,7 @@ namespace Bellows {
 			for (auto it = std::filesystem::recursive_directory_iterator(assets, std::filesystem::directory_options::skip_permission_denied, error);
 				!error && it != std::filesystem::recursive_directory_iterator(); it.increment(error))
 			{
-				if (!it->is_regular_file(error) || AssetManager::GetAssetType(it->path()) != AssetType::TileSet)
+				if (!it->is_regular_file(error) || AssetManager::GetAssetType(it->path()) != type)
 					continue;
 				// The project's editor data isn't one of its assets.
 				std::string assetPath = AssetManager::GetAssetPath(it->path());
@@ -129,6 +130,7 @@ namespace Bellows {
 		if (entity.HasComponent<NavAgentComponent>()) return ICON_FOOTPRINTS;
 		if (entity.HasComponent<AnimatorComponent>()) return ICON_PERSON_STANDING;
 		if (entity.HasComponent<MeshRendererComponent>()) return ICON_BOX;
+		if (entity.HasComponent<SpriteAnimatorComponent>()) return ICON_FILM;
 		if (entity.HasComponent<SpriteRendererComponent>()) return ICON_IMAGE;
 		if (entity.HasComponent<TileMapComponent>()) return ICON_BRICK_WALL;
 		if (entity.HasComponent<ParticleEmitterComponent>()) return ICON_FLAME;
@@ -283,8 +285,8 @@ namespace Bellows {
 		ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - 3.0f * (buttonWidth + ImGui::GetStyle().ItemSpacing.x));
 		ImGui::InputTextWithHint("##filter", ICON_SEARCH "  Search", &m_Filter);
 		UI::Tooltip("Words match names. tag:enemy needs a tag, group:docking a group, and has: a kind of component: "
-			"script, light, camera, physics, audio, mesh, ui, animation, nav, particles, trail, beam, effectshape, decal, sprite, "
-			"tilemap, or tag for any tag.");
+			"script, light, camera, physics, audio, mesh, ui, animation (3D or sprite), nav, particles, trail, beam, effectshape, decal, "
+			"sprite, tilemap, or tag for any tag.");
 		ImGui::SameLine();
 		if (UI::IconButton(ICON_SPARKLES, "Organize: suggests groups for lights, cameras, UI and sound, and shows the moves before making them"))
 			OpenOrganize();
@@ -352,7 +354,8 @@ namespace Bellows {
 		if (!filter.Unknown.empty())
 		{
 			ImGui::PushStyleColor(ImGuiCol_Text, Theme::ToVec4(Theme::Warning));
-			ImGui::TextWrapped("has:%s isn't a kind the search knows: script, light, camera, physics, audio, mesh, ui, animation, nav, tag",
+			ImGui::TextWrapped("has:%s isn't a kind the search knows: script, light, camera, physics, audio, mesh, ui, animation, nav, "
+				"particles, trail, beam, effectshape, decal, sprite, tilemap or tag",
 				filter.Unknown.front().c_str());
 			ImGui::PopStyleColor();
 		}
@@ -1531,12 +1534,25 @@ namespace Bellows {
 				createPhysics2D("Box", RigidBodyType::Dynamic, glm::vec2(1.0f), glm::vec4(0.94f, 0.55f, 0.20f, 1.0f));
 			if (ImGui::MenuItem(ICON_SQUARE "  Platform"))
 				createPhysics2D("Platform", RigidBodyType::Static, glm::vec2(4.0f, 0.5f), glm::vec4(0.36f, 0.62f, 0.33f, 1.0f));
+			if (ImGui::MenuItem(ICON_FILM "  Animated Sprite"))
+			{
+				// A pixel-art sprite playing the project's first sprite frames (when it has some).
+				Entity entity = create("Animated Sprite");
+				entity.AddComponent<SpriteRendererComponent>().Filter = TextureFilter::Nearest;
+				entity.AddComponent<SpriteAnimatorComponent>().FramesPath = FindFirstAsset(AssetType::SpriteFrames);
+				if (!parent)
+				{
+					const glm::vec3 focus = m_Editor.GetCamera().GetFocusPoint();
+					entity.GetTransform().Translation = glm::vec3(focus.x, focus.y, 0.0f);
+				}
+				m_Editor.CommitChange("Create animated sprite");
+			}
 			if (ImGui::MenuItem(ICON_BRICK_WALL "  Tile Map"))
 			{
 				// Cell (0, 0) at the world's origin, painted with the project's first tileset (when it has one).
 				Entity entity = create("Tile Map");
 				TileMapComponent& map = entity.AddComponent<TileMapComponent>();
-				map.TileSetPath = FindFirstTileSet();
+				map.TileSetPath = FindFirstAsset(AssetType::TileSet);
 				m_Editor.CommitChange("Create tile map");
 			}
 			if (ImGui::MenuItem(ICON_SCAN "  Camera 2D"))

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "SpriteFramesEditor.h"
+
 #include "Bellows/Renderer/Material.h"
 #include "Bellows/Scene/Entity.h"
 #include "Bellows/Scripting/ScriptEngine.h"
@@ -31,6 +33,7 @@ namespace Bellows {
 		void DrawScriptComponent(Entity entity, ScriptComponent& component);
 		void DrawMeshRenderer(Entity entity, MeshRendererComponent& component);
 		void DrawAnimator(Entity entity, AnimatorComponent& component);
+		void DrawSpriteAnimator(Entity entity, SpriteAnimatorComponent& component);
 		bool DrawMaterialEditor(const Ref<Material>& material, const std::string& assetPath);
 		// A tileset's image, tile size, margin, spacing and filter, and its tiles to click solid or not.
 		// Changes are saved to its file when the mouse lets go.
@@ -67,6 +70,7 @@ namespace Bellows {
 		std::string m_PendingMaterialPath;
 		Ref<TileSet> m_PendingTileSetSave;
 		std::string m_PendingTileSetPath;
+		SpriteFramesEditor m_SpriteFramesEditor;
 	};
 
 }

@@ -3220,6 +3220,123 @@
 			]
 		},
 		{
+			"name": "SpriteAnimator",
+			"doc": "Plays the clips of a sprite frames set (.bspriteframes) on the entity's SpriteRenderer, which then draws the clip's frame instead of its own texture and region. Clips that don't loop send 'animation finished' at their end",
+			"members": [
+				{
+					"name": "frames",
+					"kind": "property",
+					"type": "str",
+					"doc": "The sprite frames set its clips come from (a .bspriteframes asset path); changing it starts its start clip again"
+				},
+				{
+					"name": "start_clip",
+					"kind": "property",
+					"type": "str",
+					"doc": "The clip played (or shown) when the game starts; empty plays the set's first"
+				},
+				{
+					"name": "start_frame",
+					"kind": "property",
+					"type": "int",
+					"doc": "The frame the start clip starts on, and the one the editor shows"
+				},
+				{
+					"name": "play_on_start",
+					"kind": "property",
+					"type": "bool",
+					"doc": "Off: it shows the start frame, still, until a script plays a clip"
+				},
+				{
+					"name": "speed",
+					"kind": "property",
+					"type": "float",
+					"doc": "Times as fast, from -10 to 10; negative plays backward"
+				},
+				{
+					"name": "clip",
+					"kind": "property",
+					"type": "str",
+					"readonly": true,
+					"doc": "The clip shown, or \"\" for none (the sprite shows its own texture)"
+				},
+				{
+					"name": "frame",
+					"kind": "property",
+					"type": "int",
+					"doc": "The frame of the clip shown, from 0; set it to jump to a frame (only while the game is playing)"
+				},
+				{
+					"name": "frame_count",
+					"kind": "property",
+					"type": "int",
+					"readonly": true,
+					"doc": "The frames in the clip shown (0 for none)"
+				},
+				{
+					"name": "playing",
+					"kind": "property",
+					"type": "bool",
+					"readonly": true,
+					"doc": "True while the clip moves: not stopped, paused or at the end of a clip that doesn't loop"
+				},
+				{
+					"name": "looping",
+					"kind": "property",
+					"type": "bool",
+					"readonly": true,
+					"doc": "Whether the clip shown loops (each clip's own setting, in its sprite frames)"
+				},
+				{
+					"name": "length",
+					"kind": "property",
+					"type": "float",
+					"readonly": true,
+					"doc": "The clip's length in seconds at speed 1 (0 for none)"
+				},
+				{
+					"name": "clips",
+					"kind": "property",
+					"type": "list[str]",
+					"readonly": true,
+					"doc": "The set's clip names, in its order"
+				},
+				{
+					"name": "play",
+					"kind": "method",
+					"params": [
+						{
+							"name": "clip",
+							"type": "str"
+						}
+					],
+					"returns": "None",
+					"doc": "Plays a clip from its first frame (its last when speed is negative). Asking for the clip that's already playing changes nothing (and resumes it if paused), so it's safe every frame; one that ended or was stopped starts over. Only while the game is playing"
+				},
+				{
+					"name": "stop",
+					"kind": "method",
+					"params": [],
+					"returns": "None",
+					"doc": "Stops the clip on the frame it shows; playing it again starts it over"
+				},
+				{
+					"name": "pause",
+					"kind": "method",
+					"params": [],
+					"returns": "None",
+					"doc": "Holds the frame; resume (or play the same clip) goes on"
+				},
+				{
+					"name": "resume",
+					"kind": "method",
+					"params": [],
+					"returns": "None",
+					"doc": "Lets a paused clip go on (a stopped or ended one stays)"
+				}
+			]
+		},
+		{
 			"name": "TileMap",
 			"doc": "A grid of tiles from a tileset (.btileset) in the entity's X-Y plane: cell (0, 0)'s bottom-left corner is at the entity, x to the right and y up. Drawn like sprites; its tileset's solid tiles collide with 2D bodies",
 			"members": [

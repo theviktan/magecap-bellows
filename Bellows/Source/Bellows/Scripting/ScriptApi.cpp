@@ -249,6 +249,18 @@ namespace Bellows::Scripting {
 				[](const ScriptEntity& owner) { return ComponentHandle(Camera2DRef { owner }); },
 			},
 			MakeComponentInfo<SpriteRendererComponent>("SpriteRenderer"),
+			// A sprite animator plays on a SpriteRenderer: adding one adds a SpriteRenderer.
+			ComponentInfo {
+				"SpriteAnimator",
+				[](Entity e) { return e.HasComponent<SpriteAnimatorComponent>(); },
+				[](Entity e)
+				{
+					if (!e.HasComponent<SpriteRendererComponent>()) e.AddComponent<SpriteRendererComponent>();
+					if (!e.HasComponent<SpriteAnimatorComponent>()) e.AddComponent<SpriteAnimatorComponent>();
+				},
+				[](Entity e) { if (e.HasComponent<SpriteAnimatorComponent>()) e.RemoveComponent<SpriteAnimatorComponent>(); },
+				[](const ScriptEntity& owner) { return ComponentHandle(SpriteAnimatorRef { owner }); },
+			},
 			MakeComponentInfo<TileMapComponent>("TileMap"),
 			MakeComponentInfo<DirectionalLightComponent>("DirectionalLight"),
 			MakeComponentInfo<PointLightComponent>("PointLight"),
@@ -311,6 +323,7 @@ namespace Bellows::Scripting {
 		if (type == typeid(CameraComponent)) return "Camera";
 		if (type == typeid(Camera2DComponent)) return "Camera2D";
 		if (type == typeid(SpriteRendererComponent)) return "SpriteRenderer";
+		if (type == typeid(SpriteAnimatorComponent)) return "SpriteAnimator";
 		if (type == typeid(TileMapComponent)) return "TileMap";
 		if (type == typeid(DirectionalLightComponent)) return "DirectionalLight";
 		if (type == typeid(PointLightComponent)) return "PointLight";

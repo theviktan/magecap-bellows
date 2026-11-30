@@ -1,0 +1,72 @@
+{
+	"Clips": [
+		{
+			"Name": "Spin",
+			"Texture": "Textures/Coin.png",
+			"CellSize": [
+				16,
+				16
+			],
+			"Margin": [
+				0,
+				0
+			],
+			"Spacing": [
+				0,
+				0
+			],
+			"Fps": 8.0,
+			"Loop": true,
+			"Frames": [
+				{
+					"Cell": 0,
+					"Duration": 1.0
+				},
+				{
+					"Cell": 1,
+					"Duration": 1.0
+				},
+				{
+					"Cell": 2,
+					"Duration": 1.0
+				},
+				{
+					"Cell": 3,
+					"Duration": 1.0
+				}
+			]
+		},
+		{
+			"Name": "Flash",
+			"Texture": "Textures/Coin.png",
+			"CellSize": [
+				16,
+				16
+			],
+			"Margin": [
+				0,
+				0
+			],
+			"Spacing": [
+				0,
+				0
+			],
+			"Fps": 10.0,
+			"Loop": false,
+			"Frames": [
+				{
+					"Cell": 0,
+					"Duration": 1.0
+				},
+				{
+					"Cell": 2,
+					"Duration": 2.0
+				},
+				{
+					"Cell": 0,
+					"Duration": 1.0
+				}
+			]
+		}
+	]
+}

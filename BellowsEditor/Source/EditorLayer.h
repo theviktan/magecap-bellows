@@ -150,6 +150,8 @@ namespace Bellows {
 		Entity CreateMeshEntity(const std::string& meshPath, const glm::vec3& position);
 		// A sprite of 'texturePath' at 'position', selected (an image dropped on the 2D view).
 		Entity CreateSpriteEntity(const std::string& texturePath, const glm::vec3& position);
+		// A pixel-art sprite playing a sprite frames set (.bspriteframes).
+		Entity CreateAnimatedSpriteEntity(const std::string& framesPath, const glm::vec3& position);
 		// Writes a model's '.bimport' with this front and reloads it everywhere it is placed. False when
 		// the path isn't a model file or the settings can't be written.
 		bool SetModelFront(const std::string& meshPath, ModelFront front);

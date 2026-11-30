@@ -6,6 +6,7 @@
 #include "Bellows/Renderer/Material.h"
 #include "Bellows/Renderer/Mesh.h"
 #include "Bellows/Scene/ScriptField.h"
+#include "Bellows/Scene/SpriteFrames.h"
 #include "Bellows/Scene/TileCells.h"
 #include "Bellows/Scene/TileSet.h"
 #include "Bellows/Text/Font.h"
@@ -226,6 +227,33 @@ namespace Bellows {
 		// Runtime cache (not serialized)
 		Ref<Texture2D> RuntimeTexture;
 		std::string LoadedTexturePath;
+	};
+
+	// Plays the clips of a sprite frames set (.bspriteframes) on the entity's SpriteRenderer: while it
+	// has a frame to show, the sprite draws that frame's image (or sheet cell) instead of its own Texture
+	// and Region; its color, pivot, pixels per unit, flips and sorting still apply. It plays while the
+	// game runs, and in the editor while Preview is on; otherwise the editor shows its start frame.
+	struct SpriteAnimatorComponent
+	{
+		static constexpr float MaxSpeed = 10.0f;
+
+		std::string FramesPath;
+		std::string Clip;			// Played (or shown) when the game starts; empty = the set's first clip
+		int StartFrame = 0;			// The frame it starts on, and the one the editor shows
+		bool PlayOnStart = true;	// Off: it shows the start frame, still, until a script plays a clip
+		float Speed = 1.0f;			// Times as fast, -10 to 10; negative plays backward
+
+		// Runtime state (not serialized)
+		Ref<SpriteFrames> RuntimeFrames;
+		std::string LoadedFramesPath;
+		uint64_t RuntimeFramesVersion = 0;
+		int RuntimeClip = -1;						// The clip shown, in RuntimeFrames' list, or -1
+		std::string RuntimeClipName;				// Its name, to find it again when the set is edited
+		SpriteAnimation::PlayState RuntimeState;
+		bool RuntimeStarted = false;				// The game's start (or the preview) chose its clip
+		bool RuntimePreview = false;				// The editor plays it while the game isn't running
+		Ref<Texture2D> RuntimeTexture;				// The shown frame's image
+		std::string RuntimeTexturePath;
 	};
 
 	struct TileMapDrawCache;	// Scene/TileMapSystem.h
@@ -992,7 +1020,7 @@ namespace Bellows {
 	};
 
 	using AllComponents = ComponentGroup<TransformComponent, RelationshipComponent, MeshRendererComponent, AnimatorComponent, NavAgentComponent, CameraComponent, Camera2DComponent,
-		SpriteRendererComponent, TileMapComponent, DirectionalLightComponent, PointLightComponent, SpotLightComponent, SkyLightComponent,
+		SpriteRendererComponent, SpriteAnimatorComponent, TileMapComponent, DirectionalLightComponent, PointLightComponent, SpotLightComponent, SkyLightComponent,
 		RigidBodyComponent, BoxColliderComponent, SphereColliderComponent, CapsuleColliderComponent, MeshColliderComponent,
 		RigidBody2DComponent, BoxCollider2DComponent, CircleCollider2DComponent, CapsuleCollider2DComponent,
 		ScriptComponent, AudioSourceComponent, AudioListenerComponent, TextComponent, ParticleEmitterComponent, TrailComponent, BeamComponent, EffectShapeComponent, DecalComponent,
