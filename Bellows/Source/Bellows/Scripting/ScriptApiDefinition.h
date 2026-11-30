@@ -676,6 +676,53 @@ namespace Bellows::Scripting {
 			return names;
 		}
 
+		// A terrain of a tileset by name ("" = -1, for erasing when 'allowNone').
+		inline int RequireTerrain(const TileSet& tileSet, const std::string& name, bool allowNone)
+		{
+			if (name.empty() && allowNone)
+				return -1;
+			const int terrain = tileSet.FindTerrain(name);
+			if (terrain < 0)
+			{
+				std::vector<std::string> names;
+				for (const TileTerrain& existing : tileSet.GetTerrains())
+					names.push_back(existing.Name);
+				throw ScriptValueError("The tileset has no terrain '" + name + "'" + (names.empty() ? std::string(": it has none") : "; it has: " + ListNames(names)));
+			}
+			return terrain;
+		}
+
+		// The map's tileset, loaded now if its path changed; a map without one can't paint terrains.
+		inline const TileSet& RequireMapTileSet(const TileMapRef& r)
+		{
+			TileMapComponent& map = r.Get();
+			TileMapSystem::RefreshTileSet(map);
+			if (!map.RuntimeTileSet)
+				throw ScriptValueError("'" + r.GetEntity().GetName() + "' has no tileset, so it has no terrains (set its TileMap's tileset)");
+			return *map.RuntimeTileSet;
+		}
+
+		inline size_t PaintMapTerrain(const TileMapRef& r, glm::ivec2 a, glm::ivec2 b, const std::string& terrain)
+		{
+			RequireCell(a.x, a.y);
+			RequireCell(b.x, b.y);
+			if (TileMapSystem::FillCount(a, b) > TileMapSystem::MaxFillCells)
+				throw ScriptValueError("fill_terrain covers at most 1,000,000 cells at a time");
+			const TileSet& tileSet = RequireMapTileSet(r);
+			const int index = RequireTerrain(tileSet, terrain, true);
+			if (index >= 0 && TileMapSystem::PickTerrainTile(tileSet, index, 0, { 0, 0 }) < 0)
+				throw ScriptValueError("The terrain '" + terrain + "' has no tiles yet (mark some in its tileset)");
+			std::vector<glm::ivec2> cells;
+			const glm::ivec2 min = glm::min(a, b), max = glm::max(a, b);
+			cells.reserve(static_cast<size_t>(TileMapSystem::FillCount(a, b)));
+			for (int y = min.y; y <= max.y; y++)
+			{
+				for (int x = min.x; x <= max.x; x++)
+					cells.emplace_back(x, y);
+			}
+			return TileMapSystem::PaintTerrain(r.Get().Cells, tileSet, cells, index);
+		}
+
 		inline std::string RequireSpriteFramesPath(const std::string& path)
 		{
 			if (!path.empty() && AssetManager::GetAssetType(path) != AssetType::SpriteFrames)
@@ -1082,6 +1129,80 @@ namespace Bellows::Scripting {
 					tiles.push_back(tile);
 				return tiles;
 			}, "The tiles marked solid, in order");
+		tileSet.ReadOnly("terrains", [](const ScriptTileSet& t)
+			{
+				std::vector<std::string> names;
+				for (const TileTerrain& terrain : t.Instance->GetTerrains())
+					names.push_back(terrain.Name);
+				return names;
+			}, "The terrains' names, in order");
+		tileSet.Method("add_terrain", [](ScriptTileSet& t, const std::string& name, const std::string& mode)
+			{
+				TileTerrain terrain;
+				terrain.Name = name;
+				const std::optional<TerrainMode> parsed = TerrainModeFromString(mode);
+				if (!parsed)
+					throw ScriptValueError("A terrain's mode is \"CornersAndSides\" or \"Sides\", not '" + mode + "'");
+				terrain.Mode = *parsed;
+				if (t.Instance->GetTerrains().size() >= TileSet::MaxTerrains)
+					throw ScriptValueError("A tileset has at most " + std::to_string(TileSet::MaxTerrains) + " terrains");
+				if (!t.Instance->AddTerrain(std::move(terrain)))
+					throw ScriptValueError("A terrain needs a name no other terrain of the set has, not '" + name + "'");
+			}, "Adds a terrain: \"CornersAndSides\" (a 47-tile blob set) or \"Sides\" (16 tiles)", Arg("name"), Arg("mode", std::string("CornersAndSides")));
+		tileSet.Method("remove_terrain", [](ScriptTileSet& t, const std::string& name)
+			{ t.Instance->RemoveTerrain(static_cast<size_t>(Detail::RequireTerrain(*t.Instance, name, false))); },
+			"Removes a terrain; its tiles belong to none", Arg("name"));
+		tileSet.Method("get_tile_terrain", [](const ScriptTileSet& t, int tile)
+			{
+				const int terrain = t.Instance->GetTerrainBits(Detail::RequireTile(tile)).Terrain;
+				return terrain < 0 ? std::string() : t.Instance->GetTerrains()[static_cast<size_t>(terrain)].Name;
+			}, "The tile's terrain, or \"\" for none", Arg("tile"));
+		tileSet.Method("get_tile_joins", [](const ScriptTileSet& t, int tile)
+			{
+				std::vector<std::string> joins;
+				const uint8_t bits = t.Instance->GetTerrainBits(Detail::RequireTile(tile)).Bits;
+				for (int bit = 0; bit < 8; bit++)
+				{
+					if (bits & (1 << bit))
+						joins.emplace_back(TerrainBits::ToString(static_cast<uint8_t>(1 << bit)));
+				}
+				return joins;
+			}, "The neighbors the tile joins up with: \"N\", \"NE\", \"E\", \"SE\", \"S\", \"SW\", \"W\", \"NW\"", Arg("tile"));
+		tileSet.Method("set_tile_terrain", [](ScriptTileSet& t, int tile, const std::string& terrain, const std::vector<std::string>& joins)
+			{
+				TileTerrainBits bits;
+				bits.Terrain = Detail::RequireTerrain(*t.Instance, terrain, true);
+				for (const std::string& name : joins)
+				{
+					const std::optional<uint8_t> bit = TerrainBits::FromString(name);
+					if (!bit)
+						throw ScriptValueError("A join is \"N\", \"NE\", \"E\", \"SE\", \"S\", \"SW\", \"W\" or \"NW\", not '" + name + "'");
+					bits.Bits |= *bit;
+				}
+				t.Instance->SetTerrainBits(Detail::RequireTile(tile), bits);
+			}, "Puts the tile in a terrain (\"\" for none), joining up with the neighbors listed (\"N\", \"NE\"...)",
+			Arg("tile"), Arg("terrain"), Arg("joins", std::vector<std::string>()));
+		tileSet.Method("set_animation", [](ScriptTileSet& t, int tile, const std::vector<int>& frames, float fps)
+			{
+				if (!std::isfinite(fps) || fps < TileAnimation::MinFps || fps > TileAnimation::MaxFps)
+					throw ScriptValueError("A tile animation's fps is from 0.1 to 1000");
+				if (frames.size() > TileAnimation::MaxFrames)
+					throw ScriptValueError("A tile animation has at most 256 frames");
+				for (int frame : frames)
+					Detail::RequireTile(frame);
+				t.Instance->SetAnimation(Detail::RequireTile(tile), { frames, fps });
+			}, "Makes cells painted with the tile show these tiles in turn, fps a second (usually starting with the tile itself); "
+			"no frames stops it animating", Arg("tile"), Arg("frames"), Arg("fps", 6.0f));
+		tileSet.Method("get_animation", [](const ScriptTileSet& t, int tile)
+			{
+				const TileAnimation* animation = t.Instance->GetAnimation(Detail::RequireTile(tile));
+				return animation ? animation->Frames : std::vector<int>();
+			}, "The tiles an animated tile shows in turn, or [] for one that doesn't animate", Arg("tile"));
+		tileSet.Method("get_animation_fps", [](const ScriptTileSet& t, int tile)
+			{
+				const TileAnimation* animation = t.Instance->GetAnimation(Detail::RequireTile(tile));
+				return animation ? animation->Fps : 0.0f;
+			}, "An animated tile's frames a second, or 0", Arg("tile"));
 		tileSet.Method("save", [](ScriptTileSet& t, const std::string& path)
 			{
 				if (AssetManager::GetAssetType(path) != AssetType::TileSet)
@@ -2132,6 +2253,20 @@ namespace Bellows::Scripting {
 			}, "Puts a tile in every cell of the rectangle between two corner cells (both included; -1 empties them). "
 			"Returns how many cells changed", Arg("x1"), Arg("y1"), Arg("x2"), Arg("y2"), Arg("tile"));
 		tileMap.Method("clear", [](const TileMapRef& r) { r.Get().Cells.Clear(); }, "Empties every cell");
+		tileMap.Method("paint_terrain", [](const TileMapRef& r, int x, int y, const std::string& terrain)
+			{ return static_cast<int64_t>(Detail::PaintMapTerrain(r, { x, y }, { x, y }, terrain)); },
+			"Paints a terrain of the map's tileset in the cell (\"\" empties it), and picks the tiles of it and its terrain "
+			"neighbors so they join up. Returns how many cells changed", Arg("x"), Arg("y"), Arg("terrain"));
+		tileMap.Method("fill_terrain", [](const TileMapRef& r, int x1, int y1, int x2, int y2, const std::string& terrain)
+			{ return static_cast<int64_t>(Detail::PaintMapTerrain(r, { x1, y1 }, { x2, y2 }, terrain)); },
+			"paint_terrain for every cell of the rectangle between two corner cells (both included)",
+			Arg("x1"), Arg("y1"), Arg("x2"), Arg("y2"), Arg("terrain"));
+		tileMap.Method("get_terrain", [](const TileMapRef& r, int x, int y)
+			{
+				const TileSet& mapTiles = Detail::RequireMapTileSet(r);
+				const int terrain = TileMapSystem::GetCellTerrain(r.Get().Cells, mapTiles, { x, y });
+				return terrain < 0 ? std::string() : mapTiles.GetTerrains()[static_cast<size_t>(terrain)].Name;
+			}, "The terrain of the cell's tile, or \"\" for none", Arg("x"), Arg("y"));
 		tileMap.ReadOnly("used_cells", [](const TileMapRef& r)
 			{
 				std::vector<glm::vec3> cells;

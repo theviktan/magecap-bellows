@@ -265,6 +265,8 @@ namespace Bellows {
 		// The NavAgents being moved during play; null while the game isn't running.
 		SceneNavAgents* GetNavAgents() const { return m_NavAgents.get(); }
 		float GetTime() const { return m_Time; }
+		// The clock animated tiles follow: it runs in the editor too, and stops while the game is paused.
+		double GetTileClock() const { return m_TileClock; }
 		uint64_t GetFrameCount() const { return m_FrameCount; }
 
 		template<typename... Components>
@@ -381,6 +383,7 @@ namespace Bellows {
 		bool m_GamePaused = false;
 		uint32_t m_StepFrames = 0;
 		float m_Time = 0.0f;
+		double m_TileClock = 0.0;
 		uint64_t m_FrameCount = 0;
 		float m_PhysicsAccumulator = 0.0f;
 

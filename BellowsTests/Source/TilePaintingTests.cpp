@@ -142,3 +142,56 @@ TEST_CASE("A tile stroke paints, erases and fills a rectangle, and says whether 
 	CHECK_FALSE(stroke.IsActive());
 	CHECK(cells.Get({ 7, 7 }) == -1);
 }
+
+TEST_CASE("A tile stroke paints, erases and fills a terrain, and its tiles join up")
+{
+	TileSet tiles;
+	TileTerrain ground;
+	ground.Name = "Ground";
+	ground.Mode = TerrainMode::Sides;
+	REQUIRE(tiles.AddTerrain(ground));
+	// Tile 100 + the sides it joins (TerrainBits), so a test reads a cell's joins from its tile.
+	for (int bits = 0; bits < 256; bits++)
+	{
+		const uint8_t sides = static_cast<uint8_t>(bits) & TerrainBits::Sides;
+		tiles.SetTerrainBits(100 + sides, { 0, sides });
+	}
+	const Ref<TileSet> set = CreateRef<TileSet>(tiles);
+	TileCells cells;
+	TileStroke stroke;
+
+	// A drag across three cells: the middle joins both sides, the ends one each.
+	stroke.SetTerrain(set, 0);
+	stroke.Begin(TileTool::Paint, 0, { 0, 0 }, cells);
+	CHECK(stroke.GetTerrain() == 0);
+	stroke.MoveTo({ 2, 0 }, cells);
+	CHECK(stroke.End(cells));
+	CHECK(stroke.GetTerrain() == -1);		// The next stroke paints tiles unless told again
+	CHECK(cells.Get({ 1, 0 }) == 100 + (TerrainBits::E | TerrainBits::W));
+	CHECK(cells.Get({ 0, 0 }) == 100 + TerrainBits::E);
+
+	// Erase with the terrain: its neighbors join up again.
+	stroke.SetTerrain(set, 0);
+	stroke.Begin(TileTool::Erase, 0, { 2, 0 }, cells);
+	CHECK(stroke.End(cells));
+	CHECK(cells.Get({ 2, 0 }) == -1);
+	CHECK(cells.Get({ 1, 0 }) == 100 + TerrainBits::W);
+
+	// A rectangle fills on End; with a negative tile (Shift), it empties.
+	stroke.SetTerrain(set, 0);
+	stroke.Begin(TileTool::Rectangle, 0, { 0, 2 }, cells);
+	stroke.MoveTo({ 1, 3 }, cells);
+	CHECK(cells.Get({ 0, 2 }) == -1);
+	CHECK(stroke.End(cells));
+	CHECK(cells.Get({ 0, 3 }) == 100 + (TerrainBits::E | TerrainBits::S));
+	stroke.SetTerrain(set, 0);
+	stroke.Begin(TileTool::Rectangle, -1, { 0, 3 }, cells);
+	stroke.MoveTo({ 1, 3 }, cells);
+	CHECK(stroke.End(cells));
+	CHECK(cells.Get({ 0, 2 }) == 100 + TerrainBits::E);
+
+	// A terrain the set doesn't have paints tiles instead.
+	stroke.SetTerrain(set, 4);
+	CHECK(stroke.GetTerrain() == -1);
+	stroke.Cancel();
+}

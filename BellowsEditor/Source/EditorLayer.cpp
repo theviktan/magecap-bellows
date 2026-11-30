@@ -3368,8 +3368,9 @@ namespace Bellows {
 			auto* strokeMap = strokeEntity ? strokeEntity.TryGetComponent<TileMapComponent>() : nullptr;
 			const bool emptied = m_TileStroke.GetTool() == TileTool::Erase || m_TileStroke.GetTile() < 0;
 			const bool filled = m_TileStroke.GetTool() == TileTool::Rectangle;
+			const bool terrain = m_TileStroke.GetTerrain() >= 0;
 			if (strokeMap && m_TileStroke.End(strokeMap->Cells))
-				CommitChange(emptied ? "Erase tiles" : filled ? "Fill tiles" : "Paint tiles");
+				CommitChange(emptied ? "Erase tiles" : filled ? (terrain ? "Fill terrain" : "Fill tiles") : (terrain ? "Paint terrain" : "Paint tiles"));
 			else
 				m_TileStroke.Cancel();
 		};
@@ -3417,6 +3418,9 @@ namespace Bellows {
 			else
 			{
 				const int tile = tool == TileTool::Rectangle && ImGui::GetIO().KeyShift ? -1 : m_TilePalettePanel->GetTile();
+				// A terrain chosen in the palette is painted instead of the tile.
+				TileMapSystem::RefreshTileSet(map);
+				m_TileStroke.SetTerrain(map.RuntimeTileSet, m_TilePalettePanel->GetTerrain());
 				m_TileStroke.Begin(tool, tile, *cell, map.Cells);
 				m_TileStrokeEntity = entity.GetUUID();
 			}
@@ -3479,7 +3483,11 @@ namespace Bellows {
 			{
 				TileMapSystem::Refresh(map);
 				const glm::ivec2 image = TileMapSystem::GetImageSize(map);
-				const std::optional<glm::ivec4> rect = map.RuntimeTileSet ? map.RuntimeTileSet->GetTileRect(m_TilePalettePanel->GetTile(), image) : std::nullopt;
+				// For a terrain, the ghost is the tile the cell would take on its own.
+				const int terrain = m_TilePalettePanel->GetTerrain();
+				const int ghost = terrain >= 0 && map.RuntimeTileSet ? TileMapSystem::PickTerrainTile(*map.RuntimeTileSet, terrain, 0, *cell)
+					: m_TilePalettePanel->GetTile();
+				const std::optional<glm::ivec4> rect = map.RuntimeTileSet && ghost >= 0 ? map.RuntimeTileSet->GetTileRect(ghost, image) : std::nullopt;
 				if (rect && map.RuntimeTexture)
 				{
 					// The tile's top-left pixel at the cell's top-left corner (corners run counterclockwise from bottom-left).

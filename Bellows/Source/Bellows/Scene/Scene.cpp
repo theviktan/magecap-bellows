@@ -1001,7 +1001,10 @@ namespace Bellows {
 
 		// time() is game time, so it stops while the game is paused; real_time() keeps going.
 		if (!m_GamePaused)
+		{
 			m_Time += deltaTime;
+			m_TileClock += deltaTime;
+		}
 		m_FrameCount++;
 	}
 
@@ -1086,6 +1089,7 @@ namespace Bellows {
 		UpdateAnimators(timestep.GetSeconds());
 		UpdateSpriteAnimators(timestep.GetSeconds());
 		UpdateParticles(timestep.GetSeconds());
+		m_TileClock += timestep.GetSeconds();
 		UpdateTrails(timestep.GetSeconds());
 		UpdateBeams(timestep.GetSeconds());
 		UpdateEffectShapes(timestep.GetSeconds());
@@ -1680,7 +1684,7 @@ namespace Bellows {
 			Entity entity(handle, this);
 			const glm::mat4 world = GetWorldTransform(entity);
 			const uint32_t renderID = entity.GetRenderID();
-			const std::vector<SpriteVertex>& tiles = TileMapSystem::GetVertices(map, world, renderID);
+			const std::vector<SpriteVertex>& tiles = TileMapSystem::GetVertices(map, world, renderID, m_TileClock);
 			if (!tiles.empty())
 				renderer.SubmitSprites(tiles.data(), tiles.size(), map.RuntimeTexture, map.RuntimeTileSet->GetFilter(),
 					map.SortingLayer, map.OrderInLayer);

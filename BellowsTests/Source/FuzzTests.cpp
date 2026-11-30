@@ -804,6 +804,16 @@ TEST_CASE("Fuzz: damaged tilesets and tile cell runs are read or refused, never 
 	tiles.SetSpacing({ 2, 2 });
 	for (int tile : { 0, 3, 17, 40 })
 		tiles.SetCollision(tile, TileCollision::Solid);
+	TileTerrain ground;
+	ground.Name = "Ground";
+	tiles.AddTerrain(ground);
+	TileTerrain water;
+	water.Name = "Water";
+	water.Mode = TerrainMode::Sides;
+	tiles.AddTerrain(water);
+	tiles.SetTerrainBits(5, { 0, TerrainBits::N | TerrainBits::NE | TerrainBits::E });
+	tiles.SetTerrainBits(6, { 1, TerrainBits::S });
+	tiles.SetAnimation(9, { { 9, 10, 11 }, 5.0f });
 	const Json tileSet = tiles.ToJson();
 	TileCells cells;
 	TileMapSystem::Fill(cells, { -3, -1 }, { 6, 0 }, 4);
@@ -829,6 +839,24 @@ TEST_CASE("Fuzz: damaged tilesets and tile cell runs are read or refused, never 
 						if (const std::optional<glm::ivec4> rect = read->GetTileRect(tile, image))
 							CHECK((rect->x >= 0 && rect->y >= 0 && rect->x + rect->z <= image.x && rect->y + rect->w <= image.y));
 					}
+				}
+				// Its terrains and animations hold together: tiles name terrains it has, frames are tiles,
+				// and painting each terrain works.
+				CHECK(read->GetTerrains().size() <= TileSet::MaxTerrains);
+				for (const auto& [tile, bits] : read->GetAllTerrainBits())
+					CHECK((bits.Terrain >= 0 && static_cast<size_t>(bits.Terrain) < read->GetTerrains().size()));
+				for (const auto& [tile, animation] : read->GetAnimations())
+				{
+					CHECK((!animation.Frames.empty() && animation.Frames.size() <= TileAnimation::MaxFrames));
+					const int shown = read->GetShownTile(tile, 123.456);
+					CHECK((shown >= 0 && shown < TileSet::MaxTiles));
+				}
+				for (size_t terrain = 0; terrain < read->GetTerrains().size(); terrain++)
+				{
+					TileCells painted;
+					const std::vector<glm::ivec2> block = { { 0, 0 }, { 1, 0 }, { 0, 1 }, { 1, 1 } };
+					TileMapSystem::PaintTerrain(painted, *read, block, static_cast<int>(terrain));
+					TileMapSystem::PaintTerrain(painted, *read, std::vector<glm::ivec2> { { 0, 0 } }, -1);
 				}
 			}
 		}

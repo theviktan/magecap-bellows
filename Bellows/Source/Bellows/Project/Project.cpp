@@ -19,6 +19,7 @@
 #include <array>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace Bellows {
 
@@ -165,17 +166,22 @@ namespace Bellows {
 			return frames;
 		}
 
-		// The 2D starter's tileset: original 16 x 16 pixel-art tiles, four across and two down. The top row
-		// and the plank are solid: 0 grass on dirt, 1 dirt, 2 stone, 3 bricks, 4 a wooden plank; the rest
-		// are decoration: 5 a flower, 6 a grass tuft, 7 a rock.
+		// The 2D starter's tileset: original 16 x 16 pixel-art tiles, four across and seven down. The top
+		// row and the plank are solid: 0 grass on dirt, 1 dirt, 2 stone, 3 bricks, 4 a wooden plank; then
+		// decoration: 5 a flower, 6 a grass tuft, 7 a rock. 8 to 23 are the Ground terrain, solid: dirt
+		// with grass on top where nothing joins above, a darker rim on the other open sides and rounded
+		// outer corners; tile 8 + the sides it joins (N 1, E 2, S 4, W 8). 24 and 25 are the flower
+		// leaning right and left, the frames of its sway.
 		constexpr int c_StarterSolidTiles = 5;
-		enum StarterTile : int { GrassTile = 0, DirtTile, StoneTile, BrickTile, PlankTile, FlowerTile, TuftTile, RockTile };
+		enum StarterTile : int { GrassTile = 0, DirtTile, StoneTile, BrickTile, PlankTile, FlowerTile, TuftTile, RockTile,
+			GroundTerrainTiles = 8, FlowerRightTile = 24, FlowerLeftTile = 25 };
+		constexpr int c_StarterTileRows = 7;
 
 		Image MakeStarterTiles()
 		{
 			Image image;
 			image.Width = 64;
-			image.Height = 32;
+			image.Height = 16 * c_StarterTileRows;
 			image.Pixels.resize(static_cast<size_t>(image.Width) * image.Height * 4, 0);
 			// A little fixed noise per pixel (0 to 3), so flat colors look painted rather than filled.
 			auto grain = [](int x, int y) { return static_cast<int>(((static_cast<uint32_t>(x) * 73856093u) ^ (static_cast<uint32_t>(y) * 19349663u)) >> 7) & 3; };
@@ -233,13 +239,18 @@ namespace Bellows {
 							break;
 						}
 						case FlowerTile:
+						case FlowerRightTile:
+						case FlowerLeftTile:
 						{
-							const int dx = lx - 8, dy = ly - 6;
+							// Its head leans a pixel to one side in the sway's frames, the stem bending above the leaf.
+							const int lean = tile == FlowerRightTile ? 1 : tile == FlowerLeftTile ? -1 : 0;
+							const int dx = lx - 8 - lean, dy = ly - 6;
+							const int stemX = ly >= 12 ? 8 : 8 + lean;
 							if (dx * dx + dy * dy <= 2)
 								color = { 252, 216, 68, 255 };
 							else if (dx * dx + dy * dy <= 9)
 								color = { 232, 92, 146, 255 };
-							else if ((lx == 8 && ly >= 9) || (ly == 12 && (lx == 9 || lx == 10)))
+							else if ((lx == stemX && ly >= 9) || (ly == 12 && (lx == 9 || lx == 10)))
 								color = { 62, 146, 60, 255 };
 							break;
 						}
@@ -263,7 +274,28 @@ namespace Bellows {
 							break;
 						}
 						default:
+						{
+							if (tile < GroundTerrainTiles || tile >= GroundTerrainTiles + 16)
+								break;
+							// Ground: the sides it doesn't join are open.
+							const int joins = tile - GroundTerrainTiles;
+							const bool openN = !(joins & 1), openE = !(joins & 2), openS = !(joins & 4), openW = !(joins & 8);
+							const bool corner = (openN && openW && lx == 0 && ly == 0) || (openN && openE && lx == 15 && ly == 0)
+								|| (openS && openW && lx == 0 && ly == 15) || (openS && openE && lx == 15 && ly == 15);
+							if (corner)
+								break;
+							const int depth = 3 + ((lx * 7) % 5 == 0 ? 2 : (lx % 3 == 0 ? 1 : 0));
+							const bool rim = (openW && lx == 0) || (openE && lx == 15) || (openS && ly == 15);
+							const bool nearRim = (openW && lx == 1) || (openE && lx == 14) || (openS && ly == 14);
+							const int edge = rim ? -40 : nearRim ? -16 : 0;
+							if (openN && ly < depth)
+								color = shade(grass, (ly == 0 ? 24 : 0) + n * 6 + edge);
+							else if (openN && ly == depth)
+								color = shade(dirt, -34 + edge / 2);
+							else
+								color = shade(dirt, n * 7 - 6 + edge + ((lx * 5 + ly * 3) % 11 == 0 ? -30 : 0));
 							break;
+						}
 					}
 					const size_t index = (static_cast<size_t>(y) * image.Width + static_cast<size_t>(x)) * 4;
 					image.Pixels[index + 0] = color.r;
@@ -288,13 +320,28 @@ namespace Bellows {
 			camera2D.PixelsPerUnit = 16.0f;
 
 			// The ground is a TileMap from the starter tileset, its top at y = -2: grass on dirt, a stone
-			// ledge, a plank to stand on, and a few plants and a rock that don't collide.
+			// ledge, a plank to stand on, and a few plants (the flowers sway) and a rock that don't collide.
 			const char* tilesTexture = "Textures/Tiles.png";
 			const char* tileSetPath = "Tiles/Starter.btileset";
 			TileSet tiles;
 			tiles.SetTexturePath(tilesTexture);
 			for (int tile = 0; tile < c_StarterSolidTiles; tile++)
 				tiles.SetCollision(tile, TileCollision::Solid);
+			// The Ground terrain: painting it picks the tile that fits each cell's neighbors.
+			TileTerrain groundTerrain;
+			groundTerrain.Name = "Ground";
+			groundTerrain.Mode = TerrainMode::Sides;
+			groundTerrain.Color = { 0.45f, 0.72f, 0.33f };
+			tiles.AddTerrain(groundTerrain);
+			for (int joins = 0; joins < 16; joins++)
+			{
+				const uint8_t bits = static_cast<uint8_t>(((joins & 1) ? TerrainBits::N : 0) | ((joins & 2) ? TerrainBits::E : 0)
+					| ((joins & 4) ? TerrainBits::S : 0) | ((joins & 8) ? TerrainBits::W : 0));
+				tiles.SetTerrainBits(GroundTerrainTiles + joins, { 0, bits });
+				tiles.SetCollision(GroundTerrainTiles + joins, TileCollision::Solid);
+			}
+			// The flowers sway.
+			tiles.SetAnimation(FlowerTile, { { FlowerTile, FlowerRightTile, FlowerTile, FlowerLeftTile }, 3.0f });
 			const bool haveTiles = MakeStarterTiles().SavePNG(assets / tilesTexture)
 				&& FileSystem::WriteTextFile(assets / tileSetPath, tiles.ToJson().dump(1, '\t'));
 			if (!haveTiles)
@@ -303,15 +350,22 @@ namespace Bellows {
 			ground.GetTransform().Translation = { -10.0f, -4.0f, 0.0f };
 			TileMapComponent& groundTiles = ground.AddComponent<TileMapComponent>();
 			groundTiles.TileSetPath = tileSetPath;
-			TileMapSystem::Fill(groundTiles.Cells, { 0, 0 }, { 19, 0 }, DirtTile);
-			TileMapSystem::Fill(groundTiles.Cells, { 0, 1 }, { 19, 1 }, GrassTile);
-			TileMapSystem::Fill(groundTiles.Cells, { 15, 1 }, { 19, 2 }, StoneTile);
-			TileMapSystem::Fill(groundTiles.Cells, { 13, 5 }, { 15, 5 }, PlankTile);
+			// A strip of the Ground terrain two cells deep (its ends round off), a stone ledge on it, a plank
+			// above, and plants and a rock on the grass.
+			std::vector<glm::ivec2> strip;
+			for (int y = 0; y <= 1; y++)
+			{
+				for (int x = 0; x <= 19; x++)
+					strip.emplace_back(x, y);
+			}
+			TileMapSystem::PaintTerrain(groundTiles.Cells, tiles, strip, 0);
+			TileMapSystem::Fill(groundTiles.Cells, { 15, 2 }, { 19, 3 }, StoneTile);
+			TileMapSystem::Fill(groundTiles.Cells, { 12, 6 }, { 14, 6 }, PlankTile);
 			groundTiles.Cells.Set({ 3, 2 }, FlowerTile);
 			groundTiles.Cells.Set({ 6, 2 }, TuftTile);
 			groundTiles.Cells.Set({ 7, 2 }, FlowerTile);
 			groundTiles.Cells.Set({ 12, 2 }, RockTile);
-			groundTiles.Cells.Set({ 16, 3 }, TuftTile);
+			groundTiles.Cells.Set({ 16, 4 }, TuftTile);
 
 			// The player is an animated sprite: its Idle clip plays; without the animator it shows cell 0.
 			const char* playerTexture = "Textures/Player.png";

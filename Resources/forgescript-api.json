@@ -1145,6 +1145,132 @@
 					"doc": "The tiles marked solid, in order"
 				},
 				{
+					"name": "terrains",
+					"kind": "property",
+					"type": "list[str]",
+					"readonly": true,
+					"doc": "The terrains' names, in order"
+				},
+				{
+					"name": "add_terrain",
+					"kind": "method",
+					"params": [
+						{
+							"name": "name",
+							"type": "str"
+						},
+						{
+							"name": "mode",
+							"type": "str",
+							"default": "CornersAndSides"
+						}
+					],
+					"returns": "None",
+					"doc": "Adds a terrain: \"CornersAndSides\" (a 47-tile blob set) or \"Sides\" (16 tiles)"
+				},
+				{
+					"name": "remove_terrain",
+					"kind": "method",
+					"params": [
+						{
+							"name": "name",
+							"type": "str"
+						}
+					],
+					"returns": "None",
+					"doc": "Removes a terrain; its tiles belong to none"
+				},
+				{
+					"name": "get_tile_terrain",
+					"kind": "method",
+					"params": [
+						{
+							"name": "tile",
+							"type": "int"
+						}
+					],
+					"returns": "str",
+					"doc": "The tile's terrain, or \"\" for none"
+				},
+				{
+					"name": "get_tile_joins",
+					"kind": "method",
+					"params": [
+						{
+							"name": "tile",
+							"type": "int"
+						}
+					],
+					"returns": "list[str]",
+					"doc": "The neighbors the tile joins up with: \"N\", \"NE\", \"E\", \"SE\", \"S\", \"SW\", \"W\", \"NW\""
+				},
+				{
+					"name": "set_tile_terrain",
+					"kind": "method",
+					"params": [
+						{
+							"name": "tile",
+							"type": "int"
+						},
+						{
+							"name": "terrain",
+							"type": "str"
+						},
+						{
+							"name": "joins",
+							"type": "list[str]",
+							"default": []
+						}
+					],
+					"returns": "None",
+					"doc": "Puts the tile in a terrain (\"\" for none), joining up with the neighbors listed (\"N\", \"NE\"...)"
+				},
+				{
+					"name": "set_animation",
+					"kind": "method",
+					"params": [
+						{
+							"name": "tile",
+							"type": "int"
+						},
+						{
+							"name": "frames",
+							"type": "list[int]"
+						},
+						{
+							"name": "fps",
+							"type": "float",
+							"default": 6.0
+						}
+					],
+					"returns": "None",
+					"doc": "Makes cells painted with the tile show these tiles in turn, fps a second (usually starting with the tile itself); no frames stops it animating"
+				},
+				{
+					"name": "get_animation",
+					"kind": "method",
+					"params": [
+						{
+							"name": "tile",
+							"type": "int"
+						}
+					],
+					"returns": "list[int]",
+					"doc": "The tiles an animated tile shows in turn, or [] for one that doesn't animate"
+				},
+				{
+					"name": "get_animation_fps",
+					"kind": "method",
+					"params": [
+						{
+							"name": "tile",
+							"type": "int"
+						}
+					],
+					"returns": "float",
+					"doc": "An animated tile's frames a second, or 0"
+				},
+				{
 					"name": "save",
 					"kind": "method",
 					"params": [
@@ -3475,6 +3601,70 @@
 					"params": [],
 					"returns": "None",
 					"doc": "Empties every cell"
+				},
+				{
+					"name": "paint_terrain",
+					"kind": "method",
+					"params": [
+						{
+							"name": "x",
+							"type": "int"
+						},
+						{
+							"name": "y",
+							"type": "int"
+						},
+						{
+							"name": "terrain",
+							"type": "str"
+						}
+					],
+					"returns": "int",
+					"doc": "Paints a terrain of the map's tileset in the cell (\"\" empties it), and picks the tiles of it and its terrain neighbors so they join up. Returns how many cells changed"
+				},
+				{
+					"name": "fill_terrain",
+					"kind": "method",
+					"params": [
+						{
+							"name": "x1",
+							"type": "int"
+						},
+						{
+							"name": "y1",
+							"type": "int"
+						},
+						{
+							"name": "x2",
+							"type": "int"
+						},
+						{
+							"name": "y2",
+							"type": "int"
+						},
+						{
+							"name": "terrain",
+							"type": "str"
+						}
+					],
+					"returns": "int",
+					"doc": "paint_terrain for every cell of the rectangle between two corner cells (both included)"
+				},
+				{
+					"name": "get_terrain",
+					"kind": "method",
+					"params": [
+						{
+							"name": "x",
+							"type": "int"
+						},
+						{
+							"name": "y",
+							"type": "int"
+						}
+					],
+					"returns": "str",
+					"doc": "The terrain of the cell's tile, or \"\" for none"
 				},
 				{
 					"name": "used_cells",

@@ -2176,36 +2176,8 @@ namespace Bellows {
 			UI::EndPropertyGrid();
 		}
 
-		// The tiles: a click makes one solid (it blocks 2D bodies) or not.
-		const Ref<Texture2D> texture = tileSet->GetTexturePath().empty() ? nullptr : AssetManager::GetTexture(tileSet->GetTexturePath(), TextureColorSpace::Linear);
-		if (texture)
-		{
-			const glm::ivec2 image(static_cast<int>(texture->GetWidth()), static_cast<int>(texture->GetHeight()));
-			const int count = tileSet->GetTileCount(image);
-			int solid = 0;
-			for (const auto& [tile, collision] : tileSet->GetCollisions())
-				solid += tile < count && collision == TileCollision::Solid;
-			ImGui::PushFont(Theme::GetFonts().Regular, 0.0f);
-			ImGui::TextDisabled("%d tiles, %d solid. Click a tile to make it solid or not.", count, solid);
-			ImGui::PopFont();
-			const float scale = UI::FitTileGridScale(glm::vec2(image), glm::vec2(ImGui::GetContentRegionAvail().x, 0.0f));
-			const UI::TileGridResult grid = UI::TileGrid("##TileSetTiles", *tileSet, *texture, scale, -1, UI::SolidMarks::TintAndBadge);
-			if (grid.Hovered >= 0)
-			{
-				const bool isSolid = tileSet->GetCollision(grid.Hovered) == TileCollision::Solid;
-				ImGui::SetTooltip("Tile %d: %s (click to make it %s)", grid.Hovered, isSolid ? "solid" : "not solid", isSolid ? "not solid" : "solid");
-			}
-			if (grid.Clicked >= 0)
-			{
-				const bool isSolid = tileSet->GetCollision(grid.Clicked) == TileCollision::Solid;
-				tileSet->SetCollision(grid.Clicked, isSolid ? TileCollision::None : TileCollision::Solid);
-				changed = true;
-			}
-		}
-		else
-		{
-			UI::TextMuted("Choose an image to cut into tiles.");
-		}
+		// The tiles: solid or not, terrains, animation.
+		changed |= m_TileSetEditor.Draw(*tileSet);
 
 		if (changed)
 		{

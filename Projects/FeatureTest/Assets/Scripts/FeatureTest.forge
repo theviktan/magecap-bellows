@@ -482,6 +482,13 @@ function test_tilemaps()
 	check(fails(function() tiles.set_cell(0, 0, -5) end), "set_cell checks its tile")
 	set tileset to TileSet.load("Tiles/FeatureTest.btileset")
 	check(tileset.get_collision(0) is "Solid" and tileset.solid_tiles is [0, 1, 2], "TileSet.load")
+	set made to TileSet("Textures/Tiles.png", vector(16, 16, 0))
+	made.add_terrain("Water", mode: "Sides")
+	made.set_tile_terrain(5, "Water", ["N", "S"])
+	check(made.terrains is ["Water"] and made.get_tile_terrain(5) is "Water" and made.get_tile_joins(5) is ["N", "S"], "TileSet terrains")
+	check(fails(function() made.add_terrain("Water") end), "terrain names are unique")
+	made.set_animation(5, [5, 6, 7], fps: 4)
+	check(made.get_animation(5) is [5, 6, 7] and made.get_animation_fps(5) is 4, "TileSet animations")
 end
 
 function test_sprite_animation()

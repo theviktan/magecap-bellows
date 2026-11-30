@@ -507,8 +507,15 @@ level (background, ground, decoration) is its own TileMap; they can share a tile
 * `cell_count`, `used_cells` (vectors `(x, y, 0)`, row by row from the bottom), `is_solid(x, y)`.
 * `world_to_cell(position)` (the cell a world position is in, as `(x, y, 0)`) and
   `cell_to_world(x, y)` (a cell's center in the world).
+* Terrains (see [Tilesets](#tilesets)): `paint_terrain(x, y, terrain)` puts the cell in a terrain of the
+  map's tileset and picks the tiles of it and its terrain neighbors so they join up (`""` empties the
+  cell, and its neighbors join up again); `fill_terrain(x1, y1, x2, y2, terrain)` does a rectangle (at
+  most 1,000,000 cells). Both return how many cells changed. `get_terrain(x, y)` is the terrain of the
+  cell's tile, or `""`. A terrain the tileset doesn't have, or one with no tiles yet, raises
+  `ValueError`.
 
-Cells run from -1,000,000 to 1,000,000 on each axis. Painting a map during play changes its collision
+Cells run from -1,000,000 to 1,000,000 on each axis. Animated tiles (see [Tilesets](#tilesets)) play
+on their own, on a clock that runs in the editor too and stops while the game is paused. Painting a map during play changes its collision
 at the next physics step; bodies resting on tiles that go away wake up and fall.
 
 ```python
@@ -529,6 +536,7 @@ set cell to tiles.world_to_cell(find_entity("Player").position)
 if tiles.is_solid(cell.x, cell.y - 1) then
 	say "standing on something"
 end
+tiles.fill_terrain(0, 2, 9, 4, "Ground")	# A hill whose edges join up
 ```
 
 ### Lights
@@ -1121,6 +1129,46 @@ tiles), all whole pixels as `Vec3` (x and y used), and `filter` (`"Nearest"`, sh
 `get_collision(tile)` and `set_collision(tile, collision)` read and set `"Solid"` or `"None"`;
 `solid_tiles` lists the solid ones. `save(path)` writes a `.btileset`; TileMaps naming that path use it
 from then on.
+
+**Terrains** (auto-tiling): a terrain is a kind of ground, wall or water whose tiles a TileMap picks for
+each cell from its neighbors. Each tile of a terrain says which of its eight neighbors it joins up with
+(`"N"`, `"NE"`, `"E"`, `"SE"`, `"S"`, `"SW"`, `"W"`, `"NW"`). A terrain's mode says which count: `"Sides"`
+(the four sides only: 16 tiles cover every case) or `"CornersAndSides"` (a corner too, where both sides
+beside it join: the 47 tiles of a "blob" set). Painting a terrain picks, for each cell and its terrain
+neighbors, the tile that joins exactly the neighbors of the same terrain, or else the closest (a side
+that doesn't match counts more than a corner); where several tiles fit as well (variants), each cell
+picks one of them, the same one every time. In the editor: the tileset's **Tileset Settings >
+Terrains** (click a tile's middle to put it in a terrain, its edges and corners for the neighbors it
+joins), then choose the terrain in the Tile Palette and paint. A map stores the tiles picked, so terrains
+cost nothing while the game runs. Scripts: `terrains` (names), `add_terrain(name, mode="CornersAndSides")`,
+`remove_terrain(name)` (its tiles belong to none), `set_tile_terrain(tile, terrain, joins=[])` (`""` for
+none), `get_tile_terrain(tile)` and `get_tile_joins(tile)`.
+
+**Animated tiles**: a tile can show other tiles in turn (water, torches, swaying plants), usually
+starting with itself. `set_animation(tile, frames, fps=6)` (frames are tile numbers; `[]` stops it),
+`get_animation(tile)` and `get_animation_fps(tile)`. In the editor: **Tileset Settings > Animation**.
+
+```python
+tiles = bellows.TileSet.load("Tiles/Forest.btileset")
+tiles.add_terrain("Ground", "Sides")
+for joins in range(16):    # Tiles 8 to 23: 8 + the sides each joins (N 1, E 2, S 4, W 8)
+    tiles.set_tile_terrain(8 + joins, "Ground", [name for bit, name in ((1, "N"), (2, "E"), (4, "S"), (8, "W")) if joins & bit])
+tiles.set_animation(30, [30, 31, 32, 33], fps=5)   # Water
+tiles.save("Tiles/Forest.btileset")
+```
+
+The file is JSON. Each tile with anything set has one entry (old files with only `Collision` still read):
+
+```json
+{
+	"Texture": "Textures/Forest.png", "TileSize": [16, 16], "Margin": [0, 0], "Spacing": [0, 0], "Filter": "Nearest",
+	"Terrains": [ { "Name": "Ground", "Mode": "Sides", "Color": [0.45, 0.72, 0.33] } ],
+	"Tiles": [
+		{ "Tile": 8, "Collision": "Solid", "Terrain": "Ground", "Joins": ["E", "S"] },
+		{ "Tile": 30, "Animation": { "Frames": [30, 31, 32, 33], "Fps": 5 } }
+	]
+}
+```
 
 ## Sprite frames
 

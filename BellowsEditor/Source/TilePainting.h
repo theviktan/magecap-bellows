@@ -1,6 +1,8 @@
 #pragma once
 
+#include "Bellows/Core/Base.h"
 #include "Bellows/Scene/TileCells.h"
+#include "Bellows/Scene/TileSet.h"
 
 #include <glm/glm.hpp>
 
@@ -43,6 +45,10 @@ namespace Bellows {
 	class TileStroke
 	{
 	public:
+		// Makes the next stroke paint a terrain of 'tileSet' instead of a tile: each cell it reaches joins
+		// the terrain (Erase and a negative tile empty it instead) and it and its terrain neighbors pick
+		// the tiles that fit. A terrain of -1 (the default, and after every stroke) paints tiles.
+		void SetTerrain(const Ref<TileSet>& tileSet, int terrain);
 		// Starts at 'cell' with 'tile' (negative empties cells). Paint and Erase change the cell right
 		// away; Rectangle waits for End. Select and Pick don't make strokes.
 		void Begin(TileTool tool, int tile, glm::ivec2 cell, TileCells& cells);
@@ -51,9 +57,11 @@ namespace Bellows {
 		// Ends the stroke (Rectangle fills its rectangle now). True when any cell changed, so it's worth
 		// an undo step.
 		bool End(TileCells& cells);
-		void Cancel() { m_Active = false; }
+		void Cancel();
 
 		bool IsActive() const { return m_Active; }
+		// The terrain this stroke paints, or -1 for a tile.
+		int GetTerrain() const { return m_Terrain; }
 		TileTool GetTool() const { return m_Tool; }
 		int GetTile() const { return m_Tile; }
 		// The rectangle so far, by its corner cells (for its preview).
@@ -66,6 +74,8 @@ namespace Bellows {
 		bool m_Active = false;
 		TileTool m_Tool = TileTool::Select;
 		int m_Tile = -1;
+		Ref<TileSet> m_TileSet;
+		int m_Terrain = -1;
 		glm::ivec2 m_Start { 0 };
 		glm::ivec2 m_Last { 0 };
 		bool m_Changed = false;

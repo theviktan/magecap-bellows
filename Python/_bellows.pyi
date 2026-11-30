@@ -1997,6 +1997,12 @@ class TileMap:
         """Puts a tile in every cell of the rectangle between two corner cells (both included; -1 empties them). Returns how many cells changed"""
     def clear(self) -> None:
         """Empties every cell"""
+    def paint_terrain(self, x: int, y: int, terrain: str) -> int:
+        """Paints a terrain of the map's tileset in the cell ("" empties it), and picks the tiles of it and its terrain neighbors so they join up. Returns how many cells changed"""
+    def fill_terrain(self, x1: int, y1: int, x2: int, y2: int, terrain: str) -> int:
+        """paint_terrain for every cell of the rectangle between two corner cells (both included)"""
+    def get_terrain(self, x: int, y: int) -> str:
+        """The terrain of the cell's tile, or "" for none"""
     @property
     def used_cells(self) -> list[Vec3]:
         """Every cell with a tile, as vectors (x, y, 0), row by row from the bottom"""
@@ -2049,6 +2055,25 @@ class TileSet:
     @property
     def solid_tiles(self) -> list[int]:
         """The tiles marked solid, in order"""
+    @property
+    def terrains(self) -> list[str]:
+        """The terrains' names, in order"""
+    def add_terrain(self, name: str, mode: str = 'CornersAndSides') -> None:
+        """Adds a terrain: "CornersAndSides" (a 47-tile blob set) or "Sides" (16 tiles)"""
+    def remove_terrain(self, name: str) -> None:
+        """Removes a terrain; its tiles belong to none"""
+    def get_tile_terrain(self, tile: int) -> str:
+        """The tile's terrain, or "" for none"""
+    def get_tile_joins(self, tile: int) -> list[str]:
+        """The neighbors the tile joins up with: "N", "NE", "E", "SE", "S", "SW", "W", "NW\""""
+    def set_tile_terrain(self, tile: int, terrain: str, joins: typing.Sequence[str] = []) -> None:
+        """Puts the tile in a terrain ("" for none), joining up with the neighbors listed ("N", "NE"...)"""
+    def set_animation(self, tile: int, frames: typing.Sequence[int], fps: float = 6.0) -> None:
+        """Makes cells painted with the tile show these tiles in turn, fps a second (usually starting with the tile itself); no frames stops it animating"""
+    def get_animation(self, tile: int) -> list[int]:
+        """The tiles an animated tile shows in turn, or [] for one that doesn't animate"""
+    def get_animation_fps(self, tile: int) -> float:
+        """An animated tile's frames a second, or 0"""
     def save(self, path: str) -> None:
         """Writes it to a .btileset file in the project; TileMaps naming that path use it from then on"""
     def __repr__(self) -> str: ...
