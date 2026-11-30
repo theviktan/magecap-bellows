@@ -1279,6 +1279,31 @@ class FeatureTest(bellows.Script):
         self.check(scratch_map.is_solid(0, 0), "a TileMap uses a saved TileSet")
         made.set_collision(3, "None")
         self.check(not scratch_map.is_solid(0, 0) and bellows.TileSet.load(saved_path).get_collision(3) == "None", "TileSet changes reach its TileMaps at once")
+
+        # Terrains: tiles 4 to 19 are a sides set, tile 4 + the sides it joins (N 1, E 2, S 4, W 8).
+        made.add_terrain("Ground", "Sides")
+        for joins in range(16):
+            made.set_tile_terrain(4 + joins, "Ground", [name for bit, name in ((1, "N"), (2, "E"), (4, "S"), (8, "W")) if joins & bit])
+        self.check(made.terrains == ["Ground"] and made.get_tile_terrain(4 + 5) == "Ground" and made.get_tile_joins(4 + 5) == ["N", "S"]
+                   and made.get_tile_terrain(3) == "", "TileSet terrains")
+        scratch_map.clear()
+        self.check(scratch_map.fill_terrain(0, 0, 2, 1, "Ground") == 6 and scratch_map.get_cell(1, 1) == 4 + 2 + 4 + 8
+                   and scratch_map.get_cell(0, 0) == 4 + 1 + 2 and scratch_map.get_terrain(2, 0) == "Ground", "fill_terrain picks tiles that join up")
+        self.check(scratch_map.paint_terrain(1, 1, "") == 4 and scratch_map.get_cell(1, 1) == -1 and scratch_map.get_cell(1, 0) == 4 + 2 + 8
+                   and scratch_map.get_terrain(1, 1) == "", "paint_terrain with \"\" empties a cell and its neighbors join up again")
+        self.check(raises(lambda: made.add_terrain("Ground"), ValueError) and raises(lambda: made.add_terrain("Lava", "Wavy"), ValueError)
+                   and raises(lambda: scratch_map.paint_terrain(0, 0, "Sky"), ValueError)
+                   and raises(lambda: made.set_tile_terrain(1, "Ground", ["Up"]), ValueError), "terrain limits")
+        made.remove_terrain("Ground")
+        self.check(made.terrains == [] and made.get_tile_terrain(4) == "", "TileSet.remove_terrain")
+
+        # Animated tiles.
+        made.set_animation(20, [20, 21, 22], 4.0)
+        self.check(made.get_animation(20) == [20, 21, 22] and close(made.get_animation_fps(20), 4.0) and made.get_animation(3) == [], "TileSet animations")
+        made.set_animation(20, [])
+        self.check(made.get_animation(20) == [] and made.get_animation_fps(20) == 0.0, "an animation with no frames stops")
+        self.check(raises(lambda: made.set_animation(20, [20, 21], 0.0), ValueError) and raises(lambda: made.set_animation(20, [-1]), ValueError),
+                   "tile animation limits")
         scratch_map.clear()
         self.check(scratch_map.cell_count == 0, "TileMap.clear")
         scratch.destroy()

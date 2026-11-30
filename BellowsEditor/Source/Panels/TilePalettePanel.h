@@ -2,6 +2,8 @@
 
 #include "TilePainting.h"
 
+#include "Bellows/Scene/TileSet.h"
+
 #include <string>
 
 namespace Bellows {
@@ -25,13 +27,20 @@ namespace Bellows {
 		void SetTool(TileTool tool) { m_Tool = tool; }
 		// The tile Paint and Rectangle put down, by its number in the tileset.
 		int GetTile() const { return m_Tile; }
-		void SetTile(int tile) { m_Tile = tile; }
+		// Choosing a tile stops painting a terrain.
+		void SetTile(int tile) { m_Tile = tile; m_Terrain = -1; }
+		// The terrain Paint, Erase and Rectangle paint instead of a tile (its place in the tileset's list),
+		// or -1 to paint tiles.
+		int GetTerrain() const { return m_Terrain; }
+		void SetTerrain(int terrain) { m_Terrain = terrain; }
 	private:
 		void DrawToolbar(bool editing, const std::string& tileSetPath);
+		void DrawTerrains(const TileSet& tileSet, bool editing);
 	private:
 		EditorLayer& m_Editor;
 		TileTool m_Tool = TileTool::Select;
 		int m_Tile = 0;
+		int m_Terrain = -1;
 		float m_Zoom = 0.0f;	// Screen pixels per image pixel; 0 fits the tiles to the panel
 	};
 

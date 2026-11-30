@@ -4,9 +4,13 @@
 #include "Bellows/Asset/AssetManager.h"
 #include "Bellows/Renderer/Texture.h"
 
+#include <array>
+#include <bit>
 #include <charconv>
 #include <climits>
+#include <limits>
 #include <map>
+#include <set>
 
 namespace Bellows::TileMapSystem {
 
@@ -81,18 +85,26 @@ namespace Bellows::TileMapSystem {
 		return glm::ivec2(static_cast<int>(map.RuntimeTexture->GetWidth()), static_cast<int>(map.RuntimeTexture->GetHeight()));
 	}
 
-	void BuildVertices(const TileMapComponent& map, const TileSet& tileSet, glm::ivec2 imageSize, const glm::mat4& world,
-		uint32_t entityID, std::vector<SpriteVertex>& out)
+	bool BuildVertices(const TileMapComponent& map, const TileSet& tileSet, glm::ivec2 imageSize, const glm::mat4& world,
+		uint32_t entityID, double seconds, std::vector<SpriteVertex>& out)
 	{
 		if (imageSize.x < 1 || imageSize.y < 1)
-			return;
+			return false;
+		const bool anyAnimations = !tileSet.GetAnimations().empty();
+		bool animated = false;
 		const glm::vec2 cellSize = GetCellSize(map);
 		const glm::vec4 color = UsableColor(map.Color);
 		const glm::vec2 image(imageSize);
 		out.reserve(out.size() + map.Cells.Count() * 6);
 		for (const auto& [key, tile] : map.Cells)
 		{
-			const std::optional<glm::ivec4> rect = tileSet.GetTileRect(tile, imageSize);
+			int shown = tile;
+			if (anyAnimations && tileSet.GetAnimation(tile))
+			{
+				shown = tileSet.GetShownTile(tile, seconds);
+				animated = true;
+			}
+			const std::optional<glm::ivec4> rect = tileSet.GetTileRect(shown, imageSize);
 			if (!rect)
 				continue;
 			const glm::vec2 min = glm::vec2(static_cast<float>(key.second), static_cast<float>(key.first)) * cellSize;
@@ -111,9 +123,10 @@ namespace Bellows::TileMapSystem {
 			for (int index : { 0, 1, 2, 0, 2, 3 })
 				out.push_back(corners[index]);
 		}
+		return animated;
 	}
 
-	const std::vector<SpriteVertex>& GetVertices(TileMapComponent& map, const glm::mat4& world, uint32_t entityID)
+	const std::vector<SpriteVertex>& GetVertices(TileMapComponent& map, const glm::mat4& world, uint32_t entityID, double seconds)
 	{
 		TileMapDrawCache& cache = map.RuntimeDrawCache.GetOrCreate();
 		const glm::vec2 cellSize = GetCellSize(map);
@@ -121,8 +134,17 @@ namespace Bellows::TileMapSystem {
 		const TileSet* tileSet = map.RuntimeTileSet.get();
 		const uint64_t tileSetVersion = tileSet ? tileSet->GetVersion() : 0;
 		const Texture2D* texture = tileSet ? map.RuntimeTexture.get() : nullptr;
+		// Each animation's frame now; the quads are built again when one of them moves on.
+		std::vector<int> frames;
+		if (tileSet && cache.Animated)
+		{
+			frames.reserve(tileSet->GetAnimations().size());
+			for (const auto& [tile, animation] : tileSet->GetAnimations())
+				frames.push_back(tileSet->GetShownTile(tile, seconds));
+		}
 		if (cache.CellsVersion == map.Cells.GetVersion() && cache.TileSetVersion == tileSetVersion && cache.Texture == texture
-			&& cache.World == world && cache.CellSize == cellSize && cache.Color == color && cache.EntityID == entityID)
+			&& cache.World == world && cache.CellSize == cellSize && cache.Color == color && cache.EntityID == entityID
+			&& (!cache.Animated || frames == cache.AnimationFrames))
 			return cache.Vertices;
 
 		cache.CellsVersion = map.Cells.GetVersion();
@@ -133,8 +155,13 @@ namespace Bellows::TileMapSystem {
 		cache.Color = color;
 		cache.EntityID = entityID;
 		cache.Vertices.clear();
-		if (tileSet && texture)
-			BuildVertices(map, *tileSet, GetImageSize(map), world, entityID, cache.Vertices);
+		cache.Animated = tileSet && texture && BuildVertices(map, *tileSet, GetImageSize(map), world, entityID, seconds, cache.Vertices);
+		cache.AnimationFrames.clear();
+		if (cache.Animated)
+		{
+			for (const auto& [tile, animation] : tileSet->GetAnimations())
+				cache.AnimationFrames.push_back(tileSet->GetShownTile(tile, seconds));
+		}
 		return cache.Vertices;
 	}
 
@@ -158,6 +185,157 @@ namespace Bellows::TileMapSystem {
 				if (cells.Set({ x, y }, tile))
 					changed++;
 			}
+		}
+		return changed;
+	}
+
+	int GetCellTerrain(const TileCells& cells, const TileSet& tileSet, glm::ivec2 cell)
+	{
+		const int tile = cells.Get(cell);
+		return tile < 0 ? -1 : tileSet.GetTerrainBits(tile).Terrain;
+	}
+
+	namespace {
+
+		// A terrain's tiles, each with the neighbors it joins (as the terrain's mode counts them), and the
+		// best tiles for each set of neighbors, worked out once each.
+		class TerrainTiles
+		{
+		public:
+			TerrainTiles(const TileSet& tileSet, int terrain)
+				: m_Mode(tileSet.GetTerrains()[static_cast<size_t>(terrain)].Mode)
+			{
+				for (const auto& [tile, bits] : tileSet.GetAllTerrainBits())
+				{
+					if (bits.Terrain == terrain)
+						m_Tiles.emplace_back(tile, TileTerrain::Normalized(bits.Bits, m_Mode));
+				}
+			}
+
+			TerrainMode GetMode() const { return m_Mode; }
+			bool IsEmpty() const { return m_Tiles.empty(); }
+
+			int Pick(uint8_t joins, glm::ivec2 cell)
+			{
+				joins = TileTerrain::Normalized(joins, m_Mode);
+				std::vector<int>& best = m_Best[joins];
+				if (best.empty())
+				{
+					int bestScore = std::numeric_limits<int>::max();
+					for (const auto& [tile, bits] : m_Tiles)
+					{
+						// A side that doesn't match shows more (a seam along a whole edge) than a corner.
+						const uint8_t wrong = static_cast<uint8_t>(bits ^ joins);
+						const int score = 3 * std::popcount(static_cast<unsigned>(wrong & TerrainBits::Sides))
+							+ std::popcount(static_cast<unsigned>(wrong & ~TerrainBits::Sides & 0xFF));
+						if (score < bestScore)
+						{
+							bestScore = score;
+							best.clear();
+						}
+						if (score == bestScore)
+							best.push_back(tile);
+					}
+				}
+				if (best.size() == 1)
+					return best.front();
+				// The same cell always picks the same variant.
+				uint32_t hash = static_cast<uint32_t>(cell.x) * 73856093u ^ static_cast<uint32_t>(cell.y) * 19349663u;
+				hash ^= hash >> 13;
+				hash *= 0x5bd1e995u;
+				hash ^= hash >> 15;
+				return best[hash % best.size()];
+			}
+		private:
+			TerrainMode m_Mode;
+			std::vector<std::pair<int, uint8_t>> m_Tiles;
+			std::array<std::vector<int>, 256> m_Best;
+		};
+
+		// Which of a cell's neighbors are of the same terrain.
+		uint8_t NeighborJoins(const TileCells& cells, const TileSet& tileSet, glm::ivec2 cell, int terrain)
+		{
+			uint8_t joins = 0;
+			for (int dy = -1; dy <= 1; dy++)
+			{
+				for (int dx = -1; dx <= 1; dx++)
+				{
+					const glm::ivec2 neighbor = cell + glm::ivec2(dx, dy);
+					if ((dx != 0 || dy != 0) && TileCells::IsInRange(neighbor) && GetCellTerrain(cells, tileSet, neighbor) == terrain)
+						joins |= TerrainBits::FromOffset({ dx, dy });
+				}
+			}
+			return joins;
+		}
+
+	}
+
+	int PickTerrainTile(const TileSet& tileSet, int terrain, uint8_t joins, glm::ivec2 cell)
+	{
+		if (terrain < 0 || static_cast<size_t>(terrain) >= tileSet.GetTerrains().size())
+			return -1;
+		TerrainTiles tiles(tileSet, terrain);
+		return tiles.IsEmpty() ? -1 : tiles.Pick(joins, cell);
+	}
+
+	size_t PaintTerrain(TileCells& cells, const TileSet& tileSet, std::span<const glm::ivec2> targets, int terrain)
+	{
+		if (targets.size() > static_cast<size_t>(MaxFillCells))
+			return 0;
+		const bool erasing = terrain < 0;
+		std::map<int, TerrainTiles> terrains;
+		const auto tilesOf = [&](int index) -> TerrainTiles&
+		{
+			auto it = terrains.find(index);
+			if (it == terrains.end())
+				it = terrains.emplace(index, TerrainTiles(tileSet, index)).first;
+			return it->second;
+		};
+		if (!erasing)
+		{
+			if (static_cast<size_t>(terrain) >= tileSet.GetTerrains().size() || tilesOf(terrain).IsEmpty())
+				return 0;
+		}
+
+		// First every target joins the terrain (any of its tiles marks that), then each target and each
+		// terrain cell around one picks the tile that fits its neighbors. Each cell touched keeps its tile
+		// from before, so it counts as changed only if it ends up different.
+		std::map<std::pair<int, int>, int> before;
+		const auto touch = [&](glm::ivec2 cell) { before.try_emplace({ cell.y, cell.x }, cells.Get(cell)); };
+		std::set<std::pair<int, int>> toPick;
+		const int marker = erasing ? -1 : tilesOf(terrain).Pick(0, { 0, 0 });
+		for (const glm::ivec2& cell : targets)
+		{
+			if (!TileCells::IsInRange(cell))
+				continue;
+			touch(cell);
+			if (erasing || GetCellTerrain(cells, tileSet, cell) != terrain)
+				cells.Set(cell, marker);
+			for (int dy = -1; dy <= 1; dy++)
+			{
+				for (int dx = -1; dx <= 1; dx++)
+				{
+					const glm::ivec2 near = cell + glm::ivec2(dx, dy);
+					if (TileCells::IsInRange(near) && GetCellTerrain(cells, tileSet, near) >= 0)
+						toPick.emplace(near.y, near.x);
+				}
+			}
+		}
+		for (const auto& [y, x] : toPick)
+		{
+			// A neighbor queued here may have been emptied since, as a later target.
+			const glm::ivec2 cell(x, y);
+			const int cellTerrain = GetCellTerrain(cells, tileSet, cell);
+			if (cellTerrain < 0)
+				continue;
+			touch(cell);
+			cells.Set(cell, tilesOf(cellTerrain).Pick(NeighborJoins(cells, tileSet, cell, cellTerrain), cell));
+		}
+		size_t changed = 0;
+		for (const auto& [key, tile] : before)
+		{
+			if (cells.Get({ key.second, key.first }) != tile)
+				changed++;
 		}
 		return changed;
 	}

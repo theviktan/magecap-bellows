@@ -1,6 +1,7 @@
 #pragma once
 
 #include "SpriteFramesEditor.h"
+#include "TileSetEditor.h"
 
 #include "Bellows/Renderer/Material.h"
 #include "Bellows/Scene/Entity.h"
@@ -71,6 +72,7 @@ namespace Bellows {
 		Ref<TileSet> m_PendingTileSetSave;
 		std::string m_PendingTileSetPath;
 		SpriteFramesEditor m_SpriteFramesEditor;
+		TileSetEditor m_TileSetEditor;
 	};
 
 }

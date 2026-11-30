@@ -21,6 +21,7 @@
 
 #include <cstdlib>
 #include <set>
+#include <vector>
 
 #if !defined(_WIN32)
 	#include <sys/wait.h>
@@ -102,7 +103,7 @@ TEST_CASE("A 2D project starts with a 2D camera, tiled ground and an animated pi
 		cells.insert(frame.Cell);
 	CHECK(cells == std::set<int> { 0, 1, 2, 3 });
 
-	// The ground: a TileMap from the starter tileset (its image 4 x 2 tiles of 16 pixels), solid where it
+	// The ground: a TileMap from the starter tileset (its image 4 x 7 tiles of 16 pixels), solid where it
 	// should be, with decorations that aren't.
 	const TileMapComponent& groundTiles = ground.GetComponent<TileMapComponent>();
 	CHECK(groundTiles.TileSetPath == "Tiles/Starter.btileset");
@@ -113,15 +114,34 @@ TEST_CASE("A 2D project starts with a 2D camera, tiled ground and an animated pi
 	CHECK(tiles->GetTexturePath() == "Textures/Tiles.png");
 	CHECK(tiles->GetTileSize() == glm::ivec2(16, 16));
 	CHECK(tiles->GetFilter() == TextureFilter::Nearest);
-	CHECK(tiles->GetCollisions().size() == 5);
+	CHECK(tiles->GetCollisions().size() == 5 + 16);
 	CHECK(tiles->GetCollision(groundTiles.Cells.Get({ 10, 1 })) == TileCollision::Solid);	// Grass under the player
 	CHECK(tiles->GetCollision(groundTiles.Cells.Get({ 3, 2 })) == TileCollision::None);		// A flower
+	// The strip is the Ground terrain, painted: each cell's tile is 8 + the sides it joins (N 1, E 2, S 4,
+	// W 8), so its ends and its top and bottom rows each have their own.
+	REQUIRE(tiles->GetTerrains().size() == 1);
+	CHECK(tiles->GetTerrains()[0].Name == "Ground");
+	CHECK(tiles->GetAllTerrainBits().size() == 16);
+	CHECK(groundTiles.Cells.Get({ 10, 1 }) == 8 + 2 + 4 + 8);	// Top: joins east, south and west
+	CHECK(groundTiles.Cells.Get({ 10, 0 }) == 8 + 1 + 2 + 8);	// Bottom
+	CHECK(groundTiles.Cells.Get({ 0, 1 }) == 8 + 2 + 4);		// Top-left end
+	CHECK(groundTiles.Cells.Get({ 19, 0 }) == 8 + 1 + 8);		// Bottom-right end
+	// The flowers sway: 5, leaning right (24), 5, leaning left (25).
+	const TileAnimation* sway = tiles->GetAnimation(5);
+	REQUIRE(sway);
+	CHECK(sway->Frames == std::vector<int> { 5, 24, 5, 25 });
 	stbi_uc* tilePixels = stbi_load((directory / "Assets" / "Textures" / "Tiles.png").string().c_str(), &width, &height, &channels, 4);
 	REQUIRE(tilePixels);
 	CHECK(width == 64);
-	CHECK(height == 32);
-	CHECK(tilePixels[(8 * 64 + 8) * 4 + 3] == 255);			// Inside the grass tile: opaque
-	CHECK(tilePixels[(16 * 64 + 16 * 3) * 4 + 3] == 0);		// The rock tile's top-left: clear
+	CHECK(height == 112);
+	const auto tileAlpha = [&](int x, int y) { return tilePixels[(y * 64 + x) * 4 + 3]; };
+	CHECK(tileAlpha(8, 8) == 255);			// Inside the grass tile: opaque
+	CHECK(tileAlpha(16 * 3, 16) == 0);		// The rock tile's top-left: clear
+	// A lone Ground tile (8, joining nothing) has rounded corners; one joining all four sides (23) is solid to them.
+	CHECK(tileAlpha(0, 32) == 0);
+	CHECK(tileAlpha(1, 32) == 255);
+	CHECK(tileAlpha(48, 32 + 3 * 16) == 255);
+	CHECK(tileAlpha(48 + 15, 32 + 3 * 16 + 15) == 255);
 	stbi_image_free(tilePixels);
 	CHECK(FileSystem::Exists(directory / "Assets" / "Tiles"));
 	// No 3D lighting: a 2D starter has nothing lit to light.

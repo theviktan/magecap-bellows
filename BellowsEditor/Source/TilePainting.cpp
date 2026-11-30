@@ -80,6 +80,19 @@ namespace Bellows {
 
 	}
 
+	void TileStroke::SetTerrain(const Ref<TileSet>& tileSet, int terrain)
+	{
+		const bool usable = tileSet && terrain >= 0 && static_cast<size_t>(terrain) < tileSet->GetTerrains().size();
+		m_TileSet = usable ? tileSet : nullptr;
+		m_Terrain = usable ? terrain : -1;
+	}
+
+	void TileStroke::Cancel()
+	{
+		m_Active = false;
+		SetTerrain(nullptr, -1);
+	}
+
 	void TileStroke::Begin(TileTool tool, int tile, glm::ivec2 cell, TileCells& cells)
 	{
 		m_Active = tool == TileTool::Paint || tool == TileTool::Erase || tool == TileTool::Rectangle;
@@ -111,7 +124,22 @@ namespace Bellows {
 			return false;
 		m_Active = false;
 		if (m_Tool == TileTool::Rectangle && !IsRectangleTooBig())
-			m_Changed |= TileMapSystem::Fill(cells, m_Start, m_Last, m_Tile) > 0;
+		{
+			if (m_Terrain >= 0)
+			{
+				std::vector<glm::ivec2> rectangle;
+				const glm::ivec2 min = glm::min(m_Start, m_Last), max = glm::max(m_Start, m_Last);
+				for (int y = min.y; y <= max.y; y++)
+				{
+					for (int x = min.x; x <= max.x; x++)
+						rectangle.emplace_back(x, y);
+				}
+				m_Changed |= TileMapSystem::PaintTerrain(cells, *m_TileSet, rectangle, m_Tile < 0 ? -1 : m_Terrain) > 0;
+			}
+			else
+				m_Changed |= TileMapSystem::Fill(cells, m_Start, m_Last, m_Tile) > 0;
+		}
+		SetTerrain(nullptr, -1);
 		return m_Changed;
 	}
 
@@ -122,7 +150,13 @@ namespace Bellows {
 
 	void TileStroke::Apply(glm::ivec2 cell, TileCells& cells)
 	{
-		m_Changed |= cells.Set(cell, m_Tile);
+		if (m_Terrain >= 0)
+		{
+			const glm::ivec2 one[] = { cell };
+			m_Changed |= TileMapSystem::PaintTerrain(cells, *m_TileSet, one, m_Tile < 0 ? -1 : m_Terrain) > 0;
+		}
+		else
+			m_Changed |= cells.Set(cell, m_Tile);
 	}
 
 }

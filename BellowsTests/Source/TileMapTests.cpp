@@ -344,7 +344,7 @@ TEST_CASE("Tile quads: one per painted cell whose tile is in the image, with tha
 
 	std::vector<SpriteVertex> vertices;
 	const glm::mat4 world = glm::translate(glm::mat4(1.0f), glm::vec3(10.0f, 0.0f, -3.0f));
-	TileMapSystem::BuildVertices(map, tiles, { 64, 32 }, world, 9, vertices);
+	TileMapSystem::BuildVertices(map, tiles, { 64, 32 }, world, 9, 0.0, vertices);
 	REQUIRE(vertices.size() == 12);
 	// Rows from the bottom: cell (1, -1) first. Its corners: bottom-left, bottom-right, top-right, top-left.
 	CHECK(Near(vertices[0].Position, { 12.0f, -1.0f, -3.0f }));
@@ -359,7 +359,7 @@ TEST_CASE("Tile quads: one per painted cell whose tile is in the image, with tha
 	CHECK(Near(vertices[6].TexCoord, { 0.01f / 64.0f, 15.99f / 32.0f }));
 
 	std::vector<SpriteVertex> none;
-	TileMapSystem::BuildVertices(map, tiles, { 0, 0 }, world, 9, none);
+	TileMapSystem::BuildVertices(map, tiles, { 0, 0 }, world, 9, 0.0, none);
 	CHECK(none.empty());
 
 	// Cells from points in the map's own space, and back to their centers; a bad size is 1 x 1.
