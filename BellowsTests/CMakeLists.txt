@@ -32,6 +32,8 @@ set(EDITOR_LOGIC_SOURCES
 	"${PROJECT_SOURCE_DIR}/BellowsEditor/Source/ScriptDocument.h"
 	"${PROJECT_SOURCE_DIR}/BellowsEditor/Source/SpriteFramesEditing.cpp"
 	"${PROJECT_SOURCE_DIR}/BellowsEditor/Source/SpriteFramesEditing.h"
+	"${PROJECT_SOURCE_DIR}/BellowsEditor/Source/SpriteSlicing.cpp"
+	"${PROJECT_SOURCE_DIR}/BellowsEditor/Source/SpriteSlicing.h"
 	"${PROJECT_SOURCE_DIR}/BellowsEditor/Source/TilePainting.cpp"
 	"${PROJECT_SOURCE_DIR}/BellowsEditor/Source/TilePainting.h"
 	"${PROJECT_SOURCE_DIR}/BellowsEditor/Source/UITemplates.cpp"

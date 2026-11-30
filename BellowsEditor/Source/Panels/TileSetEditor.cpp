@@ -99,7 +99,7 @@ namespace Bellows {
 			const char* Tooltip;
 		};
 		static constexpr ModeButton c_Modes[] = {
-			{ Mode::Collision, ICON_SQUARE "  Collision", "Click tiles to make them solid (they block 2D bodies) or not" },
+			{ Mode::Collision, ICON_SQUARE "  Collision", "Click tiles to make them solid (they block 2D bodies), one-way platforms or passable" },
 			{ Mode::Terrains, ICON_MOUNTAIN "  Terrains", "Tiles a Tile Map picks by their neighbors when you paint a terrain" },
 			{ Mode::Animation, ICON_FILM "  Animation", "Tiles that show other tiles in turn (water, torches)" },
 		};

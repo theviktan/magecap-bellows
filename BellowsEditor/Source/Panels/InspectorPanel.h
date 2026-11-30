@@ -1,6 +1,7 @@
 #pragma once
 
 #include "SpriteFramesEditor.h"
+#include "SpriteRegionEditor.h"
 #include "TileSetEditor.h"
 
 #include "Bellows/Renderer/Material.h"
@@ -73,6 +74,8 @@ namespace Bellows {
 		std::string m_PendingTileSetPath;
 		SpriteFramesEditor m_SpriteFramesEditor;
 		TileSetEditor m_TileSetEditor;
+		SpriteRegionEditor m_SpriteRegionEditor;
+		bool m_ShowSpriteRegion = false;	// The Sprite Renderer's region picker is open
 	};
 
 }
