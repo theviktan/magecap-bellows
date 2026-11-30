@@ -56,7 +56,7 @@ namespace Bellows {
 			return {};
 		ProjectFileSummary summary;
 		summary.Name = projectFile.stem().string();
-		const Json json = Json::parse(*text, nullptr, false);
+		const Json json = ParseJson(*text);
 		if (!json.is_discarded())
 		{
 			JsonRead(json, "Name", summary.Name);

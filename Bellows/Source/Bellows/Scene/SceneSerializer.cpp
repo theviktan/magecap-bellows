@@ -1654,7 +1654,7 @@ namespace Bellows {
 			BW_CORE_ERROR("Scene file '{}' could not be read", path.string());
 			return std::nullopt;
 		}
-		Json json = Json::parse(*text, nullptr, false);
+		Json json = ParseJson(*text);
 		if (json.is_discarded())
 		{
 			BW_CORE_ERROR("Scene file '{}' is not valid JSON", path.string());
@@ -1699,7 +1699,7 @@ namespace Bellows {
 			BW_CORE_ERROR("Prefab '{}' could not be read", prefabAssetPath);
 			return {};
 		}
-		const Json json = Json::parse(*text, nullptr, false);
+		const Json json = ParseJson(*text);
 		if (json.is_discarded() || !json.contains("Entities"))
 		{
 			BW_CORE_ERROR("Prefab '{}' is not valid", prefabAssetPath);

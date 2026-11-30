@@ -308,7 +308,7 @@ namespace Bellows {
 		// The exported project file always points at the bundled Assets folder.
 		{
 			const std::optional<std::string> projectText = FileSystem::ReadTextFile(project.GetProjectFilePath());
-			Json json = projectText ? Json::parse(*projectText, nullptr, false) : Json();
+			Json json = projectText ? ParseJson(*projectText) : Json();
 			if (json.is_discarded() || !json.is_object())
 				json = Json::object();
 			json["Name"] = project.GetConfig().Name;

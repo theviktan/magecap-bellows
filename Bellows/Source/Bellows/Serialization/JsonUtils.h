@@ -6,12 +6,57 @@
 
 #include <cmath>
 #include <string>
+#include <string_view>
 #include <type_traits>
 #include <vector>
 
 namespace Bellows {
 
 	using Json = nlohmann::ordered_json;
+
+	// The deepest nesting of arrays and objects a JSON file may have. Real files go a few dozen deep; a
+	// damaged or hostile file nested far deeper would overflow the stack in code that copies or walks the
+	// tree recursively, the JSON library's own included.
+	constexpr int MaxJsonNesting = 512;
+
+	// True when the text's arrays and objects nest deeper than 'maxDepth' (brackets in strings don't count).
+	inline bool IsNestedTooDeep(std::string_view text, int maxDepth = MaxJsonNesting)
+	{
+		int depth = 0;
+		bool inString = false, escaped = false;
+		for (const char c : text)
+		{
+			if (inString)
+			{
+				if (escaped)
+					escaped = false;
+				else if (c == '\\')
+					escaped = true;
+				else if (c == '"')
+					inString = false;
+			}
+			else if (c == '"')
+				inString = true;
+			else if (c == '[' || c == '{')
+			{
+				if (++depth > maxDepth)
+					return true;
+			}
+			else if ((c == ']' || c == '}') && depth > 0)
+				depth--;
+		}
+		return false;
+	}
+
+	// Json::parse(text, nullptr, false), refusing text nested deeper than MaxJsonNesting too: a discarded
+	// value (is_discarded()) when the text isn't usable JSON. Every file and message the engine and editor
+	// read goes through this.
+	inline Json ParseJson(std::string_view text)
+	{
+		if (IsNestedTooDeep(text))
+			return Json(Json::value_t::discarded);
+		return Json::parse(text, nullptr, false);
+	}
 
 	// Collects the values JsonRead could not use on this thread while it is alive: a key that is
 	// present but null, of the wrong kind, or a number that is not finite (NaN is saved as null).

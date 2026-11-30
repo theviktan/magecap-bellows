@@ -206,6 +206,10 @@ TEST_CASE("A tileset file is loaded once and shared, and saved changes reach eve
 	CHECK_FALSE(AssetManager::GetTileSet("Tiles/Missing.btileset"));
 	REQUIRE(FileSystem::WriteTextFile(assets / "Tiles" / "Broken.btileset", "{ not json"));
 	CHECK_FALSE(AssetManager::GetTileSet("Tiles/Broken.btileset"));
+	// Nested 200,000 deep before another key: the JSON library copied it recursively and overflowed the stack.
+	const std::string deep = R"({ "Spacing": )" + std::string(200000, '[') + std::string(200000, ']') + R"(, "Filter": "Linear" })";
+	REQUIRE(FileSystem::WriteTextFile(assets / "Tiles" / "Deep.btileset", deep));
+	CHECK_FALSE(AssetManager::GetTileSet("Tiles/Deep.btileset"));
 	CHECK_FALSE(AssetManager::SaveTileSet(nullptr, "Tiles/None.btileset"));
 	CHECK_FALSE(AssetManager::SaveTileSet(forest, "Builtin/Tiles.btileset"));
 	AssetManager::SetAssetDirectory(previous);

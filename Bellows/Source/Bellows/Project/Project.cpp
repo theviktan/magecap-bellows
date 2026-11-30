@@ -185,9 +185,9 @@ namespace Bellows {
 							// Blades leaning out from the bottom middle.
 							for (int blade = -3; blade <= 3; blade++)
 							{
-								const int height = 8 - std::abs(blade);
+								const int bladeHeight = 8 - std::abs(blade);
 								const int bladeX = 8 + blade * 2 + (blade * (15 - ly)) / 6;
-								if (lx == bladeX && ly >= 16 - height * 2 + 2)
+								if (lx == bladeX && ly >= 16 - bladeHeight * 2 + 2)
 									color = shade(grass, (blade % 2 == 0 ? 14 : -10));
 							}
 							break;
@@ -376,7 +376,7 @@ namespace Bellows {
 			BW_CORE_ERROR("Project file '{}' could not be read", projectFile.string());
 			return nullptr;
 		}
-		const Json json = Json::parse(*text, nullptr, false);
+		const Json json = ParseJson(*text);
 		if (json.is_discarded() || !json.is_object())
 		{
 			BW_CORE_ERROR("Project file '{}' is not valid JSON", projectFile.string());

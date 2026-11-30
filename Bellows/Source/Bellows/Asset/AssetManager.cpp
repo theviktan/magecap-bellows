@@ -328,7 +328,7 @@ namespace Bellows {
 		if (!text)
 			return nullptr;
 
-		Json json = Json::parse(*text, nullptr, false);
+		Json json = ParseJson(*text);
 		if (json.is_discarded() || !json.is_object())
 		{
 			BW_CORE_ERROR("Material file '{}' is not valid JSON", absolutePath.string());
@@ -483,7 +483,7 @@ namespace Bellows {
 		const std::optional<std::string> text = FileSystem::ReadTextFile(absolutePath);
 		if (!text)
 			return nullptr;
-		const Json json = Json::parse(*text, nullptr, false);
+		const Json json = ParseJson(*text);
 		if (json.is_discarded() || !json.is_object())
 		{
 			BW_CORE_ERROR("TileSet file '{}' is not valid JSON", absolutePath.string());

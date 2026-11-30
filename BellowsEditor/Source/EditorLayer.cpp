@@ -495,7 +495,7 @@ namespace Bellows {
 	void EditorLayer::LoadSnapshot(const UndoHistory::Snapshot& snapshot)
 	{
 		Ref<Scene> scene = CreateRef<Scene>();
-		const Json json = Json::parse(snapshot.SceneJson, nullptr, false);
+		const Json json = ParseJson(snapshot.SceneJson);
 		if (json.is_discarded() || !SceneSerializer::DeserializeFromJson(*scene, json))
 		{
 			BW_CORE_ERROR("Undo: the stored scene state could not be restored");

@@ -185,7 +185,7 @@ namespace Bellows {
 
 		std::optional<UpdateManifest> ParseManifest(std::string_view text, const std::string& manifestUrl, std::string& outError)
 		{
-			const Json json = Json::parse(text.begin(), text.end(), nullptr, false);
+			const Json json = ParseJson(text);
 			if (json.is_discarded() || !json.is_object())
 			{
 				outError = "the update information isn't valid JSON";

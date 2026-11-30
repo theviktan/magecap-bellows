@@ -42,6 +42,7 @@ TEST_CASE("[gpu] ImGui images can be drawn sharp (nearest) or smooth, per draw l
 	{
 		ImGuiRenderer renderer;
 		ImGuiIO& io = ImGui::GetIO();
+		io.IniFilename = nullptr;	// No imgui.ini left in the build folder
 		io.DisplaySize = ImVec2(64.0f, 32.0f);
 		io.DeltaTime = 1.0f / 60.0f;
 		ImGui::NewFrame();

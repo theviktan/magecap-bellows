@@ -263,7 +263,7 @@ namespace Bellows {
 
 	std::optional<UITheme> ParseUITheme(const std::string& text, std::string* outError, std::string* outWarnings)
 	{
-		Json json = Json::parse(text, nullptr, false);
+		Json json = ParseJson(text);
 		if (json.is_discarded() || !json.is_object())
 		{
 			if (outError)

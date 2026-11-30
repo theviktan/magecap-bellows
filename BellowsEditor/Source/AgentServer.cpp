@@ -355,7 +355,7 @@ namespace Bellows {
 
 	std::string AgentServer::Dispatch(const std::string& line)
 	{
-		Json request = Json::parse(line, nullptr, false);
+		Json request = ParseJson(line);
 		if (request.is_discarded() || !request.is_object())
 			return ErrorResponse(Json(), "Request is not a JSON object");
 

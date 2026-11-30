@@ -158,10 +158,11 @@ namespace Bellows::Scripting {
 			return fallback;
 		}
 
-		std::string reason;
+		std::string reason = "nested more than " + std::to_string(MaxJsonNesting) + " deep";
 		try
 		{
-			return FromJson(Json::parse(*text), 0);
+			if (!IsNestedTooDeep(*text))
+				return FromJson(Json::parse(*text), 0);
 		}
 		catch (const Json::exception& exception)
 		{
