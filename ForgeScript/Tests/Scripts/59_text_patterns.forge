@@ -1,0 +1,73 @@
+# Text patterns (Roadmap 3.0 item 12): plain text matches itself, pieces go in < >.
+
+# parts gives the named pieces when the whole text fits, numbers as numbers.
+set inventory to { potion: 1 }
+set bits to "Give 3 Potion".lower().parts("give <whole number as count> <word as item>")
+say bits                                                # expect: {"count": 3, "item": "potion"}
+add bits["count"] to inventory[bits["item"]]
+say inventory["potion"]                                 # expect: 4
+say "gold=120".parts("<word as key>=<number as value>") # expect: {"key": "gold", "value": 120}
+say "x 007 y".parts("x <digits as code> y")             # expect: {"code": "007"}
+say "give sword".parts("give <whole number as n>")      # expect: nothing
+say "abc".parts("<word>")                               # expect: {}
+
+# Pieces take as much as they can and give some back when the rest needs it.
+say "abc123".parts("<word as w><digits as d>")          # expect: {"w": "abc12", "d": "3"}
+say "1.5.2".parts("<number as a>.<number as b>")        # expect: {"a": 1.5, "b": 2}
+say "swordfish".parts("<one of sword or swordfish as f>") # expect: {"f": "swordfish"}
+say "go west".parts("go <one of north, south, east or west as way>") # expect: {"way": "west"}
+say "key: a: b".parts("<any as k>: <any as v>")         # expect: {"k": "key", "v": "a: b"}
+
+# matches: the whole text, case and spaces exactly; <space> is one or more.
+print("coin".matches("coin<maybe s>"), "coins".matches("coin<maybe s>"), "coinz".matches("coin<maybe s>")) # expect: true true false
+print("Coin".matches("coin"), "".matches("<maybe s>"), "".matches(""), "a".matches("")) # expect: false true true false
+print("a  b".matches("a b"), "a \tb".matches("a<space>b")) # expect: false true
+say "Zoë café".matches("<letters> <letters>")           # expect: true
+print("a < b".matches("a << b"), "5>3".matches("<digits>><digits>")) # expect: true true
+print("-4".matches("<whole number>"), "+4".matches("<number>"), "4.".matches("<number>"), "-".matches("<number>")) # expect: true true false false
+
+# find_pattern, find_all, replace_pattern and split_pattern look anywhere; a fit holds at least one character.
+print("ab".find_pattern("b"), "ab".find_pattern("z"), "éé b".find_pattern("b")) # expect: 2 nothing 4
+say "hp 12, mp -3.5, xp 4.".find_all("<number>")        # expect: ["12", "-3.5", "4"]
+print("aaa".find_all("aa"), "abc".find_all("<maybe x>")) # expect: ["aa"] []
+say "Hit for 10 and 20".replace_pattern("<number as n>", "<n>0") # expect: Hit for 100 and 200
+say "Hit for 10 and 20".replace_pattern("<number as n>", function(parts) return parts["n"] * 2 end) # expect: Hit for 20 and 40
+say "<b>5 gold</b>".replace_pattern("<number as n> gold", "<n> coins <x>") # expect: <b>5 coins <x></b>
+print("one  two\tthree".split_pattern("<space>"), "a1b22c3".split_pattern("<digits>")) # expect: ["one", "two", "three"] ["a", "b", "c", ""]
+
+# The old methods keep reading plain text.
+print("a<b>".find("<b>"), "<b>".replace("<b>", "x"), "1<2".split("<")) # expect: 2 x ["1", "2"]
+
+# A wrong pattern says what to write.
+for each pattern in ["<nmber>", "a < b", "<word as 3x>", "<word as a> <digits as a>", "<one of a, , b>", "<maybe >"]
+	try
+		say "x".matches(pattern)
+	catch problem
+		say problem
+	end
+end
+# expect: There's no piece <nmber> in the pattern. Pieces are <number>, <whole number>, <digits>, <word>, <letters>, <space>, <any>, <one of red, green or blue> and <maybe s>; write << for a plain <.
+# expect: The pattern has a < with no > after it. Write << for a plain <.
+# expect: '3x' in <word as 3x> can't be a piece's name: a name starts with a letter or _ and holds only letters, digits and _.
+# expect: The pattern names two pieces 'a'. Give each piece its own name.
+# expect: <one of a, , b> has an empty choice. Write it like <one of red, green or blue>.
+# expect: <maybe > needs the text it may hold, like <maybe s>.
+try
+	say "x".split_pattern("")
+catch problem
+	say problem                                         # expect: split_pattern needs a pattern to look for, like: line.split_pattern("<number>")
+end
+try
+	say "x".replace_pattern("x", 5)
+catch problem
+	say problem                                         # expect: replace_pattern needs text or a function to put in place of each fit, like: line.replace_pattern("<number as n> gold", "<n> coins"), but got number.
+end
+
+# A pattern that would take too long stops with an error instead of freezing the game.
+set long to "a".repeat(3000)
+try
+	say long.matches("<any><any><any>b")
+catch problem
+	say problem                                         # expect: The pattern "<any><any><any>b" takes too long on this text, so it was stopped. Use fewer <any> pieces, or put plain text between them.
+end
+print(length(long.find_all("<word>")), long.matches("<word>")) # expect: 1 true

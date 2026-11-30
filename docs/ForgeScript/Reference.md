@@ -106,7 +106,9 @@ Long text: `"""` ... `"""`, over any number of lines. `"` needs no escape; `{ }`
 
 ## Methods
 
-**Text:** `length` · `upper()` · `lower()` · `trim()` · `split([separator])` · `contains(x)` · `starts_with(x)` · `ends_with(x)` · `find(x)` · `replace(a, b)` · `slice(start [, end])` · `repeat(n)` · `reverse()` · `pad_start(width [, fill])` · `pad_end(width [, fill])` · `characters()` · `is_number()` · `is_empty()` · `capitalize()` · `title()` · `count(part)`
+**Text:** `length` · `upper()` · `lower()` · `trim()` · `split([separator])` · `contains(x)` · `starts_with(x)` · `ends_with(x)` · `find(x)` · `replace(a, b)` · `slice(start [, end])` · `repeat(n)` · `reverse()` · `pad_start(width [, fill])` · `pad_end(width [, fill])` · `characters()` · `is_number()` · `is_empty()` · `capitalize()` · `title()` · `count(part)` · (1.9.0, patterns) `matches(pattern)` · `parts(pattern)` · `find_pattern(pattern)` · `find_all(pattern)` · `replace_pattern(pattern, with)` · `split_pattern(pattern)`
+
+**Text patterns** (1.9.0): plain text matches itself (case and spaces exactly); pieces go in `< >`: `<number>` · `<whole number>` · `<digits>` · `<word>` · `<letters>` · `<space>` · `<any>` · `<one of red, green or blue>` · `<maybe s>` · `<<` for a plain `<`. `<number as amount>` names a piece for `parts` and `replace_pattern`: `"gold=120".parts("<word as key>=<number as value>")` is `{"key": "gold", "value": 120}`; `"10 gold".replace_pattern("<number as n> gold", "<n> coins")` is `"10 coins"`.
 
 **Lists:** `length` · `first` · `last` · `add(x)` · `insert(position, x)` · `remove(x)` · `remove_at(position)` · `pop()` · `clear()` · `contains(x)` · `index_of(x)` · `is_empty()` · `copy()` · `reverse()` · `shuffle()` · `pick()` · `sort()` · `sort_by(f)` · `join([separator])` · `slice(start [, end])` · `sum()` · `average()` · `min()` · `max()` · `count(f or value)` · `remove_where(f)` · `any(f)` · `all(f)` · `map(f)` · `filter(f)` · `find(f)` · `each(f)` · `unique()` · `flatten()` · `chunk(size)` · `max_by(f)` · `min_by(f)`
 
