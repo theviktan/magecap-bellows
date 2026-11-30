@@ -117,6 +117,7 @@ TEST_CASE("A 2D project starts with a 2D camera, tiled ground and an animated pi
 	CHECK(tiles->GetCollisions().size() == 5 + 16);
 	CHECK(tiles->GetCollision(groundTiles.Cells.Get({ 10, 1 })) == TileCollision::Solid);	// Grass under the player
 	CHECK(tiles->GetCollision(groundTiles.Cells.Get({ 3, 2 })) == TileCollision::None);		// A flower
+	CHECK(tiles->GetCollision(groundTiles.Cells.Get({ 13, 6 })) == TileCollision::Platform);	// The plank
 	// The strip is the Ground terrain, painted: each cell's tile is 8 + the sides it joins (N 1, E 2, S 4,
 	// W 8), so its ends and its top and bottom rows each have their own.
 	REQUIRE(tiles->GetTerrains().size() == 1);

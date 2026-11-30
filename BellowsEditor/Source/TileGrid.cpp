@@ -16,6 +16,8 @@ namespace Bellows::UI {
 		constexpr ImU32 c_GridLine = IM_COL32(255, 255, 255, 34);
 		constexpr ImU32 c_SolidTint = IM_COL32(84, 142, 240, 64);
 		constexpr ImU32 c_SolidBadge = IM_COL32(96, 160, 245, 235);
+		constexpr ImU32 c_PlatformTint = IM_COL32(60, 210, 185, 56);
+		constexpr ImU32 c_PlatformBar = IM_COL32(64, 222, 196, 245);
 
 	}
 
@@ -79,11 +81,20 @@ namespace Bellows::UI {
 	{
 		return CellGrid(id, tileSet.GetSheetGrid(), TileSet::MaxTiles, texture, scale, selected, [&](int tile, glm::vec2 min, glm::vec2 max)
 			{
-				if (tileSet.GetCollision(tile) != TileCollision::Solid)
+				const TileCollision collision = tileSet.GetCollision(tile);
+				if (collision == TileCollision::None)
 					return;
 				ImDrawList* drawList = ImGui::GetWindowDrawList();
+				const bool platform = collision == TileCollision::Platform;
 				if (marks == SolidMarks::TintAndBadge)
-					drawList->AddRectFilled(ImVec2(min.x, min.y), ImVec2(max.x, max.y), c_SolidTint);
+					drawList->AddRectFilled(ImVec2(min.x, min.y), ImVec2(max.x, max.y), platform ? c_PlatformTint : c_SolidTint);
+				if (platform)
+				{
+					// The side bodies land on.
+					const float bar = std::clamp((max.y - min.y) * 0.15f, 2.0f, 4.0f * Theme::GetScale());
+					drawList->AddRectFilled(ImVec2(min.x, min.y), ImVec2(max.x, min.y + bar), c_PlatformBar);
+					return;
+				}
 				const float badge = std::clamp((max.x - min.x) * 0.3f, 4.0f, 10.0f * Theme::GetScale());
 				drawList->AddTriangleFilled(ImVec2(max.x - badge, min.y), ImVec2(max.x, min.y), ImVec2(max.x, min.y + badge), c_SolidBadge);
 			});

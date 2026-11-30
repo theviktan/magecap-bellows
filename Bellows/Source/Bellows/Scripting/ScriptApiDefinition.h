@@ -1114,21 +1114,35 @@ namespace Bellows::Scripting {
 		tileSet.Method("get_collision", [](const ScriptTileSet& t, int tile)
 			{
 				return std::string(TileCollisionToString(t.Instance->GetCollision(Detail::RequireTile(tile))));
-			}, "What the tile does to 2D bodies: \"Solid\" or \"None\"", Arg("tile"));
+			}, "What the tile does to 2D bodies: \"Solid\", \"Platform\" (one-way: they land on it but pass up through it) or \"None\"", Arg("tile"));
 		tileSet.Method("set_collision", [](const ScriptTileSet& t, int tile, const std::string& collision)
 			{
 				const std::optional<TileCollision> parsed = TileCollisionFromString(collision);
 				if (!parsed)
-					throw ScriptValueError("A tile's collision is \"Solid\" or \"None\", not '" + collision + "'");
+					throw ScriptValueError("A tile's collision is \"Solid\", \"Platform\" or \"None\", not '" + collision + "'");
 				t.Instance->SetCollision(Detail::RequireTile(tile), *parsed);
-			}, "Makes the tile \"Solid\" (it blocks 2D bodies) or \"None\"", Arg("tile"), Arg("collision"));
+			}, "Makes the tile \"Solid\" (it blocks 2D bodies), \"Platform\" (one-way: bodies land on its top but pass through it "
+			"from below and the sides) or \"None\"", Arg("tile"), Arg("collision"));
 		tileSet.ReadOnly("solid_tiles", [](const ScriptTileSet& t)
 			{
 				std::vector<int> tiles;
 				for (const auto& [tile, collision] : t.Instance->GetCollisions())
-					tiles.push_back(tile);
+				{
+					if (collision == TileCollision::Solid)
+						tiles.push_back(tile);
+				}
 				return tiles;
 			}, "The tiles marked solid, in order");
+		tileSet.ReadOnly("platform_tiles", [](const ScriptTileSet& t)
+			{
+				std::vector<int> tiles;
+				for (const auto& [tile, collision] : t.Instance->GetCollisions())
+				{
+					if (collision == TileCollision::Platform)
+						tiles.push_back(tile);
+				}
+				return tiles;
+			}, "The tiles marked as one-way platforms, in order");
 		tileSet.ReadOnly("terrains", [](const ScriptTileSet& t)
 			{
 				std::vector<std::string> names;
@@ -1379,6 +1393,9 @@ namespace Bellows::Scripting {
 			"Never turns, like a platformer's character (set before play)");
 		rigidBody2D.Property("continuous", [](const RigidBody2DRef& r) { return r.Get().ContinuousCollision; }, [](const RigidBody2DRef& r, bool v) { r.Get().ContinuousCollision = v; },
 			"For fast, small bodies that could pass through thin ones (set before play)");
+		rigidBody2D.Property("one_way", [](const RigidBody2DRef& r) { return r.Get().OneWay; },
+			[](const RigidBody2DRef& r, bool v) { r.Get().OneWay = v; ApplyBodySettings(r.GetEntity()); },
+			"Its colliders (or tiles) are one-way platforms: bodies land on top (its up, +y) and pass through from below and the sides");
 		rigidBody2D.Property("velocity",
 			[](const RigidBody2DRef& r) { Entity e = r.GetEntity(); r.Get(); return glm::vec3(GetPhysics2D(e) ? GetPhysics2D(e)->GetLinearVelocity(e) : glm::vec2(0.0f), 0.0f); },
 			[](const RigidBody2DRef& r, const glm::vec3& v)
@@ -1415,6 +1432,18 @@ namespace Bellows::Scripting {
 				if (GetPhysics2D(e))
 					GetPhysics2D(e)->AddImpulse(e, glm::vec2(i));
 			}, "A sudden push (x and y), like a jump", Arg("impulse"));
+		rigidBody2D.Method("drop_through", [](const RigidBody2DRef& r, float seconds)
+			{
+				Detail::RangeValue("drop_through's seconds", seconds, 0.0f, 1000000.0f, "0 to 1000000");
+				Entity e = r.GetEntity();
+				r.Get();
+				if (GetPhysics2D(e))
+					GetPhysics2D(e)->DropThrough(e, seconds);
+			}, "Passes through one-way platforms (both ways) for 'seconds', to drop down from one; 0 ends it (play mode)",
+			Arg("seconds", 0.25f));
+		rigidBody2D.ReadOnly("dropping_through",
+			[](const RigidBody2DRef& r) { Entity e = r.GetEntity(); r.Get(); return GetPhysics2D(e) && GetPhysics2D(e)->IsDroppingThrough(e); },
+			"Whether drop_through is still letting it pass through one-way platforms");
 		rigidBody2D.Method("add_torque", [](const RigidBody2DRef& r, float t)
 			{
 				Detail::RangeValue("add_torque", t, -1.0e9f, 1.0e9f, "-1000000000 to 1000000000");
@@ -2282,6 +2311,13 @@ namespace Bellows::Scripting {
 				const int tile = map.Cells.Get({ x, y });
 				return tile >= 0 && map.RuntimeTileSet && map.RuntimeTileSet->GetCollision(tile) == TileCollision::Solid;
 			}, "Whether the cell has a tile its tileset marks solid", Arg("x"), Arg("y"));
+		tileMap.Method("get_collision", [](const TileMapRef& r, int x, int y)
+			{
+				TileMapComponent& map = r.Get();
+				TileMapSystem::RefreshTileSet(map);
+				const int tile = map.Cells.Get({ x, y });
+				return std::string(TileCollisionToString(tile >= 0 && map.RuntimeTileSet ? map.RuntimeTileSet->GetCollision(tile) : TileCollision::None));
+			}, "The cell's collision: \"None\" (empty or passable), \"Solid\" or \"Platform\" (one-way)", Arg("x"), Arg("y"));
 		tileMap.Method("world_to_cell", [](const TileMapRef& r, const glm::vec3& position)
 			{
 				RequireFiniteNumbers(position, "world_to_cell's position");

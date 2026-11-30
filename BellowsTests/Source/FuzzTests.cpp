@@ -804,6 +804,7 @@ TEST_CASE("Fuzz: damaged tilesets and tile cell runs are read or refused, never 
 	tiles.SetSpacing({ 2, 2 });
 	for (int tile : { 0, 3, 17, 40 })
 		tiles.SetCollision(tile, TileCollision::Solid);
+	tiles.SetCollision(9, TileCollision::Platform);
 	TileTerrain ground;
 	ground.Name = "Ground";
 	tiles.AddTerrain(ground);

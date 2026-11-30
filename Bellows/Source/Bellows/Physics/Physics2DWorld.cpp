@@ -19,6 +19,38 @@ namespace Bellows {
 		// Box2D's recommended number of sub-steps per step: stiff stacks and joints without many iterations.
 		constexpr int c_SubSteps = 4;
 
+		// One-way platforms. A body lands on one when the contact's normal (from the platform to the
+		// body) is within 60 degrees of the platform's up, it isn't rising off the platform, and it's no
+		// deeper into it than it could have come from above in a step (plus a margin for resting and
+		// contact softness). Anything deeper came from below or the side, and passes through.
+		constexpr float c_OneWayFacing = 0.5f;		// cos(60 degrees)
+		constexpr float c_OneWayMargin = 0.08f;		// World units
+		constexpr float c_OneWayLeaving = 0.25f;	// Rising faster than this (units per second) is leaving
+
+		// Shape user data: which shapes are one-way. A body's colliders follow its OneWay setting;
+		// a TileMap's Platform tiles always are.
+		char s_OneWayShape = 0;
+		char s_PlatformTileShape = 0;
+
+		bool IsOneWay(b2ShapeId shape)
+		{
+			const void* tag = b2Shape_GetUserData(shape);
+			return tag == &s_OneWayShape || tag == &s_PlatformTileShape;
+		}
+
+		// Box2D reuses a contact's last manifold while two bodies barely move (contact recycling), and
+		// then skips the pre-solve callback. Bodies with one-way shapes make every contact afresh, so
+		// whether it holds is decided each step (a body resting on one can drop through it).
+		void UpdateContactRecycling(b2BodyId body)
+		{
+			std::vector<b2ShapeId> shapes(static_cast<size_t>(b2Body_GetShapeCount(body)));
+			const int count = shapes.empty() ? 0 : b2Body_GetShapes(body, shapes.data(), static_cast<int>(shapes.size()));
+			bool oneWay = false;
+			for (int i = 0; i < count && !oneWay; i++)
+				oneWay = IsOneWay(shapes[i]);
+			b2Body_EnableContactRecycling(body, !oneWay);
+		}
+
 		// An entity's place in the 2D world: its world X and Y, and how far it's turned around Z.
 		struct Pose
 		{
@@ -118,9 +150,12 @@ namespace Bellows {
 			shapeDef.material.friction = std::max(settings.Friction, 0.0f);
 			shapeDef.material.restitution = std::max(settings.Restitution, 0.0f);
 			shapeDef.isSensor = settings.IsTrigger;
-			// Both shapes of a pair need these for their events.
+			shapeDef.userData = settings.OneWay ? &s_OneWayShape : nullptr;
+			// Both shapes of a pair need these for their events. Every shape has pre-solve events, so a
+			// body can be made one-way (or not) during play.
 			shapeDef.enableSensorEvents = true;
 			shapeDef.enableContactEvents = true;
+			shapeDef.enablePreSolveEvents = true;
 			return shapeDef;
 		}
 
@@ -198,6 +233,10 @@ namespace Bellows {
 			std::vector<b2ShapeId> Shapes;
 		};
 		std::unordered_map<UUID, TileShapes> Tiles;
+		// Bodies dropping through one-way platforms (b2StoreBodyId to seconds left), and the step's
+		// length, both read by the pre-solve callbacks during a step.
+		std::unordered_map<uint64_t, float> DropThrough;
+		float StepSeconds = 1.0f / 60.0f;
 
 		UUID OwnerOf(b2ShapeId shape) const
 		{
@@ -205,6 +244,49 @@ namespace Bellows {
 				return UUID(0);
 			auto it = Owners.find(b2StoreBodyId(b2Shape_GetBody(shape)));
 			return it != Owners.end() ? it->second : UUID(0);
+		}
+
+		// Whether the one-way shape 'platform' holds up 'other' (normal points from the platform to the
+		// other shape; depth is how far they overlap). Box2D can call this from worker threads mid-step,
+		// so it only reads.
+		bool OneWayHolds(b2ShapeId platform, b2ShapeId other, b2Vec2 normal, float depth) const
+		{
+			const b2BodyId platformBody = b2Shape_GetBody(platform), otherBody = b2Shape_GetBody(other);
+			if (DropThrough.contains(b2StoreBodyId(otherBody)))
+				return false;
+			const b2Vec2 up = b2RotateVector(b2Body_GetRotation(platformBody), b2Vec2 { 0.0f, 1.0f });
+			if (b2Dot(normal, up) < c_OneWayFacing)
+				return false;
+			// How fast the other body comes down onto the platform's top: it can be that much deeper. One
+			// moving away (on its way up through) isn't held, so it doesn't touch the top as it comes out.
+			const float approach = b2Dot(b2Sub(b2Body_GetLinearVelocity(platformBody), b2Body_GetLinearVelocity(otherBody)), up);
+			if (approach < -c_OneWayLeaving)
+				return false;
+			return depth <= c_OneWayMargin + std::max(approach, 0.0f) * StepSeconds;
+		}
+
+		// Both shapes of a contact may be one-way; it holds only if each that is holds.
+		bool ContactHolds(b2ShapeId a, b2ShapeId b, b2Vec2 normal, float depth) const
+		{
+			if (IsOneWay(a) && !OneWayHolds(a, b, normal, depth))
+				return false;
+			return !IsOneWay(b) || OneWayHolds(b, a, b2Neg(normal), depth);
+		}
+
+		// Box2D's normal points from shape A to shape B.
+		static void PreSolve(b2ShapeId a, b2ShapeId b, b2Manifold* manifold, void* context)
+		{
+			float depth = 0.0f;
+			for (int i = 0; i < manifold->pointCount; i++)
+				depth = std::max(depth, -manifold->points[i].separation);
+			if (!static_cast<const Box2DState*>(context)->ContactHolds(a, b, manifold->normal, depth))
+				manifold->pointCount = 0;
+		}
+
+		// Continuous collision stops fast bodies where they'd first touch, so there they're no deeper than touching.
+		static bool PreContinuous(b2ShapeId a, b2ShapeId b, b2Pos, b2Vec2 normal, void* context)
+		{
+			return static_cast<const Box2DState*>(context)->ContactHolds(a, b, normal, 0.0f);
 		}
 	};
 
@@ -216,6 +298,7 @@ namespace Bellows {
 		const glm::vec3 gravity = scene.GetSettings().Gravity;
 		worldDef.gravity = b2Vec2 { gravity.x, gravity.y };
 		m_Box2D->World = b2CreateWorld(&worldDef);
+		b2World_SetPreSolveCallback(m_Box2D->World, &Box2DState::PreSolve, &Box2DState::PreContinuous, m_Box2D.get());
 	}
 
 	Physics2DWorld::~Physics2DWorld()
@@ -339,6 +422,7 @@ namespace Bellows {
 		m_Box2D->Owners[b2StoreBodyId(body)] = entity.GetUUID();
 		if (tileMap)
 			BuildTileShapes(entity);
+		UpdateContactRecycling(body);
 		ScaleMass(body, rigidBody);
 		if (bodyDef.type == b2_staticBody)
 			m_Box2D->LastStaticTransforms[entity.GetUUID()] = m_Scene.GetWorldTransform(entity);
@@ -378,13 +462,18 @@ namespace Bellows {
 		if (!map->Collision || !map->RuntimeTileSet || !ReadScale2D(m_Scene, entity, scale2D))
 			return;
 
-		const b2ShapeDef shapeDef = MakeShapeDef(BodySettings(entity));
-		for (const glm::ivec4& rectangle : TileMapSystem::SolidRectangles(map->Cells, *map->RuntimeTileSet))
+		b2ShapeDef shapeDef = MakeShapeDef(BodySettings(entity));
+		for (TileCollision collision : { TileCollision::Solid, TileCollision::Platform })
 		{
-			const glm::vec2 size = glm::vec2(static_cast<float>(rectangle.z), static_cast<float>(rectangle.w)) * record.CellSize * scale2D;
-			const glm::vec2 corner = glm::vec2(static_cast<float>(rectangle.x), static_cast<float>(rectangle.y)) * record.CellSize * scale2D;
-			const b2Polygon polygon = b2MakeOffsetBox(size.x * 0.5f, size.y * 0.5f, ToBox2D(corner + size * 0.5f), b2MakeRot(0.0f));
-			record.Shapes.push_back(b2CreatePolygonShape(body->second, &shapeDef, &polygon));
+			if (collision == TileCollision::Platform)
+				shapeDef.userData = &s_PlatformTileShape;
+			for (const glm::ivec4& rectangle : TileMapSystem::CollisionRectangles(map->Cells, *map->RuntimeTileSet, collision))
+			{
+				const glm::vec2 size = glm::vec2(static_cast<float>(rectangle.z), static_cast<float>(rectangle.w)) * record.CellSize * scale2D;
+				const glm::vec2 corner = glm::vec2(static_cast<float>(rectangle.x), static_cast<float>(rectangle.y)) * record.CellSize * scale2D;
+				const b2Polygon polygon = b2MakeOffsetBox(size.x * 0.5f, size.y * 0.5f, ToBox2D(corner + size * 0.5f), b2MakeRot(0.0f));
+				record.Shapes.push_back(b2CreatePolygonShape(body->second, &shapeDef, &polygon));
+			}
 		}
 	}
 
@@ -415,6 +504,7 @@ namespace Bellows {
 		}
 
 		BuildTileShapes(entity);
+		UpdateContactRecycling(body);
 		ScaleMass(body, BodySettings(entity));
 		if (b2Body_GetType(body) != b2_staticBody)
 			b2Body_SetAwake(body, true);
@@ -474,6 +564,7 @@ namespace Bellows {
 		const uint64_t id = static_cast<uint64_t>(it->first);
 		std::erase_if(m_Box2D->Pairs, [id](const auto& pair) { return pair.first.first == id || pair.first.second == id; });
 		m_Box2D->Owners.erase(b2StoreBodyId(it->second));
+		m_Box2D->DropThrough.erase(b2StoreBodyId(it->second));
 		b2DestroyBody(it->second);
 		m_Box2D->LastStaticTransforms.erase(it->first);
 		m_Box2D->Interpolations.erase(it->first);
@@ -512,7 +603,9 @@ namespace Bellows {
 			}
 		}
 
+		m_Box2D->StepSeconds = timestep;
 		b2World_Step(m_Box2D->World, timestep, c_SubSteps);
+		std::erase_if(m_Box2D->DropThrough, [timestep](auto& entry) { return (entry.second -= timestep) <= 0.0f; });
 
 		// Moving dynamic bodies move their entities.
 		for (const auto& [uuid, body] : m_Box2D->Bodies)
@@ -733,8 +826,30 @@ namespace Bellows {
 		{
 			b2Shape_SetFriction(shapes[i], std::max(rigidBody.Friction, 0.0f));
 			b2Shape_SetRestitution(shapes[i], std::max(rigidBody.Restitution, 0.0f));
+			if (b2Shape_GetUserData(shapes[i]) != &s_PlatformTileShape)
+				b2Shape_SetUserData(shapes[i], rigidBody.OneWay ? &s_OneWayShape : nullptr);
 		}
+		UpdateContactRecycling(it->second);
 		b2Body_SetAwake(it->second, true);
+	}
+
+	void Physics2DWorld::DropThrough(Entity entity, float seconds)
+	{
+		auto it = m_Box2D->Bodies.find(entity.GetUUID());
+		if (it == m_Box2D->Bodies.end() || !std::isfinite(seconds))
+			return;
+		const uint64_t body = b2StoreBodyId(it->second);
+		if (seconds <= 0.0f)
+			m_Box2D->DropThrough.erase(body);
+		else
+			m_Box2D->DropThrough[body] = seconds;
+		b2Body_SetAwake(it->second, true);
+	}
+
+	bool Physics2DWorld::IsDroppingThrough(Entity entity) const
+	{
+		auto it = m_Box2D->Bodies.find(entity.GetUUID());
+		return it != m_Box2D->Bodies.end() && m_Box2D->DropThrough.contains(b2StoreBodyId(it->second));
 	}
 
 	bool Physics2DWorld::HasBody(Entity entity) const

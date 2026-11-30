@@ -411,7 +411,7 @@ namespace Bellows::TileMapSystem {
 		return true;
 	}
 
-	std::vector<glm::ivec4> SolidRectangles(const TileCells& cells, const TileSet& tileSet)
+	std::vector<glm::ivec4> CollisionRectangles(const TileCells& cells, const TileSet& tileSet, TileCollision collision)
 	{
 		std::vector<glm::ivec4> rectangles;
 		// Rectangles still growing upward, by their run (first and last x): their first and last row.
@@ -442,7 +442,7 @@ namespace Bellows::TileMapSystem {
 		int row = 0;
 		for (const auto& [key, tile] : cells)
 		{
-			if (tileSet.GetCollision(tile) != TileCollision::Solid)
+			if (tileSet.GetCollision(tile) != collision)
 				continue;
 			const int y = key.first, x = key.second;
 			if (anyRow && y != row)

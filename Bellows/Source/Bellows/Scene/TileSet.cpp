@@ -37,6 +37,7 @@ namespace Bellows {
 		{
 			case TileCollision::None:	return "None";
 			case TileCollision::Solid:	return "Solid";
+			case TileCollision::Platform:	return "Platform";
 		}
 		return "None";
 	}
@@ -45,6 +46,7 @@ namespace Bellows {
 	{
 		if (text == "None") return TileCollision::None;
 		if (text == "Solid") return TileCollision::Solid;
+		if (text == "Platform") return TileCollision::Platform;
 		return std::nullopt;
 	}
 

@@ -1082,6 +1082,9 @@ namespace Bellows {
 				UI::PropertySlider("Friction", c.Friction, 0.0f, 2.0f);
 				UI::PropertySlider("Bounciness", c.Restitution, 0.0f, 1.0f);
 				UI::Property("Is Trigger", c.IsTrigger, "Reports overlaps (trigger enter and exit) without colliding");
+				if (!c.IsTrigger)
+					UI::Property("One Way", c.OneWay, "A one-way platform: bodies land on its top (its up, +Y) and pass through it "
+						"from below and the sides");
 				if (c.Type == RigidBodyType::Dynamic)
 				{
 					UI::Property("Fixed Rotation", c.FixedRotation, "Never turns, like a platformer's character");

@@ -464,6 +464,10 @@ function test_physics_2d()
 	set hit to raycast_2d(vector(197, 10, 3), vector(0, -1, 0), 50)
 	check(hit is not nothing and hit.entity is ground and near(hit.distance, 9.5, 0.01) and hit.point.z is 3, "raycast_2d hits 2D ground")
 	check(raycast_2d(vector(197, 10, 3), vector(0, -1, 0), 50, ground) is nothing, "raycast_2d passes through the entity it's told to ignore")
+	set ground_body.one_way to true
+	check(ground_body.one_way, "RigidBody2D one_way")
+	body.drop_through(seconds: 0.5)
+	check(body.dropping_through, "RigidBody2D drop_through")
 	ground.destroy()
 	ball.destroy()
 end
@@ -489,6 +493,9 @@ function test_tilemaps()
 	check(fails(function() made.add_terrain("Water") end), "terrain names are unique")
 	made.set_animation(5, [5, 6, 7], fps: 4)
 	check(made.get_animation(5) is [5, 6, 7] and made.get_animation_fps(5) is 4, "TileSet animations")
+	made.set_collision(4, "Platform")
+	check(made.get_collision(4) is "Platform" and made.platform_tiles is [4], "one-way platform tiles")
+	check(tiles.get_collision(0, 0) is "Solid", "TileMap get_collision")
 end
 
 function test_sprite_animation()

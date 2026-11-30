@@ -495,7 +495,8 @@ end
 A grid of tiles from a tileset (a `.btileset`, see [Tilesets](#tilesets)) in the entity's X-Y plane:
 cell (0, 0)'s bottom-left corner is at the entity's position, with x to the right and y up. Each cell
 holds a tile number, or nothing. A TileMap is drawn like sprites (one batch per map, sorted the same
-way), and its tileset's solid tiles collide with 2D bodies: as a static body, or as the entity's
+way), and its tileset's solid tiles collide with 2D bodies (its platform tiles are one-way: bodies land
+on them and pass up through them): as a static body, or as the entity's
 `RigidBody2D` when it has one (for friction, bounce, a trigger, or a moving platform). Each layer of a
 level (background, ground, decoration) is its own TileMap; they can share a tileset.
 * `tileset` (a `.btileset` asset path), `cell_size` (`Vec3`, x and y used, 0.001 to 10000; world units
@@ -504,7 +505,8 @@ level (background, ground, decoration) is its own TileMap; they can share a tile
 * `set_cell(x, y, tile)` (a tile from 0, or -1 to empty the cell), `get_cell(x, y)` (-1 when empty),
   `erase_cell(x, y)`, `fill(x1, y1, x2, y2, tile)` (every cell of the rectangle between two corner
   cells; at most 1,000,000 cells; returns how many changed), `clear()`.
-* `cell_count`, `used_cells` (vectors `(x, y, 0)`, row by row from the bottom), `is_solid(x, y)`.
+* `cell_count`, `used_cells` (vectors `(x, y, 0)`, row by row from the bottom), `is_solid(x, y)`,
+  `get_collision(x, y)` (`"None"`, `"Solid"` or `"Platform"`).
 * `world_to_cell(position)` (the cell a world position is in, as `(x, y, 0)`) and
   `cell_to_world(x, y)` (a cell's center in the world).
 * Terrains (see [Tilesets](#tilesets)): `paint_terrain(x, y, terrain)` puts the cell in a terrain of the
@@ -951,15 +953,22 @@ ForgeScript), once per pair of entities however many shapes touch.
 * `RigidBody2D`: `type` (`"Static"`, `"Dynamic"`, `"Kinematic"`), `mass` (0.001 to 1000000),
   `friction` (0 to 10), `restitution` (bounce, 0 to 10), `linear_damping`, `angular_damping`
   (0 to 1000), `gravity_scale` (-100 to 100), `is_trigger`, `fixed_rotation` (it never turns),
-  `continuous` (fast bodies don't pass through thin ones); during play: `velocity` (`Vec3`, x and y
-  used), `angular_velocity` (degrees per second, counterclockwise), `add_force(Vec3)`,
-  `add_impulse(Vec3)`, `add_torque(float)`, `teleport(Vec3)`. Friction, restitution, damping and
-  gravity scale apply immediately; the rest apply when the body is created.
+  `continuous` (fast bodies don't pass through thin ones), `one_way` (see below); during play:
+  `velocity` (`Vec3`, x and y used), `angular_velocity` (degrees per second, counterclockwise),
+  `add_force(Vec3)`, `add_impulse(Vec3)`, `add_torque(float)`, `teleport(Vec3)`,
+  `drop_through(seconds=0.25)`, `dropping_through`. Friction, restitution, damping, gravity scale and
+  `one_way` apply immediately; the rest apply when the body is created.
 * `BoxCollider2D`: `half_extents` (`Vec3`, x and y used, both above 0), `offset`.
   `CircleCollider2D`: `radius`, `offset`. `CapsuleCollider2D`: `radius`, `half_height` (the
   straight part, upright), `offset`. Sizes are multiplied by the entity's X and Y scale, and several
   2D colliders on one entity form one body.
 * Gravity is the scene's gravity (Scene Settings), using its X and Y.
+* **One-way platforms**: a body with `one_way` on (the Inspector's **One Way**), and a TileMap's
+  `"Platform"` tiles, hold other bodies up from above only: bodies jump up through them, walk or fly
+  through their sides, and land on their top. "Up" is the platform entity's up (+Y), so a platform
+  turned upside down holds bodies from below. `drop_through(seconds)` lets a body pass through every
+  one-way platform for a moment (a platformer's "press down to drop"); 0 ends it. Rays still hit
+  one-way platforms, so a ground check finds them.
 
 | Function | Description |
 |----------|-------------|
@@ -1110,7 +1119,7 @@ a `.bmat`.
 ## Tilesets
 
 A tileset (`.btileset`) is one image cut into a grid of tiles, numbered from 0 left to right, then top
-to bottom, and which of them are solid. TileMaps name it by its path, so every map using it changes
+to bottom, and which of them are solid or one-way platforms. TileMaps name it by its path, so every map using it changes
 when it does. The editor makes them (Content panel: **+ > TileSet**, or right-click an image >
 **Create TileSet**); scripts can too:
 
@@ -1118,6 +1127,7 @@ when it does. The editor makes them (Content panel: **+ > TileSet**, or right-cl
 tiles = bellows.TileSet("Textures/Forest.png", tile_size=Vec3(16, 16, 0))
 for solid in (0, 1, 2):
     tiles.set_collision(solid, "Solid")
+tiles.set_collision(3, "Platform")         # A wooden ledge to jump up through
 tiles.save("Tiles/Forest.btileset")
 ```
 
@@ -1126,8 +1136,9 @@ same one its TileMaps use). Properties: `path` (where it was loaded from or save
 `tile_size`, `margin` (pixels left empty around the image's edge) and `spacing` (pixels between
 tiles), all whole pixels as `Vec3` (x and y used), and `filter` (`"Nearest"`, sharp, the default, or
 `"Linear"`, smooth: give the tiles spacing in the image then, or their neighbors' edges blend in).
-`get_collision(tile)` and `set_collision(tile, collision)` read and set `"Solid"` or `"None"`;
-`solid_tiles` lists the solid ones. `save(path)` writes a `.btileset`; TileMaps naming that path use it
+`get_collision(tile)` and `set_collision(tile, collision)` read and set `"Solid"`, `"Platform"` (one-way:
+bodies land on its top and pass through it from below and the sides) or `"None"`; `solid_tiles` and
+`platform_tiles` list them. `save(path)` writes a `.btileset`; TileMaps naming that path use it
 from then on.
 
 **Terrains** (auto-tiling): a terrain is a kind of ground, wall or water whose tiles a TileMap picks for

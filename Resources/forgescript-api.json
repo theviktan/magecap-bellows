@@ -1119,7 +1119,7 @@
 						}
 					],
 					"returns": "str",
-					"doc": "What the tile does to 2D bodies: \"Solid\" or \"None\""
+					"doc": "What the tile does to 2D bodies: \"Solid\", \"Platform\" (one-way: they land on it but pass up through it) or \"None\""
 				},
 				{
 					"name": "set_collision",
@@ -1135,7 +1135,7 @@
 						}
 					],
 					"returns": "None",
-					"doc": "Makes the tile \"Solid\" (it blocks 2D bodies) or \"None\""
+					"doc": "Makes the tile \"Solid\" (it blocks 2D bodies), \"Platform\" (one-way: bodies land on its top but pass through it from below and the sides) or \"None\""
 				},
 				{
 					"name": "solid_tiles",
@@ -1143,6 +1143,13 @@
 					"type": "list[int]",
 					"readonly": true,
 					"doc": "The tiles marked solid, in order"
+				},
+				{
+					"name": "platform_tiles",
+					"kind": "property",
+					"type": "list[int]",
+					"readonly": true,
+					"doc": "The tiles marked as one-way platforms, in order"
 				},
 				{
 					"name": "terrains",
@@ -1838,6 +1845,12 @@
 					"doc": "For fast, small bodies that could pass through thin ones (set before play)"
 				},
 				{
+					"name": "one_way",
+					"kind": "property",
+					"type": "bool",
+					"doc": "Its colliders (or tiles) are one-way platforms: bodies land on top (its up, +y) and pass through from below and the sides"
+				},
+				{
 					"name": "velocity",
 					"kind": "property",
 					"type": "Vec3",
@@ -1872,6 +1885,26 @@
 					],
 					"returns": "None",
 					"doc": "A sudden push (x and y), like a jump"
+				},
+				{
+					"name": "drop_through",
+					"kind": "method",
+					"params": [
+						{
+							"name": "seconds",
+							"type": "float",
+							"default": 0.25
+						}
+					],
+					"returns": "None",
+					"doc": "Passes through one-way platforms (both ways) for 'seconds', to drop down from one; 0 ends it (play mode)"
+				},
+				{
+					"name": "dropping_through",
+					"kind": "property",
+					"type": "bool",
+					"readonly": true,
+					"doc": "Whether drop_through is still letting it pass through one-way platforms"
 				},
 				{
 					"name": "add_torque",
@@ -3688,6 +3721,22 @@
 					],
 					"returns": "bool",
 					"doc": "Whether the cell has a tile its tileset marks solid"
+				},
+				{
+					"name": "get_collision",
+					"kind": "method",
+					"params": [
+						{
+							"name": "x",
+							"type": "int"
+						},
+						{
+							"name": "y",
+							"type": "int"
+						}
+					],
+					"returns": "str",
+					"doc": "The cell's collision: \"None\" (empty or passable), \"Solid\" or \"Platform\" (one-way)"
 				},
 				{
 					"name": "world_to_cell",

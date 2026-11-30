@@ -49,6 +49,29 @@ namespace Bellows {
 			return text.empty() ? std::string("nothing") : text;
 		}
 
+		// Clicking a tile in Collision mode steps it through these, round and round.
+		TileCollision NextCollision(TileCollision collision)
+		{
+			switch (collision)
+			{
+				case TileCollision::None:		return TileCollision::Solid;
+				case TileCollision::Solid:		return TileCollision::Platform;
+				case TileCollision::Platform:	return TileCollision::None;
+			}
+			return TileCollision::None;
+		}
+
+		const char* CollisionText(TileCollision collision)
+		{
+			switch (collision)
+			{
+				case TileCollision::None:		return "passable";
+				case TileCollision::Solid:		return "solid";
+				case TileCollision::Platform:	return "a one-way platform";
+			}
+			return "passable";
+		}
+
 	}
 
 	bool TileSetEditor::Draw(TileSet& tileSet)
@@ -109,10 +132,15 @@ namespace Bellows {
 		ImGui::PushStyleColor(ImGuiCol_Text, Theme::ToVec4(Theme::TextDisabled));
 		if (m_Mode == Mode::Collision)
 		{
-			int solid = 0;
+			int solid = 0, platforms = 0;
 			for (const auto& [tile, collision] : tileSet.GetCollisions())
+			{
 				solid += tile < count && collision == TileCollision::Solid;
-			ImGui::TextWrapped("%d tiles, %d solid. Click a tile to make it solid or not.", count, solid);
+				platforms += tile < count && collision == TileCollision::Platform;
+			}
+			ImGui::TextWrapped("%d tiles, %d solid, %d %s. Click a tile to change it: passable, then solid, then a "
+				"one-way platform (bodies land on its top and pass through it from below).", count, solid, platforms,
+				platforms == 1 ? "platform" : "platforms");
 		}
 		else if (m_Mode == Mode::Terrains && !tileSet.GetTerrains().empty())
 			ImGui::TextWrapped("Click a tile's middle to put it in the chosen terrain (or take it out); click its edges and corners "
@@ -206,13 +234,12 @@ namespace Bellows {
 		{
 			if (grid.Hovered >= 0)
 			{
-				const bool isSolid = tileSet.GetCollision(grid.Hovered) == TileCollision::Solid;
-				ImGui::SetTooltip("Tile %d: %s (click to make it %s)", grid.Hovered, isSolid ? "solid" : "not solid", isSolid ? "not solid" : "solid");
+				const TileCollision now = tileSet.GetCollision(grid.Hovered);
+				ImGui::SetTooltip("Tile %d: %s (click to make it %s)", grid.Hovered, CollisionText(now), CollisionText(NextCollision(now)));
 			}
 			if (grid.Clicked >= 0)
 			{
-				const bool isSolid = tileSet.GetCollision(grid.Clicked) == TileCollision::Solid;
-				tileSet.SetCollision(grid.Clicked, isSolid ? TileCollision::None : TileCollision::Solid);
+				tileSet.SetCollision(grid.Clicked, NextCollision(tileSet.GetCollision(grid.Clicked)));
 				changed = true;
 			}
 		}

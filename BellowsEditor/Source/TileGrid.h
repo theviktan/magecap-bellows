@@ -25,11 +25,12 @@ namespace Bellows::UI {
 	TileGridResult CellGrid(const char* id, const SheetGrid& grid, int maxCells, const Texture2D& texture, float scale, int selected,
 		const CellDecorator& decorate);
 
-	// How a tile grid shows which tiles are solid.
+	// How a tile grid shows which tiles collide: solid tiles get a blue corner badge, one-way platform
+	// tiles a teal bar along their top edge.
 	enum class SolidMarks : uint8_t
 	{
-		Badge,			// A corner badge, the tiles' colors untouched (for choosing tiles to paint with)
-		TintAndBadge,	// Tinted too, so they stand out (for choosing which tiles are solid)
+		Badge,			// The marks alone, the tiles' colors untouched (for choosing tiles to paint with)
+		TintAndBadge,	// Tinted too, so they stand out (for choosing what tiles do)
 	};
 
 	// A tileset's image drawn sharp as the grid of its tiles, 'scale' screen pixels per image pixel, with

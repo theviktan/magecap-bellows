@@ -1636,6 +1636,11 @@ class RigidBody2D:
     @continuous.setter
     def continuous(self, value: bool) -> None: ...
     @property
+    def one_way(self) -> bool:
+        """Its colliders (or tiles) are one-way platforms: bodies land on top (its up, +y) and pass through from below and the sides"""
+    @one_way.setter
+    def one_way(self, value: bool) -> None: ...
+    @property
     def velocity(self) -> Vec3:
         """Units per second on x and y (play mode)"""
     @velocity.setter
@@ -1649,6 +1654,11 @@ class RigidBody2D:
         """Pushes it (x and y) for this step: call it every fixed update for a steady push"""
     def add_impulse(self, impulse: Vec3 | typing.Sequence[float]) -> None:
         """A sudden push (x and y), like a jump"""
+    def drop_through(self, seconds: float = 0.25) -> None:
+        """Passes through one-way platforms (both ways) for 'seconds', to drop down from one; 0 ends it (play mode)"""
+    @property
+    def dropping_through(self) -> bool:
+        """Whether drop_through is still letting it pass through one-way platforms"""
     def add_torque(self, torque: float) -> None:
         """Turns it (counterclockwise above 0) for this step"""
     def teleport(self, position: Vec3 | typing.Sequence[float]) -> None:
@@ -2008,6 +2018,8 @@ class TileMap:
         """Every cell with a tile, as vectors (x, y, 0), row by row from the bottom"""
     def is_solid(self, x: int, y: int) -> bool:
         """Whether the cell has a tile its tileset marks solid"""
+    def get_collision(self, x: int, y: int) -> str:
+        """The cell's collision: "None" (empty or passable), "Solid" or "Platform" (one-way)"""
     def world_to_cell(self, position: Vec3 | typing.Sequence[float]) -> Vec3:
         """The cell a world position is in, as a vector (x, y, 0)"""
     def cell_to_world(self, x: int, y: int) -> Vec3:
@@ -2049,12 +2061,15 @@ class TileSet:
     @filter.setter
     def filter(self, value: str) -> None: ...
     def get_collision(self, tile: int) -> str:
-        """What the tile does to 2D bodies: "Solid" or "None\""""
+        """What the tile does to 2D bodies: "Solid", "Platform" (one-way: they land on it but pass up through it) or "None\""""
     def set_collision(self, tile: int, collision: str) -> None:
-        """Makes the tile "Solid" (it blocks 2D bodies) or "None\""""
+        """Makes the tile "Solid" (it blocks 2D bodies), "Platform" (one-way: bodies land on its top but pass through it from below and the sides) or "None\""""
     @property
     def solid_tiles(self) -> list[int]:
         """The tiles marked solid, in order"""
+    @property
+    def platform_tiles(self) -> list[int]:
+        """The tiles marked as one-way platforms, in order"""
     @property
     def terrains(self) -> list[str]:
         """The terrains' names, in order"""

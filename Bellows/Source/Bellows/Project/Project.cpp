@@ -167,12 +167,12 @@ namespace Bellows {
 		}
 
 		// The 2D starter's tileset: original 16 x 16 pixel-art tiles, four across and seven down. The top
-		// row and the plank are solid: 0 grass on dirt, 1 dirt, 2 stone, 3 bricks, 4 a wooden plank; then
-		// decoration: 5 a flower, 6 a grass tuft, 7 a rock. 8 to 23 are the Ground terrain, solid: dirt
+		// row is solid: 0 grass on dirt, 1 dirt, 2 stone, 3 bricks; 4, a wooden plank, is a one-way
+		// platform; then decoration: 5 a flower, 6 a grass tuft, 7 a rock. 8 to 23 are the Ground terrain, solid: dirt
 		// with grass on top where nothing joins above, a darker rim on the other open sides and rounded
 		// outer corners; tile 8 + the sides it joins (N 1, E 2, S 4, W 8). 24 and 25 are the flower
 		// leaning right and left, the frames of its sway.
-		constexpr int c_StarterSolidTiles = 5;
+		constexpr int c_StarterSolidTiles = 4;
 		enum StarterTile : int { GrassTile = 0, DirtTile, StoneTile, BrickTile, PlankTile, FlowerTile, TuftTile, RockTile,
 			GroundTerrainTiles = 8, FlowerRightTile = 24, FlowerLeftTile = 25 };
 		constexpr int c_StarterTileRows = 7;
@@ -320,13 +320,15 @@ namespace Bellows {
 			camera2D.PixelsPerUnit = 16.0f;
 
 			// The ground is a TileMap from the starter tileset, its top at y = -2: grass on dirt, a stone
-			// ledge, a plank to stand on, and a few plants (the flowers sway) and a rock that don't collide.
+			// ledge, a plank to jump up through and stand on, and a few plants (the flowers sway) and a rock
+			// that don't collide.
 			const char* tilesTexture = "Textures/Tiles.png";
 			const char* tileSetPath = "Tiles/Starter.btileset";
 			TileSet tiles;
 			tiles.SetTexturePath(tilesTexture);
 			for (int tile = 0; tile < c_StarterSolidTiles; tile++)
 				tiles.SetCollision(tile, TileCollision::Solid);
+			tiles.SetCollision(PlankTile, TileCollision::Platform);
 			// The Ground terrain: painting it picks the tile that fits each cell's neighbors.
 			TileTerrain groundTerrain;
 			groundTerrain.Name = "Ground";

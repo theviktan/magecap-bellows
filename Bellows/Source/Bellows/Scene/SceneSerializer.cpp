@@ -447,6 +447,7 @@ namespace Bellows {
 				JsonRead(*it, "IsTrigger", component.IsTrigger);
 				JsonRead(*it, "FixedRotation", component.FixedRotation);
 				JsonRead(*it, "ContinuousCollision", component.ContinuousCollision);
+				JsonRead(*it, "OneWay", component.OneWay);
 			}
 
 			if (auto it = json.find("BoxCollider2D"); it != json.end())
@@ -1039,6 +1040,7 @@ namespace Bellows {
 			j["IsTrigger"] = c->IsTrigger;
 			j["FixedRotation"] = c->FixedRotation;
 			j["ContinuousCollision"] = c->ContinuousCollision;
+			j["OneWay"] = c->OneWay;
 		}
 
 		if (const auto* c = entity.TryGetComponent<BoxCollider2DComponent>())
