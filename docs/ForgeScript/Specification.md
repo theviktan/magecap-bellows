@@ -624,6 +624,7 @@ end
 - The path must be relative, must not contain a `..` step, and must end in `.forge` or have no extension. Anything else is a mistake, in every compile: "'use' only reaches scripts inside this script's place ...", or "'use' only loads ForgeScript scripts ...". A link that leads outside the folder is not followed (the script counts as not found).
 - In a MageCap Bellows project (a folder with a `.bproject` file, found by walking up from the script), paths start at the project's asset folder: `use "Scripts/Helpers"` means `Assets/Scripts/Helpers.forge`. Anywhere else they start next to the script.
 - A script that `use`s a script that cannot be found, or that has a mistake, stops at the `use` line.
+- (1.9.0) A name longer than `_` that starts with `_` is its script's own. Checkers warn, once per name, where a script reaches one it never makes: after `.` (`h._cache`, `thing._secret`), or bare when a script it uses without `as` makes it. A script makes a name with `set` (also after a comma, or `my`), `constant`, `function`, `phrase`, `kind`, `choices`, `property`, `shared`, a parameter, `for each`, `catch`, `when ... with` or `use ... as`. The warning changes nothing when the script runs.
 
 ---
 

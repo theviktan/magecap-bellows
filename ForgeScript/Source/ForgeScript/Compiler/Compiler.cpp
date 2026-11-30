@@ -420,6 +420,7 @@ namespace ForgeScript {
 			// A field or method: which kind's can't be told here, so every one of that name shares a key.
 			if (m_Options.NameUses)
 				NoteName(m_Pos, name, "F:" + name, false);
+			WarnIfReachesPrivateMember(m_Pos, name);
 			Advance();
 			return name;
 		}
@@ -1355,6 +1356,7 @@ namespace ForgeScript {
 			target.Type = TargetType::Global;
 			target.Name = NameConstant(name);
 			NoteScriptName(at, name, false);
+			WarnIfReachesPrivateName(at, name);
 			return target;
 		}
 
@@ -2570,6 +2572,138 @@ namespace ForgeScript {
 				Warn(at, "This text has a byte that isn't readable text, so it will show up garbled in the game. "
 					"Save the script as UTF-8 (in most editors: Save As, then Encoding: UTF-8).");
 			}
+		}
+
+		// ---- Names that start with _ (Roadmap 3.0 item 11)
+
+		// A name that starts with _ is its script's own: the Inspector leaves it out, and another script
+		// that reaches it is warned. "_" alone is a throwaway name, not a private one.
+		static bool IsPrivateName(std::string_view name)
+		{
+			return name.size() > 1 && name[0] == '_';
+		}
+
+		// The _ names a script makes, read from its tokens: what 'set', 'my', 'constant', 'function',
+		// 'phrase', 'kind', 'shared', 'property', 'choices', 'for each', 'catch', 'when ... with', a
+		// function's parameters or 'use ... as' name. Names listed after a comma in those places count too.
+		static std::set<std::string> PrivateNamesMade(const std::vector<Token>& tokens)
+		{
+			std::set<std::string> made;
+			bool naming = false;   // in a list of names being made, where a comma starts the next one
+			for (size_t i = 0; i < tokens.size(); i++)
+			{
+				const Token& token = tokens[i];
+				switch (token.Type)
+				{
+					case TokenType::Set: case TokenType::Each: case TokenType::With: case TokenType::By:
+						naming = true;
+						continue;
+					case TokenType::LeftParen:
+						// A function's parameters: 'function name(' or 'function('.
+						naming = i > 0 && (tokens[i - 1].Type == TokenType::Function ||
+							(i > 1 && tokens[i - 2].Type == TokenType::Function && tokens[i - 1].Type == TokenType::Identifier));
+						continue;
+					case TokenType::To: case TokenType::In: case TokenType::Is: case TokenType::RightParen:
+					case TokenType::Newline: case TokenType::Eof: case TokenType::Equal:
+						naming = false;
+						continue;
+					default:
+						break;
+				}
+				if (token.Type != TokenType::Identifier || !IsPrivateName(token.Lexeme) || i == 0)
+					continue;
+				const Token& before = tokens[i - 1];
+				const bool makes = naming && (before.Type == TokenType::Comma || before.Type == TokenType::Set ||
+					before.Type == TokenType::Each || before.Type == TokenType::With || before.Type == TokenType::By ||
+					before.Type == TokenType::LeftParen || before.Type == TokenType::And || before.Type == TokenType::My);
+				const bool declares = before.Type == TokenType::My || before.Type == TokenType::Constant ||
+					before.Type == TokenType::Function || before.Type == TokenType::Phrase || before.Type == TokenType::Kind ||
+					before.Type == TokenType::Catch ||
+					(before.Type == TokenType::Identifier && (before.Lexeme == "shared" || before.Lexeme == "property" ||
+						before.Lexeme == "choices" || before.Lexeme == "as"));
+				if (makes || declares)
+					made.emplace(token.Lexeme);
+			}
+			return made;
+		}
+
+		const std::set<std::string>& PrivateNamesMadeHere()
+		{
+			if (!m_PrivateMadeReady)
+			{
+				m_PrivateMade = PrivateNamesMade(m_Tokens);
+				m_PrivateMadeReady = true;
+			}
+			return m_PrivateMade;
+		}
+
+		// The _ names each script this one uses without 'as' makes, so a bare '_cache' a plain 'use'
+		// brought in can be told from a typo. Only the scripts named in this one are read.
+		const std::map<std::string, std::string>& PrivateNamesOfPlainUses()
+		{
+			if (m_PlainUsePrivateReady)
+				return m_PlainUsePrivate;
+			m_PlainUsePrivateReady = true;
+			for (size_t i = 0; i + 1 < m_Tokens.size(); i++)
+			{
+				if (m_Tokens[i].Type != TokenType::Use || m_Tokens[i + 1].Type != TokenType::String)
+					continue;
+				if (i + 2 < m_Tokens.size() && m_Tokens[i + 2].IsWord() && m_Tokens[i + 2].Lexeme == "as")
+					continue;
+				const std::string path = m_Tokens[i + 1].Text;
+				std::string resolvedName;
+				std::string source;
+				if (!CheckUsePath(path).empty() || !m_VM.ResolveModuleSource(path, resolvedName, source))
+					continue;
+				Lexer lexer(source);
+				for (const std::string& name : PrivateNamesMade(lexer.Tokenize()))
+					m_PlainUsePrivate.emplace(name, path);
+			}
+			return m_PlainUsePrivate;
+		}
+
+		// The script a name before '.' stands for, when it's a 'use "path" as name' of this script.
+		std::string UsedScriptOfAlias(std::string_view alias) const
+		{
+			for (size_t i = 0; i + 3 < m_Tokens.size(); i++)
+			{
+				if (m_Tokens[i].Type == TokenType::Use && m_Tokens[i + 1].Type == TokenType::String && m_Tokens[i + 2].IsWord() &&
+					m_Tokens[i + 2].Lexeme == "as" && m_Tokens[i + 3].Lexeme == alias)
+					return m_Tokens[i + 1].Text;
+			}
+			return std::string();
+		}
+
+		void WarnPrivateName(const Token& at, const std::string& name, const std::string& owner)
+		{
+			if (!m_PrivateWarned.insert(name).second)
+				return;
+			const std::string whose = owner.empty() ? "the script that makes it, and this script doesn't" : "\"" + owner + "\"";
+			Warn(at, "'" + name + "' starts with _, so it belongs to " + whose + ". Use something that script shares on purpose, "
+				"or take the _ off its name there if other scripts should use it.");
+		}
+
+		// After '.': 'h._cache', 'thing._secret'. Warned when this script never makes the name.
+		void WarnIfReachesPrivateMember(size_t at, const std::string& name)
+		{
+			if (!m_Options.Warnings || !IsPrivateName(name) || at >= m_Tokens.size() || PrivateNamesMadeHere().count(name))
+				return;
+			std::string owner;
+			if (at >= 2 && m_Tokens[at - 1].Type == TokenType::Dot && m_Tokens[at - 2].Type == TokenType::Identifier)
+				owner = UsedScriptOfAlias(m_Tokens[at - 2].Lexeme);
+			WarnPrivateName(m_Tokens[at], name, owner);
+		}
+
+		// A bare name that isn't a variable here: '_cache' or '_helper()' that a plain 'use' brought in.
+		void WarnIfReachesPrivateName(size_t at, const std::string& name)
+		{
+			if (!m_Options.Warnings || !IsPrivateName(name) || at >= m_Tokens.size() || PrivateNamesMadeHere().count(name) ||
+				m_ModuleNames.count(name))
+				return;
+			const auto& used = PrivateNamesOfPlainUses();
+			auto found = used.find(name);
+			if (found != used.end())
+				WarnPrivateName(m_Tokens[at], name, found->second);
 		}
 
 		void WarnNamesNeverSet()
@@ -6123,6 +6257,11 @@ namespace ForgeScript {
 		CompileError m_Fix;   // only its Fix fields: the change the next ErrorAt offers (see FixTokens)
 		Token m_MisplacedEndOpener;
 		std::set<std::string> m_UsedWords;   // see UsedScriptWords
+		std::set<std::string> m_PrivateMade;   // see PrivateNamesMadeHere
+		bool m_PrivateMadeReady = false;
+		std::map<std::string, std::string> m_PlainUsePrivate;   // see PrivateNamesOfPlainUses
+		bool m_PlainUsePrivateReady = false;
+		std::set<std::string> m_PrivateWarned;   // each _ name is warned once, where it's first reached
 		struct PendingRead
 		{
 			std::string Name;

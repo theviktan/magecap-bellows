@@ -43,7 +43,7 @@ Everything in the language on one page. For explanations and examples, see the [
 | Run as a task | `start patrol()`, `start guard.patrol(3)`; keep it: `set p to start patrol()`, then `p.running`, `p.done`, `p.failed`, `p.cancelled`, `p.result`, `p.problem`, `p.cancel()`, `wait until p.done` |
 | Errors | `try ... catch problem ... end`, `fail "message"`, cleanup that always runs: `try ... catch problem ... finally ... end` (without `catch`, the error goes on after the finally code) |
 | Tests | `test "name" ... end` at the top level (runs only with `forgescript --test file.forge`); `expect x is 5` anywhere: an error naming what was found unless it's true |
-| Use another script | `use "helpers"`, `use "helpers" as h` |
+| Use another script | `use "helpers"`, `use "helpers" as h`; names that start with `_` stay that script's own, and reaching them from another script is a warning (1.9.0) |
 | Comments | `# line`, `#[ block ]#` |
 
 ## Expressions

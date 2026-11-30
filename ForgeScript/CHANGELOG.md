@@ -40,6 +40,12 @@ with new language or tool features, the patch number with fixes.
   saved ones; `setup` and field handlers don't run. Functions, tasks, entities and data that holds
   itself are errors that say where they are.
 
+- **A warning for reaching another script's `_` names** (Roadmap 3.0, item 11; Ron, 7:30 PM Nov
+  29): `h._cache`, a bare `_cache` a plain `use` brought in, or an object's `thing._secret`, when this
+  script never makes the name, gets "'_cache' starts with _, so it belongs to "helpers". ...", once
+  per name. A script's own `_` names, its kinds' included, never warn. Suggestions after `h.` and the
+  names a plain `use` brings in leave out the other script's `_` names. Scripts run as before.
+
 ## 1.8.0 (2026-11-28)
 
 - **Whole-number and bit tools** (Roadmap 3.0, item 7; Ron, 5:33 AM Nov 28), as built-in functions,
