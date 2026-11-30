@@ -180,6 +180,9 @@ namespace ForgeScript {
 		std::string Name;
 		int Arity = 0;
 		NativeFn Fn;
+		// The names of its values, in order, when a host gave them (1.9.0): then a call can give values
+		// by name, raycast(origin, down, ignore: self). Empty: values go in order only.
+		std::vector<std::string> ParamNames;
 		// Values reachable as function.name, for example Material.load next to Material(...).
 		std::unordered_map<std::string, Value> Members;
 

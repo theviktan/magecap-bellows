@@ -1672,3 +1672,24 @@ TEST_CASE("EventWarningsOutsideAProjectAndWhereTheyCantBeSure")
 	CHECK_EQ(server.FindWarningsIn(folder.Path / "main.forge", "kind Door\n\tset open to false\n\twhen my open changes\n\tend\nend\ntrigger my open changes\n").size(),
 		static_cast<size_t>(1));
 }
+
+TEST_CASE("CheckersWarnAboutValueNamesFromTheApiDescription")
+{
+	// forgescript --check and the language server read engine functions' and constructors' value names
+	// from the API description, and warn about a name a call gives that the function doesn't have.
+	TempFolder folder("engine-value-names");
+	folder.Write("api.json", "{ \"functions\": [ { \"name\": \"raycast\", \"params\": [ { \"name\": \"origin\" }, { \"name\": \"direction\" }, "
+		"{ \"name\": \"max_distance\", \"default\": 1000 }, { \"name\": \"ignore\", \"default\": null } ] } ], "
+		"\"types\": [ { \"name\": \"Material\", \"members\": [], \"constructor\": { \"params\": [ { \"name\": \"name\" }, "
+		"{ \"name\": \"roughness\" } ] } } ], \"phrases\": [] }");
+	LanguageServer server(LanguageServer::Options { folder.Path / "api.json" });
+	const std::vector<CompileError> warnings = server.FindWarningsIn(folder.Path / "Jump.forge",
+		"set hit to raycast(vector(0, 1, 0), vector(0, -1, 0), ignore: nothing)\n"
+		"set miss to raycast(vector(0, 1, 0), vector(0, -1, 0), ignor: nothing)\n"
+		"set gold to Material(\"Gold\", roughnes: 0.2)\n");
+	REQUIRE(warnings.size() == 2);
+	CHECK_EQ(warnings[0].Line, 2);
+	CHECK_EQ(warnings[0].Message, std::string("'raycast' has no value called 'ignor'. Did you mean 'ignore'?"));
+	CHECK_EQ(warnings[1].Line, 3);
+	CHECK_EQ(warnings[1].Message, std::string("'Material' has no value called 'roughnes'. Did you mean 'roughness'?"));
+}

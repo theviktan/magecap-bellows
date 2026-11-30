@@ -218,7 +218,9 @@ namespace ForgeScript {
 		void SetTaskRunHandler(TaskRunHandler handler) { m_TaskRunHandler = std::move(handler); }
 
 		// Makes a C++ function callable from every script:  random(1, 6)
-		void RegisterFunction(const std::string& name, int arity, NativeFn fn);
+		// With paramNames (1.9.0), calls can give its values by name: raycast(origin, down, ignore: self).
+		// A value a call skipped reads as nothing, and CallContext::IsGiven tells it apart.
+		void RegisterFunction(const std::string& name, int arity, NativeFn fn, std::vector<std::string> paramNames = {});
 		// Makes a C++ phrase usable from every script:  RegisterPhrase("move (thing) toward (target) by (amount)", ...)
 		// Returns false (and reports why through outError) if the pattern is not valid.
 		// With yieldToCalls, the phrase's first word stays a plain name wherever a call or value could
@@ -257,7 +259,8 @@ namespace ForgeScript {
 		// so nothing in the copy is shared with the original. Other values are themselves.
 		Value CopyDeep(const Value& value);
 		Value MakeNative(const NativeType& type, void* data);
-		Value MakeFunction(const std::string& name, int arity, NativeFn fn);
+		// With paramNames (1.9.0), calls can give its values by name, like a script function's.
+		Value MakeFunction(const std::string& name, int arity, NativeFn fn, std::vector<std::string> paramNames = {});
 		// Attaches a value to a native function so scripts can reach it as function.name.
 		// Returns false when 'function' is not a native function.
 		bool SetFunctionMember(const Value& function, const std::string& name, Value member);
@@ -281,8 +284,11 @@ namespace ForgeScript {
 		// Things that are allowed but probably not meant, in order of line: a value named like a built-in
 		// function the script also calls, or "show (menu)" calling a function where a phrase was meant.
 		// Warnings never stop a script; FindMistakes and running don't report them.
+		// moreBuiltinParams gives the value names of some of them (1.9.0), for the warning about a call that
+		// names a value the function doesn't have.
 		std::vector<CompileError> FindWarnings(std::string_view source, const std::string& fileName,
-			const std::vector<std::string>& moreBuiltinFunctions = {});
+			const std::vector<std::string>& moreBuiltinFunctions = {},
+			const std::unordered_map<std::string, std::vector<std::string>>& moreBuiltinParams = {});
 		// Which variable each name in a script means, in the order they are written (see NameUse),
 		// for an editor's find-all-references and rename. Fills outMistakes with FindMistakes' list; the
 		// uses of a script with mistakes may be incomplete.
@@ -458,6 +464,7 @@ namespace ForgeScript {
 		bool CallValue(Task* task, Value callee, size_t argCount);
 		bool CallClosure(Task* task, Closure* closure, size_t argCount, uint8_t flags);
 		bool CallNative(Task* task, NativeFunction* native, size_t argCount, const Value& self);
+		bool PlaceNamedValues(Task* task, NativeFunction* native, size_t& argCount, List* names, std::vector<bool>& given);
 		bool Invoke(Task* task, String* name, size_t argCount);
 		bool InvokeFromKind(Task* task, Kind* kind, String* name, size_t argCount);
 		bool ConstructInstance(Task* task, Kind* kind, size_t argCount);

@@ -462,13 +462,35 @@ TEST_CASE("The Cookbook's ground check finds the floor under a player, and nothi
 		"say on_ground()\n"
 		// The value to pass through has to be an entity, and the message says so with the right article.
 		"try\n\tsay raycast(my position, vector(0, -1, 0), 1, 5)\ncatch problem\n\tsay problem\nend\n"
-		"try\n\tsay raycast(my position, vector(0, -1, 0), 1, \"Player\")\ncatch problem\n\tsay problem\nend\n", "Jump.forge");
+		"try\n\tsay raycast(my position, vector(0, -1, 0), 1, \"Player\")\ncatch problem\n\tsay problem\nend\n"
+		// In order, the same call works as before 1.9.0; named, a value skipped in the middle (max_distance)
+		// gets its default, 1000, which reaches the floor from 3 meters up.
+		"say raycast(my position, vector(0, -1, 0), foot_reach, self) is not nothing\n"
+		"set my position to vector(0, 3, 0)\n"
+		"say raycast(my position, vector(0, -1, 0), ignore: self).entity.name\n"
+		"say raycast(direction: vector(0, -1, 0), origin: my position, max_distance: 1, ignore: self)\n"
+		"try\n\tsay raycast(my position, vector(0, -1, 0), ignor: self)\ncatch problem\n\tsay problem\nend\n"
+		"try\n\tsay raycast(my position, ignore: self)\ncatch problem\n\tsay problem\nend\n"
+		"try\n\tsay raycast(my position, vector(0, -1, 0), 1, self, ignore: self)\ncatch problem\n\tsay problem\nend\n"
+		// A constructor and a method take named values too.
+		"set shiny to Material(\"Shiny\", roughness: 0.25)\n"
+		"print(shiny.name, shiny.metallic, shiny.roughness)\n"
+		"self.look_at(vector(0, 3, -5), up: vector(0, 1, 0))\n"
+		"say \"looked\"\n", "Jump.forge");
 
 	INFO(h.AllErrors());
 	CHECK(h.Errors.empty());
 	CHECK_EQ(h.Output, std::string("true\nfalse\ntrue\n"
 		"'raycast' value 'ignore' needs an Entity, but got number.\n"
-		"'raycast' value 'ignore' needs an Entity, but got text.\n"));
+		"'raycast' value 'ignore' needs an Entity, but got text.\n"
+		"true\n"
+		"Floor\n"
+		"nothing\n"
+		"'raycast' has no value called 'ignor'. Did you mean 'ignore'?\n"
+		"'raycast' needs a value for 'direction'.\n"
+		"'raycast' was given 'ignore' twice.\n"
+		"Shiny 0 0.25\n"
+		"looked\n"));
 	scene->OnRuntimeStop();
 }
 

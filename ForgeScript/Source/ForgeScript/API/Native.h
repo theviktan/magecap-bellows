@@ -7,6 +7,7 @@
 #include <stdexcept>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 namespace ForgeScript {
 
@@ -29,6 +30,8 @@ namespace ForgeScript {
 		{
 			int Arity = 0;
 			NativeFn Fn;
+			// Its values' names, in order, so calls can name them (1.9.0); empty for values in order only.
+			std::vector<std::string> ParamNames;
 		};
 
 		std::string Name;
@@ -52,12 +55,17 @@ namespace ForgeScript {
 	class CallContext
 	{
 	public:
-		CallContext(VM& vm, Task* task, size_t base, size_t count, Value self, const std::string& name)
-			: m_VM(vm), m_Task(task), m_Base(base), m_Count(count), m_Self(self), m_Name(name) {}
+		// 'given' marks the values a call with named values gave (see IsGiven); null when it gave them in order.
+		CallContext(VM& vm, Task* task, size_t base, size_t count, Value self, const std::string& name, const std::vector<bool>* given = nullptr)
+			: m_VM(vm), m_Task(task), m_Base(base), m_Count(count), m_Self(self), m_Name(name), m_Given(given) {}
 
 		VM& GetVM() const { return m_VM; }
 		const std::string& GetName() const { return m_Name; }
 		size_t Count() const { return m_Count; }
+		// Whether the call gave value i. A call with named values can skip one in the middle, as
+		// raycast(origin, down, ignore: self) skips max_distance: Arg gives nothing for it, and this is
+		// false, so a default can be told apart from a value of nothing that was given.
+		bool IsGiven(size_t index) const { return index < m_Count && (!m_Given || (*m_Given)[index]); }
 
 		// Returns argument i (0 based), or nothing when it was not given.
 		Value Arg(size_t index) const;
@@ -104,6 +112,7 @@ namespace ForgeScript {
 		size_t m_Count;
 		Value m_Self;
 		const std::string& m_Name;
+		const std::vector<bool>* m_Given;
 	};
 
 }

@@ -492,12 +492,23 @@ namespace Bellows::Scripting {
 			return "'" + function + "' " + (name ? std::string("value '") + name + "'" : "value " + std::to_string(index + 1));
 		}
 
-		// Converts argument 'Index' of a call, using the default when the script left it out.
+		// The names a script can give values by (ForgeScript 1.9.0): raycast(origin, down, ignore: self).
+		// They are the API description's argument names, the same ones Python's keywords use.
+		template<typename... Specs>
+		std::vector<std::string> ParamNamesOf(const std::tuple<Specs...>& specs)
+		{
+			std::vector<std::string> names;
+			std::apply([&](const auto&... spec) { (names.emplace_back(spec.Name), ...); }, specs);
+			return names;
+		}
+
+		// Converts argument 'Index' of a call, using the default when the script left it out, at the end or,
+		// with named values, in the middle.
 		template<typename Param, size_t Index, typename... Specs>
 		std::decay_t<Param> ArgumentAt(FS::CallContext& context, const std::tuple<Specs...>& specs, const std::string& function)
 		{
 			using Decayed = std::decay_t<Param>;
-			if (Index < context.Count())
+			if (context.IsGiven(Index))
 				return Convert<Decayed>::From(context.GetVM(), context.Arg(Index), ArgumentLabel(function, specs, Index));
 			if constexpr (Index < sizeof...(Specs))
 			{
@@ -505,7 +516,10 @@ namespace Bellows::Scripting {
 				if constexpr (!IsRequired<Spec>)
 					return Decayed(std::get<Index>(specs).Default);
 			}
-			throw FS::RuntimeError("'" + function + "' needs a value for " + ArgumentLabel(function, specs, Index) + ".");
+			// Only a call with named values gets here (CheckCount catches too few in order). The words are
+			// the ones a script function uses for a value left out.
+			const char* name = ArgumentName(specs, Index);
+			throw FS::RuntimeError("'" + function + "' needs a value for " + (name ? "'" + std::string(name) + "'" : "value " + std::to_string(Index + 1)) + ".");
 		}
 
 		template<size_t Total, typename... Specs>
@@ -579,6 +593,7 @@ namespace Bellows::Scripting {
 			static_assert(sizeof...(Specs) == 0 || sizeof...(Specs) == total, "Describe every argument or none");
 			FS::NativeType::MethodInfo info;
 			info.Arity = FS::AnyArity;
+			info.ParamNames = ParamNamesOf(specs);
 			info.Fn = [name, function, specs](FS::CallContext& context)
 			{
 				CheckCount<total, Specs...>(context, name);
@@ -679,7 +694,7 @@ namespace Bellows::Scripting {
 			template<typename Callable, typename... Args>
 			ForgeScriptClass& Constructor(Callable function, const Args&... args)
 			{
-				m_Constructor = m_VM.MakeFunction(m_Type.Name, FS::AnyArity, WrapFunction(m_Type.Name, function, std::make_tuple(args...)));
+				m_Constructor = m_VM.MakeFunction(m_Type.Name, FS::AnyArity, WrapFunction(m_Type.Name, function, std::make_tuple(args...)), ParamNamesOf(std::make_tuple(args...)));
 				m_VM.SetSharedGlobal(m_Type.Name, m_Constructor);
 				return *this;
 			}
@@ -691,7 +706,7 @@ namespace Bellows::Scripting {
 				if (m_Constructor.IsNothing())
 					throw std::logic_error("ForgeScript static functions need a constructor first (" + m_Type.Name + "." + name + ")");
 				const std::string fullName = m_Type.Name + "." + name;
-				m_VM.SetFunctionMember(m_Constructor, name, m_VM.MakeFunction(fullName, FS::AnyArity, WrapFunction(fullName, function, std::make_tuple(args...))));
+				m_VM.SetFunctionMember(m_Constructor, name, m_VM.MakeFunction(fullName, FS::AnyArity, WrapFunction(fullName, function, std::make_tuple(args...)), ParamNamesOf(std::make_tuple(args...))));
 				return *this;
 			}
 
@@ -709,7 +724,7 @@ namespace Bellows::Scripting {
 			template<typename Callable, typename... Args>
 			void Function(const char* name, Callable function, const char*, const Args&... args)
 			{
-				m_VM.RegisterFunction(name, FS::AnyArity, WrapFunction(name, function, std::make_tuple(args...)));
+				m_VM.RegisterFunction(name, FS::AnyArity, WrapFunction(name, function, std::make_tuple(args...)), ParamNamesOf(std::make_tuple(args...)));
 			}
 
 			template<typename T>

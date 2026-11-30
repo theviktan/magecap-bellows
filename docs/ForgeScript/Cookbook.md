@@ -101,7 +101,7 @@ set jump_strength to 6.0
 set foot_reach to 1.1
 
 function on_ground()
-	set hit to raycast(my position, vector(0, -1, 0), foot_reach, self)
+	set hit to raycast(my position, vector(0, -1, 0), foot_reach, ignore: self)
 	return hit is not nothing
 end
 
@@ -113,9 +113,11 @@ when update with delta
 end
 ```
 
-**How it works.** `raycast(origin, direction, distance, self)` gives back what the ray hits first, or
-`nothing`. The ray starts at the player's middle, inside its own collider, so the last value, `self`,
+**How it works.** `raycast(origin, direction, distance, ignore: self)` gives back what the ray hits
+first, or `nothing`. The ray starts at the player's middle, inside its own collider, so `ignore: self`
 tells it to pass through the player; without it the ray would hit the player and never the floor.
+(`ignore:` names the value, which engine functions allow from ForgeScript 1.9.0; in order, without the
+name, it's the fourth value.)
 `foot_reach` is a little more than half the player's height, so the ray just reaches the floor. `is_key_pressed` is true only in the frame the key went down, so holding Space jumps once.
 
 **Going further.** Allow a jump for a few frames after leaving a ledge ("coyote time") by keeping

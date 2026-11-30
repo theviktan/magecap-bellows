@@ -351,10 +351,11 @@ namespace ForgeScript {
 
 	// ======================================================================= Host API
 
-	void VM::RegisterFunction(const std::string& name, int arity, NativeFn fn)
+	void VM::RegisterFunction(const std::string& name, int arity, NativeFn fn, std::vector<std::string> paramNames)
 	{
 		GCPause pause(*this);
 		NativeFunction* native = Allocate<NativeFunction>(name.size(), name, arity, std::move(fn));
+		native->ParamNames = std::move(paramNames);
 		m_SharedGlobals[Intern(name)] = Value::FromObject(native);
 		m_SharedGlobalsVersion++;
 	}
@@ -499,9 +500,11 @@ namespace ForgeScript {
 
 	Value VM::MakeNative(const NativeType& type, void* data) { return Value::FromObject(Allocate<NativeObject>(0, &type, data)); }
 
-	Value VM::MakeFunction(const std::string& name, int arity, NativeFn fn)
+	Value VM::MakeFunction(const std::string& name, int arity, NativeFn fn, std::vector<std::string> paramNames)
 	{
-		return Value::FromObject(Allocate<NativeFunction>(name.size(), name, arity, std::move(fn)));
+		NativeFunction* native = Allocate<NativeFunction>(name.size(), name, arity, std::move(fn));
+		native->ParamNames = std::move(paramNames);
+		return Value::FromObject(native);
 	}
 
 	bool VM::SetFunctionMember(const Value& function, const std::string& name, Value member)
@@ -625,7 +628,7 @@ namespace ForgeScript {
 	}
 
 	std::vector<CompileError> VM::FindWarnings(std::string_view source, const std::string& fileName,
-		const std::vector<std::string>& moreBuiltinFunctions)
+		const std::vector<std::string>& moreBuiltinFunctions, const std::unordered_map<std::string, std::vector<std::string>>& moreBuiltinParams)
 	{
 		GCPause pause(*this);
 		Module* scratch = Allocate<Module>(0, fileName);
@@ -634,6 +637,7 @@ namespace ForgeScript {
 		options.ReportMissingScripts = true;
 		options.Warnings = &warnings;
 		options.BuiltinFunctions = &moreBuiltinFunctions;
+		options.BuiltinParams = &moreBuiltinParams;
 		FindCompileErrors(*this, scratch, source, fileName, options);
 		// Only this script's own: a script it uses is checked on its own.
 		warnings.erase(std::remove_if(warnings.begin(), warnings.end(), [&fileName](const CompileError& warning) { return warning.File != fileName; }),
@@ -1916,10 +1920,64 @@ namespace ForgeScript {
 		return true;
 	}
 
+	// A native call whose last values are named (1.9.0): they move to their places among the native's
+	// values, in the script functions' rules and words. A value skipped in the middle becomes nothing,
+	// and 'given' says which were given, for CallContext::IsGiven. The values after the last given one
+	// are left off, so the native sees the same count as when they're given in order.
+	bool VM::PlaceNamedValues(Task* task, NativeFunction* native, size_t& argCount, List* names, std::vector<bool>& given)
+	{
+		const std::string label = "'" + native->Name + "'";
+		const std::vector<std::string>& params = native->ParamNames;
+		const size_t named = names->Items.size();
+		const size_t positional = argCount - named;
+		if (positional > params.size())
+			return Fail(label + " needs at most " + ValueCount(static_cast<int>(params.size())) + ", but was given " +
+				ValueCount(static_cast<int>(positional)) + " before the named ones.");
+
+		const size_t base = task->Stack.size() - argCount;
+		std::vector<Value> values(params.size());
+		given.assign(params.size(), false);
+		for (size_t i = 0; i < positional; i++)
+		{
+			values[i] = task->Stack[base + i];
+			given[i] = true;
+		}
+		for (size_t i = 0; i < named; i++)
+		{
+			const std::string& name = As<String>(names->Items[i])->Text;
+			const auto found = std::find(params.begin(), params.end(), name);
+			if (found == params.end())
+			{
+				std::vector<std::string_view> candidates(params.begin(), params.end());
+				return Fail(label + " has no value called '" + name + "'." + DidYouMean(name, candidates));
+			}
+			const size_t index = static_cast<size_t>(found - params.begin());
+			if (given[index])
+				return Fail(label + " was given '" + name + "' twice.");
+			values[index] = task->Stack[base + positional + i];
+			given[index] = true;
+		}
+		size_t count = params.size();
+		while (count > 0 && !given[count - 1])
+			count--;
+		values.resize(count);
+		given.resize(count);
+		task->Stack.resize(base);
+		task->Stack.insert(task->Stack.end(), values.begin(), values.end());
+		argCount = count;
+		return true;
+	}
+
 	bool VM::CallNative(Task* task, NativeFunction* native, size_t argCount, const Value& self)
 	{
-		if (std::exchange(task->PendingNames, nullptr))
-			return Fail("'" + native->Name + "' is built in, so its values can't be named. Give them in order.");
+		std::vector<bool> given;
+		if (List* names = std::exchange(task->PendingNames, nullptr))
+		{
+			if (native->ParamNames.empty())
+				return Fail("'" + native->Name + "' is built in, so its values can't be named. Give them in order.");
+			if (!PlaceNamedValues(task, native, argCount, names, given))
+				return false;
+		}
 		if (native->Arity != AnyArity && static_cast<int>(argCount) != native->Arity)
 		{
 			return Fail("'" + native->Name + "' needs " + ValueCount(native->Arity) + ", but was given " +
@@ -1930,7 +1988,7 @@ namespace ForgeScript {
 		Value result;
 		try
 		{
-			CallContext context(*this, task, base, argCount, self, native->Name);
+			CallContext context(*this, task, base, argCount, self, native->Name, given.empty() ? nullptr : &given);
 			result = native->Fn(context);
 		}
 		catch (const RuntimeError& error)
@@ -2012,6 +2070,7 @@ namespace ForgeScript {
 		if (it != m_NativeMethodCache.end())
 			return it->second;
 		NativeFunction* native = Allocate<NativeFunction>(name.size(), name, info.Arity, info.Fn);
+		native->ParamNames = info.ParamNames;
 		m_NativeMethodCache.emplace(&info, native);
 		return native;
 	}
