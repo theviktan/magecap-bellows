@@ -250,7 +250,9 @@ namespace Bellows {
 	void TransformComponent::SetRotation(const glm::quat& rotation)
 	{
 		m_Rotation = glm::normalize(rotation);
-		m_RotationEuler = glm::eulerAngles(m_Rotation);
+		// glm gives -0 for an angle of nothing (asin(-0)); adding 0 makes it +0, so the Inspector never
+		// shows "-0.0" after an entity is moved.
+		m_RotationEuler = glm::eulerAngles(m_Rotation) + glm::vec3(0.0f);
 	}
 
 	void TransformComponent::SetRotationEuler(const glm::vec3& euler)

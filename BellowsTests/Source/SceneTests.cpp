@@ -10,6 +10,8 @@
 
 #include <glm/gtc/matrix_transform.hpp>
 
+#include <cmath>
+
 using namespace Bellows;
 
 namespace {
@@ -164,6 +166,22 @@ TEST_CASE("Entities are created, found and destroyed")
 	CHECK_FALSE(scene->TryGetEntityByUUID(uuid));
 	CHECK(scene->GetEntityCount() == 1);
 	CHECK_FALSE(scene->FindEntityByName("A"));
+}
+
+TEST_CASE("A transform moved without turning keeps angles of +0, not -0")
+{
+	// The gizmo sets a whole world transform when it moves an entity; the angles taken from its
+	// unturned rotation showed as "-0.0" in the Inspector.
+	Scene scene("Angles");
+	Entity entity = scene.CreateEntity("Moved");
+	scene.SetWorldTransform(entity, glm::translate(glm::mat4(1.0f), glm::vec3(2.0f, -1.0f, 0.0f)));
+	const glm::vec3 euler = entity.GetTransform().GetRotationEuler();
+	CHECK(euler == glm::vec3(0.0f));
+	CHECK_FALSE(std::signbit(euler.x));
+	CHECK_FALSE(std::signbit(euler.y));
+	CHECK_FALSE(std::signbit(euler.z));
+	entity.GetTransform().SetRotation(glm::quat(1.0f, 0.0f, 0.0f, 0.0f));
+	CHECK_FALSE(std::signbit(entity.GetTransform().GetRotationEuler().y));
 }
 
 TEST_CASE("Hierarchy keeps world transforms, order and prevents cycles")
