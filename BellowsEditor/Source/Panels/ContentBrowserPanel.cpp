@@ -6,7 +6,9 @@
 #include "EditorUI.h"
 #include "IconsLucide.h"
 #include "Panels/ScriptEditorPanel.h"
+#include "Panels/SpriteFramesEditor.h"
 #include "ScriptDocument.h"
+#include "SpriteFramesEditing.h"
 
 #include "Bellows/Asset/AssetManager.h"
 #include "Bellows/Core/FileSystem.h"
@@ -406,7 +408,9 @@ namespace Bellows {
 		bool drewThumbnail = false;
 		if (type == AssetType::Texture && !m_FailedThumbnails.contains(item.AssetPath))
 		{
-			Ref<Texture2D> texture = AssetManager::GetTexture(item.AssetPath, TextureColorSpace::SRGB);
+			// Loaded as stored (not decoded from sRGB): the editor's own pass shows those values as they are,
+			// so the thumbnail has the image's colors.
+			Ref<Texture2D> texture = AssetManager::GetTexture(item.AssetPath, TextureColorSpace::Linear);
 			if (!texture)
 				m_FailedThumbnails.insert(item.AssetPath);
 			if (texture)
@@ -437,6 +441,9 @@ namespace Bellows {
 				drewThumbnail = true;
 			}
 		}
+		// Sprite frames show their first clip, playing while the mouse is over them.
+		if (!drewThumbnail && type == AssetType::SpriteFrames && !m_FailedThumbnails.contains(item.AssetPath))
+			drewThumbnail = DrawSpriteFramesThumbnail(item.AssetPath, tileMin, tileMax, ImGui::IsMouseHoveringRect(tileMin, tileMax));
 		// Models and materials show a rendered preview on a softly lit tile (design F).
 		if (!drewThumbnail && AssetThumbnails::HasPreview(type))
 		{
@@ -484,6 +491,8 @@ namespace Bellows {
 				kind = "prefab";
 			else if (kind == "btileset")
 				kind = "tiles";
+			else if (kind == "bspriteframes")
+				kind = "frames";
 			std::transform(kind.begin(), kind.end(), kind.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
 			if (!kind.empty() && kind.size() <= 6)
 			{
@@ -549,6 +558,8 @@ namespace Bellows {
 			}
 			if (type == AssetType::Texture && ImGui::MenuItem(ICON_BRICK_WALL "  Create TileSet"))
 				CreateTileSet(item.AssetPath, item.Path.stem().string());
+			if (type == AssetType::Texture && ImGui::MenuItem(ICON_FILM "  Create Sprite Frames"))
+				CreateSpriteFrames(item.AssetPath, item.Path.stem().string());
 			if (type == AssetType::Script && ImGui::MenuItem(ICON_EXTERNAL_LINK "  Open in External Editor"))
 				Platform::OpenForEditing(item.Path);
 			if (type == AssetType::Script && m_Editor.GetPrimarySelection() && ImGui::MenuItem(ICON_PAPERCLIP "  Attach to Selected Entity"))
@@ -630,6 +641,60 @@ namespace Bellows {
 		m_LastRefreshTime = -1.0;
 	}
 
+	void ContentBrowserPanel::CreateSpriteFrames(const std::string& texturePath, const std::string& stem)
+	{
+		Ref<SpriteFrames> frames = CreateRef<SpriteFrames>();
+		SpriteClip clip;
+		if (const Ref<Texture2D> texture = texturePath.empty() ? nullptr : AssetManager::GetTexture(texturePath, TextureColorSpace::Linear))
+		{
+			const glm::ivec2 image(static_cast<int>(texture->GetWidth()), static_cast<int>(texture->GetHeight()));
+			clip = SpriteFramesEditing::ClipFromSheet(stem, texturePath, SpriteFramesEditing::GuessGrid(image), image);
+		}
+		else
+			clip.Name = "Idle";
+		if (clip.Name.empty() || clip.Name.size() > SpriteClip::MaxNameLength)
+			clip.Name = "Idle";
+		frames->AddClip(std::move(clip));
+		const std::filesystem::path path = MakeUniquePath(stem, ".bspriteframes");
+		const std::string assetPath = AssetManager::GetAssetPath(path);
+		if (AssetManager::SaveSpriteFrames(frames, assetPath))
+		{
+			m_SelectedAsset = assetPath;
+			m_Editor.ClearSelection();
+		}
+		m_LastRefreshTime = -1.0;
+	}
+
+	bool ContentBrowserPanel::DrawSpriteFramesThumbnail(const std::string& assetPath, ImVec2 tileMin, ImVec2 tileMax, bool playing)
+	{
+		const Ref<SpriteFrames> frames = AssetManager::GetSpriteFrames(assetPath);
+		if (!frames)
+		{
+			m_FailedThumbnails.insert(assetPath);
+			return false;
+		}
+		const auto clip = std::find_if(frames->GetClips().begin(), frames->GetClips().end(), [](const SpriteClip& c) { return !c.Frames.empty(); });
+		if (clip == frames->GetClips().end())
+			return false;
+		// While playing, the frame at this moment of the clip going round.
+		size_t frame = 0;
+		if (playing)
+		{
+			float time = std::fmod(static_cast<float>(ImGui::GetTime()), std::max(clip->GetSeconds(), 1e-3f));
+			while (frame + 1 < clip->Frames.size() && time >= clip->GetFrameSeconds(static_cast<int>(frame)))
+				time -= clip->GetFrameSeconds(static_cast<int>(frame++));
+		}
+		const std::optional<UI::SpriteFrameImage> image = UI::GetSpriteFrameImage(*clip, clip->Frames[frame]);
+		if (!image)
+			return false;
+		const float scale = Theme::GetScale();
+		ImDrawList* drawList = ImGui::GetWindowDrawList();
+		drawList->AddRectFilled(tileMin, tileMax, Theme::Field, 6.0f * scale);
+		const float inset = (tileMax.x - tileMin.x) * 0.1f;
+		UI::DrawSpriteFrameFitted(drawList, *image, ImVec2(tileMin.x + inset, tileMin.y + inset), ImVec2(tileMax.x - inset, tileMax.y - inset));
+		return true;
+	}
+
 	void ContentBrowserPanel::DrawCreateMenu()
 	{
 		if (ImGui::MenuItem(ICON_FOLDER_PLUS "  Folder"))
@@ -667,6 +732,8 @@ namespace Bellows {
 		}
 		if (ImGui::MenuItem(ICON_BRICK_WALL "  TileSet"))
 			CreateTileSet("", "NewTileSet");
+		if (ImGui::MenuItem(ICON_FILM "  Sprite Frames"))
+			CreateSpriteFrames("", "NewSpriteFrames");
 		if (ImGui::MenuItem(ICON_CLAPPERBOARD "  Scene"))
 		{
 			const std::filesystem::path path = MakeUniquePath("NewScene", ".bscene");

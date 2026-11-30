@@ -8,6 +8,7 @@ Usage (from the repository root, after building):
     <build>/bin/BellowsEditor --project Projects/FeatureTest --run-script Tools/BuildFeatureTest.py --exit [--headless]
 """
 
+import json
 import math
 import pathlib
 import struct
@@ -86,6 +87,23 @@ def tile_pixels(x, y):
     return (0, 0, 0, 0)
 
 
+def coin_pixels(x, y):
+    """A spinning coin in four 16-pixel cells: face on, turning, edge on, turning back (clear around it)."""
+    frame, lx, ly = x // 16, x % 16, y % 16
+    half_width = (6.5, 4.5, 1.5, 4.5)[frame]
+    dx, dy = (lx - 7.5) / half_width, (ly - 7.5) / 6.5
+    inside = dx * dx + dy * dy
+    if inside > 1.0:
+        return (0, 0, 0, 0)
+    if frame == 2:
+        return (200, 150, 40, 255)
+    if inside > 0.62:
+        return (176, 120, 20, 255)
+    if dx < -0.2 and dy < 0.1:
+        return (255, 240, 160, 255)
+    return (250, 204, 64, 255)
+
+
 def write_chime(path: pathlib.Path):
     """A short, soft two-tone chime (generated, so it can ship under any license)."""
     rate, duration = 44100, 0.9
@@ -106,6 +124,7 @@ def write_chime(path: pathlib.Path):
 write_png(ASSETS / "Textures" / "GroundTiles.png", 512, 512, ground_tiles)
 write_png(ASSETS / "Textures" / "TargetMark.png", 256, 256, target_mark, alpha=True)
 write_png(ASSETS / "Textures" / "Tiles.png", 32, 32, tile_pixels, alpha=True)
+write_png(ASSETS / "Textures" / "Coin.png", 64, 16, coin_pixels, alpha=True)
 write_chime(ASSETS / "Audio" / "Chime.wav")
 editor.reload_asset("Textures/GroundTiles.png")
 
@@ -352,6 +371,20 @@ wall_tiles.tileset, wall_tiles.cell_size = "Tiles/FeatureTest.btileset", Vec3(0.
 wall_tiles.fill(0, 0, 3, 1, 0)
 wall_tiles.fill(0, 2, 3, 2, 1)
 wall_tiles.set_cell(1, 3, 3)
+
+# Sprite animation: a coin by the wall that spins (Spin loops; Flash plays once)
+coin_frames = {"Clips": [
+    {"Name": "Spin", "Texture": "Textures/Coin.png", "CellSize": [16, 16], "Margin": [0, 0], "Spacing": [0, 0], "Fps": 8.0, "Loop": True,
+     "Frames": [{"Cell": cell, "Duration": 1.0} for cell in (0, 1, 2, 3)]},
+    {"Name": "Flash", "Texture": "Textures/Coin.png", "CellSize": [16, 16], "Margin": [0, 0], "Spacing": [0, 0], "Fps": 10.0, "Loop": False,
+     "Frames": [{"Cell": 0, "Duration": 1.0}, {"Cell": 2, "Duration": 2.0}, {"Cell": 0, "Duration": 1.0}]},
+]}
+(ASSETS / "Sprites").mkdir(parents=True, exist_ok=True)
+(ASSETS / "Sprites" / "Coin.bspriteframes").write_text(json.dumps(coin_frames, indent="\t"), encoding="utf-8")
+coin = create("Coin", position=(-6.1, 1.25, -6.0))
+coin_sprite = coin.add_component(bellows.SpriteRenderer)
+coin_sprite.texture, coin_sprite.region, coin_sprite.pixels_per_unit, coin_sprite.filter = "Textures/Coin.png", [0.0, 0.0, 16.0, 16.0], 32.0, "Nearest"
+coin.add_component(bellows.SpriteAnimator).frames = "Sprites/Coin.bspriteframes"
 
 # Text: a title over the PBR showcase and a camera-facing label over the speaker
 title = create("Title", position=(0.0, 3.2, -3.0))

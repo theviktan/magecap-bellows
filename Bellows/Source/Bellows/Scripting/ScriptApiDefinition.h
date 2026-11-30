@@ -676,6 +676,85 @@ namespace Bellows::Scripting {
 			return names;
 		}
 
+		inline std::string RequireSpriteFramesPath(const std::string& path)
+		{
+			if (!path.empty() && AssetManager::GetAssetType(path) != AssetType::SpriteFrames)
+				throw ScriptValueError("A SpriteAnimator's frames are a .bspriteframes file, not '" + path + "'");
+			return path;
+		}
+
+		// The animator's set, loaded now if its path changed since the last frame (a script may set
+		// frames and play at once).
+		inline const SpriteFrames* SpriteAnimatorFrames(SpriteAnimatorComponent& animator)
+		{
+			if (animator.LoadedFramesPath != animator.FramesPath)
+			{
+				animator.RuntimeFrames = animator.FramesPath.empty() ? nullptr : AssetManager::GetSpriteFrames(animator.FramesPath);
+				animator.LoadedFramesPath = animator.FramesPath;
+				animator.RuntimeStarted = false;
+				animator.RuntimeClip = -1;
+			}
+			return animator.RuntimeFrames.get();
+		}
+
+		inline std::vector<std::string> SpriteAnimatorClips(const SpriteAnimatorRef& r)
+		{
+			std::vector<std::string> names;
+			if (const SpriteFrames* frames = SpriteAnimatorFrames(r.Get()))
+			{
+				for (const SpriteClip& clip : frames->GetClips())
+					names.push_back(clip.Name);
+			}
+			return names;
+		}
+
+		// The clip shown, or null.
+		inline const SpriteClip* SpriteAnimatorClip(const SpriteAnimatorComponent& animator)
+		{
+			if (!animator.RuntimeFrames || animator.RuntimeClip < 0 || static_cast<size_t>(animator.RuntimeClip) >= animator.RuntimeFrames->GetClips().size())
+				return nullptr;
+			return &animator.RuntimeFrames->GetClips()[animator.RuntimeClip];
+		}
+
+		inline void SpriteAnimatorPlay(const SpriteAnimatorRef& r, const std::string& name)
+		{
+			if (!RequireContextScene().IsRunning())
+				throw ScriptValueError("Sprite animations play while the game is playing");
+			SpriteAnimatorComponent& animator = r.Get();
+			const SpriteFrames* frames = SpriteAnimatorFrames(animator);
+			if (!frames)
+				throw ScriptValueError("'" + r.GetEntity().GetName() + "' has no sprite frames to play (set its SpriteAnimator's frames)");
+			const int index = frames->FindClip(name);
+			if (index < 0)
+				throw ScriptValueError("'" + r.GetEntity().GetName() + "' has no sprite animation '" + name + "'; it has: " + ListNames(SpriteAnimatorClips(r)));
+			const SpriteClip& clip = frames->GetClips()[index];
+			if (animator.RuntimeStarted && animator.RuntimeClip == index && !animator.RuntimeState.Ended)
+			{
+				animator.RuntimeState.Playing = !clip.Frames.empty();
+				return;
+			}
+			animator.RuntimeClip = index;
+			animator.RuntimeClipName = clip.Name;
+			animator.RuntimeFramesVersion = frames->GetVersion();
+			animator.RuntimeStarted = true;
+			SpriteAnimation::Start(clip, animator.RuntimeState, animator.Speed < 0.0f ? -1 : 0, animator.Speed);
+		}
+
+		inline void SpriteAnimatorSetFrame(const SpriteAnimatorRef& r, int frame)
+		{
+			if (!RequireContextScene().IsRunning())
+				throw ScriptValueError("A sprite animation's frame is set while the game is playing (start_frame is the one it starts on)");
+			SpriteAnimatorComponent& animator = r.Get();
+			const SpriteClip* clip = SpriteAnimatorClip(animator);
+			if (!clip || clip->Frames.empty())
+				throw ScriptValueError("'" + r.GetEntity().GetName() + "' shows no sprite animation, so it has no frames");
+			if (frame < 0 || static_cast<size_t>(frame) >= clip->Frames.size())
+				throw ScriptValueError("'" + clip->Name + "' has frames 0 to " + std::to_string(clip->Frames.size() - 1) + ", not " + std::to_string(frame));
+			animator.RuntimeState.Frame = frame;
+			animator.RuntimeState.FrameTime = animator.Speed < 0.0f ? clip->GetFrameSeconds(frame) : 0.0f;
+			animator.RuntimeState.Ended = false;
+		}
+
 		inline void AnimatorPlay(const AnimatorRef& r, const std::string& name, double fade)
 		{
 			if (!std::isfinite(fade))
@@ -1932,6 +2011,65 @@ namespace Bellows::Scripting {
 			[](const SpriteRendererRef& r, const std::vector<float>& v) { r.Get().Border = Detail::RequireEdges(v, "border"); },
 			"For \"Sliced\": the image's edges [left, top, right, bottom] in pixels that keep their size");
 		sprite.Property("visible", [](const SpriteRendererRef& r) { return r.Get().Visible; }, [](const SpriteRendererRef& r, bool v) { r.Get().Visible = v; }, "");
+
+		auto spriteAnimator = api.template Class<SpriteAnimatorRef>("SpriteAnimator",
+			"Plays the clips of a sprite frames set (.bspriteframes) on the entity's SpriteRenderer, which then draws the clip's "
+			"frame instead of its own texture and region. Clips that don't loop send 'animation finished' at their end");
+		spriteAnimator.Property("frames", [](const SpriteAnimatorRef& r) { return r.Get().FramesPath; },
+			[](const SpriteAnimatorRef& r, const std::string& v) { r.Get().FramesPath = Detail::RequireSpriteFramesPath(v); },
+			"The sprite frames set its clips come from (a .bspriteframes asset path); changing it starts its start clip again");
+		spriteAnimator.Property("start_clip", [](const SpriteAnimatorRef& r) { return r.Get().Clip; },
+			[](const SpriteAnimatorRef& r, const std::string& v) { r.Get().Clip = v; },
+			"The clip played (or shown) when the game starts; empty plays the set's first");
+		spriteAnimator.Property("start_frame", [](const SpriteAnimatorRef& r) { return r.Get().StartFrame; },
+			[](const SpriteAnimatorRef& r, int v)
+			{
+				if (v < 0 || static_cast<size_t>(v) >= SpriteClip::MaxFrames)
+					throw ScriptValueError("A SpriteAnimator's start_frame is from 0 to " + std::to_string(SpriteClip::MaxFrames - 1));
+				r.Get().StartFrame = v;
+			}, "The frame the start clip starts on, and the one the editor shows");
+		spriteAnimator.Property("play_on_start", [](const SpriteAnimatorRef& r) { return r.Get().PlayOnStart; },
+			[](const SpriteAnimatorRef& r, bool v) { r.Get().PlayOnStart = v; }, "Off: it shows the start frame, still, until a script plays a clip");
+		spriteAnimator.Property("speed", [](const SpriteAnimatorRef& r) { return r.Get().Speed; },
+			[](const SpriteAnimatorRef& r, float v)
+			{
+				if (!std::isfinite(v))
+					throw ScriptValueError("SpriteAnimator.speed needs ordinary numbers, not NaN or infinity");
+				if (v < -SpriteAnimatorComponent::MaxSpeed || v > SpriteAnimatorComponent::MaxSpeed)
+					throw ScriptValueError("A SpriteAnimator's speed is from -10 to 10");
+				r.Get().Speed = v;
+			}, "Times as fast, from -10 to 10; negative plays backward");
+		spriteAnimator.ReadOnly("clip", [](const SpriteAnimatorRef& r) { const SpriteClip* clip = Detail::SpriteAnimatorClip(r.Get()); return clip ? clip->Name : std::string(); },
+			"The clip shown, or \"\" for none (the sprite shows its own texture)");
+		spriteAnimator.Property("frame", [](const SpriteAnimatorRef& r) { return Detail::SpriteAnimatorClip(r.Get()) ? r.Get().RuntimeState.Frame : 0; },
+			[](const SpriteAnimatorRef& r, int v) { Detail::SpriteAnimatorSetFrame(r, v); },
+			"The frame of the clip shown, from 0; set it to jump to a frame (only while the game is playing)");
+		spriteAnimator.ReadOnly("frame_count", [](const SpriteAnimatorRef& r) { const SpriteClip* clip = Detail::SpriteAnimatorClip(r.Get()); return clip ? static_cast<int>(clip->Frames.size()) : 0; },
+			"The frames in the clip shown (0 for none)");
+		spriteAnimator.ReadOnly("playing", [](const SpriteAnimatorRef& r) { return Detail::SpriteAnimatorClip(r.Get()) && r.Get().RuntimeState.Playing; },
+			"True while the clip moves: not stopped, paused or at the end of a clip that doesn't loop");
+		spriteAnimator.ReadOnly("looping", [](const SpriteAnimatorRef& r) { const SpriteClip* clip = Detail::SpriteAnimatorClip(r.Get()); return clip && clip->Loop; },
+			"Whether the clip shown loops (each clip's own setting, in its sprite frames)");
+		spriteAnimator.ReadOnly("length", [](const SpriteAnimatorRef& r) { const SpriteClip* clip = Detail::SpriteAnimatorClip(r.Get()); return clip ? clip->GetSeconds() : 0.0f; },
+			"The clip's length in seconds at speed 1 (0 for none)");
+		spriteAnimator.ReadOnly("clips", [](const SpriteAnimatorRef& r) { return Detail::SpriteAnimatorClips(r); }, "The set's clip names, in its order");
+		spriteAnimator.Method("play", [](const SpriteAnimatorRef& r, const std::string& clip) { Detail::SpriteAnimatorPlay(r, clip); },
+			"Plays a clip from its first frame (its last when speed is negative). Asking for the clip that's already playing changes "
+			"nothing (and resumes it if paused), so it's safe every frame; one that ended or was stopped starts over. Only while the "
+			"game is playing", Arg("clip"));
+		spriteAnimator.Method("stop", [](const SpriteAnimatorRef& r)
+			{
+				r.Get().RuntimeState.Playing = false;
+				r.Get().RuntimeState.Ended = true;
+			}, "Stops the clip on the frame it shows; playing it again starts it over");
+		spriteAnimator.Method("pause", [](const SpriteAnimatorRef& r) { r.Get().RuntimeState.Playing = false; }, "Holds the frame; resume (or play the same clip) goes on");
+		spriteAnimator.Method("resume", [](const SpriteAnimatorRef& r)
+			{
+				SpriteAnimatorComponent& animator = r.Get();
+				const SpriteClip* clip = Detail::SpriteAnimatorClip(animator);
+				if (clip && !clip->Frames.empty() && !animator.RuntimeState.Ended && RequireContextScene().IsRunning())
+					animator.RuntimeState.Playing = true;
+			}, "Lets a paused clip go on (a stopped or ended one stays)");
 
 		auto tileMap = api.template Class<TileMapRef>("TileMap",
 			"A grid of tiles from a tileset (.btileset) in the entity's X-Y plane: cell (0, 0)'s bottom-left corner is at the "

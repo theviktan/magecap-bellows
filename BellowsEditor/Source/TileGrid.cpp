@@ -19,7 +19,8 @@ namespace Bellows::UI {
 
 	}
 
-	TileGridResult TileGrid(const char* id, const TileSet& tileSet, const Texture2D& texture, float scale, int selected, SolidMarks marks)
+	TileGridResult CellGrid(const char* id, const SheetGrid& grid, int maxCells, const Texture2D& texture, float scale, int selected,
+		const CellDecorator& decorate)
 	{
 		TileGridResult result;
 		const glm::ivec2 image(static_cast<int>(texture.GetWidth()), static_cast<int>(texture.GetHeight()));
@@ -42,41 +43,50 @@ namespace Bellows::UI {
 			max = ImVec2(min.x + static_cast<float>(rect.z) * scale, min.y + static_cast<float>(rect.w) * scale);
 		};
 		const ImVec2 mouse = ImGui::GetMousePos();
-		const int count = tileSet.GetTileCount(image);
-		for (int tile = 0; tile < count; tile++)
+		const int count = grid.GetCellCount(image, maxCells);
+		for (int cell = 0; cell < count; cell++)
 		{
 			ImVec2 min, max;
-			screenRect(*tileSet.GetTileRect(tile, image), min, max);
+			screenRect(*grid.GetCellRect(cell, image, maxCells), min, max);
 			if (!ImGui::IsRectVisible(min, max))
 				continue;
 			drawList->AddRect(min, max, c_GridLine);
-			if (tileSet.GetCollision(tile) == TileCollision::Solid)
-			{
-				if (marks == SolidMarks::TintAndBadge)
-					drawList->AddRectFilled(min, max, c_SolidTint);
-				const float badge = std::clamp((max.x - min.x) * 0.3f, 4.0f, 10.0f * Theme::GetScale());
-				drawList->AddTriangleFilled(ImVec2(max.x - badge, min.y), ImVec2(max.x, min.y), ImVec2(max.x, min.y + badge), c_SolidBadge);
-			}
+			if (decorate)
+				decorate(cell, glm::vec2(min.x, min.y), glm::vec2(max.x, max.y));
 			if (hovered && mouse.x >= min.x && mouse.x < max.x && mouse.y >= min.y && mouse.y < max.y)
-				result.Hovered = tile;
+				result.Hovered = cell;
 		}
 
 		const float thickness = 2.0f * Theme::GetScale();
 		if (selected >= 0 && selected < count)
 		{
 			ImVec2 min, max;
-			screenRect(*tileSet.GetTileRect(selected, image), min, max);
+			screenRect(*grid.GetCellRect(selected, image, maxCells), min, max);
 			drawList->AddRect(ImVec2(min.x - 1.0f, min.y - 1.0f), ImVec2(max.x + 1.0f, max.y + 1.0f), Theme::Accent, 0.0f, thickness);
 		}
 		if (result.Hovered >= 0)
 		{
 			ImVec2 min, max;
-			screenRect(*tileSet.GetTileRect(result.Hovered, image), min, max);
+			screenRect(*grid.GetCellRect(result.Hovered, image, maxCells), min, max);
 			drawList->AddRect(min, max, Theme::Text, 0.0f, 1.0f);
 			if (clicked)
 				result.Clicked = result.Hovered;
 		}
 		return result;
+	}
+
+	TileGridResult TileGrid(const char* id, const TileSet& tileSet, const Texture2D& texture, float scale, int selected, SolidMarks marks)
+	{
+		return CellGrid(id, tileSet.GetSheetGrid(), TileSet::MaxTiles, texture, scale, selected, [&](int tile, glm::vec2 min, glm::vec2 max)
+			{
+				if (tileSet.GetCollision(tile) != TileCollision::Solid)
+					return;
+				ImDrawList* drawList = ImGui::GetWindowDrawList();
+				if (marks == SolidMarks::TintAndBadge)
+					drawList->AddRectFilled(ImVec2(min.x, min.y), ImVec2(max.x, max.y), c_SolidTint);
+				const float badge = std::clamp((max.x - min.x) * 0.3f, 4.0f, 10.0f * Theme::GetScale());
+				drawList->AddTriangleFilled(ImVec2(max.x - badge, min.y), ImVec2(max.x, min.y), ImVec2(max.x, min.y + badge), c_SolidBadge);
+			});
 	}
 
 	float FitTileGridScale(glm::vec2 imageSize, glm::vec2 available)

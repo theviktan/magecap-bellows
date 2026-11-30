@@ -37,7 +37,7 @@ namespace Bellows::HierarchyLogic {
 			if (kind == "audio")		return entity.HasComponent<AudioSourceComponent>();
 			if (kind == "mesh")			return entity.HasComponent<MeshRendererComponent>();
 			if (kind == "ui")			return entity.HasComponent<UICanvasComponent>() || entity.HasComponent<UIRectComponent>();
-			if (kind == "animation")	return entity.HasComponent<AnimatorComponent>();
+			if (kind == "animation")	return entity.HasComponent<AnimatorComponent>() || entity.HasComponent<SpriteAnimatorComponent>();
 			if (kind == "nav")			return entity.HasComponent<NavAgentComponent>();
 			if (kind == "particles")	return entity.HasComponent<ParticleEmitterComponent>();
 			if (kind == "trail")		return entity.HasComponent<TrailComponent>();

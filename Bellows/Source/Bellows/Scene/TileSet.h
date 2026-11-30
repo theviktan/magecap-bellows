@@ -2,6 +2,7 @@
 
 #include "Bellows/Core/Base.h"
 #include "Bellows/Renderer/Material.h"
+#include "Bellows/Scene/SheetGrid.h"
 #include "Bellows/Serialization/JsonUtils.h"
 
 #include <glm/glm.hpp>
@@ -30,8 +31,8 @@ namespace Bellows {
 	class TileSet
 	{
 	public:
-		static constexpr int MaxTileSize = 4096;	// Pixels
-		static constexpr int MaxGap = 4096;			// Pixels of margin or spacing
+		static constexpr int MaxTileSize = SheetGrid::MaxCellSize;	// Pixels
+		static constexpr int MaxGap = SheetGrid::MaxGap;			// Pixels of margin or spacing
 		static constexpr int MaxTiles = 1 << 20;	// Tile numbers run from 0 to MaxTiles - 1
 
 		TileSet();
@@ -58,6 +59,8 @@ namespace Bellows {
 		// Every tile that isn't TileCollision::None.
 		const std::map<int, TileCollision>& GetCollisions() const { return m_Collisions; }
 
+		// The tile size, margin and spacing as a grid.
+		SheetGrid GetSheetGrid() const;
 		// Columns and rows of whole tiles in an image of 'imageSize' pixels.
 		glm::ivec2 GetGrid(glm::ivec2 imageSize) const;
 		int GetTileCount(glm::ivec2 imageSize) const;

@@ -1,19 +1,29 @@
 #pragma once
 
 #include "Bellows/Renderer/Texture.h"
+#include "Bellows/Scene/SheetGrid.h"
 #include "Bellows/Scene/TileSet.h"
 
 #include <glm/glm.hpp>
 
 #include <cstdint>
+#include <functional>
 
 namespace Bellows::UI {
 
 	struct TileGridResult
 	{
-		int Hovered = -1;	// The tile under the mouse, or -1
-		int Clicked = -1;	// The tile clicked this frame, or -1
+		int Hovered = -1;	// The cell under the mouse, or -1
+		int Clicked = -1;	// The cell clicked this frame, or -1
 	};
+
+	// Draws marks over one visible cell, given its screen rectangle (into the window's draw list).
+	using CellDecorator = std::function<void(int cell, glm::vec2 min, glm::vec2 max)>;
+
+	// An image drawn sharp as the grid of its cells, 'scale' screen pixels per image pixel, with the
+	// 'selected' cell outlined; 'decorate' (may be empty) marks cells.
+	TileGridResult CellGrid(const char* id, const SheetGrid& grid, int maxCells, const Texture2D& texture, float scale, int selected,
+		const CellDecorator& decorate);
 
 	// How a tile grid shows which tiles are solid.
 	enum class SolidMarks : uint8_t

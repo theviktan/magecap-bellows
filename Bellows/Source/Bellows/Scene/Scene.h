@@ -289,6 +289,7 @@ namespace Bellows {
 		// Moves every Animator on by 'seconds' and poses its mesh. During play they all run; otherwise only
 		// those the editor previews do, and the rest go back to their rest pose.
 		void UpdateAnimators(float seconds);
+		void UpdateSpriteAnimators(float seconds);
 		// Moves 2D cameras that follow an entity (during play).
 		void UpdateCameras2D(float seconds);
 		// Moves every particle emitter on by 'seconds' (in the editor too, so effects show while editing).

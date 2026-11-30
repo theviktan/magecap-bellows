@@ -115,30 +115,28 @@ namespace Bellows {
 		Changed();
 	}
 
+	SheetGrid TileSet::GetSheetGrid() const
+	{
+		SheetGrid grid;
+		grid.CellSize = m_TileSize;
+		grid.Margin = m_Margin;
+		grid.Spacing = m_Spacing;
+		return grid;
+	}
+
 	glm::ivec2 TileSet::GetGrid(glm::ivec2 imageSize) const
 	{
-		// n tiles take n * size + (n - 1) * spacing pixels between the margins.
-		const glm::ivec2 inside = imageSize - 2 * m_Margin + m_Spacing;
-		const glm::ivec2 step = m_TileSize + m_Spacing;
-		if (inside.x < step.x || inside.y < step.y)
-			return glm::ivec2(0);
-		return inside / step;
+		return GetSheetGrid().GetGrid(imageSize);
 	}
 
 	int TileSet::GetTileCount(glm::ivec2 imageSize) const
 	{
-		const glm::ivec2 grid = GetGrid(imageSize);
-		return static_cast<int>(std::min<int64_t>(static_cast<int64_t>(grid.x) * grid.y, MaxTiles));
+		return GetSheetGrid().GetCellCount(imageSize, MaxTiles);
 	}
 
 	std::optional<glm::ivec4> TileSet::GetTileRect(int tile, glm::ivec2 imageSize) const
 	{
-		if (tile < 0 || tile >= GetTileCount(imageSize))
-			return std::nullopt;
-		const int columns = GetGrid(imageSize).x;
-		const glm::ivec2 cell(tile % columns, tile / columns);
-		const glm::ivec2 corner = m_Margin + cell * (m_TileSize + m_Spacing);
-		return glm::ivec4(corner, m_TileSize);
+		return GetSheetGrid().GetCellRect(tile, imageSize, MaxTiles);
 	}
 
 	Json TileSet::ToJson() const

@@ -21,6 +21,7 @@ namespace Bellows {
 			std::unordered_map<std::string, Ref<Font>> Fonts;
 			std::unordered_map<std::string, Ref<const UITheme>> Themes;
 			std::unordered_map<std::string, Ref<TileSet>> TileSets;
+			std::unordered_map<std::string, Ref<SpriteFrames>> SpriteFrameSets;
 			std::unordered_set<std::string> ReportedMissing;
 			ModelFront DefaultModelFront = ModelFront::NegativeZ;
 		};
@@ -63,6 +64,7 @@ namespace Bellows {
 			case AssetType::Font:			return "Font";
 			case AssetType::Theme:			return "Theme";
 			case AssetType::TileSet:		return "TileSet";
+			case AssetType::SpriteFrames:	return "SpriteFrames";
 		}
 		return "None";
 	}
@@ -122,6 +124,7 @@ namespace Bellows {
 		if (extension == ".ttf" || extension == ".otf") return AssetType::Font;
 		if (extension == ".btheme") return AssetType::Theme;
 		if (extension == ".btileset") return AssetType::TileSet;
+		if (extension == ".bspriteframes") return AssetType::SpriteFrames;
 		return AssetType::None;
 	}
 
@@ -501,10 +504,75 @@ namespace Bellows {
 		return tileSet;
 	}
 
+	Ref<SpriteFrames> AssetManager::GetSpriteFrames(const std::string& assetPath)
+	{
+		if (assetPath.empty())
+			return nullptr;
+
+		AssetCache& cache = GetCache();
+		auto it = cache.SpriteFrameSets.find(assetPath);
+		if (it != cache.SpriteFrameSets.end())
+			return it->second;
+
+		Ref<SpriteFrames> frames = LoadSpriteFramesFile(GetAbsolutePath(assetPath));
+		if (!frames)
+		{
+			ReportMissing(assetPath, "SpriteFrames");
+			return nullptr;
+		}
+		cache.SpriteFrameSets[assetPath] = frames;
+		return frames;
+	}
+
+	Ref<SpriteFrames> AssetManager::FindLoadedSpriteFrames(const std::string& assetPath)
+	{
+		const AssetCache& cache = GetCache();
+		auto it = cache.SpriteFrameSets.find(assetPath);
+		return it != cache.SpriteFrameSets.end() ? it->second : nullptr;
+	}
+
+	bool AssetManager::SaveSpriteFrames(const Ref<SpriteFrames>& frames, const std::string& assetPath)
+	{
+		if (!frames || assetPath.empty() || IsBuiltinPath(assetPath))
+			return false;
+		if (!FileSystem::WriteTextFile(GetAbsolutePath(assetPath), frames->ToJson().dump(1, '\t')))
+		{
+			BW_CORE_ERROR("Failed to save sprite frames '{}'", assetPath);
+			return false;
+		}
+		GetCache().SpriteFrameSets[assetPath] = frames;
+		GetCache().ReportedMissing.erase(assetPath);
+		return true;
+	}
+
+	Ref<SpriteFrames> AssetManager::LoadSpriteFramesFile(const std::filesystem::path& absolutePath)
+	{
+		const std::optional<std::string> text = FileSystem::ReadTextFile(absolutePath);
+		if (!text)
+			return nullptr;
+		const Json json = ParseJson(*text);
+		if (json.is_discarded() || !json.is_object())
+		{
+			BW_CORE_ERROR("Sprite frames file '{}' is not valid JSON", absolutePath.string());
+			return nullptr;
+		}
+		JsonReadIssues issues;
+		Ref<SpriteFrames> frames = SpriteFrames::FromJson(json);
+		if (!issues.IsEmpty())
+		{
+			std::string keys;
+			for (const JsonReadIssues::Issue& issue : issues.GetIssues())
+				keys += (keys.empty() ? "" : ", ") + issue.Key;
+			BW_CORE_WARN("Sprite frames '{}': unusable values for {}; they keep their defaults or are left out", absolutePath.filename().string(), keys);
+		}
+		return frames;
+	}
+
 	void AssetManager::Invalidate(const std::string& assetPath)
 	{
 		AssetCache& cache = GetCache();
 		cache.TileSets.erase(assetPath);
+		cache.SpriteFrameSets.erase(assetPath);
 		cache.Fonts.erase(assetPath);
 		cache.Themes.erase(assetPath);
 		cache.Meshes.erase(assetPath);
@@ -525,6 +593,7 @@ namespace Bellows {
 		cache.Fonts.clear();
 		cache.Themes.clear();
 		cache.TileSets.clear();
+		cache.SpriteFrameSets.clear();
 		cache.ReportedMissing.clear();
 	}
 

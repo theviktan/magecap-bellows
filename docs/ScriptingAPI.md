@@ -77,7 +77,7 @@ in both languages (Python's `on_event`, ForgeScript's `when <name> with ...`):
 | `script error` | `message`, `file`, `line`, `stack`, `language`, `name` | A script raised an error (it is also logged as before). `file` is the script's asset path with forward slashes (`Scripts/player.py`), or just a file name for code outside the assets; `line` is 0 when unknown. `stack` is a list of the calls, innermost first, each `"file:line in function"` or `"file:line"` for code at the top of a file. `language` is `"python"` or `"forgescript"`; `name` is the Python exception's class (`"AttributeError"`), or `""`. An error raised while a `script error` handler runs is only logged, never sent again. |
 | `scene loaded` | `name`, `path` | After `load_scene` has loaded a scene, to every script, kept ones included: the new scene's name and its asset path. New scripts have had `on_create` by then, so a kept player can find the new level's things. |
 | `tween finished` | `entity`, `property`, `id` | A tween reached its end (see [Tweens](#tweens)). |
-| `animation finished` | `entity`, `clip` | A clip that doesn't loop reached its end (see [`Animator`](#animator)). |
+| `animation finished` | `entity`, `clip` | A clip that doesn't loop reached its end: a 3D model's (see [`Animator`](#animator)) or a sprite's (see [`SpriteAnimator`](#spriteanimator)). |
 | `field changed` | `entity`, `field`, `now`, `before` | An entity script's Inspector field got a different value, after `on_create` (or `when created`), from any script or the Inspector during play: a HUD can show a player's health without checking it every frame. Sent after the script's line has finished, in the same frame. Setting the same value sends nothing. |
 | `destination reached` | `entity`, `reached` | A [`NavAgent`](#navagent) stopped at the end of its path: `reached` is true at its destination, false when it can't get there and stopped as close as it could. |
 | `game quitting` | none | Once, just before a normal quit: the window closing, `quit()`, the end of a `--frames` run, and the editor's Stop. Never when `load_scene` changes the scene (`on_destroy` runs then too for what isn't kept, so it can't tell the two apart; `scene loaded` follows the change). Everything waits for the handlers to finish, so they can still save or use the network. A crash, or stopping a game window from the editor (which ends its program at once), sends nothing. |
@@ -442,6 +442,53 @@ view = bellows.create_entity("Camera 2D")
 view.add_component("Camera2D")
 view.get_component("Camera2D").follow = hero
 view.get_component("Camera").primary = True
+```
+
+### `SpriteAnimator`
+Plays the clips of a sprite frames set (a `.bspriteframes`, see [Sprite frames](#sprite-frames)) on
+the entity's `SpriteRenderer`: while it shows a frame, the sprite draws that frame's image (a cell of
+its clip's sheet, or an image of its own) instead of its own `texture` and `region`; its `color`,
+`pivot`, `pixels_per_unit`, flips, filter and sorting still apply. It plays while the game runs (and,
+with **Preview** on, in the editor); a paused game, or an inactive entity, holds it. Adding one adds a
+`SpriteRenderer` when the entity has none.
+* `frames` (a `.bspriteframes` asset path; changing it starts its start clip again), `start_clip` (the
+  clip played or shown when the game starts; empty plays the set's first), `start_frame` (the frame it
+  starts on, from 0; also the one the editor shows), `play_on_start` (off: it shows the start frame,
+  still, until a script plays a clip), `speed` (-10 to 10, times as fast; negative plays backward).
+* `clip` (the clip shown, or `""` for none: the sprite then shows its own `texture`), `frame` (the frame
+  shown, from 0; set it to jump to one while the game is playing), `frame_count`, `playing`, `looping`
+  (the clip's own setting), `length` (seconds at speed 1), `clips` (the set's clip names).
+* `play(clip)` plays a clip from its first frame (its last when `speed` is negative). Asking for the
+  clip that's already playing changes nothing, and resumes it if paused, so it's safe every frame; one
+  that ended or was stopped starts over. An unknown clip raises `ValueError` listing the clips. Only
+  while the game is playing.
+* `stop()` holds the frame (playing the clip again starts it over), `pause()` holds it (`resume()` or
+  `play` with the same clip goes on).
+
+A clip that doesn't loop holds its last frame at its end and sends **`animation finished`** with the
+entity and the clip's name, like a 3D `Animator`.
+
+```python
+class Hero(bellows.Script):
+    def on_update(self, dt):
+        animator = self.entity.get_component("SpriteAnimator")
+        body = self.entity.get_component("RigidBody2D")
+        if abs(body.velocity.x) > 0.1:
+            animator.play("Run")
+        else:
+            animator.play("Idle")
+        self.entity.get_component("SpriteRenderer").flip_x = body.velocity.x < 0
+```
+
+```forge
+when update
+	set animator to my get_component("SpriteAnimator")
+	if abs(my get_component("RigidBody2D").velocity.x) > 0.1 then
+		animator.play("Run")
+	else
+		animator.play("Idle")
+	end
+end
 ```
 
 ### `TileMap`
@@ -1074,6 +1121,34 @@ tiles), all whole pixels as `Vec3` (x and y used), and `filter` (`"Nearest"`, sh
 `get_collision(tile)` and `set_collision(tile, collision)` read and set `"Solid"` or `"None"`;
 `solid_tiles` lists the solid ones. `save(path)` writes a `.btileset`; TileMaps naming that path use it
 from then on.
+
+## Sprite frames
+
+A sprite frames set (`.bspriteframes`) holds a character's or object's animation clips: each clip has a
+name, a rate (`Fps`, 0.1 to 1000), whether it loops, and its frames in order. A frame is a cell of the
+clip's sheet (an image cut into a grid of equal cells, numbered from 0 left to right, then top to
+bottom, past its margin and spacing, like a tileset's tiles) or an image of its own, shown whole; each
+frame can show longer than the others (`Duration` 2 holds it twice as long). Clip names are unique in a
+set. SpriteAnimators name a set by its path, so editing it in the editor changes every sprite playing it.
+
+The editor makes them: the Content panel's **+ > Sprite Frames**, or right-click an image > **Create
+Sprite Frames** (one clip of every cell, its cell size guessed from the image's shape: a row of square
+frames, a column of them, or the whole image). Selecting the file shows its clips, a playing preview,
+the frames (drag them to reorder, or drop images on them) and the sheet (click a cell to add it;
+Shift+click adds every cell from the last one added). The file is JSON:
+
+```json
+{
+	"Clips": [
+		{
+			"Name": "Run", "Texture": "Sprites/Hero.png",
+			"CellSize": [16, 16], "Margin": [0, 0], "Spacing": [0, 0],
+			"Fps": 12, "Loop": true,
+			"Frames": [ { "Cell": 4, "Duration": 1 }, { "Cell": 5, "Duration": 1 }, { "Texture": "Sprites/Hero Kick.png", "Duration": 2 } ]
+		}
+	]
+}
+```
 
 ## Editor automation (`bellows.editor`)
 

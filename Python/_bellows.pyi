@@ -792,6 +792,8 @@ class Entity:
     @typing.overload
     def get_component(self, component: typing.Literal['SpriteRenderer']) -> SpriteRenderer | None: ...
     @typing.overload
+    def get_component(self, component: typing.Literal['SpriteAnimator']) -> SpriteAnimator | None: ...
+    @typing.overload
     def get_component(self, component: typing.Literal['TileMap']) -> TileMap | None: ...
     @typing.overload
     def get_component(self, component: typing.Literal['DirectionalLight']) -> DirectionalLight | None: ...
@@ -877,6 +879,8 @@ class Entity:
     def add_component(self, component: typing.Literal['Camera2D']) -> Camera2D: ...
     @typing.overload
     def add_component(self, component: typing.Literal['SpriteRenderer']) -> SpriteRenderer: ...
+    @typing.overload
+    def add_component(self, component: typing.Literal['SpriteAnimator']) -> SpriteAnimator: ...
     @typing.overload
     def add_component(self, component: typing.Literal['TileMap']) -> TileMap: ...
     @typing.overload
@@ -1731,6 +1735,66 @@ class SpotLight:
         """Degrees"""
     @outer_angle.setter
     def outer_angle(self, value: float) -> None: ...
+
+
+class SpriteAnimator:
+    """Plays the clips of a sprite frames set (.bspriteframes) on the entity's SpriteRenderer, which then draws the clip's frame instead of its own texture and region. Clips that don't loop send 'animation finished' at their end"""
+    @property
+    def frames(self) -> str:
+        """The sprite frames set its clips come from (a .bspriteframes asset path); changing it starts its start clip again"""
+    @frames.setter
+    def frames(self, value: str) -> None: ...
+    @property
+    def start_clip(self) -> str:
+        """The clip played (or shown) when the game starts; empty plays the set's first"""
+    @start_clip.setter
+    def start_clip(self, value: str) -> None: ...
+    @property
+    def start_frame(self) -> int:
+        """The frame the start clip starts on, and the one the editor shows"""
+    @start_frame.setter
+    def start_frame(self, value: int) -> None: ...
+    @property
+    def play_on_start(self) -> bool:
+        """Off: it shows the start frame, still, until a script plays a clip"""
+    @play_on_start.setter
+    def play_on_start(self, value: bool) -> None: ...
+    @property
+    def speed(self) -> float:
+        """Times as fast, from -10 to 10; negative plays backward"""
+    @speed.setter
+    def speed(self, value: float) -> None: ...
+    @property
+    def clip(self) -> str:
+        """The clip shown, or "" for none (the sprite shows its own texture)"""
+    @property
+    def frame(self) -> int:
+        """The frame of the clip shown, from 0; set it to jump to a frame (only while the game is playing)"""
+    @frame.setter
+    def frame(self, value: int) -> None: ...
+    @property
+    def frame_count(self) -> int:
+        """The frames in the clip shown (0 for none)"""
+    @property
+    def playing(self) -> bool:
+        """True while the clip moves: not stopped, paused or at the end of a clip that doesn't loop"""
+    @property
+    def looping(self) -> bool:
+        """Whether the clip shown loops (each clip's own setting, in its sprite frames)"""
+    @property
+    def length(self) -> float:
+        """The clip's length in seconds at speed 1 (0 for none)"""
+    @property
+    def clips(self) -> list[str]:
+        """The set's clip names, in its order"""
+    def play(self, clip: str) -> None:
+        """Plays a clip from its first frame (its last when speed is negative). Asking for the clip that's already playing changes nothing (and resumes it if paused), so it's safe every frame; one that ended or was stopped starts over. Only while the game is playing"""
+    def stop(self) -> None:
+        """Stops the clip on the frame it shows; playing it again starts it over"""
+    def pause(self) -> None:
+        """Holds the frame; resume (or play the same clip) goes on"""
+    def resume(self) -> None:
+        """Lets a paused clip go on (a stopped or ended one stays)"""
 
 
 class SpriteRenderer:

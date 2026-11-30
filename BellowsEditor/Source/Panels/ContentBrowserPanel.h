@@ -2,6 +2,8 @@
 
 #include "AssetThumbnails.h"
 
+#include <imgui.h>
+
 #include <filesystem>
 #include <string>
 #include <unordered_map>
@@ -46,6 +48,10 @@ namespace Bellows {
 		// A tileset of 'texturePath' (or none), named after 'stem' in the current folder, selected so the
 		// Inspector shows it.
 		void CreateTileSet(const std::string& texturePath, const std::string& stem);
+		// Sprite frames with one clip, named 'stem', of every cell of the image (its frames guessed from its shape).
+		void CreateSpriteFrames(const std::string& texturePath, const std::string& stem);
+		// False (and nothing drawn) when the set has no frame to show.
+		bool DrawSpriteFramesThumbnail(const std::string& assetPath, ImVec2 tileMin, ImVec2 tileMax, bool playing);
 		void DrawDialogs();
 		void OpenItem(const Item& item);
 		void DrawFolderNode(const std::filesystem::path& folder, const std::string& label);

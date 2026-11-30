@@ -119,6 +119,7 @@ class FeatureTest(bellows.Script):
         yield from self.test_physics()
         yield from self.test_physics_2d()
         yield from self.test_tilemaps()
+        yield from self.test_sprite_animation()
         yield from self.test_collisions_and_triggers()
         yield from self.test_raycasts()
         yield from self.test_gameplay_scripts()
@@ -642,6 +643,24 @@ class FeatureTest(bellows.Script):
                    and raises(lambda: setattr(sprite, "region", [1, 2, 3]), ValueError) and raises(lambda: setattr(sprite, "pixels_per_unit", 0.0), ValueError)
                    and raises(lambda: setattr(sprite, "sorting_layer", 5000), ValueError) and raises(lambda: setattr(sprite, "pivot", Vec3(float("nan"), 0.0, 0.0)), ValueError),
                    "SpriteRenderer limits")
+
+        sprite_animator = entity.add_component(bellows.SpriteAnimator)
+        self.check(sprite_animator.frames == "" and sprite_animator.start_clip == "" and sprite_animator.start_frame == 0 and sprite_animator.play_on_start
+                   and close(sprite_animator.speed, 1.0) and sprite_animator.clip == "" and sprite_animator.frame == 0 and sprite_animator.frame_count == 0
+                   and not sprite_animator.playing and sprite_animator.clips == [], "SpriteAnimator defaults")
+        sprite_animator.frames, sprite_animator.start_clip, sprite_animator.start_frame = "Sprites/Coin.bspriteframes", "Flash", 2
+        sprite_animator.play_on_start, sprite_animator.speed = False, -2.5
+        self.check(sprite_animator.frames == "Sprites/Coin.bspriteframes" and sprite_animator.start_clip == "Flash" and sprite_animator.start_frame == 2
+                   and not sprite_animator.play_on_start and close(sprite_animator.speed, -2.5) and sprite_animator.clips == ["Spin", "Flash"],
+                   "SpriteAnimator properties")
+        self.check(raises(lambda: setattr(sprite_animator, "frames", "Textures/Coin.png"), ValueError)
+                   and raises(lambda: setattr(sprite_animator, "speed", 11.0), ValueError) and raises(lambda: setattr(sprite_animator, "speed", float("nan")), ValueError)
+                   and raises(lambda: setattr(sprite_animator, "start_frame", -1), ValueError), "SpriteAnimator limits")
+        entity.remove_component("SpriteAnimator")
+        animated = bellows.create_entity("Animated Only")
+        animated.add_component(bellows.SpriteAnimator)
+        self.check(animated.has_component("SpriteRenderer"), "adding a SpriteAnimator adds the SpriteRenderer it plays on")
+        animated.destroy()
 
         tile_map = entity.add_component(bellows.TileMap)
         self.check(tile_map.tileset == "" and close(tile_map.cell_size, (1.0, 1.0, 0.0)) and close(tile_map.color, (1.0, 1.0, 1.0, 1.0))
@@ -1393,6 +1412,59 @@ class FeatureTest(bellows.Script):
                    "'animation finished' reaches on_event once, with the entity and the clip")
         animator.loop = True
         animator.play("Wave", 0.5)
+
+    def test_sprite_animation(self):
+        """The Coin plays Sprites/Coin.bspriteframes: "Spin" (4 frames at 8 fps, looping) and "Flash" (3 frames at
+        10 fps, the middle one twice as long: 0.4 s, once)."""
+        coin = bellows.find_entity("Coin")
+        animator = coin.get_component(bellows.SpriteAnimator)
+        self.check(animator.clips == ["Spin", "Flash"] and animator.clip == "Spin" and animator.playing and animator.looping
+                   and animator.frame_count == 4 and close(animator.length, 0.5), "the Coin plays its first clip")
+        seen = set()
+        for _ in range(40):
+            seen.add(animator.frame)
+            yield from self.wait_frames(1)
+        self.check(seen == {0, 1, 2, 3}, f"a looping clip goes through every frame ({sorted(seen)})")
+        self.check(raises(lambda: animator.play("Jump"), ValueError), "an unknown clip is refused")
+        try:
+            animator.play("Jump")
+        except ValueError as error:
+            self.check("Spin, Flash" in str(error), "the refusal lists the clips")
+
+        # A frame can be shown and held; pause and resume.
+        animator.pause()
+        animator.frame = 2
+        yield from self.wait_frames(3)
+        self.check(not animator.playing and animator.frame == 2, "pause holds the frame, and frame jumps to one")
+        self.check(raises(lambda: setattr(animator, "frame", 4), ValueError), "frame stays inside the clip")
+        animator.resume()
+        self.check(animator.playing, "resume lets it go on")
+        animator.play("Spin")
+        self.check(animator.playing and animator.clip == "Spin", "playing the clip that plays changes nothing")
+
+        # A clip that doesn't loop ends once, on its last frame, and says so.
+        self.events.clear()
+        animator.play("Flash")
+        self.check(animator.clip == "Flash" and animator.frame == 0 and not animator.looping and close(animator.length, 0.4), "play switches clip")
+        yield from self.wait_until(lambda: not animator.playing, 2.0)
+        yield from self.wait_frames(1)
+        self.check(not animator.playing and animator.frame == 2, "a clip that doesn't loop stops on its last frame")
+        self.check([values for name, values in self.events if name == "animation finished"] == [(coin, "Flash")],
+                   "'animation finished' reaches on_event once, with the entity and the clip")
+        animator.play("Flash")
+        self.check(animator.playing and animator.frame == 0, "an ended clip starts over")
+
+        # Backward: from the last frame; stop holds the frame, and playing again starts over.
+        animator.speed = -1.0
+        animator.play("Spin")
+        self.check(animator.frame == 3, f"a clip played backward starts on its last frame ({animator.frame})")
+        animator.stop()
+        held = animator.frame
+        yield from self.wait_frames(3)
+        self.check(not animator.playing and animator.frame == held, "stop holds the frame")
+        animator.speed = 1.0
+        animator.play("Spin")
+        self.check(animator.playing and animator.frame == 0, "a stopped clip starts over")
 
     def test_field_changed(self):
         """The Water Bottle's Spinner has the Inspector field speed (60 in the scene)."""
