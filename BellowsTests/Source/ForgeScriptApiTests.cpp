@@ -3,8 +3,10 @@
 #include "TestUtilities.h"
 
 #include "Bellows/Asset/AssetManager.h"
+#include "Bellows/Core/FileSystem.h"
 #include "Bellows/Scene/Entity.h"
 #include "Bellows/Scene/Scene.h"
+#include "Bellows/Scene/SpriteFrames.h"
 #include "Bellows/Scripting/ForgeScriptBindings.h"
 #include "Bellows/Scripting/ScriptApi.h"
 
@@ -508,7 +510,7 @@ TEST_CASE("Engine phrases are listed for tools")
 		"pause the game", "resume the game", "the game is paused", "keep (entity) across scenes", "show (widget)", "hide (widget)", "enable (widget)", "disable (widget)", "focus (widget)",
 		"tag (entity) as (tag)", "untag (entity) as (tag)", "everything tagged (tag)", "everything in group (name)", "everything under group (name)",
 		"group (name) has (entity)", "put (entity) in group (name)", "remove (entity) from group (name)", "the data in (path)", "shake the camera by (strength) over (seconds) seconds", "shake the camera by (strength) over (seconds) second",
-		"play animation (clip) on (entity)", "pause animation on (entity)", "resume animation on (entity)", "play particles on (entity)", "pause particles on (entity)", "clear particles on (entity)", "emit (count) particles from (entity)", "the particles on (entity) are playing",
+		"play animation (clip) on (entity)", "pause animation on (entity)", "resume animation on (entity)", "drop (entity) through platforms", "play particles on (entity)", "pause particles on (entity)", "clear particles on (entity)", "emit (count) particles from (entity)", "the particles on (entity) are playing",
 		"paint (image) at (place)", "paint (image) at (place) sized (size)", "walk (entity) to (position)", "halt (entity)", "the path from (start) to (end)", "push (entity) by (impulse)" };
 	// Each tween phrase comes with "seconds" and "second", each with and without "with (style)".
 	for (const char* start : { "move (entity) to (position)", "move (entity) by (offset)", "turn (entity) to (angles)", "turn (entity) by (angles)",
@@ -588,4 +590,83 @@ TEST_CASE("A blend that doesn't exist names what it was for")
 		"Unknown trail blend 'glow'. Blends: additive, alpha\n"
 		"Unknown beam blend 'glow'. Blends: additive, alpha\n"
 		"Unknown effect shape blend 'glow'. Blends: additive, alpha\n");
+}
+
+TEST_CASE("The animation phrases drive a 2D sprite's SpriteAnimator, and 'drop ... through platforms' starts a drop-through")
+{
+	// Hero.bspriteframes: Idle and Run, 4 frames each at 10 fps, looping.
+	const std::filesystem::path previousAssets = AssetManager::GetAssetDirectory();
+	const std::filesystem::path assets = BellowsTests::GetTestOutputDirectory() / "SpritePhrases" / "Assets";
+	std::filesystem::remove_all(assets);
+	REQUIRE(FileSystem::CreateDirectories(assets));
+	AssetManager::SetAssetDirectory(assets);
+	Ref<SpriteFrames> frames = CreateRef<SpriteFrames>();
+	for (const char* name : { "Idle", "Run" })
+	{
+		SpriteClip clip;
+		clip.Name = name;
+		clip.Texture = "Hero.png";
+		clip.Grid.CellSize = { 16, 16 };
+		clip.Fps = 10.0f;
+		clip.Loop = true;
+		for (int cell = 0; cell < 4; cell++)
+			clip.Frames.push_back({ "", cell, 1.0f });
+		REQUIRE(frames->AddClip(clip));
+	}
+	REQUIRE(AssetManager::SaveSpriteFrames(frames, "Hero.bspriteframes"));
+
+	// Hero: a sprite with a SpriteAnimator and a 2D body. Knight: an Animator (with no model) and a
+	// SpriteAnimator: the phrases keep using its Animator, so they report the Animator's problem. Rock: neither.
+	Ref<Scene> scene = CreateRef<Scene>("Sprite phrases");
+	Entity hero = scene->CreateEntity("Hero");
+	hero.AddComponent<SpriteRendererComponent>();
+	hero.AddComponent<SpriteAnimatorComponent>().FramesPath = "Hero.bspriteframes";
+	hero.AddComponent<RigidBody2DComponent>().Type = RigidBodyType::Dynamic;
+	hero.AddComponent<BoxCollider2DComponent>();
+	Entity knight = scene->CreateEntity("Knight");
+	knight.AddComponent<AnimatorComponent>();
+	knight.AddComponent<SpriteRendererComponent>();
+	knight.AddComponent<SpriteAnimatorComponent>().FramesPath = "Hero.bspriteframes";
+	scene->CreateEntity("Rock");
+	scene->OnRuntimeStart();
+
+	ForgeScriptHarness h(*scene);
+	h.Machine.Load(
+		"set hero to find_entity(\"Hero\")\n"
+		"set sprite to hero.get_component(\"SpriteAnimator\")\n"
+		"play animation \"Run\" on hero\n"
+		"print(sprite.clip, sprite.playing)\n"
+		"pause animation on hero\n"
+		"say sprite.playing\n"
+		"resume animation on hero\n"
+		"say sprite.playing\n"
+		"try\n\tplay animation \"Fly\" on hero\ncatch problem\n\tsay problem\nend\n"
+		"try\n\tplay animation \"Run\" on find_entity(\"Knight\")\ncatch problem\n\tsay problem\nend\n"
+		"try\n\tpause animation on find_entity(\"Rock\")\ncatch problem\n\tsay problem\nend\n"
+		"set body to hero.get_component(\"RigidBody2D\")\n"
+		"say body.dropping_through\n"
+		"drop hero through platforms\n"
+		"say body.dropping_through\n"
+		"body.drop_through(0)\n"
+		"say body.dropping_through\n"
+		"try\n\tdrop find_entity(\"Rock\") through platforms\ncatch problem\n\tsay problem\nend\n"
+		"try\n\tdrop 5 through platforms\ncatch problem\n\tsay problem\nend\n",
+		"Sprites.forge");
+	scene->OnRuntimeStop();
+	AssetManager::SetAssetDirectory(previousAssets);
+
+	INFO(h.AllErrors());
+	CHECK(h.Errors.empty());
+	CHECK_EQ(h.Output, std::string(
+		"Run true\n"
+		"false\n"
+		"true\n"
+		"'Hero' has no sprite animation 'Fly'; it has: Idle, Run\n"
+		"'Knight' has an Animator, but no MeshRenderer with a skinned model\n"
+		"'pause animation' needs an entity with an Animator or a SpriteAnimator, and 'Rock' has none.\n"
+		"false\n"
+		"true\n"
+		"false\n"
+		"'drop through platforms' needs an entity with a RigidBody2D, and 'Rock' has none.\n"
+		"'drop through platforms' needs an entity, like: drop hero through platforms. This is a number.\n"));
 }

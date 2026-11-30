@@ -763,6 +763,31 @@ namespace Bellows::Scripting {
 			return &animator.RuntimeFrames->GetClips()[animator.RuntimeClip];
 		}
 
+		// Shared by RigidBody2D.drop_through and ForgeScript's 'drop (entity) through platforms'; 'label' names
+		// the seconds in the range message.
+		inline void RigidBody2DDropThrough(const RigidBody2DRef& r, float seconds, const char* label)
+		{
+			RangeValue(label, seconds, 0.0f, 1000000.0f, "0 to 1000000");
+			Entity e = r.GetEntity();
+			r.Get();
+			if (GetPhysics2D(e))
+				GetPhysics2D(e)->DropThrough(e, seconds);
+		}
+
+		// Shared by SpriteAnimator's pause and resume and ForgeScript's animation phrases.
+		inline void SpriteAnimatorPause(const SpriteAnimatorRef& r)
+		{
+			r.Get().RuntimeState.Playing = false;
+		}
+
+		inline void SpriteAnimatorResume(const SpriteAnimatorRef& r)
+		{
+			SpriteAnimatorComponent& animator = r.Get();
+			const SpriteClip* clip = SpriteAnimatorClip(animator);
+			if (clip && !clip->Frames.empty() && !animator.RuntimeState.Ended && RequireContextScene().IsRunning())
+				animator.RuntimeState.Playing = true;
+		}
+
 		inline void SpriteAnimatorPlay(const SpriteAnimatorRef& r, const std::string& name)
 		{
 			if (!RequireContextScene().IsRunning())
@@ -1432,14 +1457,7 @@ namespace Bellows::Scripting {
 				if (GetPhysics2D(e))
 					GetPhysics2D(e)->AddImpulse(e, glm::vec2(i));
 			}, "A sudden push (x and y), like a jump", Arg("impulse"));
-		rigidBody2D.Method("drop_through", [](const RigidBody2DRef& r, float seconds)
-			{
-				Detail::RangeValue("drop_through's seconds", seconds, 0.0f, 1000000.0f, "0 to 1000000");
-				Entity e = r.GetEntity();
-				r.Get();
-				if (GetPhysics2D(e))
-					GetPhysics2D(e)->DropThrough(e, seconds);
-			}, "Passes through one-way platforms (both ways) for 'seconds', to drop down from one; 0 ends it (play mode)",
+		rigidBody2D.Method("drop_through", [](const RigidBody2DRef& r, float seconds) { Detail::RigidBody2DDropThrough(r, seconds, "drop_through's seconds"); }, "Passes through one-way platforms (both ways) for 'seconds', to drop down from one; 0 ends it (play mode)",
 			Arg("seconds", 0.25f));
 		rigidBody2D.ReadOnly("dropping_through",
 			[](const RigidBody2DRef& r) { Entity e = r.GetEntity(); r.Get(); return GetPhysics2D(e) && GetPhysics2D(e)->IsDroppingThrough(e); },
@@ -2212,14 +2230,8 @@ namespace Bellows::Scripting {
 				r.Get().RuntimeState.Playing = false;
 				r.Get().RuntimeState.Ended = true;
 			}, "Stops the clip on the frame it shows; playing it again starts it over");
-		spriteAnimator.Method("pause", [](const SpriteAnimatorRef& r) { r.Get().RuntimeState.Playing = false; }, "Holds the frame; resume (or play the same clip) goes on");
-		spriteAnimator.Method("resume", [](const SpriteAnimatorRef& r)
-			{
-				SpriteAnimatorComponent& animator = r.Get();
-				const SpriteClip* clip = Detail::SpriteAnimatorClip(animator);
-				if (clip && !clip->Frames.empty() && !animator.RuntimeState.Ended && RequireContextScene().IsRunning())
-					animator.RuntimeState.Playing = true;
-			}, "Lets a paused clip go on (a stopped or ended one stays)");
+		spriteAnimator.Method("pause", [](const SpriteAnimatorRef& r) { Detail::SpriteAnimatorPause(r); }, "Holds the frame; resume (or play the same clip) goes on");
+		spriteAnimator.Method("resume", [](const SpriteAnimatorRef& r) { Detail::SpriteAnimatorResume(r); }, "Lets a paused clip go on (a stopped or ended one stays)");
 
 		auto tileMap = api.template Class<TileMapRef>("TileMap",
 			"A grid of tiles from a tileset (.btileset) in the entity's X-Y plane: cell (0, 0)'s bottom-left corner is at the "

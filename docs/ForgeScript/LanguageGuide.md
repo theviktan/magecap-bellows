@@ -1124,7 +1124,9 @@ say average of 4 and 8     # 6
 - Phrases must start with a word, cannot have two slots in a row, and cannot use the block words (`if`, `for`, `end`, ...).
 - The game engine can add its own phrases (for example `move (thing) toward (target) by (amount)`), and they work exactly the same way.
   MageCap Bellows has phrases for its effects, for example `play particles on campfire`, `emit 30 particles from sparks` and
-  `paint "Textures/Scorch.png" at hit` (a decal where a raycast hit). Its [Scripting API](../ScriptingAPI.md#using-the-api-from-forgescript)
+  `paint "Textures/Scorch.png" at hit` (a decal where a raycast hit). (1.9.0) `play animation "Run" on hero` works on a 2D
+  sprite's SpriteAnimator as well as a 3D Animator, and `drop hero through platforms` lets a 2D body fall through one-way
+  platforms. Its [Scripting API](../ScriptingAPI.md#using-the-api-from-forgescript)
   lists them all.
 
 **Built-in phrases:**

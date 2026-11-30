@@ -62,6 +62,12 @@ with new language or tool features, the patch number with fixes.
   API description or the registered native. For hosts: `RegisterFunction` and `MakeFunction` take a
   names list, `NativeType::MethodInfo` has `ParamNames`, and `CallContext::IsGiven(i)` says whether
   value i was given. ForgeScript's own built-ins still take values in order, with the same message.
+- **2D phrases** (Ron, 11:33 AM Nov 30; MCBellows asked, board seq 2844 and 2855): `play animation`,
+  `pause animation` and `resume animation` work on a 2D entity's SpriteAnimator when it has no
+  Animator (an entity with an Animator is unchanged), and with neither the message names both:
+  "'play animation' needs an entity with an Animator or a SpriteAnimator, and 'Hero' has none." New
+  phrase: `drop (entity) through platforms`, RigidBody2D's `drop_through()` (0.25 seconds). There's no
+  form with seconds, since `for` can't go inside a phrase; `drop_through(seconds)` gives another time.
 
 ## 1.8.0 (2026-11-28)
 
