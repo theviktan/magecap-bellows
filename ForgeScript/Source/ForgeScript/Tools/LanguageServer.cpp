@@ -899,6 +899,8 @@ namespace ForgeScript {
 			entry.Returns = function.GetString("returns");
 			entry.Doc = function.GetString("doc");
 			entry.Signature = entry.Name + "(" + ParamsSignature(function.Get("params")) + ")" + (entry.Returns.empty() ? "" : " -> " + ForgeTypeName(entry.Returns));
+			for (const Json& param : function.Get("params").AsArray())
+				entry.ParamNames.push_back(param.GetString("name"));
 			if (!entry.Name.empty())
 				m_ApiFunctions.push_back(std::move(entry));
 		}
@@ -907,6 +909,8 @@ namespace ForgeScript {
 			ApiType entry;
 			entry.Name = type.GetString("name");
 			entry.Doc = type.GetString("doc");
+			for (const Json& param : type.Get("constructor").Get("params").AsArray())
+				entry.ConstructorParams.push_back(param.GetString("name"));
 			for (const Json& member : type.Get("members").AsArray())
 			{
 				ApiMember item;
@@ -1166,11 +1170,19 @@ namespace ForgeScript {
 		SetUpChecker(vm, path);
 		// The engine's functions, and its types (which scripts also use as values, like Material.load).
 		std::vector<std::string> engineNames;
+		std::unordered_map<std::string, std::vector<std::string>> engineParams;
 		for (const ApiFunction& function : m_ApiFunctions)
+		{
 			engineNames.push_back(function.Name);
+			engineParams[function.Name] = function.ParamNames;
+		}
 		for (const ApiType& type : m_ApiTypes)
+		{
 			engineNames.push_back(type.Name);
-		std::vector<CompileError> warnings = vm.FindWarnings(text, PathToUtf8(path.filename()), engineNames);
+			if (!type.ConstructorParams.empty())
+				engineParams[type.Name] = type.ConstructorParams;
+		}
+		std::vector<CompileError> warnings = vm.FindWarnings(text, PathToUtf8(path.filename()), engineNames, engineParams);
 		std::vector<CompileError> events = FindEventWarnings(path, text);
 		if (!events.empty())
 		{

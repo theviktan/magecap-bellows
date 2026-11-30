@@ -90,6 +90,7 @@ namespace ForgeScript {
 			std::string Signature;
 			std::string Returns;
 			std::string Doc;
+			std::vector<std::string> ParamNames; // for the warning about a value name it doesn't have
 		};
 
 		struct ApiMember
@@ -105,6 +106,7 @@ namespace ForgeScript {
 		{
 			std::string Name;
 			std::string Doc;
+			std::vector<std::string> ConstructorParams; // names of its constructor's values, when it has one
 			std::vector<ApiMember> Members;
 		};
 

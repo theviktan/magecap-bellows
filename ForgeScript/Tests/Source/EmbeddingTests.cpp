@@ -1,5 +1,6 @@
 #include "TestFramework.h"
 
+#include <algorithm>
 #include <cmath>
 
 using namespace ForgeScript;
@@ -1063,4 +1064,83 @@ TEST_CASE("TheTaskRunHandlerSeesEveryRunOfATaskWithItsScriptAndEntry")
 	CHECK(runs.empty());
 	CHECK_EQ(h.Output, std::string("ouch\nouch\n"));
 	CHECK(h.Errors.empty());
+}
+
+TEST_CASE("HostFunctionsWithValueNamesTakeNamedValues")
+{
+	Harness h;
+	// Like an engine function: spawn(what, count is 1, at is nothing); 'given' shows what the call gave.
+	h.Machine.RegisterFunction("spawn", AnyArity, [](CallContext& c)
+	{
+		std::string given;
+		for (size_t i = 0; i < 3; i++)
+			given += c.IsGiven(i) ? c.GetVM().ToText(c.Arg(i)) : "-";
+		return c.GetVM().MakeText(given + " " + std::to_string(c.Count()));
+	}, { "what", "count", "at" });
+	h.Machine.RegisterFunction("plain", AnyArity, [](CallContext&) { return Value(); });
+	NativeType entityType = MakeEntityType();
+	entityType.Methods["hit"] = { AnyArity, [](CallContext& c)
+	{
+		return Value::FromNumber(c.Number(0) * (c.IsGiven(1) ? c.Number(1) : 1));
+	}, { "damage", "times" } };
+	FakeEntity enemy{ "Enemy" };
+	h.Machine.SetSharedGlobal("enemy", h.Machine.MakeNative(entityType, &enemy));
+
+	h.Machine.Load(
+		"say spawn(\"orc\")\n"
+		"say spawn(\"orc\", 2)\n"
+		"say spawn(\"orc\", at: 7)\n"
+		"say spawn(at: 7, what: \"elf\")\n"
+		"say spawn(\"orc\", at: nothing)\n"
+		"print(enemy.hit(5, times: 3), enemy.hit(damage: 4))\n"
+		"function problem_of(f)\n\ttry\n\t\tf()\n\tcatch p\n\t\treturn p\n\tend\nend\n"
+		"say problem_of(function() spawn(\"orc\", cont: 2) end)\n"
+		"say problem_of(function() spawn(\"orc\", what: \"elf\") end)\n"
+		"say problem_of(function() spawn(1, 2, 3, 4, at: 5) end)\n"
+		"say problem_of(function() plain(1, x: 2) end)\n"
+		"say problem_of(function() enemy.hit(5, tims: 2) end)\n",
+		"t.forge");
+	CHECK(h.Errors.empty());
+	CHECK_EQ(h.Output, std::string(
+		"orc-- 1\n"
+		"orc2- 2\n"
+		"orc-7 3\n"
+		"elf-7 3\n"
+		"orc-nothing 3\n"
+		"15 4\n"
+		"'spawn' has no value called 'cont'. Did you mean 'count'?\n"
+		"'spawn' was given 'what' twice.\n"
+		"'spawn' needs at most 3 values, but was given 4 values before the named ones.\n"
+		"'plain' is built in, so its values can't be named. Give them in order.\n"
+		"'hit' has no value called 'tims'. Did you mean 'times'?\n"));
+}
+
+TEST_CASE("CheckersWarnAboutValueNamesAHostFunctionDoesntHave")
+{
+	// From an API description, as the language server and forgescript --check give it...
+	VM described;
+	const std::unordered_map<std::string, std::vector<std::string>> params = { { "raycast", { "origin", "direction", "max_distance", "ignore" } } };
+	std::vector<CompileError> warnings = described.FindWarnings(
+		"set hit to raycast(vector(0, 1, 0), vector(0, -1, 0), ignor: nothing)\n"
+		"set ok to raycast(vector(0, 1, 0), vector(0, -1, 0), ignore: nothing)\n", "t.forge", { "raycast" }, params);
+	REQUIRE(warnings.size() == 1);
+	CHECK_EQ(warnings[0].Message, std::string("'raycast' has no value called 'ignor'. Did you mean 'ignore'?"));
+	CHECK_EQ(warnings[0].Line, 1);
+
+	// ...or from the native the host registered, as the Bellows Script Editor's checker has it.
+	VM registered;
+	registered.RegisterFunction("raycast", AnyArity, [](CallContext&) { return Value(); }, { "origin", "direction", "max_distance", "ignore" });
+	warnings = registered.FindWarnings("say raycast(vector(0, 1, 0), vector(0, -1, 0), distance: 5)\n", "t.forge");
+	REQUIRE(warnings.size() == 1);
+	CHECK_EQ(warnings[0].Message, std::string("'raycast' has no value called 'distance'."));
+
+	// A script's own raycast, or a local of that name, is not the engine's: its names aren't checked
+	// (the script is still told that its raycast takes the engine's name).
+	const auto namesValues = [](const std::vector<CompileError>& found)
+	{
+		return std::any_of(found.begin(), found.end(), [](const CompileError& w) { return w.Message.find("has no value called") != std::string::npos; });
+	};
+	CHECK(!namesValues(registered.FindWarnings("function raycast(a, b, c)\n\treturn a\nend\nsay raycast(1, 2, distance: 3)\n", "t.forge")));
+	CHECK(!namesValues(registered.FindWarnings("function f(raycast)\n\treturn raycast(1, distance: 3)\nend\n", "t.forge")));
+	CHECK(!namesValues(registered.FindWarnings("set raycast to function(a, distance) return a end\nsay raycast(1, distance: 3)\n", "t.forge")));
 }

@@ -174,9 +174,24 @@ m_VM.SetFunctionMember(material, "load", m_VM.MakeFunction("Material.load", 1, l
 m_VM.SetSharedGlobal("Material", material);
 ```
 
-Use `AnyArity` as the arity for functions that accept any number of values, and `context.Count()` to see how many were given. Values the host wants every script to see go in shared globals: `m_VM.SetSharedGlobal("gravity", ForgeScript::Value::FromNumber(9.81));`.
+Use `AnyArity` as the arity for functions that accept any number of values, and `context.Count()` to see how many were given.
 
-**CallContext helpers:** `Arg(i)`, `Count()`, `Number(i)`, `Integer(i)`, `Bool(i)`, `Text(i)`, `ListArg(i)`, `MapArg(i)`, `VectorArg(i)`, `FunctionArg(i)`, `NativeArg<T>(i, type)`, `Self()`, `SelfAs<T>(type)`, `Error(message)`, `GetVM()`.
+**Named values** (1.9.0). Give a function its values' names, and scripts can name them as they do for their own functions: `spawn("Bullet", at: my position)`. Pass the names after the function to `RegisterFunction` or `MakeFunction`, or set `MethodInfo::ParamNames` on a `NativeType`'s method. A value the call skipped in the middle reads as `nothing`; `context.IsGiven(i)` tells it apart from `nothing` given on purpose, so a default can be used:
+
+```cpp
+m_VM.RegisterFunction("spawn", ForgeScript::AnyArity, [this](ForgeScript::CallContext& context)
+{
+	const std::string& prefab = context.Text(0);
+	const int count = context.IsGiven(1) ? (int)context.Integer(1) : 1;
+	// ... spawn 'count' of them, at context.VectorArg(2) when IsGiven(2) ...
+	return ForgeScript::Value();
+}, { "prefab", "count", "at" });
+// Script:  spawn("Bullet", at: my position)
+```
+
+A function registered without names takes its values in order, and naming one is an error. Values the host wants every script to see go in shared globals: `m_VM.SetSharedGlobal("gravity", ForgeScript::Value::FromNumber(9.81));`.
+
+**CallContext helpers:** `Arg(i)`, `Count()`, `IsGiven(i)`, `Number(i)`, `Integer(i)`, `Bool(i)`, `Text(i)`, `ListArg(i)`, `MapArg(i)`, `VectorArg(i)`, `FunctionArg(i)`, `NativeArg<T>(i, type)`, `Self()`, `SelfAs<T>(type)`, `Error(message)`, `GetVM()`.
 
 **Making values:** `Value::MakeNothing()`, `Value::FromBool(b)`, `Value::FromNumber(n)`, `vm.MakeText(s)`, `vm.MakeList({...})`, `vm.MakeMap()`, `vm.MakeVector(x, y, z)`, `vm.MakeNative(type, data)`, `vm.MakeFunction(name, arity, fn)`.
 

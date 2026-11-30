@@ -5614,7 +5614,7 @@ namespace ForgeScript {
 
 		// The values of a call. Values can be named, after the others: attack(goblin, damage: 25). Names
 		// are matched to the function's parameters when it runs (NamedArgs, just before the call).
-		uint8_t ArgumentList()
+		uint8_t ArgumentList(std::vector<Token>* outNameTokens = nullptr)
 		{
 			PushStopWords(nullptr);
 			int count = 0;
@@ -5630,6 +5630,8 @@ namespace ForgeScript {
 						if (std::find(names.begin(), names.end(), name) != names.end())
 							ErrorAt(nameToken, "'" + name + "' is named twice in this call.");
 						names.push_back(std::move(name));
+						if (outNameTokens)
+							outNameTokens->push_back(nameToken);
 						Advance();
 						Advance();
 					}
@@ -5673,14 +5675,66 @@ namespace ForgeScript {
 			}
 		}
 
+		// The host function a call names directly, when this script, its kinds and the scripts it uses
+		// don't make a name like it: the code just emitted is the one GetGlobal of a bare name. Its value
+		// names come from CompileOptions::BuiltinParams (the language server's API description) or from
+		// the native the host registered (the Script Editor's checker); null when it has none.
+		const std::vector<std::string>* HostParamsOfCall(size_t calleeToken, size_t codeStart)
+		{
+			if (!m_Options.Warnings || calleeToken + 1 != m_Pos - 1 ||
+				m_Tokens[calleeToken].Type != TokenType::Identifier)
+				return nullptr;
+			const std::vector<uint8_t>& code = CurrentChunk().GetCode();
+			if (code.size() != codeStart + 3 || code[codeStart] != static_cast<uint8_t>(OpCode::GetGlobal))
+				return nullptr;
+			const std::string name(m_Tokens[calleeToken].Lexeme);
+			if (m_ModuleNames.count(name))
+				return nullptr;
+			const std::set<std::string>* used = UsedScriptWords();
+			if (!used || used->count(name))
+				return nullptr;
+			if (m_Options.BuiltinParams)
+			{
+				auto found = m_Options.BuiltinParams->find(name);
+				if (found != m_Options.BuiltinParams->end())
+					return found->second.empty() ? nullptr : &found->second;
+			}
+			if (!m_VM.HasSharedGlobal(name))
+				return nullptr;
+			const Value shared = m_VM.GetSharedGlobal(name);
+			if (!IsObjectType(shared, ObjectType::NativeFunction) || As<NativeFunction>(shared)->ParamNames.empty())
+				return nullptr;
+			return &As<NativeFunction>(shared)->ParamNames;
+		}
+
+		void WarnUnknownValueNames(const std::string& function, const std::vector<std::string>& params, const std::vector<Token>& names)
+		{
+			for (const Token& name : names)
+			{
+				const std::string text(name.Lexeme);
+				if (std::find(params.begin(), params.end(), text) != params.end())
+					continue;
+				std::vector<std::string_view> candidates(params.begin(), params.end());
+				Warn(name, "'" + function + "' has no value called '" + text + "'." + DidYouMean(text, candidates));
+			}
+		}
+
 		void Postfix()
 		{
+			const size_t calleeToken = m_Pos;
+			const size_t codeStart = CurrentChunk().Size();
 			Primary();
+			bool first = true;
 			while (true)
 			{
+				const bool firstPart = std::exchange(first, false);
 				if (Match(TokenType::LeftParen))
 				{
-					uint8_t count = ArgumentList();
+					const std::vector<std::string>* params = firstPart ? HostParamsOfCall(calleeToken, codeStart) : nullptr;
+					std::vector<Token> nameTokens;
+					uint8_t count = ArgumentList(params ? &nameTokens : nullptr);
+					if (params)
+						WarnUnknownValueNames(std::string(m_Tokens[calleeToken].Lexeme), *params, nameTokens);
 					m_LastCallPos = CurrentChunk().Size();
 					EmitOp(OpCode::Call);
 					EmitByte(count);

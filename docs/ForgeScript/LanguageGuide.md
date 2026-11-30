@@ -1014,7 +1014,9 @@ attack(target: goblin, damage: 25)   # any order once they're named
 - Named values come after the ones given in order: `attack(goblin, crit: 5)`, not `attack(crit: 5, goblin)`.
 - A value you skip gets its default, even when a later one is named. A value without a default must be given, in order or by name.
 - The names are the function's own parameter names. A misspelled one gets a "Did you mean" hint.
-- It works for your functions, functions in kinds (and `new`), function values and `start`. Built-in functions such as `max` take their values in order.
+- It works for your functions, functions in kinds (and `new`), function values and `start`.
+- (1.9.0) It works for MageCap Bellows' functions too, with the names in the Scripting API: `raycast(my position, vector(0, -1, 0), ignore: self)` passes through the player and keeps the distance's default. Their methods and the type names that make things take names as well: `Material("Gold", roughness: 0.2)`. The Script Editor warns about a name an engine function or constructor doesn't have before the game runs.
+- ForgeScript's own built-in functions, such as `max`, `round` and `random`, take their values in order: many have more than one form, like `random(n)` and `random(a, b)`.
 
 ### Any number of values
 

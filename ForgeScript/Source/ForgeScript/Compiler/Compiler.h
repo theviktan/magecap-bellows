@@ -2,6 +2,7 @@
 
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 namespace ForgeScript {
@@ -54,6 +55,9 @@ namespace ForgeScript {
 		// More built-in functions for the warnings to know, beside the VM's own (the engine's, in the
 		// language server).
 		const std::vector<std::string>* BuiltinFunctions = nullptr;
+		// The value names of the host's functions (1.9.0; the engine's, in the language server), so a call
+		// that names a value one of them doesn't have is warned about: raycast(o, d, ignor: self).
+		const std::unordered_map<std::string, std::vector<std::string>>* BuiltinParams = nullptr;
 		// In the interactive prompt, a line that is just a value prints that value.
 		bool Repl = false;
 		// Treat a 'use' whose script the module loader cannot find as a mistake now, instead of

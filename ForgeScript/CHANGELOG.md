@@ -53,6 +53,15 @@ with new language or tool features, the patch number with fixes.
   numbers as numbers. The matcher (`Core/Pattern.cpp`) uses no recursion and a budget of 10,000,000
   steps a call, so a long text can't overflow the stack and a slow pattern stops with an error. The
   other text methods keep reading plain text, and nothing new is a reserved word.
+- **Named values in engine calls** (Ron asked for it at 1:48 AM Nov 29 and approved the design in the FSC chat that night):
+  host functions, methods and constructors registered with their values' names take named values,
+  by the script functions' rules and messages, and a value skipped in the middle is left out:
+  `raycast(my position, vector(0, -1, 0), ignore: self)`. MageCap Bellows gives every engine
+  function, method and constructor its Scripting API names. Checkers warn about a name an engine
+  function or constructor doesn't have ("'raycast' has no value called 'ignor'. Did you mean 'ignore'?"), from the
+  API description or the registered native. For hosts: `RegisterFunction` and `MakeFunction` take a
+  names list, `NativeType::MethodInfo` has `ParamNames`, and `CallContext::IsGiven(i)` says whether
+  value i was given. ForgeScript's own built-ins still take values in order, with the same message.
 
 ## 1.8.0 (2026-11-28)
 
