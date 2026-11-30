@@ -353,7 +353,7 @@ namespace Bellows {
 				drawList->AddRectFilled(min, max, ImGui::IsItemHovered() ? Theme::FieldHovered : Theme::Field, 3.0f * Theme::GetScale());
 				if (const std::optional<UI::SpriteFrameImage> image = UI::GetSpriteFrameImage(clip, clip.Frames[index]))
 					UI::DrawSpriteFrameFitted(drawList, *image, ImVec2(min.x + 3.0f, min.y + 3.0f), ImVec2(max.x - 3.0f, max.y - 3.0f));
-				char number[16];
+				char number[24];
 				std::snprintf(number, sizeof(number), "%zu", index + 1);
 				drawList->AddText(ImVec2(min.x + 3.0f, min.y + 1.0f), Theme::TextMuted, number);
 				if (selected)
@@ -508,7 +508,7 @@ namespace Bellows {
 			{
 				if (firstUse[static_cast<size_t>(cell)] < 0)
 					return;
-				char number[16];
+				char number[24];
 				std::snprintf(number, sizeof(number), "%d", firstUse[static_cast<size_t>(cell)] + 1);
 				ImDrawList* drawList = ImGui::GetWindowDrawList();
 				const ImVec2 size = ImGui::CalcTextSize(number);
