@@ -9,12 +9,31 @@
 #include "Bellows/Core/Input.h"
 #include "Bellows/Core/Log.h"
 #include "Bellows/Core/UUID.h"
+#include "Bellows/Serialization/JsonUtils.h"
 
 #include <algorithm>
 #include <string>
 #include <unordered_set>
 
 using namespace Bellows;
+
+TEST_CASE("JSON nested too deep is refused before it's parsed")
+{
+	CHECK_FALSE(IsNestedTooDeep(R"({ "a": [[1], { "b": [] }] })", 4));
+	CHECK(IsNestedTooDeep(R"({ "a": [[1], { "b": [[]] }] })", 4));
+	// Brackets in strings, past escaped quotes too, don't count; an escaped quote doesn't end its string.
+	CHECK_FALSE(IsNestedTooDeep(R"([ "[[[[\"{{{{", "\\" ])", 1));
+	CHECK(IsNestedTooDeep(R"([ "x\"", [] ])", 1));
+	// Unbalanced closing brackets don't go below zero.
+	CHECK_FALSE(IsNestedTooDeep("]]]]}}[1]", 1));
+
+	const std::string deep = std::string(MaxJsonNesting + 1, '[') + std::string(MaxJsonNesting + 1, ']');
+	CHECK(ParseJson(deep).is_discarded());
+	const std::string fine = std::string(MaxJsonNesting, '[') + std::string(MaxJsonNesting, ']');
+	CHECK(ParseJson(fine).is_array());
+	CHECK(ParseJson("{ not json").is_discarded());
+	CHECK(ParseJson(R"({ "x": 1 })")["x"] == 1);
+}
 
 TEST_CASE("UUIDs are unique and never zero")
 {

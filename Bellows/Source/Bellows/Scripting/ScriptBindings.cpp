@@ -527,6 +527,8 @@ namespace Bellows::Scripting {
 		// --- Python-only extras -----------------------------------------------
 		api.Get<ScriptMaterial>()
 			.def("__repr__", [](const ScriptMaterial& material) { return "Material('" + material.Instance->GetName() + "')"; });
+		api.Get<ScriptTileSet>()
+			.def("__repr__", [](const ScriptTileSet& tileSet) { return tileSet.Path.empty() ? std::string("TileSet(<not saved>)") : "TileSet('" + tileSet.Path + "')"; });
 
 		api.Get<ScriptRef>()
 			.def_property_readonly("fields", [](const ScriptRef& r)

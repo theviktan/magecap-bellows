@@ -28,6 +28,7 @@
 #include "Bellows/Scene/EffectShapeSystem.h"
 #include "Bellows/Scene/ParticleSystem.h"
 #include "Bellows/Scene/SpriteSystem.h"
+#include "Bellows/Scene/TileMapSystem.h"
 #include "Bellows/Scene/TrailSystem.h"
 #include "Bellows/Scene/Scene.h"
 #include "Bellows/Scene/SceneSerializer.h"
@@ -603,6 +604,42 @@ namespace Bellows::Scripting {
 			return *mesh->GetSkin();
 		}
 
+		inline std::string RequireTileSetPath(const std::string& path)
+		{
+			if (!path.empty() && AssetManager::GetAssetType(path) != AssetType::TileSet)
+				throw ScriptValueError("A TileMap's tileset is a .btileset file, not '" + path + "'");
+			return path;
+		}
+
+		inline int RequireTile(int tile)
+		{
+			if (tile < 0 || tile >= TileSet::MaxTiles)
+				throw ScriptValueError("A tile is a number from 0 to " + std::to_string(TileSet::MaxTiles - 1) + ", not " + std::to_string(tile));
+			return tile;
+		}
+
+		inline std::string RequireTexturePath(const std::string& path, const char* what)
+		{
+			if (!path.empty() && AssetManager::GetAssetType(path) != AssetType::Texture)
+				throw ScriptValueError(std::string(what) + " is an image (.png, .jpg, ...), not '" + path + "'");
+			return path;
+		}
+
+		// Whole pixels on x and y, each from 'minimum' to 'maximum'.
+		inline glm::ivec2 RequirePixelPair(const glm::vec3& v, int minimum, int maximum, const char* what)
+		{
+			RequireFiniteNumbers(v, what);
+			if (v.x != std::floor(v.x) || v.y != std::floor(v.y) || v.x < minimum || v.y < minimum || v.x > maximum || v.y > maximum)
+				throw ScriptValueError(std::string(what) + " is whole pixels from " + std::to_string(minimum) + " to " + std::to_string(maximum) + " on x and y");
+			return glm::ivec2(static_cast<int>(v.x), static_cast<int>(v.y));
+		}
+
+		inline void RequireCell(int x, int y)
+		{
+			if (!TileCells::IsInRange({ x, y }))
+				throw ScriptValueError("Cells run from -1,000,000 to 1,000,000 on x and y, not (" + std::to_string(x) + ", " + std::to_string(y) + ")");
+		}
+
 		inline std::string ListNames(const std::vector<std::string>& names)
 		{
 			std::string text;
@@ -908,6 +945,72 @@ namespace Bellows::Scripting {
 					throw std::runtime_error("Could not save material to '" + path + "'");
 				m.Path = path;
 			}, "Writes the material to a .bmat file in the project", Arg("path"));
+
+		// --- Tilesets ---------------------------------------------------------
+		auto tileSet = api.template Class<ScriptTileSet>("TileSet",
+			"An image cut into a grid of numbered tiles (from 0, left to right, then top to bottom) and which of them are solid. "
+			"TileMaps name it by its path: save it, then set a TileMap's tileset to that path");
+		tileSet.Constructor([](const std::string& texture, const glm::vec3& tileSize)
+			{
+				ScriptTileSet result { CreateRef<TileSet>(), std::string() };
+				result.Instance->SetTexturePath(Detail::RequireTexturePath(texture, "A TileSet's texture"));
+				result.Instance->SetTileSize(Detail::RequirePixelPair(tileSize, 1, TileSet::MaxTileSize, "A TileSet's tile_size"));
+				return result;
+			}, Arg("texture", std::string()), Arg("tile_size", glm::vec3(16.0f, 16.0f, 0.0f)));
+		tileSet.Static("load", [](const std::string& path)
+			{
+				Ref<TileSet> loaded = AssetManager::GetAssetType(path) == AssetType::TileSet ? AssetManager::GetTileSet(path) : nullptr;
+				if (!loaded)
+					throw ScriptValueError("TileSet '" + path + "' could not be loaded");
+				return ScriptTileSet { loaded, path };
+			}, "Loads a .btileset from the project (the same one its TileMaps use)", Arg("path"));
+		tileSet.ReadOnly("path", [](const ScriptTileSet& t) { return t.Path; }, "Where it was loaded from or saved to; empty before that");
+		tileSet.Property("texture", [](const ScriptTileSet& t) { return t.Instance->GetTexturePath(); },
+			[](const ScriptTileSet& t, const std::string& v) { t.Instance->SetTexturePath(Detail::RequireTexturePath(v, "A TileSet's texture")); },
+			"The image its tiles are cut from (an asset path)");
+		tileSet.Property("tile_size", [](const ScriptTileSet& t) { return glm::vec3(glm::vec2(t.Instance->GetTileSize()), 0.0f); },
+			[](const ScriptTileSet& t, const glm::vec3& v) { t.Instance->SetTileSize(Detail::RequirePixelPair(v, 1, TileSet::MaxTileSize, "A TileSet's tile_size")); },
+			"A tile's width and height in the image, in whole pixels (1 to 4096)");
+		tileSet.Property("margin", [](const ScriptTileSet& t) { return glm::vec3(glm::vec2(t.Instance->GetMargin()), 0.0f); },
+			[](const ScriptTileSet& t, const glm::vec3& v) { t.Instance->SetMargin(Detail::RequirePixelPair(v, 0, TileSet::MaxGap, "A TileSet's margin")); },
+			"Pixels left empty around the image's edge (x: left and right, y: top and bottom)");
+		tileSet.Property("spacing", [](const ScriptTileSet& t) { return glm::vec3(glm::vec2(t.Instance->GetSpacing()), 0.0f); },
+			[](const ScriptTileSet& t, const glm::vec3& v) { t.Instance->SetSpacing(Detail::RequirePixelPair(v, 0, TileSet::MaxGap, "A TileSet's spacing")); },
+			"Pixels left empty between neighboring tiles");
+		tileSet.Property("filter", [](const ScriptTileSet& t) { return std::string(TextureFilterToString(t.Instance->GetFilter())); },
+			[](const ScriptTileSet& t, const std::string& v)
+			{
+				const std::optional<TextureFilter> filter = TextureFilterFromString(v);
+				if (!filter)
+					throw ScriptValueError("A TileSet's filter is \"Nearest\" (sharp pixel art) or \"Linear\" (smooth), not '" + v + "'");
+				t.Instance->SetFilter(*filter);
+			}, "\"Nearest\" (sharp pixel art, the default) or \"Linear\" (smooth: give tiles spacing in the image)");
+		tileSet.Method("get_collision", [](const ScriptTileSet& t, int tile)
+			{
+				return std::string(TileCollisionToString(t.Instance->GetCollision(Detail::RequireTile(tile))));
+			}, "What the tile does to 2D bodies: \"Solid\" or \"None\"", Arg("tile"));
+		tileSet.Method("set_collision", [](const ScriptTileSet& t, int tile, const std::string& collision)
+			{
+				const std::optional<TileCollision> parsed = TileCollisionFromString(collision);
+				if (!parsed)
+					throw ScriptValueError("A tile's collision is \"Solid\" or \"None\", not '" + collision + "'");
+				t.Instance->SetCollision(Detail::RequireTile(tile), *parsed);
+			}, "Makes the tile \"Solid\" (it blocks 2D bodies) or \"None\"", Arg("tile"), Arg("collision"));
+		tileSet.ReadOnly("solid_tiles", [](const ScriptTileSet& t)
+			{
+				std::vector<int> tiles;
+				for (const auto& [tile, collision] : t.Instance->GetCollisions())
+					tiles.push_back(tile);
+				return tiles;
+			}, "The tiles marked solid, in order");
+		tileSet.Method("save", [](ScriptTileSet& t, const std::string& path)
+			{
+				if (AssetManager::GetAssetType(path) != AssetType::TileSet)
+					throw ScriptValueError("A TileSet is saved as a .btileset file, not '" + path + "'");
+				if (!AssetManager::SaveTileSet(t.Instance, path))
+					throw std::runtime_error("Could not save the tileset to '" + path + "'");
+				t.Path = path;
+			}, "Writes it to a .btileset file in the project; TileMaps naming that path use it from then on", Arg("path"));
 
 		// --- Components -------------------------------------------------------
 		auto transform = api.template Class<TransformRef>("Transform", "Position, rotation and scale relative to the parent");
@@ -1829,6 +1932,97 @@ namespace Bellows::Scripting {
 			[](const SpriteRendererRef& r, const std::vector<float>& v) { r.Get().Border = Detail::RequireEdges(v, "border"); },
 			"For \"Sliced\": the image's edges [left, top, right, bottom] in pixels that keep their size");
 		sprite.Property("visible", [](const SpriteRendererRef& r) { return r.Get().Visible; }, [](const SpriteRendererRef& r, bool v) { r.Get().Visible = v; }, "");
+
+		auto tileMap = api.template Class<TileMapRef>("TileMap",
+			"A grid of tiles from a tileset (.btileset) in the entity's X-Y plane: cell (0, 0)'s bottom-left corner is at the "
+			"entity, x to the right and y up. Drawn like sprites; its tileset's solid tiles collide with 2D bodies");
+		tileMap.Property("tileset", [](const TileMapRef& r) { return r.Get().TileSetPath; },
+			[](const TileMapRef& r, const std::string& v) { r.Get().TileSetPath = Detail::RequireTileSetPath(v); },
+			"The tileset its tiles come from (a .btileset asset path)");
+		tileMap.Property("cell_size", [](const TileMapRef& r) { return Detail::ToScriptVector(TileMapSystem::GetCellSize(r.Get())); },
+			[](const TileMapRef& r, const glm::vec3& v)
+			{
+				RequireFiniteNumbers(v, "TileMap.cell_size");
+				if (v.x < TileMapComponent::MinCellSize || v.y < TileMapComponent::MinCellSize
+					|| v.x > TileMapComponent::MaxCellSize || v.y > TileMapComponent::MaxCellSize)
+					throw ScriptValueError("A TileMap's cell_size is from 0.001 to 10000 on x and y");
+				r.Get().CellSize = glm::vec2(v);
+			}, "Width and height of a cell in world units, before the entity's scale");
+		tileMap.Property("color", [](const TileMapRef& r) { return ColorValue { r.Get().Color }; },
+			[](const TileMapRef& r, const ColorValue& v)
+			{
+				RequireFiniteNumbers(v, "TileMap.color");
+				r.Get().Color = glm::clamp(v.Value, glm::vec4(0.0f), glm::vec4(1.0f));
+			}, "Multiplies every tile; alpha is their opacity");
+		tileMap.Property("sorting_layer", [](const TileMapRef& r) { return r.Get().SortingLayer; },
+			[](const TileMapRef& r, int v)
+			{
+				if (v < -1000 || v > 1000)
+					throw ScriptValueError("A TileMap's sorting_layer is from -1000 to 1000");
+				r.Get().SortingLayer = v;
+			}, "Like a sprite's: higher layers are drawn over lower ones");
+		tileMap.Property("order_in_layer", [](const TileMapRef& r) { return r.Get().OrderInLayer; },
+			[](const TileMapRef& r, int v)
+			{
+				if (v < -32768 || v > 32767)
+					throw ScriptValueError("A TileMap's order_in_layer is from -32768 to 32767");
+				r.Get().OrderInLayer = v;
+			}, "In one layer, higher orders are drawn over lower ones");
+		tileMap.Property("visible", [](const TileMapRef& r) { return r.Get().Visible; }, [](const TileMapRef& r, bool v) { r.Get().Visible = v; }, "");
+		tileMap.Property("collision", [](const TileMapRef& r) { return r.Get().Collision; }, [](const TileMapRef& r, bool v) { r.Get().Collision = v; },
+			"Its solid tiles collide with 2D bodies (as a static body, or as the entity's RigidBody2D)");
+		tileMap.ReadOnly("cell_count", [](const TileMapRef& r) { return static_cast<int64_t>(r.Get().Cells.Count()); }, "How many cells have a tile");
+		tileMap.Method("set_cell", [](const TileMapRef& r, int x, int y, int tile)
+			{
+				Detail::RequireCell(x, y);
+				if (tile < -1 || tile >= TileSet::MaxTiles)
+					throw ScriptValueError("A tile is a number from 0 to " + std::to_string(TileSet::MaxTiles - 1) + ", or -1 for none, not " + std::to_string(tile));
+				r.Get().Cells.Set({ x, y }, tile);
+			}, "Puts a tile (its number in the tileset, from 0) in the cell; -1 empties it", Arg("x"), Arg("y"), Arg("tile"));
+		tileMap.Method("get_cell", [](const TileMapRef& r, int x, int y) { return r.Get().Cells.Get({ x, y }); },
+			"The cell's tile, or -1 when it's empty", Arg("x"), Arg("y"));
+		tileMap.Method("erase_cell", [](const TileMapRef& r, int x, int y) { r.Get().Cells.Erase({ x, y }); }, "Empties the cell", Arg("x"), Arg("y"));
+		tileMap.Method("fill", [](const TileMapRef& r, int x1, int y1, int x2, int y2, int tile)
+			{
+				Detail::RequireCell(x1, y1);
+				Detail::RequireCell(x2, y2);
+				if (tile < -1 || tile >= TileSet::MaxTiles)
+					throw ScriptValueError("A tile is a number from 0 to " + std::to_string(TileSet::MaxTiles - 1) + ", or -1 for none, not " + std::to_string(tile));
+				if (TileMapSystem::FillCount({ x1, y1 }, { x2, y2 }) > TileMapSystem::MaxFillCells)
+					throw ScriptValueError("fill covers at most 1,000,000 cells at a time");
+				return static_cast<int64_t>(TileMapSystem::Fill(r.Get().Cells, { x1, y1 }, { x2, y2 }, tile));
+			}, "Puts a tile in every cell of the rectangle between two corner cells (both included; -1 empties them). "
+			"Returns how many cells changed", Arg("x1"), Arg("y1"), Arg("x2"), Arg("y2"), Arg("tile"));
+		tileMap.Method("clear", [](const TileMapRef& r) { r.Get().Cells.Clear(); }, "Empties every cell");
+		tileMap.ReadOnly("used_cells", [](const TileMapRef& r)
+			{
+				std::vector<glm::vec3> cells;
+				cells.reserve(r.Get().Cells.Count());
+				for (const auto& [key, tile] : r.Get().Cells)
+					cells.emplace_back(static_cast<float>(key.second), static_cast<float>(key.first), 0.0f);
+				return cells;
+			}, "Every cell with a tile, as vectors (x, y, 0), row by row from the bottom");
+		tileMap.Method("is_solid", [](const TileMapRef& r, int x, int y)
+			{
+				TileMapComponent& map = r.Get();
+				TileMapSystem::RefreshTileSet(map);
+				const int tile = map.Cells.Get({ x, y });
+				return tile >= 0 && map.RuntimeTileSet && map.RuntimeTileSet->GetCollision(tile) == TileCollision::Solid;
+			}, "Whether the cell has a tile its tileset marks solid", Arg("x"), Arg("y"));
+		tileMap.Method("world_to_cell", [](const TileMapRef& r, const glm::vec3& position)
+			{
+				RequireFiniteNumbers(position, "world_to_cell's position");
+				Entity entity = r.GetEntity();
+				const glm::vec3 local = glm::vec3(glm::inverse(entity.GetScene()->GetWorldTransform(entity)) * glm::vec4(position, 1.0f));
+				return glm::vec3(glm::vec2(TileMapSystem::LocalToCell(r.Get(), glm::vec2(local))), 0.0f);
+			}, "The cell a world position is in, as a vector (x, y, 0)", Arg("position"));
+		tileMap.Method("cell_to_world", [](const TileMapRef& r, int x, int y)
+			{
+				Detail::RequireCell(x, y);
+				Entity entity = r.GetEntity();
+				const glm::vec2 center = TileMapSystem::CellCenter(r.Get(), { x, y });
+				return glm::vec3(entity.GetScene()->GetWorldTransform(entity) * glm::vec4(center, 0.0f, 1.0f));
+			}, "The world position of a cell's center", Arg("x"), Arg("y"));
 
 		auto canvas = api.template Class<UICanvasRef>("UICanvas",
 			"The root of a screen UI: everything under it with a UIRect is laid out on screen, over the game");

@@ -24,6 +24,7 @@ namespace Bellows {
 		void OnImGuiRender(bool* open);
 	private:
 		void FlushMaterialSave();
+		void FlushTileSetSave();
 		void DrawEntity(Entity entity);
 		void DrawAddComponentMenu(Entity entity);
 		void DrawTags(Entity entity);
@@ -31,6 +32,9 @@ namespace Bellows {
 		void DrawMeshRenderer(Entity entity, MeshRendererComponent& component);
 		void DrawAnimator(Entity entity, AnimatorComponent& component);
 		bool DrawMaterialEditor(const Ref<Material>& material, const std::string& assetPath);
+		// A tileset's image, tile size, margin, spacing and filter, and its tiles to click solid or not.
+		// Changes are saved to its file when the mouse lets go.
+		void DrawTileSetEditor(const Ref<TileSet>& tileSet, const std::string& assetPath);
 		const ScriptClassInfo* GetScriptInfo(const std::string& scriptPath, const std::string& className);
 		// The first lines of a script's code, for its card: re-read only when the file changes.
 		const std::vector<std::string>& GetScriptPreview(const std::string& scriptPath);
@@ -61,6 +65,8 @@ namespace Bellows {
 		// Material edits are written to disk once the edit is finished, not every frame of a drag.
 		Ref<Material> m_PendingMaterialSave;
 		std::string m_PendingMaterialPath;
+		Ref<TileSet> m_PendingTileSetSave;
+		std::string m_PendingTileSetPath;
 	};
 
 }

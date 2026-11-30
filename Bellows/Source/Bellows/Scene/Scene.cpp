@@ -17,6 +17,7 @@
 #include "Bellows/Scene/TrailSystem.h"
 #include "Bellows/Scene/SceneSerializer.h"
 #include "Bellows/Scene/SpriteSystem.h"
+#include "Bellows/Scene/TileMapSystem.h"
 #include "Bellows/Scene/Tweens.h"
 #include "Bellows/Scripting/ScriptApi.h"
 #include "Bellows/Scripting/ScriptEngine.h"
@@ -1572,6 +1573,25 @@ namespace Bellows {
 			SpriteSystem::BuildVertices(sprite, imageSize, GetWorldTransform(entity), entity.GetRenderID(), spriteVertices);
 			renderer.SubmitSprites(spriteVertices.data(), spriteVertices.size(), sprite.RuntimeTexture, sprite.Filter,
 				sprite.SortingLayer, sprite.OrderInLayer);
+		}
+
+		// Tilemaps: each one batch of its tileset's image, sorted with the sprites.
+		auto tileMaps = m_Registry.view<TileMapComponent>();
+		for (entt::entity handle : tileMaps)
+		{
+			TileMapComponent& map = tileMaps.get<TileMapComponent>(handle);
+			if (!map.Visible || map.Cells.IsEmpty() || skip(handle))
+				continue;
+			TileMapSystem::Refresh(map);
+			if (!map.RuntimeTileSet || !map.RuntimeTexture)
+				continue;
+			Entity entity(handle, this);
+			const glm::mat4 world = GetWorldTransform(entity);
+			const uint32_t renderID = entity.GetRenderID();
+			const std::vector<SpriteVertex>& tiles = TileMapSystem::GetVertices(map, world, renderID);
+			if (!tiles.empty())
+				renderer.SubmitSprites(tiles.data(), tiles.size(), map.RuntimeTexture, map.RuntimeTileSet->GetFilter(),
+					map.SortingLayer, map.OrderInLayer);
 		}
 
 		// World text: centered on its entity in the entity's XY plane, or turned toward the camera.

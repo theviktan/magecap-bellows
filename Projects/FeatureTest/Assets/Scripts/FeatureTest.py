@@ -118,6 +118,7 @@ class FeatureTest(bellows.Script):
         yield from self.test_prefabs()
         yield from self.test_physics()
         yield from self.test_physics_2d()
+        yield from self.test_tilemaps()
         yield from self.test_collisions_and_triggers()
         yield from self.test_raycasts()
         yield from self.test_gameplay_scripts()
@@ -642,6 +643,19 @@ class FeatureTest(bellows.Script):
                    and raises(lambda: setattr(sprite, "sorting_layer", 5000), ValueError) and raises(lambda: setattr(sprite, "pivot", Vec3(float("nan"), 0.0, 0.0)), ValueError),
                    "SpriteRenderer limits")
 
+        tile_map = entity.add_component(bellows.TileMap)
+        self.check(tile_map.tileset == "" and close(tile_map.cell_size, (1.0, 1.0, 0.0)) and close(tile_map.color, (1.0, 1.0, 1.0, 1.0))
+                   and tile_map.sorting_layer == 0 and tile_map.order_in_layer == 0 and tile_map.visible and tile_map.collision
+                   and tile_map.cell_count == 0 and tile_map.used_cells == [], "TileMap defaults")
+        tile_map.tileset, tile_map.cell_size, tile_map.color = "Tiles/FeatureTest.btileset", Vec3(0.5, 0.25, 0.0), Vec4(1.0, 1.0, 1.0, 0.5)
+        tile_map.sorting_layer, tile_map.order_in_layer, tile_map.visible, tile_map.collision = -1, 7, False, False
+        self.check(tile_map.tileset == "Tiles/FeatureTest.btileset" and close(tile_map.cell_size, (0.5, 0.25, 0.0))
+                   and close(tile_map.color, (1.0, 1.0, 1.0, 0.5)) and tile_map.sorting_layer == -1 and tile_map.order_in_layer == 7
+                   and not tile_map.visible and not tile_map.collision, "TileMap properties")
+        self.check(raises(lambda: setattr(tile_map, "tileset", "Textures/Tiles.png"), ValueError)
+                   and raises(lambda: setattr(tile_map, "cell_size", Vec3(0.0, 1.0, 0.0)), ValueError)
+                   and raises(lambda: setattr(tile_map, "sorting_layer", 5000), ValueError), "TileMap limits")
+
         camera_2d = entity.add_component(bellows.Camera2D)
         self.check(close(camera_2d.zoom, 1.0) and not camera_2d.pixel_perfect and close(camera_2d.pixels_per_unit, 100.0) and camera_2d.follow is None
                    and close(camera_2d.follow_offset, (0.0, 0.0, 0.0)) and close(camera_2d.follow_smoothing, 0.0) and not camera_2d.use_limits
@@ -780,7 +794,7 @@ class FeatureTest(bellows.Script):
         script.run_while_paused = True
         self.check(script.path == "Scripts/Spinner.py" and script.class_name == "Spinner" and script.run_while_paused, "ScriptComponent properties")
 
-        expected = ["Transform", "MeshRenderer", "Camera", "Camera2D", "SpriteRenderer", "PointLight", "SpotLight", "RigidBody", "BoxCollider", "SphereCollider",
+        expected = ["Transform", "MeshRenderer", "Camera", "Camera2D", "SpriteRenderer", "TileMap", "PointLight", "SpotLight", "RigidBody", "BoxCollider", "SphereCollider",
                     "CapsuleCollider", "MeshCollider", "Script", "AudioSource", "Animator", "NavAgent", "AudioListener", "Text", "ParticleEmitter", "Trail", "Beam", "EffectShape", "Decal", "UICanvas", "UIRect", "UIImage",
                     "UILayout", "UIScroll", "UIButton", "UIToggle", "UISlider", "UIDropdown", "UITextInput"]
         self.check(entity.components == expected, f"components list ({entity.components})")
@@ -1189,6 +1203,71 @@ class FeatureTest(bellows.Script):
         self.check(not ball.has_component("RigidBody2D"), "remove_component takes a 2D body out of play")
         ground.destroy()
         ball.destroy()
+
+    def test_tilemaps(self):
+        wall = bellows.find_entity("Tile Map")
+        tile_map = wall.get_component(bellows.TileMap)
+        self.check(tile_map.tileset == "Tiles/FeatureTest.btileset" and tile_map.cell_count == 13 and tile_map.get_cell(0, 0) == 0
+                   and tile_map.get_cell(3, 2) == 1 and tile_map.get_cell(1, 3) == 3 and tile_map.get_cell(5, 5) == -1, "the scene's TileMap")
+        cells = tile_map.used_cells
+        self.check(len(cells) == 13 and close(cells[0], (0.0, 0.0, 0.0)) and close(cells[4], (0.0, 1.0, 0.0)) and close(cells[-1], (1.0, 3.0, 0.0)),
+                   "used_cells, row by row from the bottom")
+        tiles = bellows.TileSet.load("Tiles/FeatureTest.btileset")
+        self.check(tiles.path == "Tiles/FeatureTest.btileset" and tiles.texture == "Textures/Tiles.png" and close(tiles.tile_size, (16.0, 16.0, 0.0))
+                   and tiles.filter == "Nearest" and tiles.solid_tiles == [0, 1, 2] and tiles.get_collision(3) == "None", "TileSet.load")
+        self.check(tile_map.is_solid(0, 0) and tile_map.is_solid(2, 2) and not tile_map.is_solid(1, 3) and not tile_map.is_solid(9, 9), "TileMap.is_solid")
+        # The wall's cells are half a unit wide, from (-8.6, 0, -6).
+        self.check(close(tile_map.world_to_cell(Vec3(-8.4, 0.9, -6.0)), (0.0, 1.0, 0.0)) and close(tile_map.world_to_cell(Vec3(-8.7, -0.1, -6.0)), (-1.0, -1.0, 0.0)),
+                   "TileMap.world_to_cell")
+        self.check(close(tile_map.cell_to_world(1, 3), (-7.85, 1.75, -6.0)), f"TileMap.cell_to_world ({tile_map.cell_to_world(1, 3)})")
+
+        # A 2D ball lands on the grass (the wall's top is at y = 1.5), past the flower, which isn't solid.
+        ball = bellows.create_entity("Tile Ball")
+        ball.position = Vec3(-7.85, 4.0, -6.0)
+        ball.add_component(bellows.RigidBody2D)
+        ball.add_component(bellows.CircleCollider2D).radius = 0.2
+        yield from self.wait_until(lambda: close(ball.position.y, 1.7, 0.02), 4.0)
+        self.check(close(ball.position.y, 1.7, 0.02), f"a 2D body stands on solid tiles ({ball.position})")
+        # Digging out the two columns under it lets it fall through.
+        self.check(tile_map.fill(1, 0, 2, 2, -1) == 6, "fill with -1 empties a rectangle")
+        yield from self.wait_until(lambda: ball.position.y < 0.0, 3.0)
+        self.check(ball.position.y < 0.0, f"a 2D body falls through dug-out tiles ({ball.position})")
+        ball.destroy()
+        tile_map.fill(1, 0, 2, 1, 0)
+        tile_map.fill(1, 2, 2, 2, 1)
+        self.check(tile_map.cell_count == 13 and tile_map.get_cell(2, 2) == 1, "fill puts tiles back")
+
+        tile_map.set_cell(6, 0, 2)
+        self.check(tile_map.get_cell(6, 0) == 2 and tile_map.cell_count == 14, "TileMap.set_cell")
+        tile_map.erase_cell(6, 0)
+        self.check(tile_map.get_cell(6, 0) == -1 and tile_map.cell_count == 13, "TileMap.erase_cell")
+        self.check(raises(lambda: tile_map.set_cell(0, 0, -2), ValueError) and raises(lambda: tile_map.set_cell(2000000, 0, 1), ValueError)
+                   and raises(lambda: tile_map.fill(0, 0, 2000, 2000, 1), ValueError), "TileMap cell limits")
+
+        # A tileset made by a script, saved, and used: changes reach the maps that use it at once.
+        made = bellows.TileSet("Textures/Tiles.png", Vec3(16.0, 16.0, 0.0))
+        self.check(made.path == "" and repr(made) == "TileSet(<not saved>)" and made.solid_tiles == [], "a new TileSet")
+        made.margin, made.spacing, made.filter = Vec3(0.0, 0.0, 0.0), Vec3(0.0, 0.0, 0.0), "Linear"
+        made.set_collision(3, "Solid")
+        asset_directory = pathlib.Path(__file__).resolve().parent.parent
+        saved_path = "Tiles/_FeatureTestSaved.btileset"
+        made.save(saved_path)
+        self.check(made.path == saved_path and (asset_directory / saved_path).is_file() and repr(made) == f"TileSet('{saved_path}')", "TileSet.save")
+        scratch = bellows.create_entity("Scratch Tiles")
+        scratch_map = scratch.add_component(bellows.TileMap)
+        scratch_map.tileset, scratch_map.collision = saved_path, False
+        scratch_map.set_cell(0, 0, 3)
+        self.check(scratch_map.is_solid(0, 0), "a TileMap uses a saved TileSet")
+        made.set_collision(3, "None")
+        self.check(not scratch_map.is_solid(0, 0) and bellows.TileSet.load(saved_path).get_collision(3) == "None", "TileSet changes reach its TileMaps at once")
+        scratch_map.clear()
+        self.check(scratch_map.cell_count == 0, "TileMap.clear")
+        scratch.destroy()
+        self.check(raises(lambda: bellows.TileSet("Audio/Chime.wav"), ValueError) and raises(lambda: setattr(made, "tile_size", Vec3(0.0, 16.0, 0.0)), ValueError)
+                   and raises(lambda: setattr(made, "tile_size", Vec3(16.5, 16.0, 0.0)), ValueError) and raises(lambda: made.set_collision(0, "Bouncy"), ValueError)
+                   and raises(lambda: made.get_collision(-1), ValueError) and raises(lambda: bellows.TileSet.load("Tiles/Missing.btileset"), ValueError)
+                   and raises(lambda: made.save("Tiles/Wrong.png"), ValueError), "TileSet limits")
+        (asset_directory / saved_path).unlink(missing_ok=True)
 
     def test_collisions_and_triggers(self):
         zone_entity = bellows.find_entity("Trigger Zone")

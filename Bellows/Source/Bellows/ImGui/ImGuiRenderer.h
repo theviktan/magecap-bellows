@@ -7,6 +7,7 @@
 #include <unordered_map>
 
 struct ImDrawData;
+struct ImDrawList;
 struct ImTextureData;
 
 namespace Bellows {
@@ -21,11 +22,15 @@ namespace Bellows {
 		ImGuiRenderer();
 		~ImGuiRenderer();
 
+		// Images drawn after this in 'drawList' are sampled sharp (nearest: pixel art shown big stays
+		// blocky) or smooth (linear, the default), until it's called again. Each draw list starts smooth.
+		static void SetNearestSampling(ImDrawList* drawList, bool nearest);
+
 		void Render(ImDrawData* drawData, nvrhi::IFramebuffer* framebuffer, bool clear);
 		void Shutdown();
 	private:
 		void UpdateTexture(ImTextureData* texture, nvrhi::ICommandList* commandList);
-		nvrhi::IBindingSet* GetBindingSet(nvrhi::ITexture* texture);
+		nvrhi::IBindingSet* GetBindingSet(nvrhi::ITexture* texture, bool nearest);
 		void CreatePipeline(const nvrhi::FramebufferInfo& framebufferInfo);
 	private:
 		struct CachedBindingSet
@@ -42,6 +47,7 @@ namespace Bellows {
 		nvrhi::InputLayoutHandle m_InputLayout;
 		nvrhi::BindingLayoutHandle m_BindingLayout;
 		nvrhi::SamplerHandle m_Sampler;
+		nvrhi::SamplerHandle m_NearestSampler;
 		nvrhi::GraphicsPipelineHandle m_Pipeline;
 		nvrhi::FramebufferInfo m_PipelineFramebufferInfo;
 
@@ -51,6 +57,7 @@ namespace Bellows {
 		size_t m_IndexCapacity = 0;
 
 		std::unordered_map<nvrhi::ITexture*, CachedBindingSet> m_BindingSets;
+		std::unordered_map<nvrhi::ITexture*, CachedBindingSet> m_NearestBindingSets;
 		uint64_t m_FrameCounter = 0;
 	};
 

@@ -792,6 +792,8 @@ class Entity:
     @typing.overload
     def get_component(self, component: typing.Literal['SpriteRenderer']) -> SpriteRenderer | None: ...
     @typing.overload
+    def get_component(self, component: typing.Literal['TileMap']) -> TileMap | None: ...
+    @typing.overload
     def get_component(self, component: typing.Literal['DirectionalLight']) -> DirectionalLight | None: ...
     @typing.overload
     def get_component(self, component: typing.Literal['PointLight']) -> PointLight | None: ...
@@ -875,6 +877,8 @@ class Entity:
     def add_component(self, component: typing.Literal['Camera2D']) -> Camera2D: ...
     @typing.overload
     def add_component(self, component: typing.Literal['SpriteRenderer']) -> SpriteRenderer: ...
+    @typing.overload
+    def add_component(self, component: typing.Literal['TileMap']) -> TileMap: ...
     @typing.overload
     def add_component(self, component: typing.Literal['DirectionalLight']) -> DirectionalLight: ...
     @typing.overload
@@ -1878,6 +1882,112 @@ class Text:
     @property
     def measured_size(self) -> Vec3:
         """The size the text takes up (x width, y height; meters, or reference pixels on a UI), for fitting boxes and backgrounds to it"""
+
+
+class TileMap:
+    """A grid of tiles from a tileset (.btileset) in the entity's X-Y plane: cell (0, 0)'s bottom-left corner is at the entity, x to the right and y up. Drawn like sprites; its tileset's solid tiles collide with 2D bodies"""
+    @property
+    def tileset(self) -> str:
+        """The tileset its tiles come from (a .btileset asset path)"""
+    @tileset.setter
+    def tileset(self, value: str) -> None: ...
+    @property
+    def cell_size(self) -> Vec3:
+        """Width and height of a cell in world units, before the entity's scale"""
+    @cell_size.setter
+    def cell_size(self, value: Vec3 | typing.Sequence[float]) -> None: ...
+    @property
+    def color(self) -> Vec4 | typing.Sequence[float]:
+        """Multiplies every tile; alpha is their opacity"""
+    @color.setter
+    def color(self, value: Vec4 | typing.Sequence[float]) -> None: ...
+    @property
+    def sorting_layer(self) -> int:
+        """Like a sprite's: higher layers are drawn over lower ones"""
+    @sorting_layer.setter
+    def sorting_layer(self, value: int) -> None: ...
+    @property
+    def order_in_layer(self) -> int:
+        """In one layer, higher orders are drawn over lower ones"""
+    @order_in_layer.setter
+    def order_in_layer(self, value: int) -> None: ...
+    @property
+    def visible(self) -> bool: ...
+    @visible.setter
+    def visible(self, value: bool) -> None: ...
+    @property
+    def collision(self) -> bool:
+        """Its solid tiles collide with 2D bodies (as a static body, or as the entity's RigidBody2D)"""
+    @collision.setter
+    def collision(self, value: bool) -> None: ...
+    @property
+    def cell_count(self) -> int:
+        """How many cells have a tile"""
+    def set_cell(self, x: int, y: int, tile: int) -> None:
+        """Puts a tile (its number in the tileset, from 0) in the cell; -1 empties it"""
+    def get_cell(self, x: int, y: int) -> int:
+        """The cell's tile, or -1 when it's empty"""
+    def erase_cell(self, x: int, y: int) -> None:
+        """Empties the cell"""
+    def fill(self, x1: int, y1: int, x2: int, y2: int, tile: int) -> int:
+        """Puts a tile in every cell of the rectangle between two corner cells (both included; -1 empties them). Returns how many cells changed"""
+    def clear(self) -> None:
+        """Empties every cell"""
+    @property
+    def used_cells(self) -> list[Vec3]:
+        """Every cell with a tile, as vectors (x, y, 0), row by row from the bottom"""
+    def is_solid(self, x: int, y: int) -> bool:
+        """Whether the cell has a tile its tileset marks solid"""
+    def world_to_cell(self, position: Vec3 | typing.Sequence[float]) -> Vec3:
+        """The cell a world position is in, as a vector (x, y, 0)"""
+    def cell_to_world(self, x: int, y: int) -> Vec3:
+        """The world position of a cell's center"""
+
+
+class TileSet:
+    """An image cut into a grid of numbered tiles (from 0, left to right, then top to bottom) and which of them are solid. TileMaps name it by its path: save it, then set a TileMap's tileset to that path"""
+    def __init__(self, texture: str = '', tile_size: Vec3 | typing.Sequence[float] = Vec3(16, 16, 0)) -> None: ...
+    @staticmethod
+    def load(path: str) -> TileSet:
+        """Loads a .btileset from the project (the same one its TileMaps use)"""
+    @property
+    def path(self) -> str:
+        """Where it was loaded from or saved to; empty before that"""
+    @property
+    def texture(self) -> str:
+        """The image its tiles are cut from (an asset path)"""
+    @texture.setter
+    def texture(self, value: str) -> None: ...
+    @property
+    def tile_size(self) -> Vec3:
+        """A tile's width and height in the image, in whole pixels (1 to 4096)"""
+    @tile_size.setter
+    def tile_size(self, value: Vec3 | typing.Sequence[float]) -> None: ...
+    @property
+    def margin(self) -> Vec3:
+        """Pixels left empty around the image's edge (x: left and right, y: top and bottom)"""
+    @margin.setter
+    def margin(self, value: Vec3 | typing.Sequence[float]) -> None: ...
+    @property
+    def spacing(self) -> Vec3:
+        """Pixels left empty between neighboring tiles"""
+    @spacing.setter
+    def spacing(self, value: Vec3 | typing.Sequence[float]) -> None: ...
+    @property
+    def filter(self) -> str:
+        """"Nearest" (sharp pixel art, the default) or "Linear" (smooth: give tiles spacing in the image)"""
+    @filter.setter
+    def filter(self, value: str) -> None: ...
+    def get_collision(self, tile: int) -> str:
+        """What the tile does to 2D bodies: "Solid" or "None\""""
+    def set_collision(self, tile: int, collision: str) -> None:
+        """Makes the tile "Solid" (it blocks 2D bodies) or "None\""""
+    @property
+    def solid_tiles(self) -> list[int]:
+        """The tiles marked solid, in order"""
+    def save(self, path: str) -> None:
+        """Writes it to a .btileset file in the project; TileMaps naming that path use it from then on"""
+    def __repr__(self) -> str: ...
 
 
 class Trail:

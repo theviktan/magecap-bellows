@@ -136,7 +136,7 @@ namespace Bellows {
 		const std::optional<std::string> text = FileSystem::ReadTextFile(GetConfigDirectory() / "EditorSettings.json");
 		if (!text)
 			return settings;
-		const Json json = Json::parse(*text, nullptr, false);
+		const Json json = ParseJson(*text);
 		if (json.is_discarded())
 			return settings;
 

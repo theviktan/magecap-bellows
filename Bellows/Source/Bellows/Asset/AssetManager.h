@@ -6,6 +6,7 @@
 #include "Bellows/Renderer/Material.h"
 #include "Bellows/Renderer/Mesh.h"
 #include "Bellows/Renderer/Texture.h"
+#include "Bellows/Scene/TileSet.h"
 #include "Bellows/Text/Font.h"
 #include "Bellows/UI/UITheme.h"
 
@@ -28,6 +29,7 @@ namespace Bellows {
 		Script,			// .py
 		Font,			// .ttf .otf
 		Theme,			// .btheme
+		TileSet,		// .btileset
 	};
 
 	const char* AssetTypeToString(AssetType type);
@@ -68,6 +70,13 @@ namespace Bellows {
 		// A UI theme (.btheme). Empty or "Builtin/MageCap.btheme" is the built-in default; a theme that
 		// can't be loaded is reported once and the default is used. Never null.
 		static Ref<const UITheme> GetUITheme(const std::string& assetPath);
+
+		// A tileset (.btileset), shared by every TileMap that names it: editing it changes them all.
+		static Ref<TileSet> GetTileSet(const std::string& assetPath);
+		// The tileset loaded (or saved) under a path, without reading the file; null when there's none.
+		static Ref<TileSet> FindLoadedTileSet(const std::string& assetPath);
+		static bool SaveTileSet(const Ref<TileSet>& tileSet, const std::string& assetPath);
+		static Ref<TileSet> LoadTileSetFile(const std::filesystem::path& absolutePath);
 
 		// Registers an in-memory material under a path (e.g. materials created by scripts at runtime).
 		static void RegisterMaterial(const std::string& assetPath, const Ref<Material>& material);

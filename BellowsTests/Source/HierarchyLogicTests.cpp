@@ -61,6 +61,11 @@ TEST_CASE("Hierarchy search: words, tag:, has: and group:")
 	CHECK(ParseFilter("has:sprite").Unknown.empty());
 	CHECK(Matches(scene, hero, ParseFilter("has:sprite")));
 	CHECK_FALSE(Matches(scene, shockwave, ParseFilter("has:sprite")));
+	Entity level = scene.CreateEntity("Level");
+	level.AddComponent<TileMapComponent>();
+	CHECK(ParseFilter("has:tilemap").Unknown.empty());
+	CHECK(Matches(scene, level, ParseFilter("has:tilemap")));
+	CHECK_FALSE(Matches(scene, hero, ParseFilter("has:tilemap")));
 }
 
 TEST_CASE("Entities are classified for the By type view, the first kind that fits winning")

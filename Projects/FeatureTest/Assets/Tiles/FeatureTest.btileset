@@ -1,0 +1,30 @@
+{
+	"Texture": "Textures/Tiles.png",
+	"TileSize": [
+		16,
+		16
+	],
+	"Margin": [
+		0,
+		0
+	],
+	"Spacing": [
+		0,
+		0
+	],
+	"Filter": "Nearest",
+	"Tiles": [
+		{
+			"Tile": 0,
+			"Collision": "Solid"
+		},
+		{
+			"Tile": 1,
+			"Collision": "Solid"
+		},
+		{
+			"Tile": 2,
+			"Collision": "Solid"
+		}
+	]
+}

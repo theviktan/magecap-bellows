@@ -7,7 +7,9 @@
 #include "Panels/ContentBrowserPanel.h"
 #include "Panels/SceneHierarchyPanel.h"
 #include "Panels/ScriptEditorPanel.h"
+#include "Panels/TilePalettePanel.h"
 #include "ScriptDocument.h"
+#include "TileGrid.h"
 #include "UITemplates.h"
 
 #include "Bellows/Asset/AssetManager.h"
@@ -16,6 +18,7 @@
 #include "Bellows/Scene/EffectShapeSystem.h"
 #include "Bellows/Scene/EntityTags.h"
 #include "Bellows/Scene/ParticleSystem.h"
+#include "Bellows/Scene/TileMapSystem.h"
 #include "Bellows/Scene/TrailSystem.h"
 #include "Bellows/Scripting/ForgeScriptRuntime.h"
 #include "Bellows/Scripting/ScriptApi.h"
@@ -648,6 +651,8 @@ namespace Bellows {
 		// Material files are saved as soon as the user lets go of the widget, like other asset changes.
 		if (m_PendingMaterialSave && !ImGui::IsAnyItemActive())
 			FlushMaterialSave();
+		if (m_PendingTileSetSave && !ImGui::IsAnyItemActive())
+			FlushTileSetSave();
 
 		if (!UI::BeginPanel("Inspector", open))
 		{
@@ -656,12 +661,14 @@ namespace Bellows {
 		}
 
 		Entity entity = m_Editor.GetPrimarySelection();
+		// A copy: the editors below may change the Content panel's selection.
+		const std::string asset = m_Editor.m_ContentBrowserPanel->GetSelectedAsset();
+		const AssetType assetType = AssetManager::GetAssetType(asset);
 		if (entity)
 		{
 			DrawEntity(entity);
 		}
-		else if (const std::string asset = m_Editor.m_ContentBrowserPanel->GetSelectedAsset();
-			!asset.empty() && AssetManager::GetAssetType(asset) == AssetType::Material)
+		else if (assetType == AssetType::Material)
 		{
 			ImGui::PushFont(Theme::GetFonts().SemiBold, 0.0f);
 			ImGui::Text(ICON_PALETTE "  %s", asset.c_str());
@@ -669,6 +676,17 @@ namespace Bellows {
 			ImGui::Separator();
 			if (Ref<Material> material = AssetManager::GetMaterial(asset))
 				DrawMaterialEditor(material, asset);
+		}
+		else if (assetType == AssetType::TileSet)
+		{
+			ImGui::PushFont(Theme::GetFonts().SemiBold, 0.0f);
+			ImGui::Text(ICON_BRICK_WALL "  %s", asset.c_str());
+			ImGui::PopFont();
+			ImGui::Separator();
+			if (Ref<TileSet> tileSet = AssetManager::GetTileSet(asset))
+				DrawTileSetEditor(tileSet, asset);
+			else
+				UI::TextMuted("This tileset could not be read: see the Console.");
 		}
 		else
 		{
@@ -896,6 +914,51 @@ namespace Bellows {
 				c.Border = glm::max(c.Border, glm::vec4(0.0f));
 				c.Size = glm::max(c.Size, glm::vec2(0.0f));
 				UI::EndPropertyGrid();
+			}
+		});
+
+		DrawComponent<TileMapComponent>(m_Editor, entity, ICON_BRICK_WALL, "Tile Map", [&](TileMapComponent& c)
+		{
+			if (UI::BeginPropertyGrid("TileMap"))
+			{
+				UI::PropertyAsset("Tileset", c.TileSetPath, AssetType::TileSet,
+					"The tileset (.btileset) its tiles come from. Make one with the Content panel's + > TileSet, or right-click an image > Create TileSet");
+				if (UI::PropertyVec2("Cell Size", c.CellSize, 0.05f, "Width and height of a cell in world units, before the entity's scale"))
+					c.CellSize = TileMapSystem::GetCellSize(c);
+				UI::PropertyColor("Color", c.Color, false, "Multiplies every tile; alpha is their opacity");
+				UI::Property("Sorting Layer", c.SortingLayer, -1000, 1000, "Like a sprite's: higher layers are drawn over lower ones");
+				UI::Property("Order In Layer", c.OrderInLayer, -32768, 32767, "In one layer, higher orders are drawn over lower ones");
+				UI::Property("Visible", c.Visible);
+				UI::Property("Collision", c.Collision,
+					"Its tileset's solid tiles collide with 2D bodies: as a static body, or as this entity's Rigid Body 2D when it has one");
+				const std::string count = std::to_string(c.Cells.Count());
+				UI::PropertyText("Painted Cells", count.c_str());
+				UI::EndPropertyGrid();
+			}
+			const float half = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f;
+			if (ImGui::Button(ICON_PAINTBRUSH "  Paint", ImVec2(half, 0.0f)))
+			{
+				m_Editor.m_ShowTilePalette = true;
+				m_Editor.m_TilePalettePanel->SetTool(TileTool::Paint);
+				ImGui::SetWindowFocus(TilePalettePanel::WindowName);
+			}
+			ImGui::SetItemTooltip("Shows the Tile Palette with the Paint tool: choose a tile, then click or drag in the viewport");
+			ImGui::SameLine();
+			ImGui::BeginDisabled(c.Cells.IsEmpty() || m_Editor.GetSceneState() != SceneState::Edit);
+			if (ImGui::Button(ICON_TRASH_2 "  Clear", ImVec2(-FLT_MIN, 0.0f)))
+			{
+				c.Cells.Clear();
+				m_Editor.CommitChange("Clear tiles");
+			}
+			ImGui::EndDisabled();
+			ImGui::SetItemTooltip("Empties every cell (Undo brings them back)");
+			if (Ref<TileSet> tileSet = c.TileSetPath.empty() ? nullptr : AssetManager::GetTileSet(c.TileSetPath))
+			{
+				if (ImGui::TreeNodeEx("Tileset Settings", ImGuiTreeNodeFlags_SpanAvailWidth))
+				{
+					DrawTileSetEditor(tileSet, c.TileSetPath);
+					ImGui::TreePop();
+				}
 			}
 		});
 
@@ -1972,6 +2035,91 @@ namespace Bellows {
 		}
 	}
 
+	void InspectorPanel::FlushTileSetSave()
+	{
+		if (m_PendingTileSetSave && !AssetManager::SaveTileSet(m_PendingTileSetSave, m_PendingTileSetPath))
+			BW_ERROR("Could not save the tileset '{}'", m_PendingTileSetPath);
+		m_PendingTileSetSave.reset();
+		m_PendingTileSetPath.clear();
+	}
+
+	void InspectorPanel::DrawTileSetEditor(const Ref<TileSet>& tileSet, const std::string& assetPath)
+	{
+		bool changed = false;
+		if (UI::BeginPropertyGrid("TileSet"))
+		{
+			std::string texture = tileSet->GetTexturePath();
+			if (UI::PropertyAsset("Image", texture, AssetType::Texture, "The image its tiles are cut from"))
+			{
+				tileSet->SetTexturePath(texture);
+				changed = true;
+			}
+			glm::ivec2 size = tileSet->GetTileSize(), margin = tileSet->GetMargin(), spacing = tileSet->GetSpacing();
+			if (UI::PropertyIntPair("Tile Size", size, 1, TileSet::MaxTileSize, "A tile's width and height in the image, in pixels"))
+			{
+				tileSet->SetTileSize(size);
+				changed = true;
+			}
+			if (UI::PropertyIntPair("Margin", margin, 0, TileSet::MaxGap, "Pixels left empty around the image's edge: left and right, top and bottom"))
+			{
+				tileSet->SetMargin(margin);
+				changed = true;
+			}
+			if (UI::PropertyIntPair("Spacing", spacing, 0, TileSet::MaxGap, "Pixels left empty between neighboring tiles"))
+			{
+				tileSet->SetSpacing(spacing);
+				changed = true;
+			}
+			const char* filters[] = { "Linear", "Nearest" };
+			int filter = static_cast<int>(tileSet->GetFilter());
+			if (UI::PropertyCombo("Filter", filter, filters, 2, "Nearest keeps pixel art sharp; Linear smooths (give tiles spacing in the image then)"))
+			{
+				tileSet->SetFilter(static_cast<TextureFilter>(filter));
+				changed = true;
+			}
+			UI::EndPropertyGrid();
+		}
+
+		// The tiles: a click makes one solid (it blocks 2D bodies) or not.
+		const Ref<Texture2D> texture = tileSet->GetTexturePath().empty() ? nullptr : AssetManager::GetTexture(tileSet->GetTexturePath(), TextureColorSpace::Linear);
+		if (texture)
+		{
+			const glm::ivec2 image(static_cast<int>(texture->GetWidth()), static_cast<int>(texture->GetHeight()));
+			const int count = tileSet->GetTileCount(image);
+			int solid = 0;
+			for (const auto& [tile, collision] : tileSet->GetCollisions())
+				solid += tile < count && collision == TileCollision::Solid;
+			ImGui::PushFont(Theme::GetFonts().Regular, 0.0f);
+			ImGui::TextDisabled("%d tiles, %d solid. Click a tile to make it solid or not.", count, solid);
+			ImGui::PopFont();
+			const float scale = UI::FitTileGridScale(glm::vec2(image), glm::vec2(ImGui::GetContentRegionAvail().x, 0.0f));
+			const UI::TileGridResult grid = UI::TileGrid("##TileSetTiles", *tileSet, *texture, scale, -1, UI::SolidMarks::TintAndBadge);
+			if (grid.Hovered >= 0)
+			{
+				const bool isSolid = tileSet->GetCollision(grid.Hovered) == TileCollision::Solid;
+				ImGui::SetTooltip("Tile %d: %s (click to make it %s)", grid.Hovered, isSolid ? "solid" : "not solid", isSolid ? "not solid" : "solid");
+			}
+			if (grid.Clicked >= 0)
+			{
+				const bool isSolid = tileSet->GetCollision(grid.Clicked) == TileCollision::Solid;
+				tileSet->SetCollision(grid.Clicked, isSolid ? TileCollision::None : TileCollision::Solid);
+				changed = true;
+			}
+		}
+		else
+		{
+			UI::TextMuted("Choose an image to cut into tiles.");
+		}
+
+		if (changed)
+		{
+			if (m_PendingTileSetSave && m_PendingTileSetSave != tileSet)
+				FlushTileSetSave();
+			m_PendingTileSetSave = tileSet;
+			m_PendingTileSetPath = assetPath;
+		}
+	}
+
 	bool InspectorPanel::DrawMaterialEditor(const Ref<Material>& material, const std::string& assetPath)
 	{
 		bool changed = false;
@@ -2229,6 +2377,7 @@ namespace Bellows {
 		entry.operator()<CameraComponent>(ICON_CAMERA, "Camera", "Rendering");
 		entry.operator()<Camera2DComponent>(ICON_SCAN, "Camera 2D", "Rendering");
 		entry.operator()<SpriteRendererComponent>(ICON_IMAGE, "Sprite Renderer", "Rendering");
+		entry.operator()<TileMapComponent>(ICON_BRICK_WALL, "Tile Map", "Rendering");
 		entry.operator()<DirectionalLightComponent>(ICON_SUN, "Directional Light", "Rendering");
 		entry.operator()<PointLightComponent>(ICON_LIGHTBULB, "Point Light", "Rendering");
 		entry.operator()<SpotLightComponent>(ICON_FLASHLIGHT, "Spot Light", "Rendering");

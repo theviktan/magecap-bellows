@@ -444,6 +444,46 @@ view.get_component("Camera2D").follow = hero
 view.get_component("Camera").primary = True
 ```
 
+### `TileMap`
+A grid of tiles from a tileset (a `.btileset`, see [Tilesets](#tilesets)) in the entity's X-Y plane:
+cell (0, 0)'s bottom-left corner is at the entity's position, with x to the right and y up. Each cell
+holds a tile number, or nothing. A TileMap is drawn like sprites (one batch per map, sorted the same
+way), and its tileset's solid tiles collide with 2D bodies: as a static body, or as the entity's
+`RigidBody2D` when it has one (for friction, bounce, a trigger, or a moving platform). Each layer of a
+level (background, ground, decoration) is its own TileMap; they can share a tileset.
+* `tileset` (a `.btileset` asset path), `cell_size` (`Vec3`, x and y used, 0.001 to 10000; world units
+  before the entity's scale), `color` (`Vec4`, multiplies every tile), `sorting_layer`,
+  `order_in_layer`, `visible`, `collision`.
+* `set_cell(x, y, tile)` (a tile from 0, or -1 to empty the cell), `get_cell(x, y)` (-1 when empty),
+  `erase_cell(x, y)`, `fill(x1, y1, x2, y2, tile)` (every cell of the rectangle between two corner
+  cells; at most 1,000,000 cells; returns how many changed), `clear()`.
+* `cell_count`, `used_cells` (vectors `(x, y, 0)`, row by row from the bottom), `is_solid(x, y)`.
+* `world_to_cell(position)` (the cell a world position is in, as `(x, y, 0)`) and
+  `cell_to_world(x, y)` (a cell's center in the world).
+
+Cells run from -1,000,000 to 1,000,000 on each axis. Painting a map during play changes its collision
+at the next physics step; bodies resting on tiles that go away wake up and fall.
+
+```python
+level = bellows.create_entity("Level")
+tiles = level.add_component("TileMap")
+tiles.tileset = "Tiles/Forest.btileset"
+tiles.fill(0, 0, 19, 0, 1)          # A floor of tile 1
+tiles.set_cell(5, 1, 3)
+cell = tiles.world_to_cell(player.position)
+if tiles.is_solid(int(cell.x), int(cell.y) - 1):
+    print("standing on something")
+```
+
+```forge
+set tiles to find_entity("Level").get_component("TileMap")
+tiles.fill(0, 0, 19, 0, 1)
+set cell to tiles.world_to_cell(find_entity("Player").position)
+if tiles.is_solid(cell.x, cell.y - 1) then
+	say "standing on something"
+end
+```
+
 ### Lights
 * `DirectionalLight`: `color`, `intensity`, `cast_shadows` — shines along the entity's forward (-Z).
 * `PointLight`: `color`, `intensity`, `range`.
@@ -1011,6 +1051,29 @@ metallic in B), `roughness_map` and `metallic_map` (grayscale, as downloaded tex
 BMP or OpenEXR (`.exr`); a `.hdr` image works too. As material maps, EXR and HDR images are stored
 at 8 bits per channel (values above 1 are clipped). Sky Light environments take `.hdr` or `.exr`. `save(path)` writes
 a `.bmat`.
+
+## Tilesets
+
+A tileset (`.btileset`) is one image cut into a grid of tiles, numbered from 0 left to right, then top
+to bottom, and which of them are solid. TileMaps name it by its path, so every map using it changes
+when it does. The editor makes them (Content panel: **+ > TileSet**, or right-click an image >
+**Create TileSet**); scripts can too:
+
+```python
+tiles = bellows.TileSet("Textures/Forest.png", tile_size=Vec3(16, 16, 0))
+for solid in (0, 1, 2):
+    tiles.set_collision(solid, "Solid")
+tiles.save("Tiles/Forest.btileset")
+```
+
+`TileSet(texture="", tile_size=Vec3(16, 16, 0))` makes one; `TileSet.load(path)` opens a `.btileset` (the
+same one its TileMaps use). Properties: `path` (where it was loaded from or saved to), `texture`,
+`tile_size`, `margin` (pixels left empty around the image's edge) and `spacing` (pixels between
+tiles), all whole pixels as `Vec3` (x and y used), and `filter` (`"Nearest"`, sharp, the default, or
+`"Linear"`, smooth: give the tiles spacing in the image then, or their neighbors' edges blend in).
+`get_collision(tile)` and `set_collision(tile, collision)` read and set `"Solid"` or `"None"`;
+`solid_tiles` lists the solid ones. `save(path)` writes a `.btileset`; TileMaps naming that path use it
+from then on.
 
 ## Editor automation (`bellows.editor`)
 

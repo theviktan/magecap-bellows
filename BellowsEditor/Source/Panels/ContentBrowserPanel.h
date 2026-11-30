@@ -43,6 +43,9 @@ namespace Bellows {
 		void DrawBreadcrumbs();
 		void DrawItem(const Item& item, float size);
 		void DrawCreateMenu();
+		// A tileset of 'texturePath' (or none), named after 'stem' in the current folder, selected so the
+		// Inspector shows it.
+		void CreateTileSet(const std::string& texturePath, const std::string& stem);
 		void DrawDialogs();
 		void OpenItem(const Item& item);
 		void DrawFolderNode(const std::filesystem::path& folder, const std::string& label);

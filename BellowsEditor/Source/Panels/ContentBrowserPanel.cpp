@@ -12,6 +12,7 @@
 #include "Bellows/Core/FileSystem.h"
 #include "Bellows/Core/Platform.h"
 #include "Bellows/Core/Application.h"
+#include "Bellows/ImGui/ImGuiRenderer.h"
 #include "Bellows/Renderer/Material.h"
 #include "Bellows/Renderer/Texture.h"
 #include "Bellows/Scene/SceneSerializer.h"
@@ -425,8 +426,14 @@ namespace Bellows {
 					imageMin.x += inset;
 					imageMax.x -= inset;
 				}
+				// An image shown bigger than it is (pixel art) stays sharp; a big one shrinks smoothly.
+				const bool enlarged = imageMax.x - imageMin.x > static_cast<float>(texture->GetWidth());
+				if (enlarged)
+					ImGuiRenderer::SetNearestSampling(drawList, true);
 				drawList->AddImageRounded(ImTextureRef(reinterpret_cast<ImTextureID>(texture->GetHandle())), imageMin, imageMax,
 					ImVec2(0.0f, 0.0f), ImVec2(1.0f, 1.0f), IM_COL32_WHITE, 4.0f * scale);
+				if (enlarged)
+					ImGuiRenderer::SetNearestSampling(drawList, false);
 				drewThumbnail = true;
 			}
 		}
@@ -475,6 +482,8 @@ namespace Bellows {
 				kind = "scene";
 			else if (kind == "bprefab")
 				kind = "prefab";
+			else if (kind == "btileset")
+				kind = "tiles";
 			std::transform(kind.begin(), kind.end(), kind.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
 			if (!kind.empty() && kind.size() <= 6)
 			{
@@ -538,6 +547,8 @@ namespace Bellows {
 					m_Editor.SetModelFront(item.AssetPath, ModelFront::PositiveZ);
 				ImGui::EndMenu();
 			}
+			if (type == AssetType::Texture && ImGui::MenuItem(ICON_BRICK_WALL "  Create TileSet"))
+				CreateTileSet(item.AssetPath, item.Path.stem().string());
 			if (type == AssetType::Script && ImGui::MenuItem(ICON_EXTERNAL_LINK "  Open in External Editor"))
 				Platform::OpenForEditing(item.Path);
 			if (type == AssetType::Script && m_Editor.GetPrimarySelection() && ImGui::MenuItem(ICON_PAPERCLIP "  Attach to Selected Entity"))
@@ -593,6 +604,32 @@ namespace Bellows {
 		}
 	}
 
+	void ContentBrowserPanel::CreateTileSet(const std::string& texturePath, const std::string& stem)
+	{
+		Ref<TileSet> tileSet = CreateRef<TileSet>();
+		tileSet->SetTexturePath(texturePath);
+		// Pixel-art sheets are mostly 16, 32 or 8 pixels a tile: the first that divides the image evenly.
+		if (const Ref<Texture2D> texture = texturePath.empty() ? nullptr : AssetManager::GetTexture(texturePath, TextureColorSpace::Linear))
+		{
+			for (uint32_t size : { 16u, 32u, 8u })
+			{
+				if (texture->GetWidth() % size == 0 && texture->GetHeight() % size == 0)
+				{
+					tileSet->SetTileSize(glm::ivec2(static_cast<int>(size)));
+					break;
+				}
+			}
+		}
+		const std::filesystem::path path = MakeUniquePath(stem, ".btileset");
+		const std::string assetPath = AssetManager::GetAssetPath(path);
+		if (AssetManager::SaveTileSet(tileSet, assetPath))
+		{
+			m_SelectedAsset = assetPath;
+			m_Editor.ClearSelection();
+		}
+		m_LastRefreshTime = -1.0;
+	}
+
 	void ContentBrowserPanel::DrawCreateMenu()
 	{
 		if (ImGui::MenuItem(ICON_FOLDER_PLUS "  Folder"))
@@ -628,6 +665,8 @@ namespace Bellows {
 			m_Editor.ClearSelection();
 			m_LastRefreshTime = -1.0;
 		}
+		if (ImGui::MenuItem(ICON_BRICK_WALL "  TileSet"))
+			CreateTileSet("", "NewTileSet");
 		if (ImGui::MenuItem(ICON_CLAPPERBOARD "  Scene"))
 		{
 			const std::filesystem::path path = MakeUniquePath("NewScene", ".bscene");

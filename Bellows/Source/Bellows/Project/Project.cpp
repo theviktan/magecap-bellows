@@ -9,6 +9,8 @@
 #include "Bellows/Renderer/Image.h"
 #include "Bellows/Scene/Entity.h"
 #include "Bellows/Scene/SceneSerializer.h"
+#include "Bellows/Scene/TileMapSystem.h"
+#include "Bellows/Scene/TileSet.h"
 #include "Bellows/Serialization/JsonUtils.h"
 
 #include <glm/gtc/matrix_transform.hpp>
@@ -100,6 +102,116 @@ namespace Bellows {
 			return image;
 		}
 
+		// The 2D starter's tileset: original 16 x 16 pixel-art tiles, four across and two down. The top row
+		// and the plank are solid: 0 grass on dirt, 1 dirt, 2 stone, 3 bricks, 4 a wooden plank; the rest
+		// are decoration: 5 a flower, 6 a grass tuft, 7 a rock.
+		constexpr int c_StarterSolidTiles = 5;
+		enum StarterTile : int { GrassTile = 0, DirtTile, StoneTile, BrickTile, PlankTile, FlowerTile, TuftTile, RockTile };
+
+		Image MakeStarterTiles()
+		{
+			Image image;
+			image.Width = 64;
+			image.Height = 32;
+			image.Pixels.resize(static_cast<size_t>(image.Width) * image.Height * 4, 0);
+			// A little fixed noise per pixel (0 to 3), so flat colors look painted rather than filled.
+			auto grain = [](int x, int y) { return static_cast<int>(((static_cast<uint32_t>(x) * 73856093u) ^ (static_cast<uint32_t>(y) * 19349663u)) >> 7) & 3; };
+			auto shade = [](glm::ivec3 color, int amount) { return glm::u8vec4(glm::clamp(color + amount, glm::ivec3(0), glm::ivec3(255)), 255); };
+			const glm::ivec3 dirt(124, 84, 52), grass(86, 172, 70), stone(124, 128, 136), brick(168, 82, 62), wood(170, 118, 66);
+
+			const int width = static_cast<int>(image.Width), height = static_cast<int>(image.Height);
+			for (int y = 0; y < height; y++)
+			{
+				for (int x = 0; x < width; x++)
+				{
+					const int tile = x / 16 + (y / 16) * 4;
+					const int lx = x % 16, ly = y % 16, n = grain(x, y);
+					glm::u8vec4 color(0);
+					switch (tile)
+					{
+						case GrassTile:
+						{
+							// Grass a few pixels deep with blades hanging into the dirt, and a darker edge under it.
+							const int depth = 3 + ((lx * 7) % 5 == 0 ? 2 : (lx % 3 == 0 ? 1 : 0));
+							if (ly < depth)
+								color = shade(grass, (ly == 0 ? 24 : 0) + n * 6);
+							else if (ly == depth)
+								color = shade(dirt, -34);
+							else
+								color = shade(dirt, n * 7 - 6);
+							break;
+						}
+						case DirtTile:
+							color = shade(dirt, n * 7 - 6 + ((lx * 5 + ly * 3) % 11 == 0 ? -30 : 0));
+							break;
+						case StoneTile:
+						{
+							// Blocks of 8 x 8 pixels, every other row shifted by half a block, with dark gaps and
+							// each block lit from the top-left. 16 is a whole number of blocks, so tiles join seamlessly.
+							const int row = ly / 8, offset = (row % 2) * 4;
+							const bool gap = ly % 8 == 7 || (lx + offset) % 8 == 7;
+							const bool lit = ly % 8 == 0 || (lx + offset) % 8 == 0;
+							color = gap ? shade(stone, -58) : shade(stone, (lit ? 18 : 0) + n * 5);
+							break;
+						}
+						case BrickTile:
+						{
+							const int row = ly / 4, offset = (row % 2) * 4;
+							const bool mortar = ly % 4 == 3 || (lx + offset) % 8 == 7;
+							color = mortar ? glm::u8vec4(206, 196, 180, 255) : shade(brick, (ly % 4 == 0 ? 16 : 0) + n * 6 - 6);
+							break;
+						}
+						case PlankTile:
+						{
+							// Two boards with dark seams and nails at their ends.
+							const bool seam = ly == 7 || ly == 15 || ly == 0;
+							const bool nail = (lx == 2 || lx == 13) && (ly == 3 || ly == 11);
+							color = seam ? shade(wood, -64) : nail ? glm::u8vec4(60, 52, 48, 255) : shade(wood, (ly % 8 == 1 ? 20 : 0) + n * 5 - (lx % 7 == 0 ? 14 : 0));
+							break;
+						}
+						case FlowerTile:
+						{
+							const int dx = lx - 8, dy = ly - 6;
+							if (dx * dx + dy * dy <= 2)
+								color = { 252, 216, 68, 255 };
+							else if (dx * dx + dy * dy <= 9)
+								color = { 232, 92, 146, 255 };
+							else if ((lx == 8 && ly >= 9) || (ly == 12 && (lx == 9 || lx == 10)))
+								color = { 62, 146, 60, 255 };
+							break;
+						}
+						case TuftTile:
+						{
+							// Blades leaning out from the bottom middle.
+							for (int blade = -3; blade <= 3; blade++)
+							{
+								const int bladeHeight = 8 - std::abs(blade);
+								const int bladeX = 8 + blade * 2 + (blade * (15 - ly)) / 6;
+								if (lx == bladeX && ly >= 16 - bladeHeight * 2 + 2)
+									color = shade(grass, (blade % 2 == 0 ? 14 : -10));
+							}
+							break;
+						}
+						case RockTile:
+						{
+							const float dx = (static_cast<float>(lx) - 7.5f) / 6.5f, dy = (static_cast<float>(ly) - 12.0f) / 4.5f;
+							if (dx * dx + dy * dy <= 1.0f && ly <= 15)
+								color = shade(stone, (dy < -0.3f && dx < 0.2f) ? 26 : (dy > 0.5f ? -30 : n * 5));
+							break;
+						}
+						default:
+							break;
+					}
+					const size_t index = (static_cast<size_t>(y) * image.Width + static_cast<size_t>(x)) * 4;
+					image.Pixels[index + 0] = color.r;
+					image.Pixels[index + 1] = color.g;
+					image.Pixels[index + 2] = color.b;
+					image.Pixels[index + 3] = color.a;
+				}
+			}
+			return image;
+		}
+
 		// A new 2D project starts with a 2D camera, a ground strip and a pixel-art player above it, drawn
 		// sharp (Nearest, pixel perfect at 16 pixels per unit), that falls onto the ground when it plays.
 		void WriteDefault2DScene(const std::filesystem::path& path, const std::filesystem::path& assets)
@@ -112,14 +224,31 @@ namespace Bellows {
 			camera2D.PixelPerfect = true;
 			camera2D.PixelsPerUnit = 16.0f;
 
+			// The ground is a TileMap from the starter tileset, its top at y = -2: grass on dirt, a stone
+			// ledge, a plank to stand on, and a few plants and a rock that don't collide.
+			const char* tilesTexture = "Textures/Tiles.png";
+			const char* tileSetPath = "Tiles/Starter.btileset";
+			TileSet tiles;
+			tiles.SetTexturePath(tilesTexture);
+			for (int tile = 0; tile < c_StarterSolidTiles; tile++)
+				tiles.SetCollision(tile, TileCollision::Solid);
+			const bool haveTiles = MakeStarterTiles().SavePNG(assets / tilesTexture)
+				&& FileSystem::WriteTextFile(assets / tileSetPath, tiles.ToJson().dump(1, '\t'));
+			if (!haveTiles)
+				BW_CORE_WARN("Could not write the 2D starter's tileset; its ground has no tiles to show");
 			Entity ground = scene.CreateEntity("Ground");
-			ground.GetTransform().Translation = { 0.0f, -2.5f, 0.0f };
-			SpriteRendererComponent& groundSprite = ground.AddComponent<SpriteRendererComponent>();
-			groundSprite.DrawMode = SpriteDrawMode::Sliced;
-			groundSprite.Size = { 20.0f, 1.0f };
-			groundSprite.Color = { 0.36f, 0.62f, 0.33f, 1.0f };
-			ground.AddComponent<RigidBody2DComponent>().Type = RigidBodyType::Static;
-			ground.AddComponent<BoxCollider2DComponent>().HalfExtents = groundSprite.Size * 0.5f;
+			ground.GetTransform().Translation = { -10.0f, -4.0f, 0.0f };
+			TileMapComponent& groundTiles = ground.AddComponent<TileMapComponent>();
+			groundTiles.TileSetPath = tileSetPath;
+			TileMapSystem::Fill(groundTiles.Cells, { 0, 0 }, { 19, 0 }, DirtTile);
+			TileMapSystem::Fill(groundTiles.Cells, { 0, 1 }, { 19, 1 }, GrassTile);
+			TileMapSystem::Fill(groundTiles.Cells, { 15, 1 }, { 19, 2 }, StoneTile);
+			TileMapSystem::Fill(groundTiles.Cells, { 13, 5 }, { 15, 5 }, PlankTile);
+			groundTiles.Cells.Set({ 3, 2 }, FlowerTile);
+			groundTiles.Cells.Set({ 6, 2 }, TuftTile);
+			groundTiles.Cells.Set({ 7, 2 }, FlowerTile);
+			groundTiles.Cells.Set({ 12, 2 }, RockTile);
+			groundTiles.Cells.Set({ 16, 3 }, TuftTile);
 
 			const char* playerTexture = "Textures/Player.png";
 			const bool havePlayerImage = MakePlayerImage().SavePNG(assets / playerTexture);
@@ -192,7 +321,10 @@ namespace Bellows {
 		project->m_Config.ModelFrontFaces = ModelFront::PositiveZ;
 
 		const std::filesystem::path assets = project->GetAssetDirectory();
-		for (const char* folder : { "Scenes", "Scripts", "Models", "Materials", "Textures", "Environments", "Audio", "Prefabs" })
+		std::vector<const char*> folders = { "Scenes", "Scripts", "Models", "Materials", "Textures", "Environments", "Audio", "Prefabs" };
+		if (dimension == ProjectDimension::TwoD)
+			folders.push_back("Tiles");
+		for (const char* folder : folders)
 		{
 			if (!FileSystem::CreateDirectories(assets / folder))
 			{
@@ -244,7 +376,7 @@ namespace Bellows {
 			BW_CORE_ERROR("Project file '{}' could not be read", projectFile.string());
 			return nullptr;
 		}
-		const Json json = Json::parse(*text, nullptr, false);
+		const Json json = ParseJson(*text);
 		if (json.is_discarded() || !json.is_object())
 		{
 			BW_CORE_ERROR("Project file '{}' is not valid JSON", projectFile.string());

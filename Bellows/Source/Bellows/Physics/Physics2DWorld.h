@@ -14,7 +14,9 @@ namespace Bellows {
 	class Entity;
 
 	// 2D rigid-body simulation for one running scene, backed by Box2D. Bodies come from RigidBody2D plus
-	// 2D collider components when play starts or when they appear later. A body moves its entity on X
+	// 2D collider components when play starts or when they appear later. A TileMap whose tiles collide
+	// is a body too (static, unless it has a RigidBody2D): its solid tiles are its shapes, rebuilt when
+	// they change. A body moves its entity on X
 	// and Y and turns it around Z; the entity's Z, its other rotation and its scale stay as they are.
 	// Contact and trigger events use the 3D world's ContactEvent, so scripts hear them the same way.
 	class Physics2DWorld
@@ -66,6 +68,12 @@ namespace Bellows {
 		uint32_t GetBodyCount() const;
 	private:
 		void CreateBody(Entity entity);
+		// A TileMap's solid tiles as boxes on its body (merged into few rectangles).
+		bool TileShapesOutdated(Entity entity);
+		void BuildTileShapes(Entity entity);
+		void RebuildTileShapes(Entity entity);
+		// Touching shape pairs between two bodies now.
+		int CountTouches(UUID first, UUID second, bool trigger) const;
 	private:
 		struct Box2DState;
 		Scope<Box2DState> m_Box2D;

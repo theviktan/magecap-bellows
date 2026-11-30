@@ -9,6 +9,7 @@
 #include "Bellows/Scene/EffectShapeSystem.h"
 #include "Bellows/Scene/ParticleSystem.h"
 #include "Bellows/Scene/SpriteSystem.h"
+#include "Bellows/Scene/TileMapSystem.h"
 #include "Bellows/Scene/TrailSystem.h"
 
 namespace Bellows {
@@ -300,6 +301,26 @@ namespace Bellows {
 				JsonRead(*it, "Size", component.Size);
 				JsonRead(*it, "Border", component.Border);
 				JsonRead(*it, "Visible", component.Visible);
+			}
+
+			if (auto it = json.find("TileMap"); it != json.end())
+			{
+				auto& component = entity.AddOrReplaceComponent<TileMapComponent>();
+				JsonRead(*it, "TileSet", component.TileSetPath);
+				JsonRead(*it, "CellSize", component.CellSize);
+				JsonRead(*it, "Color", component.Color);
+				JsonRead(*it, "SortingLayer", component.SortingLayer);
+				JsonRead(*it, "OrderInLayer", component.OrderInLayer);
+				JsonRead(*it, "Visible", component.Visible);
+				JsonRead(*it, "Collision", component.Collision);
+				component.CellSize = TileMapSystem::GetCellSize(component);
+				std::vector<std::string> cells;
+				JsonRead(*it, "Cells", cells);
+				for (const std::string& run : cells)
+				{
+					if (!TileMapSystem::LoadCellRun(run, component.Cells))
+						JsonReadIssues::Report(*it, "Cells");
+				}
 			}
 
 			if (auto it = json.find("DirectionalLight"); it != json.end())
@@ -881,6 +902,19 @@ namespace Bellows {
 			j["Size"] = c->Size;
 			j["Border"] = c->Border;
 			j["Visible"] = c->Visible;
+		}
+
+		if (const auto* c = entity.TryGetComponent<TileMapComponent>())
+		{
+			Json& j = json["TileMap"];
+			j["TileSet"] = c->TileSetPath;
+			j["CellSize"] = c->CellSize;
+			j["Color"] = c->Color;
+			j["SortingLayer"] = c->SortingLayer;
+			j["OrderInLayer"] = c->OrderInLayer;
+			j["Visible"] = c->Visible;
+			j["Collision"] = c->Collision;
+			j["Cells"] = TileMapSystem::SaveCells(c->Cells);
 		}
 
 		if (const auto* c = entity.TryGetComponent<DirectionalLightComponent>())
@@ -1620,7 +1654,7 @@ namespace Bellows {
 			BW_CORE_ERROR("Scene file '{}' could not be read", path.string());
 			return std::nullopt;
 		}
-		Json json = Json::parse(*text, nullptr, false);
+		Json json = ParseJson(*text);
 		if (json.is_discarded())
 		{
 			BW_CORE_ERROR("Scene file '{}' is not valid JSON", path.string());
@@ -1665,7 +1699,7 @@ namespace Bellows {
 			BW_CORE_ERROR("Prefab '{}' could not be read", prefabAssetPath);
 			return {};
 		}
-		const Json json = Json::parse(*text, nullptr, false);
+		const Json json = ParseJson(*text);
 		if (json.is_discarded() || !json.contains("Entities"))
 		{
 			BW_CORE_ERROR("Prefab '{}' is not valid", prefabAssetPath);

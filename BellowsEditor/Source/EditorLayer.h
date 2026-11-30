@@ -6,6 +6,7 @@
 #include "EditorSettings.h"
 #include "GameWindowSession.h"
 #include "ScriptDebugger.h"
+#include "TilePainting.h"
 #include "UIRectTool.h"
 #include "UndoHistory.h"
 #include "UpdateChecker.h"
@@ -43,6 +44,7 @@ namespace Bellows {
 	class StatisticsPanel;
 	class ScriptEditorPanel;
 	class DebuggerPanel;
+	class TilePalettePanel;
 	class ProjectManager;
 
 	enum class SceneState : uint8_t
@@ -270,6 +272,12 @@ namespace Bellows {
 		void DrawViewportToolbar();
 		void DrawUIViewSizeMenu();
 		void DrawGizmo();
+		// The Tile Palette's tools in the viewport, on the selected TileMap: a press starts a stroke, a
+		// drag continues it, letting go ends it as one undo step. Returns true while a tool has the mouse
+		// (the viewport then doesn't pick, and the gizmo is hidden).
+		bool UpdateTilePainting();
+		// True when the selected entity has a TileMap and a tile tool other than Select is chosen, in Edit mode.
+		bool IsTilePainting() const;
 		void DrawDialogs();
 		// Notices when an update check finishes and opens the dialog when it should.
 		void PollUpdates();
@@ -361,6 +369,7 @@ namespace Bellows {
 		Scope<ProfilerPanel> m_ProfilerPanel;
 		Scope<ScriptEditorPanel> m_ScriptEditorPanel;
 		Scope<DebuggerPanel> m_DebuggerPanel;
+		Scope<TilePalettePanel> m_TilePalettePanel;
 		Ref<Texture2D> m_Logo;
 		Ref<Texture2D> m_ForgeScriptIcon;
 		Scope<ProjectManager> m_ProjectManager;
@@ -376,6 +385,10 @@ namespace Bellows {
 		bool m_ShowSaveSceneAsDialog = false;
 		bool m_ShowStatistics = false;
 		bool m_ShowProfiler = false;
+		bool m_ShowTilePalette = false;
+		UUID m_TilePaletteShownFor = 0;		// The TileMap the palette last opened itself for
+		TileStroke m_TileStroke;
+		UUID m_TileStrokeEntity = 0;
 		// The floating toolbar, chips and gizmo over the viewport, as drawn last frame (min xy, max xy):
 		// a click on them isn't a click on the scene.
 		std::vector<glm::vec4> m_ViewportOverlays;
@@ -410,6 +423,7 @@ namespace Bellows {
 		friend class SceneHierarchyPanel;
 		friend class InspectorPanel;
 		friend class ContentBrowserPanel;
+		friend class TilePalettePanel;
 	};
 
 }

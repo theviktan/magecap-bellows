@@ -4,6 +4,7 @@
 #include "Bellows/Math/Math.h"
 #include "Bellows/Scene/Entity.h"
 #include "Bellows/Scene/Scene.h"
+#include "Bellows/Scene/TileMapSystem.h"
 
 #include <box2d/box2d.h>
 
@@ -56,6 +57,17 @@ namespace Bellows {
 			scene.SetWorldTransform(entity, Math::ComposeTransform(glm::vec3(pose.Position, translation.z), turned, scale));
 		}
 
+		// The entity's X and Y scale, kept away from 0 so shapes never collapse; false for a degenerate transform.
+		bool ReadScale2D(Scene& scene, Entity entity, glm::vec2& outScale)
+		{
+			glm::vec3 translation(0.0f), scale(1.0f);
+			glm::quat rotation(1.0f, 0.0f, 0.0f, 0.0f);
+			if (!Math::DecomposeTransform(scene.GetWorldTransform(entity), translation, rotation, scale))
+				return false;
+			outScale = glm::max(glm::abs(glm::vec2(scale)), glm::vec2(1e-4f));
+			return true;
+		}
+
 		b2Vec2 ToBox2D(const glm::vec2& v) { return b2Vec2 { v.x, v.y }; }
 		glm::vec2 FromBox2D(const b2Vec2& v) { return glm::vec2(v.x, v.y); }
 
@@ -74,6 +86,67 @@ namespace Bellows {
 			b2Vec2 Normal { 0.0f, 0.0f };
 			float Fraction = 1.0f;
 		};
+
+		// The settings of the body an entity gets: its RigidBody2D's, or, for a TileMap without one, a
+		// static body's with the defaults.
+		const RigidBody2DComponent& BodySettings(Entity entity)
+		{
+			static const RigidBody2DComponent s_TileMapBody = []
+			{
+				RigidBody2DComponent body;
+				body.Type = RigidBodyType::Static;
+				return body;
+			}();
+			if (const auto* rigidBody = entity.TryGetComponent<RigidBody2DComponent>())
+				return *rigidBody;
+			return s_TileMapBody;
+		}
+
+		// A RigidBody2D, or a TileMap whose tiles collide, gives an entity a body.
+		bool WantsBody(Entity entity)
+		{
+			if (entity.HasComponent<RigidBody2DComponent>())
+				return true;
+			const auto* map = entity.TryGetComponent<TileMapComponent>();
+			return map && map->Collision;
+		}
+
+		b2ShapeDef MakeShapeDef(const RigidBody2DComponent& settings)
+		{
+			b2ShapeDef shapeDef = b2DefaultShapeDef();
+			shapeDef.density = 1.0f;	// Scaled to the body's Mass by ScaleMass
+			shapeDef.material.friction = std::max(settings.Friction, 0.0f);
+			shapeDef.material.restitution = std::max(settings.Restitution, 0.0f);
+			shapeDef.isSensor = settings.IsTrigger;
+			// Both shapes of a pair need these for their events.
+			shapeDef.enableSensorEvents = true;
+			shapeDef.enableContactEvents = true;
+			return shapeDef;
+		}
+
+		// The shapes' density gives the mass's spread; the body's Mass sets how much there is.
+		void ScaleMass(b2BodyId body, const RigidBody2DComponent& settings)
+		{
+			if (b2Body_GetType(body) != b2_dynamicBody)
+				return;
+			b2Body_UpdateMassFromShapes(body);
+			b2MassData mass = b2Body_GetMassData(body);
+			if (mass.mass > 0.0f)
+			{
+				const float factor = std::max(settings.Mass, 0.001f) / mass.mass;
+				mass.mass *= factor;
+				mass.rotationalInertia *= factor;
+				b2Body_SetMassData(body, mass);
+			}
+		}
+
+		bool WakeCallback(b2ShapeId shape, void*)
+		{
+			const b2BodyId body = b2Shape_GetBody(shape);
+			if (b2Body_GetType(body) != b2_staticBody)
+				b2Body_SetAwake(body, true);
+			return true;
+		}
 
 		float RayCallback(b2ShapeId shape, b2Pos point, b2Vec2 normal, float fraction, void* context)
 		{
@@ -111,8 +184,20 @@ namespace Bellows {
 		{
 			int Count = 0;
 			bool IsTrigger = false;
+			// Tile shapes of the pair were rebuilt: its count is taken again after the next step.
+			bool Recount = false;
 		};
 		std::map<std::pair<uint64_t, uint64_t>, PairState> Pairs;
+		// The shapes a TileMap's solid tiles made, and what they were made from.
+		struct TileShapes
+		{
+			uint64_t CellsVersion = 0;
+			uint64_t TileSetVersion = 0;
+			glm::vec2 CellSize { 0.0f };
+			bool Collision = false;
+			std::vector<b2ShapeId> Shapes;
+		};
+		std::unordered_map<UUID, TileShapes> Tiles;
 
 		UUID OwnerOf(b2ShapeId shape) const
 		{
@@ -141,38 +226,58 @@ namespace Bellows {
 
 	void Physics2DWorld::SyncBodies()
 	{
+		std::vector<Entity> leaving;
+		std::vector<Entity> retiled;
 		std::vector<Entity> pending;
-		std::vector<Entity> deactivated;
-		// A body whose RigidBody2D was removed (by a script or the Inspector during play) leaves.
+		// A body whose entity no longer wants one (its RigidBody2D removed, or its TileMap's collision
+		// turned off, by a script or the Inspector during play) leaves; a TileMap whose tiles, tileset or
+		// cell size changed gets new tile shapes.
 		for (const auto& [uuid, body] : m_Box2D->Bodies)
 		{
 			Entity entity = m_Scene.TryGetEntityByUUID(uuid);
-			if (entity && !entity.HasComponent<RigidBody2DComponent>())
-				deactivated.push_back(entity);
+			if (!entity)
+				continue;
+			if (!WantsBody(entity))
+				leaving.push_back(entity);
+			else if (TileShapesOutdated(entity))
+				retiled.push_back(entity);
 		}
-		for (entt::entity handle : m_Scene.GetAllEntitiesWith<RigidBody2DComponent>())
+		auto consider = [&](entt::entity handle)
 		{
 			Entity entity(handle, &m_Scene);
-			if (m_Scene.IsPendingDestroy(entity))
-				continue;
+			if (m_Scene.IsPendingDestroy(entity) || !WantsBody(entity))
+				return;
 			const bool hasBody = m_Box2D->Bodies.contains(entity.GetUUID());
 			if (!m_Scene.IsActiveInHierarchy(entity))
 			{
 				if (hasBody)
-					deactivated.push_back(entity);
+					leaving.push_back(entity);
 			}
 			else if (!hasBody)
 				pending.push_back(entity);
+		};
+		for (entt::entity handle : m_Scene.GetAllEntitiesWith<RigidBody2DComponent>())
+			consider(handle);
+		for (entt::entity handle : m_Scene.GetAllEntitiesWith<TileMapComponent>())
+		{
+			if (!m_Scene.GetRegistry().all_of<RigidBody2DComponent>(handle))
+				consider(handle);
 		}
-		for (Entity entity : deactivated)
+
+		for (Entity entity : leaving)
 			DestroyBody(entity);
+		for (Entity entity : retiled)
+		{
+			if (m_Box2D->Bodies.contains(entity.GetUUID()))
+				RebuildTileShapes(entity);
+		}
 		for (Entity entity : pending)
 			CreateBody(entity);
 	}
 
 	void Physics2DWorld::CreateBody(Entity entity)
 	{
-		const RigidBody2DComponent& rigidBody = entity.GetComponent<RigidBody2DComponent>();
+		const RigidBody2DComponent& rigidBody = BodySettings(entity);
 		glm::vec3 translation(0.0f), scale(1.0f);
 		glm::quat rotation(1.0f, 0.0f, 0.0f, 0.0f);
 		if (!Math::DecomposeTransform(m_Scene.GetWorldTransform(entity), translation, rotation, scale))
@@ -185,7 +290,9 @@ namespace Bellows {
 		const auto* box = entity.TryGetComponent<BoxCollider2DComponent>();
 		const auto* circle = entity.TryGetComponent<CircleCollider2DComponent>();
 		const auto* capsule = entity.TryGetComponent<CapsuleCollider2DComponent>();
-		if (!box && !circle && !capsule)
+		// A TileMap gets its body even before it has solid tiles: painting some gives it shapes.
+		const bool tileMap = entity.HasComponent<TileMapComponent>();
+		if (!box && !circle && !capsule && !tileMap)
 		{
 			BW_CORE_WARN("Physics 2D: '{}' has a RigidBody2D but no 2D collider; it will not simulate", entity.GetName());
 			return;
@@ -203,14 +310,7 @@ namespace Bellows {
 		bodyDef.isBullet = rigidBody.ContinuousCollision;
 		const b2BodyId body = b2CreateBody(m_Box2D->World, &bodyDef);
 
-		b2ShapeDef shapeDef = b2DefaultShapeDef();
-		shapeDef.density = 1.0f;	// Scaled to the body's Mass below
-		shapeDef.material.friction = std::max(rigidBody.Friction, 0.0f);
-		shapeDef.material.restitution = std::max(rigidBody.Restitution, 0.0f);
-		shapeDef.isSensor = rigidBody.IsTrigger;
-		// Both shapes of a pair need these for their events.
-		shapeDef.enableSensorEvents = true;
-		shapeDef.enableContactEvents = true;
+		const b2ShapeDef shapeDef = MakeShapeDef(rigidBody);
 		if (box)
 		{
 			const glm::vec2 halfExtents = glm::max(box->HalfExtents * scale2D, glm::vec2(0.001f));
@@ -235,23 +335,134 @@ namespace Bellows {
 			b2CreateCapsuleShape(body, &shapeDef, &shape);
 		}
 
-		// The shapes' density gives the mass's spread; the body's Mass sets how much there is.
-		if (bodyDef.type == b2_dynamicBody)
-		{
-			b2MassData mass = b2Body_GetMassData(body);
-			if (mass.mass > 0.0f)
-			{
-				const float factor = std::max(rigidBody.Mass, 0.001f) / mass.mass;
-				mass.mass *= factor;
-				mass.rotationalInertia *= factor;
-				b2Body_SetMassData(body, mass);
-			}
-		}
-
 		m_Box2D->Bodies[entity.GetUUID()] = body;
 		m_Box2D->Owners[b2StoreBodyId(body)] = entity.GetUUID();
+		if (tileMap)
+			BuildTileShapes(entity);
+		ScaleMass(body, rigidBody);
 		if (bodyDef.type == b2_staticBody)
 			m_Box2D->LastStaticTransforms[entity.GetUUID()] = m_Scene.GetWorldTransform(entity);
+	}
+
+	bool Physics2DWorld::TileShapesOutdated(Entity entity)
+	{
+		auto record = m_Box2D->Tiles.find(entity.GetUUID());
+		auto* map = entity.TryGetComponent<TileMapComponent>();
+		if (!map)
+			return record != m_Box2D->Tiles.end();	// The TileMap was removed: its shapes go
+		if (record == m_Box2D->Tiles.end())
+			return true;
+		TileMapSystem::RefreshTileSet(*map);
+		const uint64_t tileSetVersion = map->RuntimeTileSet ? map->RuntimeTileSet->GetVersion() : 0;
+		return record->second.CellsVersion != map->Cells.GetVersion() || record->second.TileSetVersion != tileSetVersion
+			|| record->second.CellSize != TileMapSystem::GetCellSize(*map) || record->second.Collision != map->Collision;
+	}
+
+	void Physics2DWorld::BuildTileShapes(Entity entity)
+	{
+		auto body = m_Box2D->Bodies.find(entity.GetUUID());
+		auto* map = entity.TryGetComponent<TileMapComponent>();
+		if (body == m_Box2D->Bodies.end() || !map)
+		{
+			m_Box2D->Tiles.erase(entity.GetUUID());
+			return;
+		}
+		TileMapSystem::RefreshTileSet(*map);
+		Box2DState::TileShapes& record = m_Box2D->Tiles[entity.GetUUID()];
+		record = {};
+		record.CellsVersion = map->Cells.GetVersion();
+		record.TileSetVersion = map->RuntimeTileSet ? map->RuntimeTileSet->GetVersion() : 0;
+		record.CellSize = TileMapSystem::GetCellSize(*map);
+		record.Collision = map->Collision;
+		glm::vec2 scale2D(1.0f);
+		if (!map->Collision || !map->RuntimeTileSet || !ReadScale2D(m_Scene, entity, scale2D))
+			return;
+
+		const b2ShapeDef shapeDef = MakeShapeDef(BodySettings(entity));
+		for (const glm::ivec4& rectangle : TileMapSystem::SolidRectangles(map->Cells, *map->RuntimeTileSet))
+		{
+			const glm::vec2 size = glm::vec2(static_cast<float>(rectangle.z), static_cast<float>(rectangle.w)) * record.CellSize * scale2D;
+			const glm::vec2 corner = glm::vec2(static_cast<float>(rectangle.x), static_cast<float>(rectangle.y)) * record.CellSize * scale2D;
+			const b2Polygon polygon = b2MakeOffsetBox(size.x * 0.5f, size.y * 0.5f, ToBox2D(corner + size * 0.5f), b2MakeRot(0.0f));
+			record.Shapes.push_back(b2CreatePolygonShape(body->second, &shapeDef, &polygon));
+		}
+	}
+
+	void Physics2DWorld::RebuildTileShapes(Entity entity)
+	{
+		auto it = m_Box2D->Bodies.find(entity.GetUUID());
+		if (it == m_Box2D->Bodies.end())
+			return;
+		const b2BodyId body = it->second;
+
+		// Box2D wakes the bodies touching a shape it destroys, so nothing resting on the map hangs in
+		// the air where a tile was taken away.
+		if (auto record = m_Box2D->Tiles.find(entity.GetUUID()); record != m_Box2D->Tiles.end())
+		{
+			for (b2ShapeId shape : record->second.Shapes)
+			{
+				if (b2Shape_IsValid(shape))
+					b2DestroyShape(shape, false);
+			}
+		}
+		// Its pairs are counted again after the next step: those still touching (through tiles that
+		// stayed) hear no exit and enter, and those that stopped hear their exit.
+		const uint64_t id = static_cast<uint64_t>(entity.GetUUID());
+		for (auto& [key, pair] : m_Box2D->Pairs)
+		{
+			if (key.first == id || key.second == id)
+				pair.Recount = true;
+		}
+
+		BuildTileShapes(entity);
+		ScaleMass(body, BodySettings(entity));
+		if (b2Body_GetType(body) != b2_staticBody)
+			b2Body_SetAwake(body, true);
+		// Bodies asleep where new tiles appeared (on something else) wake too, or they'd sleep inside them.
+		if (auto record = m_Box2D->Tiles.find(entity.GetUUID()); record != m_Box2D->Tiles.end())
+		{
+			for (b2ShapeId shape : record->second.Shapes)
+				b2World_OverlapAABB(m_Box2D->World, b2Pos_zero, b2Shape_GetBounds(shape), b2DefaultQueryFilter(), WakeCallback, nullptr);
+		}
+	}
+
+	int Physics2DWorld::CountTouches(UUID first, UUID second, bool trigger) const
+	{
+		auto a = m_Box2D->Bodies.find(first), b = m_Box2D->Bodies.find(second);
+		if (a == m_Box2D->Bodies.end() || b == m_Box2D->Bodies.end())
+			return 0;
+		int count = 0;
+		if (!trigger)
+		{
+			std::vector<b2ContactData> contacts(static_cast<size_t>(b2Body_GetContactCapacity(a->second)));
+			const int contactCount = contacts.empty() ? 0 : b2Body_GetContactData(a->second, contacts.data(), static_cast<int>(contacts.size()));
+			for (int i = 0; i < contactCount; i++)
+			{
+				if (contacts[i].manifold.pointCount > 0 && (B2_ID_EQUALS(b2Shape_GetBody(contacts[i].shapeIdA), b->second)
+					|| B2_ID_EQUALS(b2Shape_GetBody(contacts[i].shapeIdB), b->second)))
+					count++;
+			}
+			return count;
+		}
+		// A trigger pair: the visitors on either body's sensor shapes that belong to the other body.
+		auto countVisitors = [&](b2BodyId sensorBody, b2BodyId visitorBody)
+		{
+			std::vector<b2ShapeId> shapes(static_cast<size_t>(b2Body_GetShapeCount(sensorBody)));
+			const int shapeCount = shapes.empty() ? 0 : b2Body_GetShapes(sensorBody, shapes.data(), static_cast<int>(shapes.size()));
+			for (int i = 0; i < shapeCount; i++)
+			{
+				std::vector<b2ShapeId> visitors(static_cast<size_t>(b2Shape_GetSensorCapacity(shapes[i])));
+				const int visitorCount = visitors.empty() ? 0 : b2Shape_GetSensorData(shapes[i], visitors.data(), static_cast<int>(visitors.size()));
+				for (int j = 0; j < visitorCount; j++)
+				{
+					if (b2Shape_IsValid(visitors[j]) && B2_ID_EQUALS(b2Shape_GetBody(visitors[j]), visitorBody))
+						count++;
+				}
+			}
+		};
+		countVisitors(a->second, b->second);
+		countVisitors(b->second, a->second);
+		return count;
 	}
 
 	void Physics2DWorld::DestroyBody(Entity entity)
@@ -266,6 +477,7 @@ namespace Bellows {
 		b2DestroyBody(it->second);
 		m_Box2D->LastStaticTransforms.erase(it->first);
 		m_Box2D->Interpolations.erase(it->first);
+		m_Box2D->Tiles.erase(it->first);
 		m_Box2D->Bodies.erase(it);
 	}
 
@@ -275,10 +487,9 @@ namespace Bellows {
 		for (const auto& [uuid, body] : m_Box2D->Bodies)
 		{
 			Entity entity = m_Scene.TryGetEntityByUUID(uuid);
-			const auto* rigidBody = entity ? entity.TryGetComponent<RigidBody2DComponent>() : nullptr;
-			if (!rigidBody)
+			if (!entity)
 				continue;
-			const RigidBodyType type = rigidBody->Type;
+			const RigidBodyType type = BodySettings(entity).Type;
 			if (type == RigidBodyType::Dynamic)
 				continue;
 			Pose pose;
@@ -307,8 +518,7 @@ namespace Bellows {
 		for (const auto& [uuid, body] : m_Box2D->Bodies)
 		{
 			Entity entity = m_Scene.TryGetEntityByUUID(uuid);
-			const auto* rigidBody = entity ? entity.TryGetComponent<RigidBody2DComponent>() : nullptr;
-			if (!rigidBody || rigidBody->Type != RigidBodyType::Dynamic || !b2Body_IsAwake(body))
+			if (!entity || BodySettings(entity).Type != RigidBodyType::Dynamic || !b2Body_IsAwake(body))
 				continue;
 			Pose before;
 			if (!ReadPose(m_Scene, entity, before))
@@ -338,6 +548,8 @@ namespace Bellows {
 				return;
 			const auto key = PairKey(entityA, entityB);
 			auto it = m_Box2D->Pairs.find(key);
+			if (it != m_Box2D->Pairs.end() && it->second.Recount)
+				return;	// Counted again below
 			if (begin)
 			{
 				Box2DState::PairState& state = m_Box2D->Pairs[key];
@@ -361,6 +573,25 @@ namespace Bellows {
 			touch(sensors.beginEvents[i].sensorShapeId, sensors.beginEvents[i].visitorShapeId, true, true);
 		for (int i = 0; i < sensors.endCount; i++)
 			touch(sensors.endEvents[i].sensorShapeId, sensors.endEvents[i].visitorShapeId, false, true);
+		for (auto it = m_Box2D->Pairs.begin(); it != m_Box2D->Pairs.end();)
+		{
+			Box2DState::PairState& pair = it->second;
+			if (!pair.Recount)
+			{
+				++it;
+				continue;
+			}
+			pair.Recount = false;
+			pair.Count = CountTouches(UUID(it->first.first), UUID(it->first.second), pair.IsTrigger);
+			if (pair.Count > 0)
+			{
+				++it;
+				continue;
+			}
+			m_ContactEvents.push_back({ pair.IsTrigger ? ContactEventType::TriggerExit : ContactEventType::CollisionExit,
+				UUID(it->first.first), UUID(it->first.second) });
+			it = m_Box2D->Pairs.erase(it);
+		}
 	}
 
 	void Physics2DWorld::RestoreSimulatedPoses()
@@ -496,8 +727,8 @@ namespace Bellows {
 		b2Body_SetLinearDamping(it->second, std::max(rigidBody.LinearDamping, 0.0f));
 		b2Body_SetAngularDamping(it->second, std::max(rigidBody.AngularDamping, 0.0f));
 		b2Body_SetGravityScale(it->second, rigidBody.GravityScale);
-		b2ShapeId shapes[3];
-		const int count = b2Body_GetShapes(it->second, shapes, 3);
+		std::vector<b2ShapeId> shapes(static_cast<size_t>(b2Body_GetShapeCount(it->second)));
+		const int count = shapes.empty() ? 0 : b2Body_GetShapes(it->second, shapes.data(), static_cast<int>(shapes.size()));
 		for (int i = 0; i < count; i++)
 		{
 			b2Shape_SetFriction(shapes[i], std::max(rigidBody.Friction, 0.0f));

@@ -13,6 +13,7 @@
 #include "Bellows/Scene/Components.h"
 #include "Bellows/Scene/Entity.h"
 #include "Bellows/Scene/SceneSerializer.h"
+#include "Bellows/Scene/TileSet.h"
 #include "Bellows/Scripting/ScriptEngine.h"
 
 #include <stb_image.h>
@@ -25,7 +26,7 @@
 
 using namespace Bellows;
 
-TEST_CASE("A 2D project starts with a 2D camera, a ground strip and a pixel-art player, and says it's 2D")
+TEST_CASE("A 2D project starts with a 2D camera, tiled ground and a pixel-art player, and says it's 2D")
 {
 	const std::filesystem::path directory = BellowsTests::GetTestOutputDirectory() / "Projects" / "Flat";
 	Ref<Project> project = Project::Create(directory, "Flat Game", ProjectDimension::TwoD);
@@ -59,12 +60,33 @@ TEST_CASE("A 2D project starts with a 2D camera, a ground strip and a pixel-art 
 	CHECK(playerSprite.TexturePath == "Textures/Player.png");
 	CHECK(playerSprite.Filter == TextureFilter::Nearest);
 	CHECK(playerSprite.PixelsPerUnit == 16.0f);
-	CHECK(ground.GetComponent<SpriteRendererComponent>().DrawMode == SpriteDrawMode::Sliced);
+
+	// The ground: a TileMap from the starter tileset (its image 4 x 2 tiles of 16 pixels), solid where it
+	// should be, with decorations that aren't.
+	const TileMapComponent& groundTiles = ground.GetComponent<TileMapComponent>();
+	CHECK(groundTiles.TileSetPath == "Tiles/Starter.btileset");
+	CHECK(groundTiles.Collision);
+	CHECK(groundTiles.Cells.Count() > 40);
+	const Ref<TileSet> tiles = TileSet::FromJson(Json::parse(*FileSystem::ReadTextFile(directory / "Assets" / "Tiles" / "Starter.btileset")));
+	REQUIRE(tiles);
+	CHECK(tiles->GetTexturePath() == "Textures/Tiles.png");
+	CHECK(tiles->GetTileSize() == glm::ivec2(16, 16));
+	CHECK(tiles->GetFilter() == TextureFilter::Nearest);
+	CHECK(tiles->GetCollisions().size() == 5);
+	CHECK(tiles->GetCollision(groundTiles.Cells.Get({ 10, 1 })) == TileCollision::Solid);	// Grass under the player
+	CHECK(tiles->GetCollision(groundTiles.Cells.Get({ 3, 2 })) == TileCollision::None);		// A flower
+	stbi_uc* tilePixels = stbi_load((directory / "Assets" / "Textures" / "Tiles.png").string().c_str(), &width, &height, &channels, 4);
+	REQUIRE(tilePixels);
+	CHECK(width == 64);
+	CHECK(height == 32);
+	CHECK(tilePixels[(8 * 64 + 8) * 4 + 3] == 255);			// Inside the grass tile: opaque
+	CHECK(tilePixels[(16 * 64 + 16 * 3) * 4 + 3] == 0);		// The rock tile's top-left: clear
+	stbi_image_free(tilePixels);
+	CHECK(FileSystem::Exists(directory / "Assets" / "Tiles"));
 	// No 3D lighting: a 2D starter has nothing lit to light.
 	CHECK_FALSE(scene.FindEntityByName("Sun"));
 
 	// Played, the player falls onto the ground and stands on it upright: its outline on the ground's top.
-	CHECK(ground.HasComponent<RigidBody2DComponent>());
 	CHECK(player.GetComponent<RigidBody2DComponent>().FixedRotation);
 	scene.OnRuntimeStart();
 	for (int frame = 0; frame < 180; frame++)
@@ -103,6 +125,7 @@ TEST_CASE("Projects are created, saved and loaded")
 	CHECK(FileSystem::Exists(directory / "Assets" / "Scripts"));
 	CHECK(project->GetConfig().Dimension == ProjectDimension::ThreeD);
 	CHECK_FALSE(FileSystem::Exists(directory / "Assets" / "Textures" / "Player.png"));
+	CHECK_FALSE(FileSystem::Exists(directory / "Assets" / "Tiles"));
 	CHECK(AssetManager::GetAssetDirectory() == std::filesystem::absolute(directory / "Assets"));
 
 	project->GetConfig().WindowWidth = 1024;

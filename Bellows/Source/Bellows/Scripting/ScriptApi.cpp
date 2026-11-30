@@ -249,6 +249,7 @@ namespace Bellows::Scripting {
 				[](const ScriptEntity& owner) { return ComponentHandle(Camera2DRef { owner }); },
 			},
 			MakeComponentInfo<SpriteRendererComponent>("SpriteRenderer"),
+			MakeComponentInfo<TileMapComponent>("TileMap"),
 			MakeComponentInfo<DirectionalLightComponent>("DirectionalLight"),
 			MakeComponentInfo<PointLightComponent>("PointLight"),
 			MakeComponentInfo<SpotLightComponent>("SpotLight"),
@@ -310,6 +311,7 @@ namespace Bellows::Scripting {
 		if (type == typeid(CameraComponent)) return "Camera";
 		if (type == typeid(Camera2DComponent)) return "Camera2D";
 		if (type == typeid(SpriteRendererComponent)) return "SpriteRenderer";
+		if (type == typeid(TileMapComponent)) return "TileMap";
 		if (type == typeid(DirectionalLightComponent)) return "DirectionalLight";
 		if (type == typeid(PointLightComponent)) return "PointLight";
 		if (type == typeid(SpotLightComponent)) return "SpotLight";

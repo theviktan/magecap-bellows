@@ -6,6 +6,8 @@
 #include "Bellows/Renderer/Material.h"
 #include "Bellows/Renderer/Mesh.h"
 #include "Bellows/Scene/ScriptField.h"
+#include "Bellows/Scene/TileCells.h"
+#include "Bellows/Scene/TileSet.h"
 #include "Bellows/Text/Font.h"
 #include "Bellows/Text/TextLayout.h"
 #include "Bellows/UI/UILayout.h"
@@ -224,6 +226,35 @@ namespace Bellows {
 		// Runtime cache (not serialized)
 		Ref<Texture2D> RuntimeTexture;
 		std::string LoadedTexturePath;
+	};
+
+	struct TileMapDrawCache;	// Scene/TileMapSystem.h
+
+	// A grid of tiles from a tileset (.btileset) in the entity's X-Y plane: cell (0, 0)'s bottom-left
+	// corner is at the entity's position, with x to the right and y up. It's drawn with the sprites, as
+	// one batch, and its tileset's solid tiles collide with 2D bodies. Each layer of a level is its own
+	// TileMap (sorted like sprites); they can share a tileset.
+	struct TileMapComponent
+	{
+		static constexpr float MinCellSize = 0.001f, MaxCellSize = 10000.0f;
+
+		std::string TileSetPath;
+		glm::vec2 CellSize { 1.0f };		// World units per cell, before the entity's scale
+		glm::vec4 Color { 1.0f };			// sRGB with alpha; multiplies every tile
+		int SortingLayer = 0;				// Like a sprite's: higher layers draw over lower ones
+		int OrderInLayer = 0;
+		bool Visible = true;
+		// Its solid tiles collide with 2D bodies: as a static body, or as the entity's RigidBody2D when it
+		// has one (for friction, bounce, a trigger, or a moving platform).
+		bool Collision = true;
+		TileCells Cells;
+
+		// Runtime cache (not serialized)
+		Ref<TileSet> RuntimeTileSet;
+		std::string LoadedTileSetPath;
+		Ref<Texture2D> RuntimeTexture;
+		std::string LoadedTexturePath;
+		ComponentCache<TileMapDrawCache> RuntimeDrawCache;
 	};
 
 	// Shines along the entity's forward direction (-Z).
@@ -961,7 +992,7 @@ namespace Bellows {
 	};
 
 	using AllComponents = ComponentGroup<TransformComponent, RelationshipComponent, MeshRendererComponent, AnimatorComponent, NavAgentComponent, CameraComponent, Camera2DComponent,
-		SpriteRendererComponent, DirectionalLightComponent, PointLightComponent, SpotLightComponent, SkyLightComponent,
+		SpriteRendererComponent, TileMapComponent, DirectionalLightComponent, PointLightComponent, SpotLightComponent, SkyLightComponent,
 		RigidBodyComponent, BoxColliderComponent, SphereColliderComponent, CapsuleColliderComponent, MeshColliderComponent,
 		RigidBody2DComponent, BoxCollider2DComponent, CircleCollider2DComponent, CapsuleCollider2DComponent,
 		ScriptComponent, AudioSourceComponent, AudioListenerComponent, TextComponent, ParticleEmitterComponent, TrailComponent, BeamComponent, EffectShapeComponent, DecalComponent,

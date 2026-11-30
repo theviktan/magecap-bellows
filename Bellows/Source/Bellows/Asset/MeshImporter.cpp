@@ -591,7 +591,7 @@ namespace Bellows {
 		if (!std::filesystem::is_regular_file(file, error))
 			return std::nullopt;
 		const std::optional<std::string> text = FileSystem::ReadTextFile(file);
-		const Json json = text ? Json::parse(*text, nullptr, false) : Json();
+		const Json json = text ? ParseJson(*text) : Json();
 		if (!json.is_object())
 		{
 			BW_CORE_WARN("Import settings '{}' could not be read; using the project's defaults", file.string());
