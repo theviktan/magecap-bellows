@@ -661,11 +661,14 @@ namespace Bellows {
 		}
 
 		Entity entity = m_Editor.GetPrimarySelection();
+		// A copy: the editors below may change the Content panel's selection.
+		const std::string asset = m_Editor.m_ContentBrowserPanel->GetSelectedAsset();
+		const AssetType assetType = AssetManager::GetAssetType(asset);
 		if (entity)
 		{
 			DrawEntity(entity);
 		}
-		else if (const std::string asset = m_Editor.m_ContentBrowserPanel->GetSelectedAsset(); AssetManager::GetAssetType(asset) == AssetType::Material)
+		else if (assetType == AssetType::Material)
 		{
 			ImGui::PushFont(Theme::GetFonts().SemiBold, 0.0f);
 			ImGui::Text(ICON_PALETTE "  %s", asset.c_str());
@@ -674,9 +677,8 @@ namespace Bellows {
 			if (Ref<Material> material = AssetManager::GetMaterial(asset))
 				DrawMaterialEditor(material, asset);
 		}
-		else if (AssetManager::GetAssetType(m_Editor.m_ContentBrowserPanel->GetSelectedAsset()) == AssetType::TileSet)
+		else if (assetType == AssetType::TileSet)
 		{
-			const std::string& asset = m_Editor.m_ContentBrowserPanel->GetSelectedAsset();
 			ImGui::PushFont(Theme::GetFonts().SemiBold, 0.0f);
 			ImGui::Text(ICON_BRICK_WALL "  %s", asset.c_str());
 			ImGui::PopFont();
