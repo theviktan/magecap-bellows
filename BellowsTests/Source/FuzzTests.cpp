@@ -751,6 +751,9 @@ TEST_CASE("Fuzz: damaged materials, themes, import settings and project files ar
 	importSettings["Version"] = 1;
 	importSettings["FrontFaces"] = "+Z";
 
+	// Loading a project makes it the active one; the project active before comes back at the end, so
+	// tests run after this one (a screenshot's folder is named after the active project) don't see it.
+	const Ref<Project> previousProject = Project::GetActive();
 	const std::filesystem::path folder = GetFuzzDirectory("Settings");
 	AssetManager::SetAssetDirectory(folder);
 	RunFuzzer(0x5E77u, 800, 4, [&](Mutator& mutator, size_t target)
@@ -788,6 +791,7 @@ TEST_CASE("Fuzz: damaged materials, themes, import settings and project files ar
 			}
 		}
 	});
+	Project::SetActive(previousProject);
 	AssetManager::SetAssetDirectory({});
 }
 
