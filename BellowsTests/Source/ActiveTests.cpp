@@ -159,9 +159,13 @@ TEST_CASE("Scripts on an inactive entity hold: they start when it's turned on, a
 	climber.AddComponent<ScriptComponent>().ScriptPath = "Scripts/Counter.py";
 	scene->SetActive(counter, false);
 	scene->OnRuntimeStart();
+	// Made a frame later than the waiter, its half-second wait ends after the others are held.
+	RunFrames(*scene, 1);
+	Entity sprinter = scene->CreateEntity("Sprinter");
+	sprinter.AddComponent<ScriptComponent>().ScriptPath = "Scripts/Waiter.forge";
 
 	// The counter hasn't started; the others run.
-	RunFrames(*scene, 10);
+	RunFrames(*scene, 9);
 	CHECK(counter.GetName() == "Counter");
 	CHECK(counter.GetTransform().Translation.x == doctest::Approx(0.0f));
 	CHECK(climber.GetTransform().Translation.y == doctest::Approx(10.0f));
@@ -177,7 +181,12 @@ TEST_CASE("Scripts on an inactive entity hold: they start when it's turned on, a
 	scene->SetActive(counter, false);
 	scene->SetActive(climber, false);
 	scene->SetActive(waiter, false);
-	RunFrames(*scene, 60);
+	// Meanwhile an active entity's wait ends on time: not before half a second, and by a few frames after.
+	RunFrames(*scene, 10);
+	CHECK(sprinter.GetName() == "Sprinter");
+	RunFrames(*scene, 10);
+	CHECK(sprinter.GetName() == "Waited");
+	RunFrames(*scene, 40);
 	CHECK(counter.GetTransform().Translation.x == doctest::Approx(counted));
 	CHECK(climber.GetTransform().Translation.y == doctest::Approx(15.0f));
 	CHECK(waiter.GetName() == "Waiter");
