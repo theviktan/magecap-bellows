@@ -1321,9 +1321,10 @@ engine sends these events, which the script handles with `when`:
   | `remove (entity) from group (name)` | `group(name).remove_entity(entity)` |
   | `the data in (path)` | `load_json(path)`, so `set items to the data in "Data/items.json"` works |
   | `shake the camera by (strength) over (seconds) seconds` | `shake_camera(strength, seconds)`; `second` works too |
-  | `play animation (clip) on (entity)` | `entity.get_component("Animator").play(clip)` |
-  | `pause animation on (entity)` | `entity.get_component("Animator").pause()` |
-  | `resume animation on (entity)` | `entity.get_component("Animator").resume()` |
+  | `play animation (clip) on (entity)` | `entity.get_component("Animator").play(clip)`; on a 2D entity with a `SpriteAnimator` and no `Animator` (ForgeScript 1.9.0), `entity.get_component("SpriteAnimator").play(clip)` |
+  | `pause animation on (entity)` | `entity.get_component("Animator").pause()`, or the `SpriteAnimator`'s `pause()` on a 2D entity with no `Animator` |
+  | `resume animation on (entity)` | `entity.get_component("Animator").resume()`, or the `SpriteAnimator`'s `resume()` on a 2D entity with no `Animator` |
+  | `drop (entity) through platforms` | `entity.get_component("RigidBody2D").drop_through()`: through one-way platforms for 0.25 seconds (ForgeScript 1.9.0); for another time, call `drop_through(seconds)` |
   | `play particles on (entity)` | `entity.get_component("ParticleEmitter").play()`: a new cycle, with its burst |
   | `pause particles on (entity)` | `entity.get_component("ParticleEmitter").stop()`: no new particles; the ones in the air finish |
   | `clear particles on (entity)` | `entity.get_component("ParticleEmitter").stop(True)`: the live ones go too |

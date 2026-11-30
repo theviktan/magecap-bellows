@@ -4915,19 +4915,25 @@
 		},
 		{
 			"pattern": "play animation (clip) on (entity)",
-			"doc": "Plays one of an entity's animation clips, fading in over 0.2 seconds; same as entity.get_component(\"Animator\").play(clip)",
+			"doc": "Plays one of an entity's animation clips, fading in over 0.2 seconds; same as entity.get_component(\"Animator\").play(clip). On a 2D entity with a SpriteAnimator and no Animator, plays its sprite clip: same as entity.get_component(\"SpriteAnimator\").play(clip)",
 			"returns": "None",
 			"yields_to_calls": true
 		},
 		{
 			"pattern": "pause animation on (entity)",
-			"doc": "Holds an entity's animation where it is; same as entity.get_component(\"Animator\").pause()",
+			"doc": "Holds an entity's animation where it is; same as entity.get_component(\"Animator\").pause(), or its SpriteAnimator's pause() on a 2D entity with no Animator",
 			"returns": "None",
 			"yields_to_calls": true
 		},
 		{
 			"pattern": "resume animation on (entity)",
-			"doc": "Lets a paused animation go on; same as entity.get_component(\"Animator\").resume()",
+			"doc": "Lets a paused animation go on; same as entity.get_component(\"Animator\").resume(), or its SpriteAnimator's resume() on a 2D entity with no Animator",
+			"returns": "None",
+			"yields_to_calls": true
+		},
+		{
+			"pattern": "drop (entity) through platforms",
+			"doc": "Lets an entity's RigidBody2D fall through one-way platforms for 0.25 seconds, to drop down from one; same as entity.get_component(\"RigidBody2D\").drop_through()",
 			"returns": "None",
 			"yields_to_calls": true
 		},
