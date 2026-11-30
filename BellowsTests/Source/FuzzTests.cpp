@@ -712,7 +712,9 @@ TEST_CASE("Fuzz: damaged audio files are decoded or refused, never crash")
 TEST_CASE("Fuzz: damaged scenes and prefabs are loaded or refused, never crash")
 {
 	const std::filesystem::path project = BellowsTests::GetSourceDirectory() / "Projects" / "FeatureTest" / "Assets";
-	const Json scene = ReadJsonFile(project / "Scenes" / "FeatureTest.bscene");
+	Json scene = ReadJsonFile(project / "Scenes" / "FeatureTest.bscene");
+	// The 2D view's guides, which the sample scene has none of.
+	scene["Guides"] = { { "Vertical", { -2.5, 0.0, 8.0 } }, { "Horizontal", { 1.25 } } };
 	const Json prefab = ReadJsonFile(project / "Prefabs" / "Ball.bprefab");
 	// An asset folder of its own, so references in a damaged scene find nothing to load.
 	const std::filesystem::path assets = GetFuzzDirectory("Scenes");

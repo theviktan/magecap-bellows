@@ -41,7 +41,8 @@ can drive end to end.
   pillars, portals. Presets start you off.
 * **Decals**: project an image (footprints, cracks, posters, road paint) onto the surfaces inside a
   box, lit and shadowed with them, with a fade on surfaces turned away and a sort order.
-* **2D**: 2D projects (New Project → 2D) open in a flat 2D view that pans and zooms. A
+* **2D**: 2D projects (New Project → 2D) open in a flat 2D view that pans and zooms, with rulers,
+  guides and grid snapping (in pixels or world units). A
   **SpriteRenderer** draws an image (or a sprite sheet's cell) in its exact colors, flipped,
   nine-sliced, sorted by layer and order, and a **Camera2D** zooms, stays pixel perfect, follows an
   entity and keeps inside limits. **2D physics** (Box2D): static, dynamic and kinematic 2D bodies with

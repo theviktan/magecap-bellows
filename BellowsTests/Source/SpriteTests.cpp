@@ -684,6 +684,35 @@ TEST_CASE("[gpu] The 2D view's grid lies on the X-Y plane, behind sprites, with 
 	for (uint32_t y = 10; y <= 22; y += 4)
 		CHECK(covered.GetPixel(48, y) == glm::u8vec4(255, 255, 255, 255));
 
+	// The heavier lines come every GridMajorEvery cells: on a quarter-unit grid with one every 4 cells
+	// (a whole unit), the line at x = 1 (columns 47 and 48) is a heavy one; with one every 10 it's a light
+	// one. Averaged down the image (the dither varies pixel by pixel), against the columns beside it, with
+	// the sky darkened (the grid is drawn after exposure) so the lines show as they do in the editor.
+	renderer.GetSettings().GridCellSize = 0.25f;
+	renderer.GetSettings().Exposure = 0.1f;
+	auto lineContrast = [&](int majorEvery)
+	{
+		renderer.GetSettings().GridMajorEvery = majorEvery;
+		const Image image = draw(false);
+		const auto column = [&](uint32_t x)
+		{
+			double total = 0.0;
+			for (uint32_t y = 0; y < c_Size; y++)
+			{
+				const glm::u8vec4 pixel = image.GetPixel(x, y);
+				total += pixel.r + pixel.g + pixel.b;
+			}
+			return total / c_Size;
+		};
+		const double line = (column(47) + column(48)) * 0.5, beside = (column(45) + column(46) + column(49) + column(50)) * 0.25;
+		return line - beside;
+	};
+	const double heavy = lineContrast(4), light = lineContrast(10);
+	CHECK(heavy > light + 30.0);
+	renderer.GetSettings().GridCellSize = 1.0f;
+	renderer.GetSettings().GridMajorEvery = 10;
+	renderer.GetSettings().Exposure = 1.0f;
+
 	// Drawn through a scene, as the editor does: the scene's own settings keep the editor's 2D grid.
 	// (A frame without the grid first, so a red line below can only come from the scene's frames.)
 	renderer.GetSettings().ShowGrid = false;

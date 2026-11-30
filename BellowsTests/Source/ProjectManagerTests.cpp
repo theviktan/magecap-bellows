@@ -3,6 +3,7 @@
 #include "EditorSettings.h"
 #include "ProjectList.h"
 #include "TestUtilities.h"
+#include "View2D.h"
 
 #include "Bellows/Core/BuildInfo.h"
 #include "Bellows/Core/FileSystem.h"
@@ -249,6 +250,10 @@ TEST_CASE("Editor settings remember projects, favorites and panels")
 		settings.RotateSnap = 0.0f;			// Held to its smallest step when loaded
 		settings.ScaleSnap = 0.5f;
 		settings.SelectionGlow = false;
+		CHECK(settings.GridStep2D == 1.0f);
+		CHECK(settings.ShowRulers);
+		settings.GridStep2D = -2.0f;		// Held to the smallest step when loaded
+		settings.ShowRulers = false;
 		REQUIRE(settings.Save());
 
 		const EditorSettings loaded = EditorSettings::Load();
@@ -270,6 +275,8 @@ TEST_CASE("Editor settings remember projects, favorites and panels")
 		CHECK(loaded.RotateSnap == 0.1f);
 		CHECK(loaded.ScaleSnap == 0.5f);
 		CHECK_FALSE(loaded.SelectionGlow);
+		CHECK(loaded.GridStep2D == View2D::MinGridStep);
+		CHECK_FALSE(loaded.ShowRulers);
 	}
 
 	SUBCASE("Settings from before the Project Manager keep their recent projects")

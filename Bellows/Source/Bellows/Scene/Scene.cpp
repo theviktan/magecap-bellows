@@ -134,6 +134,7 @@ namespace Bellows {
 		Ref<Scene> scene = CreateRef<Scene>(source->m_Name);
 		scene->m_Settings = source->m_Settings;
 		scene->m_Groups = source->m_Groups;
+		scene->m_Guides = source->m_Guides;
 		scene->m_NavMesh = source->m_NavMesh;
 		scene->m_ViewportWidth = source->m_ViewportWidth;
 		scene->m_ViewportHeight = source->m_ViewportHeight;
@@ -1542,6 +1543,7 @@ namespace Bellows {
 		const bool showGlow = settings.ShowSelectionGlow;
 		const bool showUI = settings.ShowUI;
 		const float gridCellSize = settings.GridCellSize;
+		const int gridMajorEvery = settings.GridMajorEvery;
 		const glm::vec4 outlineColor = settings.OutlineColor;
 		settings = m_Settings.Rendering;
 		settings.ShowGrid = showGrid;
@@ -1550,6 +1552,7 @@ namespace Bellows {
 		settings.ShowSelectionGlow = showGlow;
 		settings.ShowUI = showUI;
 		settings.GridCellSize = gridCellSize;
+		settings.GridMajorEvery = gridMajorEvery;
 		settings.OutlineColor = outlineColor;
 
 		UpdateUILayout(glm::vec2(static_cast<float>(renderer.GetViewportWidth()), static_cast<float>(renderer.GetViewportHeight())));

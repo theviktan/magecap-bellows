@@ -46,6 +46,9 @@ namespace Bellows {
 		float TranslateSnap = 0.5f;				// Meters
 		float RotateSnap = 15.0f;				// Degrees
 		float ScaleSnap = 0.1f;
+		// The 2D view: its grid's step (world units), which moving snaps to there, and its rulers (with guides).
+		float GridStep2D = 1.0f;
+		bool ShowRulers = true;
 		bool SelectionGlow = true;					// A faint glow around the selection's outline in the viewport
 		bool UniformScale = false;					// The Inspector's scale lock: one axis scales all three
 		EditorPanelVisibility Panels;

@@ -10,6 +10,7 @@
 #include "UIRectTool.h"
 #include "UndoHistory.h"
 #include "UpdateChecker.h"
+#include "ViewportGuides.h"
 
 #include "Bellows/Asset/MeshImporter.h"
 #include "Bellows/Core/FileWatcher.h"
@@ -274,6 +275,13 @@ namespace Bellows {
 		void DrawViewportToolbar();
 		void DrawUIViewSizeMenu();
 		void DrawGizmo();
+		// The 2D view's rulers and guides show in Edit mode, through the editor's camera, unless turned off.
+		bool ShowsRulers() const;
+		ViewportGuides::Frame GetGuidesFrame() const;
+		// Pixels per world unit for the 2D view's step labels: the primary Camera 2D's, or 0 without one.
+		float GetPixelsPerUnit2D() const;
+		// The step moving snaps to: the 2D grid's in the 2D view, the Move step in 3D.
+		float GetMoveSnapStep() const;
 		// The Tile Palette's tools in the viewport, on the selected TileMap: a press starts a stroke, a
 		// drag continues it, letting go ends it as one undo step. Returns true while a tool has the mouse
 		// (the viewport then doesn't pick, and the gizmo is hidden).
@@ -361,6 +369,14 @@ namespace Bellows {
 		GizmoMode m_GizmoMode = GizmoMode::Translate;
 		bool m_GizmoLocal = false;
 		bool m_GizmoWasUsing = false;
+		// Moving in the 2D view snaps the position itself to the grid and guides: where the drag started,
+		// and the guides it landed on (drawn brighter).
+		glm::vec3 m_GizmoStartTranslation { 0.0f };
+		std::optional<size_t> m_SnappedVerticalGuide;
+		std::optional<size_t> m_SnappedHorizontalGuide;
+		ViewportGuides m_ViewportGuides;
+		bool m_GuidesHaveMouse = false;		// The rulers or a guide have the mouse: no picking, painting or gizmo
+		size_t m_RulerOverlayCount = 0;		// m_ViewportOverlays starts with the rulers' strips
 
 		Scope<SceneHierarchyPanel> m_HierarchyPanel;
 		Scope<InspectorPanel> m_InspectorPanel;

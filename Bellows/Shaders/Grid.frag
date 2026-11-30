@@ -10,7 +10,7 @@ layout(set = 0, binding = 0, std140) uniform GridBlock
 	mat4 ViewProjection;
 	mat4 InverseViewProjection;
 	vec4 CameraPosition;
-	vec4 Params;		// x = cell size, y = fade distance, z = line opacity, w = 1 on the XY plane
+	vec4 Params;		// x = cell size, y = fade distance, z = the heavier lines' spacing, w = 1 on the XY plane
 	vec4 MinorColor;
 	vec4 MajorColor;
 } u_Grid;
@@ -39,10 +39,11 @@ void DrawGridXY(vec3 nearPoint, vec3 rayDirection)
 	gl_FragDepth = 1.0;
 
 	float cellSize = u_Grid.Params.x;
-	// Cells per screen pixel: minor lines go before they crowd, major lines ten times later.
-	float density = max(fwidth(position.x), fwidth(position.y)) / cellSize;
-	float minor = GridLines(position, cellSize, 1.0) * (1.0 - smoothstep(0.12, 0.3, density));
-	float major = GridLines(position, cellSize * 10.0, 1.2) * (1.0 - smoothstep(1.2, 3.0, density));
+	float majorSize = u_Grid.Params.z;
+	// Cells per screen pixel: minor lines go before they crowd, major lines when they would.
+	float pixelSize = max(fwidth(position.x), fwidth(position.y));
+	float minor = GridLines(position, cellSize, 1.0) * (1.0 - smoothstep(0.12, 0.3, pixelSize / cellSize));
+	float major = GridLines(position, majorSize, 1.2) * (1.0 - smoothstep(0.12, 0.3, pixelSize / majorSize));
 	vec4 color = mix(u_Grid.MinorColor * minor, u_Grid.MajorColor, major);
 
 	// Axis lines: X in red (along y = 0), Y in green (along x = 0).
@@ -52,7 +53,6 @@ void DrawGridXY(vec3 nearPoint, vec3 rayDirection)
 	color = mix(color, vec4(0.86, 0.29, 0.29, 0.9), xAxis);
 	color = mix(color, vec4(0.40, 0.76, 0.33, 0.9), yAxis);
 
-	color.a *= u_Grid.Params.z;
 	if (color.a < 0.005)
 		discard;
 	o_Color = color;
@@ -87,7 +87,7 @@ void main()
 
 	float cellSize = u_Grid.Params.x;
 	float minor = GridLines(worldPosition.xz, cellSize, 1.0);
-	float major = GridLines(worldPosition.xz, cellSize * 10.0, 1.2);
+	float major = GridLines(worldPosition.xz, u_Grid.Params.z, 1.2);
 
 	vec4 color = mix(u_Grid.MinorColor * minor, u_Grid.MajorColor, major);
 
@@ -104,7 +104,7 @@ void main()
 	float viewAngle = abs(normalize(rayDirection).y);
 	fade *= smoothstep(0.0, 0.15, viewAngle);
 
-	color.a *= fade * u_Grid.Params.z;
+	color.a *= fade;
 	if (color.a < 0.005)
 		discard;
 	o_Color = color;

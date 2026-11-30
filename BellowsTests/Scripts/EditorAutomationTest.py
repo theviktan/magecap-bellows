@@ -575,6 +575,35 @@ editor.run_frames(2)
 flat_shot = root / "flat.png"
 editor.screenshot(str(flat_shot), 320, 180)
 check(flat_shot.exists(), "the 2D view renders")
+
+# The 2D view's grid step and the scene's guides
+saved_step = editor.grid_step_2d()
+editor.set_grid_step_2d(0.0625)
+check(editor.grid_step_2d() == 0.0625, "set_grid_step_2d sets the 2D grid's step")
+for bad_step in (0.0, -1.0, float("nan"), 5000.0):
+    try:
+        editor.set_grid_step_2d(bad_step)
+        check(False, f"set_grid_step_2d rejects {bad_step}")
+    except ValueError:
+        pass
+editor.set_grid_step_2d(saved_step)
+check(editor.guides() == {"vertical": [], "horizontal": []}, "the 2D starter has no guides")
+editor.set_guides(vertical=[-2.5, 4.0], horizontal=[1.25])
+check(editor.guides() == {"vertical": [-2.5, 4.0], "horizontal": [1.25]}, "set_guides sets the scene's guides")
+editor.undo()
+check(editor.guides()["vertical"] == [], "set_guides is one undo step")
+editor.redo()
+editor.save_scene("Scenes/Guided.bscene")
+editor.new_scene("Unguided")
+check(editor.guides() == {"vertical": [], "horizontal": []}, "a new scene has no guides")
+editor.open_scene("Scenes/Guided.bscene")
+check(editor.guides() == {"vertical": [-2.5, 4.0], "horizontal": [1.25]}, "guides are saved with the scene")
+for bad_guides in ({"vertical": [float("inf")]}, {"horizontal": [0.0] * 300}):
+    try:
+        editor.set_guides(**bad_guides)
+        check(False, f"set_guides rejects {list(bad_guides)}")
+    except ValueError:
+        pass
 editor.new_scene("Second")
 check(bellows.find_entity("Main Camera").get_component("Camera2D") is not None and bellows.find_entity("Sun") is None,
       "a new scene in a 2D project has a 2D camera and no sun")
