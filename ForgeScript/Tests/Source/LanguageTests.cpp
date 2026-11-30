@@ -1624,3 +1624,63 @@ TEST_CASE("AScriptsOwnCollectionNamesKeepTheirMeaning")
 	CHECK_EQ(run.Output, std::string("[\"mine\"]\n3\ntrue\n2\n8\n"
 		"'is a' needs a kind (like Enemy), a contract (like Damageable) or a type (number, text, list, map, function, vector, grid, queue, priority queue, set).\n"));
 }
+
+TEST_CASE("ReachingAnotherScriptsUnderscoreNamesWarns")
+{
+	// Roadmap 3.0 item 11: a name that starts with _ is its script's own. Reaching another script's is a
+	// warning, never a mistake, so the script still runs as before.
+	VM vm;
+	vm.SetModuleLoader([](const std::string& path, std::string& outName, std::string& outSource)
+	{
+		outName = path + ".forge";
+		if (path != "helpers")
+			return false;
+		outSource = "set _cache to [1]\nset count to 2\nfunction _helper()\n\treturn 3\nend\nkind Box\n\tset _secret to 4\nend\n";
+		return true;
+	});
+	auto warnings = [&vm](const std::string& source)
+	{
+		std::vector<CompileError> found;
+		for (CompileError& warning : vm.FindWarnings(source, "main.forge"))
+		{
+			if (warning.Message.find("starts with _") != std::string::npos)
+				found.push_back(std::move(warning));
+		}
+		return found;
+	};
+	const std::string advice = "Use something that script shares on purpose, or take the _ off its name there if other scripts should use it.";
+
+	// Through 'use ... as', a plain 'use', and on an object; each name once, where it's first reached.
+	std::vector<CompileError> found = warnings("use \"helpers\" as h\nsay h._cache\nsay h._cache\nset h._cache to 5\nsay h.count\n");
+	REQUIRE_EQ(found.size(), static_cast<size_t>(1));
+	CHECK_EQ(found[0].Message, "'_cache' starts with _, so it belongs to \"helpers\". " + advice);
+	CHECK_EQ(found[0].Line, 2);
+	CHECK_EQ(found[0].Column, 7);
+	found = warnings("use \"helpers\"\nsay _cache\nsay _helper()\nsay count\n");
+	REQUIRE_EQ(found.size(), static_cast<size_t>(2));
+	CHECK_EQ(found[0].Message, "'_cache' starts with _, so it belongs to \"helpers\". " + advice);
+	CHECK_EQ(found[1].Message, "'_helper' starts with _, so it belongs to \"helpers\". " + advice);
+	found = warnings("use \"helpers\" as h\nset b to new h.Box()\nsay b._secret\nsay b's _secret\n");
+	REQUIRE_EQ(found.size(), static_cast<size_t>(1));
+	CHECK_EQ(found[0].Message, "'_secret' starts with _, so it belongs to the script that makes it, and this script doesn't. " + advice);
+	CHECK_EQ(found[0].Line, 3);
+
+	// The script's own _ names never warn: fields its kinds use through 'my' or another of their
+	// objects, script variables, functions, parameters, loop and catch names, and names after a comma.
+	CHECK(warnings("kind Box\n\tset _secret to 4\n\tfunction peek(other)\n\t\treturn other._secret + my _secret\n\tend\nend\n").empty());
+	CHECK(warnings("set _count to 1\nsay _count\nfunction _twice(_n)\n\treturn _n * 2\nend\nsay _twice(_count)\n").empty());
+	CHECK(warnings("for each _i, _v in [1]\n\tsay _i + _v\nend\ntry\n\tsay 1\ncatch _e\n\tsay _e\nend\nset a, _b to [1, 2]\nsay _b\n").empty());
+	CHECK(warnings("constant _LIMIT is 5\nsay _LIMIT\nwhen ping with _value\n\tsay _value\nend\n").empty());
+	CHECK(warnings("kind Door\n\tset is_open to false\n\tproperty _state\n\t\treturn 1\n\tend\nend\nset d to new Door()\nsay d._state\n").empty());
+
+	// A bare _ name no used script makes is a typo, which the "isn't set anywhere" warning covers; and
+	// "_" alone is a throwaway name, not a private one.
+	CHECK(warnings("use \"helpers\"\nsay _typo\n").empty());
+	CHECK(warnings("for each _ in [1]\n\tsay 1\nend\n").empty());
+
+	// It's a warning only: the script runs as it always did.
+	std::string printed;
+	vm.SetPrintHandler([&printed](const std::string& text) { printed += text + "\n"; });
+	CHECK(vm.Load("use \"helpers\" as h\nsay h._cache\nsay h._helper()\n", "main.forge").Success);
+	CHECK_EQ(printed, std::string("[1]\n3\n"));
+}

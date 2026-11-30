@@ -1633,6 +1633,23 @@ TEST_CASE("WarnsWhenNothingInTheProjectListensForAnEvent")
 	CHECK_EQ(found[0].FixText, std::string("\"hatch-open\""));
 }
 
+TEST_CASE("LanguageServerDoesNotOfferAnotherScriptsUnderscoreNames")
+{
+	TempFolder folder("private-names");
+	folder.Write("helpers.forge", "set _cache to [1]\nset count to 2\nfunction _helper()\n\treturn 3\nend\nfunction greet()\n\treturn 4\nend\n");
+	Session session;
+	const std::string uri = LanguageServer::PathToUri(folder.Path / "main.forge");
+	session.Open(uri, "use \"helpers\" as h\nsay h.\nuse \"helpers\"\nsay \n");
+	const std::vector<std::string> members = Labels(session.At("textDocument/completion", uri, 1, 6));
+	CHECK(Has(members, "count"));
+	CHECK(Has(members, "greet"));
+	CHECK_FALSE(Has(members, "_cache"));
+	CHECK_FALSE(Has(members, "_helper"));
+	const std::vector<std::string> names = Labels(session.At("textDocument/completion", uri, 3, 4));
+	CHECK(Has(names, "greet"));
+	CHECK_FALSE(Has(names, "_helper"));
+}
+
 TEST_CASE("EventWarningsOutsideAProjectAndWhereTheyCantBeSure")
 {
 	// Not in a project: 'forgescript' runs a script and the ones it uses, so only they can hear it.

@@ -20,6 +20,12 @@ namespace ForgeScript {
 
 	namespace {
 
+		// A name another script keeps to itself: it starts with _ (but isn't "_" alone).
+		bool IsPrivateName(std::string_view name)
+		{
+			return name.size() > 1 && name[0] == '_';
+		}
+
 		// The language's own types whose methods Help describes, as GuessType names them.
 		bool IsLanguageType(std::string_view type)
 		{
@@ -1659,13 +1665,16 @@ namespace ForgeScript {
 
 		if (member)
 		{
-			// Members of a 'use ... as alias' script.
+			// Members of a 'use ... as alias' script. Its _ names are its own (Roadmap 3.0 item 11), so
+			// they aren't offered.
 			bool alias = false;
 			for (const Symbol& symbol : used)
 			{
 				if (!receiver.empty() && symbol.Owner == receiver)
 				{
 					alias = true;
+					if (IsPrivateName(symbol.Name))
+						continue;
 					item(symbol.Name, symbol.SymbolKind == Symbol::Kind::Function ? c_CompletionFunction : c_CompletionVariable, symbol.Signature, symbol.Doc);
 				}
 			}
@@ -1761,7 +1770,7 @@ namespace ForgeScript {
 		}
 		for (const Symbol& symbol : used)
 		{
-			if (!symbol.Owner.empty())
+			if (!symbol.Owner.empty() || IsPrivateName(symbol.Name))
 				continue;
 			const bool phrase = symbol.SymbolKind == Symbol::Kind::Phrase;
 			item(symbol.Name, symbol.SymbolKind == Symbol::Kind::KindType ? c_CompletionClass : c_CompletionFunction, symbol.Signature, symbol.Doc,

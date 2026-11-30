@@ -1811,6 +1811,15 @@ say h.VERSION
 
 A script is loaded only once, no matter how many scripts use it, so they all share its variables.
 
+**Names that start with `_` are a script's own.** (1.9.0) Give a name a `_` at the start, like `_cache` or `_helper`, when it's only for the script it's in. Another script can still reach it, but `forgescript --check`, Forge and the Bellows Script Editor warn when one does, through `h._cache`, a bare `_cache` that a plain `use` brought in, or an object's `thing._secret`:
+
+```text
+'_cache' starts with _, so it belongs to "helpers". Use something that script shares on purpose,
+or take the _ off its name there if other scripts should use it.
+```
+
+The script that makes a `_` name uses it freely, its kinds' functions included (`my _secret`, `other._secret`), and suggestions after `h.` leave another script's `_` names out. The warning never stops a script: everything runs as before. It's there so that when `helpers` renames or removes `_cache`, nothing else was leaning on it.
+
 **Where `use` looks.** In a MageCap Bellows project, the path starts at the project's Assets folder, so `use "Scripts/helpers"` means `Assets/Scripts/helpers.forge` from any script. Outside a project, it starts next to the script. `use` only reaches scripts in that place and the folders below it, and only `.forge` scripts: `use "../shared"`, a full path like `use "C:/Games/x"`, or `use "notes.txt"` is a mistake that says so. That keeps a script you got from someone else from reading files elsewhere on your computer.
 
 ---
