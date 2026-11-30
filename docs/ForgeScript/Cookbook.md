@@ -101,8 +101,8 @@ set jump_strength to 6.0
 set foot_reach to 1.1
 
 function on_ground()
-	set hit to raycast(my position, vector(0, -1, 0), foot_reach)
-	return hit is not nothing and hit.entity is not self
+	set hit to raycast(my position, vector(0, -1, 0), foot_reach, self)
+	return hit is not nothing
 end
 
 when update with delta
@@ -113,9 +113,10 @@ when update with delta
 end
 ```
 
-**How it works.** `raycast(origin, direction, distance)` gives back what the ray hits first, or
-`nothing`. `foot_reach` is a little more than half the player's height, so the ray just reaches the
-floor. `is_key_pressed` is true only in the frame the key went down, so holding Space jumps once.
+**How it works.** `raycast(origin, direction, distance, self)` gives back what the ray hits first, or
+`nothing`. The ray starts at the player's middle, inside its own collider, so the last value, `self`,
+tells it to pass through the player; without it the ray would hit the player and never the floor.
+`foot_reach` is a little more than half the player's height, so the ray just reaches the floor. `is_key_pressed` is true only in the frame the key went down, so holding Space jumps once.
 
 **Going further.** Allow a jump for a few frames after leaving a ledge ("coyote time") by keeping
 `set _last_grounded to time()` whenever `on_ground()` is true and jumping while

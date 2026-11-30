@@ -618,6 +618,15 @@ namespace ForgeScript {
 			return { c.Arg(index).AsNumber(), c.Arg(index + 1).AsNumber(), index + 2 };
 		}
 
+		// A type's name with "a" or "an" before it, by its sound: "an object", "a grid", and "a UIButton",
+		// since UI is said "you eye".
+		std::string WithArticle(const std::string& type)
+		{
+			const bool vowel = !type.empty() && std::string_view("aeiouAEIOU").find(type[0]) != std::string_view::npos &&
+				!(type.size() > 1 && (type[0] == 'U' || type[0] == 'u') && (type[1] == 'I' || type[1] == 'i'));
+			return (vowel ? "an " : "a ") + type;
+		}
+
 		// What a value is, for messages: "text", "nothing", "a number", "an object".
 		std::string WhatItIs(CallContext& c, const Value& value)
 		{
@@ -625,9 +634,7 @@ namespace ForgeScript {
 				return "nothing";
 			if (IsObjectType(value, ObjectType::String))
 				return "text";
-			const std::string type = c.GetVM().TypeOf(value);
-			const bool vowel = !type.empty() && std::string_view("aeiouAEIOU").find(type[0]) != std::string_view::npos;
-			return (vowel ? "an " : "a ") + type;
+			return WithArticle(c.GetVM().TypeOf(value));
 		}
 
 		std::string SpotText(double x, double y)
@@ -875,11 +882,10 @@ namespace ForgeScript {
 				type == ObjectType::Queue || type == ObjectType::PriorityQueue || type == ObjectType::ValueSet;
 			if (!container)
 			{
-				const std::string what = TypeOf(v);
-				const bool vowel = std::string_view("aeiouAEIOU").find(what[0]) != std::string_view::npos;
+				const std::string what = WithArticle(TypeOf(v));
 				std::string hint = type == ObjectType::NativeObject ? " It only exists while the game plays: save something that finds it again, like its name." :
 					" A file holds only data: leave it out, or save something that finds it again, like a name.";
-				throw RuntimeError("to_data can't save " + std::string(vowel ? "an " : "a ") + what + AtPlace(path) + "." + hint);
+				throw RuntimeError("to_data can't save " + what + AtPlace(path) + "." + hint);
 			}
 			if (std::find(open.begin(), open.end(), object) != open.end())
 				throw RuntimeError("to_data can't save " + DataPlace(path) + ": it holds itself, so the saved data would never end.");
