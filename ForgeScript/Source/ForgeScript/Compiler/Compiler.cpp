@@ -13,6 +13,7 @@
 #endif
 
 #include <algorithm>
+#include <cassert>
 #include <cctype>
 #include <cstdint>
 #include <map>
@@ -1858,6 +1859,20 @@ namespace ForgeScript {
 			const size_t targetStart = m_Pos;
 			TargetChain target = ParseTarget();
 			const size_t targetEnd = m_Pos;
+			if (target.Final.Type == TargetType::Local && target.WriteBacks.empty())
+			{
+				// 'add 5 to total' with total a local: the amount is already on top of the stack, so one
+				// instruction adds it into total's slot and takes it off, in place of six.
+				EmitOp(isAdd ? OpCode::AddToLocal : OpCode::TakeFromLocal);
+				EmitByte(static_cast<uint8_t>(target.Final.Slot));
+				// The instruction took the amount off the stack, so its hidden slot ends here without a Pop.
+				assert(static_cast<int>(m_State->Locals.size()) - 1 == valueSlot);
+				m_State->Locals.pop_back();
+				m_State->ScopeDepth--;
+				if (isAdd)
+					CheckTypedTarget(targetStart, targetEnd, first, last, true, std::string(), m_Tokens[targetStart]);
+				return;
+			}
 			EmitCompound(target, [&]() { EmitOp(OpCode::GetLocal); EmitByte(static_cast<uint8_t>(valueSlot)); },
 				isAdd ? OpCode::AddTo : OpCode::TakeFrom);
 			// 'add 5 to enemies' where enemies is a list of Enemy: the item is checked (CheckTypedTarget).
@@ -3449,13 +3464,13 @@ namespace ForgeScript {
 			EmitOp(OpCode::ForPrepare);
 			EmitByte(static_cast<uint8_t>(counterSlot));
 
-			size_t loopStart = CurrentChunk().Size();
 			EmitOp(OpCode::ForCheck);
 			EmitByte(static_cast<uint8_t>(counterSlot));
 			size_t exit = CurrentChunk().Size();
 			EmitByte(0xff);
 			EmitByte(0xff);
 
+			const size_t bodyStart = CurrentChunk().Size();
 			PushLoop(0, false);
 			BeginScope();
 			EmitOp(OpCode::GetLocal);
@@ -3464,10 +3479,15 @@ namespace ForgeScript {
 			Block();
 			EndScope();
 
+			// Step, check and jump back in one instruction. It goes back to the body, past ForCheck, which
+			// only runs once, on the way in.
 			PatchContinues(m_State->Loops.back());
-			EmitOp(OpCode::ForStep);
+			EmitOp(OpCode::ForLoop);
 			EmitByte(static_cast<uint8_t>(counterSlot));
-			EmitLoop(loopStart);
+			const size_t back = CurrentChunk().Size() - bodyStart + 2;
+			if (back > 0xffff)
+				Error("This loop body is too long. Split it into smaller functions.");
+			EmitU16(static_cast<uint16_t>(back));
 			PatchJump(exit);
 			PopLoop();
 			ConsumeEnd(opener, "'for' loop");

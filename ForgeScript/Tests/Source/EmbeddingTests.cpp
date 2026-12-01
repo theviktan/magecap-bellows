@@ -1018,6 +1018,38 @@ TEST_CASE("WatchedScriptVariablesReportTheirChanges")
 	CHECK_EQ(changes.size(), static_cast<size_t>(4));
 }
 
+TEST_CASE("WatchedScriptVariablesSeeWritesTheVMHadCached")
+{
+	// 'set' writes a script variable straight to the place it found last time. Watching that variable
+	// later, as the Inspector does when it opens, must still report each change, and stopping must
+	// still let the value change.
+	Harness h;
+	std::vector<std::string> changes;
+	h.Machine.SetScriptVariableChangedHandler([&](Module*, const std::string& name, const Value& now, const Value& before)
+	{
+		changes.push_back(name + ": " + h.Machine.ToText(before) + " -> " + h.Machine.ToText(now));
+	});
+	const LoadResult loaded = h.Machine.Load(
+		"set gold to 0\nfunction earn(amount)\n\tset gold to gold + amount\nend\n", "shop.forge");
+	REQUIRE(loaded.LoadedModule != nullptr);
+	Module* shop = loaded.LoadedModule;
+	const Value earn = h.Machine.GetGlobal(shop, "earn");
+	CHECK(h.Machine.Call(earn, { Value::FromNumber(1) }));
+	CHECK(h.Machine.Call(earn, { Value::FromNumber(2) }));
+	CHECK(changes.empty());
+
+	h.Machine.WatchScriptVariables(shop, { "gold" });
+	CHECK(h.Machine.Call(earn, { Value::FromNumber(4) }));
+	CHECK(h.Machine.Call(earn, { Value::FromNumber(8) }));
+	CHECK_EQ(changes, std::vector<std::string>{ "gold: 3 -> 7", "gold: 7 -> 15" });
+
+	h.Machine.WatchScriptVariables(shop, {});
+	CHECK(h.Machine.Call(earn, { Value::FromNumber(16) }));
+	CHECK_EQ(changes.size(), static_cast<size_t>(2));
+	CHECK_EQ(h.Machine.ToText(h.Machine.GetGlobal(shop, "gold")), std::string("31"));
+	CHECK(h.Errors.empty());
+}
+
 TEST_CASE("EmitAllCanNameTheEntityItIsAbout")
 {
 	// A broadcast about one entity (Bellows' 'destination reached', 'field changed') reaches every

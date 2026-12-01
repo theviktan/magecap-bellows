@@ -142,7 +142,7 @@ expect_run("format with json" 64 "--format works on its own, with --check or --s
 
 # --profile: the script runs (its output first), then the table of where its instructions went.
 set(profiled "${FOLDER}/profile.forge")
-set(profileTable "Profile of profile.forge: 68 instructions in script code\n  instructions       %      calls  function\n            56   82.4%          1  (top of the script) (profile.forge line 1)\n            12   17.6%          3  square (profile.forge line 2)")
+set(profileTable "Profile of profile.forge: 62 instructions in script code\n  instructions       %      calls  function\n            50   80.6%          1  (top of the script) (profile.forge line 1)\n            12   19.4%          3  square (profile.forge line 2)")
 expect_run("profile" 0 "14\n${profileTable}" ARGS --profile "${profiled}")
 set(profileFile "${CMAKE_CURRENT_BINARY_DIR}/profile-output.txt")
 expect_run("profile to a file" 0 "14\nProfile written to ${profileFile}" ARGS --profile "${profiled}" --output "${profileFile}")
@@ -154,11 +154,11 @@ endif()
 file(REMOVE "${profileFile}")
 # --profile --lines: the busiest lines after the table. A script this short takes no time sample
 # (one comes every 256 instructions), so its times are 0.0 on every machine.
-set(profileLines "Busiest lines:\n  instructions       %   about ms  line\n            30   44.1%        0.0  profile.forge line 6 (top of the script)\n            14   20.6%        0.0  profile.forge line 5 (top of the script)\n            12   17.6%        0.0  profile.forge line 2 (square)\n             6    8.8%        0.0  profile.forge line 8 (top of the script)\n             3    4.4%        0.0  profile.forge line 1 (top of the script)\n             3    4.4%        0.0  profile.forge line 4 (top of the script)")
+set(profileLines "Busiest lines:\n  instructions       %   about ms  line\n            27   43.5%        0.0  profile.forge line 6 (top of the script)\n            12   19.4%        0.0  profile.forge line 2 (square)\n            11   17.7%        0.0  profile.forge line 5 (top of the script)\n             6    9.7%        0.0  profile.forge line 8 (top of the script)\n             3    4.8%        0.0  profile.forge line 1 (top of the script)\n             3    4.8%        0.0  profile.forge line 4 (top of the script)")
 expect_run("profile lines" 0 "14\n${profileTable}\n${profileLines}" ARGS --profile --lines "${profiled}")
 # --profile --json: everything, for tools, with "format": 1.
 expect_run("profile json" 0
-	"14\n{\"format\":1,\"script\":\"profile.forge\",\"instructions\":68,\"seconds\":0,\"functions\":[{\"function\":\"\",\"file\":\"profile.forge\",\"line\":1,\"instructions\":56,\"calls\":1,\"seconds\":0,\"lines\":[{\"line\":6,\"instructions\":30,\"seconds\":0},{\"line\":5,\"instructions\":14,\"seconds\":0},{\"line\":8,\"instructions\":6,\"seconds\":0},{\"line\":1,\"instructions\":3,\"seconds\":0},{\"line\":4,\"instructions\":3,\"seconds\":0}]},{\"function\":\"square\",\"file\":\"profile.forge\",\"line\":2,\"instructions\":12,\"calls\":3,\"seconds\":0,\"lines\":[{\"line\":2,\"instructions\":12,\"seconds\":0}]}]}"
+	"14\n{\"format\":1,\"script\":\"profile.forge\",\"instructions\":62,\"seconds\":0,\"functions\":[{\"function\":\"\",\"file\":\"profile.forge\",\"line\":1,\"instructions\":50,\"calls\":1,\"seconds\":0,\"lines\":[{\"line\":6,\"instructions\":27,\"seconds\":0},{\"line\":5,\"instructions\":11,\"seconds\":0},{\"line\":8,\"instructions\":6,\"seconds\":0},{\"line\":1,\"instructions\":3,\"seconds\":0},{\"line\":4,\"instructions\":3,\"seconds\":0}]},{\"function\":\"square\",\"file\":\"profile.forge\",\"line\":2,\"instructions\":12,\"calls\":3,\"seconds\":0,\"lines\":[{\"line\":2,\"instructions\":12,\"seconds\":0}]}]}"
 	ARGS --profile --json "${profiled}")
 expect_run("profile lines alone" 64
 	"--profile takes one script, and --lines, --json and --output only go with --profile, like: forgescript --profile game.forge --lines (--json holds every line already)"

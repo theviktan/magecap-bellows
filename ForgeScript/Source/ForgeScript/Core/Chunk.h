@@ -73,7 +73,6 @@ namespace ForgeScript {
 
 		ForPrepare,      // u8 slot of counter (counter, end, step occupy slot..slot+2)
 		ForCheck,        // u8 slot, u16 exit offset
-		ForStep,         // u8 slot
 		IterNext,        // u8 slot of iterable (iterable, position at slot, slot+1), u16 exit offset
 		RepeatCheck,     // u8 slot of count (count, done at slot, slot+1), u16 exit offset
 
@@ -125,6 +124,11 @@ namespace ForgeScript {
 		KeepRange,       // u16 field                 kind closure -> kind ('keep my field between low and high'; the
 		                 // closure gives [low, high])
 		SetHandler,      // u16 field                 kind closure -> kind ('when my field is set to value ... end')
+		ForLoop,         // u8 slot of counter, u16 backward offset: steps the counter, then jumps back to the body
+		                 // if the loop goes on (the counter step, the jump back and the check in one step)
+		AddToLocal,      // u8 slot                   amount -> ('add x to total' when total is a local: AddTo,
+		                 // SetLocal and Pop in one step)
+		TakeFromLocal,   // u8 slot                   amount -> ('take x from total', the same way)
 	};
 
 	enum class NumberTest : uint8_t
@@ -204,6 +208,8 @@ namespace ForgeScript {
 			uint32_t ModuleVersion = 0;
 			uint32_t SharedVersion = 0;
 			Value* Slot = nullptr;
+			// The slot is the module's own variable, not a constant or a built-in, so 'set' may write it here.
+			bool Writable = false;
 		};
 		std::vector<GlobalCacheEntry>& GetGlobalCache() { return m_GlobalCache; }
 

@@ -2,11 +2,12 @@
 # grows by more than 5%. When a change makes the VM do less work, lower the number here in the same
 # pull request: run forgescript --benchmark ForgeScript/Benchmarks/*.forge and copy the counts.
 calls.forge 1350448
-closures.forge 900136
+closures.forge 900126
 events.forge 540027
-lists.forge 770044
-math.forge 1897086
+lists.forge 710044
+loops.forge 1350049
+math.forge 1697086
 methods.forge 1800029
-numbers_to_text.forge 440017
-tasks.forge 62727
-text.forge 532035
+numbers_to_text.forge 400017
+tasks.forge 61727
+text.forge 492035

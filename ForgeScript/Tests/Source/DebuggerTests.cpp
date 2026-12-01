@@ -193,6 +193,45 @@ TEST_CASE("DebuggerStepsOverRecursionAndThroughLoops")
 	CHECK_EQ(debug.Printed, (std::vector<std::string> { "1", "2", "done" }));
 }
 
+TEST_CASE("DebuggerStepsThroughCountingLoops")
+{
+	// 'for ... from ... to' steps, checks and jumps back in one instruction (on the loop's line), and
+	// 'add i to total' into a local is one instruction: stepping still stops on the loop's line once per
+	// round, and the variables show each round's values.
+	Debugged debug;
+	debug.Machine.SetBreakpoints("game.forge", { 4 });
+	debug.Load(
+		"function sum(last)\n"                 // 1
+		"\tset total to 0\n"                   // 2
+		"\tfor i from 1 to last do\n"          // 3
+		"\t\tadd i to total\n"                 // 4 breakpoint
+		"\tend\n"                              // 5
+		"\treturn total\n"                     // 6
+		"end\n"                                // 7
+		"say sum(3)\n");                       // 8
+	REQUIRE_EQ(debug.StoppedLine(), 4);
+	std::vector<int> lines;
+	std::vector<std::string> rounds { FindText(debug.Machine.GetVariables(0), "i") + "/" +
+		FindText(debug.Machine.GetVariables(0), "total") };
+	debug.OnStop = [&lines, &rounds](VM& vm)
+	{
+		lines.push_back(vm.GetStop().Line);
+		if (vm.GetStop().Line == 4)
+		{
+			const std::vector<DebugVariable> locals = vm.GetVariables(0);
+			rounds.push_back(FindText(locals, "i") + "/" + FindText(locals, "total"));
+		}
+		if (vm.GetStop().Line == 6)
+			CHECK_EQ(Names(vm.GetVariables(0)), (std::vector<std::string> { "last", "total" }));
+		vm.StepOver();
+	};
+	debug.Machine.StepOver();
+	CHECK_FALSE(debug.Machine.IsStopped());
+	CHECK_EQ(lines, (std::vector<int> { 3, 4, 3, 4, 3, 6 }));
+	CHECK_EQ(rounds, (std::vector<std::string> { "1/0", "2/1", "3/3" }));
+	CHECK_EQ(debug.Printed, (std::vector<std::string> { "6" }));
+}
+
 TEST_CASE("DebuggerHandlerCanStepWithoutGrowingTheStack")
 {
 	// A handler that steps at every stop walks the whole script from inside the handler.

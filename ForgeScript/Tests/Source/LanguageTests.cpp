@@ -754,6 +754,9 @@ TEST_CASE("TypesOnVariablesFieldsAndListsWarnOnPlainValuesOnly")
 		std::vector<std::string>{ "'names' is a list of text (names as list of text), but this item is a number." });
 	CHECK_EQ(messages("set names as list of text to []\nadd 3 to names\n"),
 		std::vector<std::string>{ "'names' is a list of text (names as list of text), but this is a number." });
+	// The same in a function, where 'add' into its own variable is one instruction.
+	CHECK_EQ(messages("function f()\n\tset names as list of text to []\n\tadd 3 to names\nend\n"),
+		std::vector<std::string>{ "'names' is a list of text (names as list of text), but this is a number." });
 	CHECK_CONTAINS(warnings("set loot as map of number to {gold: 5, gem: \"red\"}\n").at(0).Message, "but this item is text.");
 
 	// A function's own variables, and their type counts as certain for the 1.7.0 call check.
