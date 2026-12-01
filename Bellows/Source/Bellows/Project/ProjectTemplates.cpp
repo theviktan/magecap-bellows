@@ -214,6 +214,8 @@ namespace Bellows::ProjectTemplates {
 				return WritePlatformer(startScene, assets);
 			case ProjectTemplate::TopDown:
 				return WriteTopDown(startScene, assets);
+			case ProjectTemplate::Puzzle:
+				return WritePuzzle(startScene, assets);
 		}
 		return false;
 	}

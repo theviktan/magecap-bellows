@@ -52,8 +52,8 @@ can drive end to end.
   to paint, erase, fill and pick tiles in the viewport; **auto-tiling** with tileset terrains (16-tile
   sides or 47-tile blob sets) and **animated tiles**. **Sprite animation**: Sprite Frames clips
   from sheet cells or separate images, edited with a live preview, played by a SpriteAnimator.
-  **Templates**: the 2D Starter, or a finished little game scripted in ForgeScript: the **Platformer**
-  or the **Top-Down** adventure.
+  **Templates**: the 2D Starter, or a finished little game scripted in ForgeScript: the **Platformer**,
+  the **Top-Down** adventure or the falling-blocks **Puzzle**.
 * **Physics** (Jolt): static, dynamic and kinematic bodies; box, sphere, capsule, triangle-mesh and
   compound colliders; triggers; collision callbacks; raycasts.
 * **Audio** (miniaudio): 2D and 3D sound sources, listener, one-shots.

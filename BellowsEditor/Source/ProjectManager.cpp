@@ -636,6 +636,8 @@ namespace Bellows {
 				ProjectTemplate::Platformer });
 			templates.push_back({ ICON_MAP "  Top-Down", "A map seen from above: gems, slimes, a key, a locked gate and treasure.",
 				ProjectTemplate::TopDown });
+			templates.push_back({ ICON_BLOCKS "  Puzzle", "Falling blocks: clear rows before the pile reaches the top. All in ForgeScript.",
+				ProjectTemplate::Puzzle });
 		}
 		// Two cards a row.
 		const float cardWidth = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f;
