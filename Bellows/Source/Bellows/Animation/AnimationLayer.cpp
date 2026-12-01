@@ -29,27 +29,27 @@ namespace Bellows {
 
 	}
 
-	void AnimationLayer::Play(const Ref<AnimationClip>& clip, float fade)
+	void AnimationLayer::Play(const AnimationMotion& motion, float fade)
 	{
-		if (!clip)
+		if (!motion)
 		{
 			Stop(fade);
 			return;
 		}
-		const bool showing = RuntimePlayer.GetClip() && RuntimeFade > 0.0f;
+		const bool showing = RuntimePlayer.HasMotion() && RuntimeFade > 0.0f;
 		const bool fadingOut = RuntimeFadeTarget <= 0.0f;
-		if (showing && RuntimePlayer.GetClip() == clip && RuntimePlayer.IsPlaying() && !fadingOut)
+		if (showing && RuntimePlayer.GetMotion() == motion && RuntimePlayer.IsPlaying() && !fadingOut)
 			return;
 
 		if (!showing)
 		{
-			// Nothing of the layer shows: its clip starts at once and the layer fades in over the pose under it.
+			// Nothing of the layer shows: it starts at once and the layer fades in over the pose under it.
 			RuntimePlayer.Reset();
-			RuntimePlayer.Play(clip, 0.0f, Speed);
+			RuntimePlayer.Play(motion, 0.0f, Speed);
 			RuntimeFade = 0.0f;
 		}
 		else
-			RuntimePlayer.Play(clip, fade, Speed);	// Crossfades within the layer (the same clip ended: starts over)
+			RuntimePlayer.Play(motion, fade, Speed);	// Crossfades within the layer (the same clip ended: starts over)
 		RuntimeFadeTarget = 1.0f;
 		RuntimeFadeRate = FadeRate(fade);
 		if (RuntimeFadeRate == 0.0f)
@@ -120,9 +120,8 @@ namespace Bellows {
 
 		void Apply(const Skeleton& skeleton, AnimationLayer& layer, std::vector<JointPose>& pose)
 		{
-			const Ref<AnimationClip>& clip = layer.RuntimePlayer.GetClip();
 			const float weight = layer.GetShownWeight();
-			if (!clip || weight <= 0.0f || pose.size() != skeleton.GetJointCount())
+			if (!layer.RuntimePlayer.HasMotion() || weight <= 0.0f || pose.size() != skeleton.GetJointCount())
 				return;
 
 			if (layer.RuntimeMaskRig != &skeleton || layer.RuntimeMaskNames != layer.Mask || layer.RuntimeMask.size() != pose.size())
@@ -145,7 +144,11 @@ namespace Bellows {
 				return;
 			}
 
-			// Additive: what the clip changes from its first frame, added to the pose under it.
+			// Additive: what the clip changes from its first frame, added to the pose under it. For a blend
+			// space, the first frame of the clip that shows most.
+			const Ref<AnimationClip>& clip = layer.RuntimePlayer.GetClip() ? layer.RuntimePlayer.GetClip()
+				: layer.RuntimePlayer.GetBlendSpace()->GetClip(std::max_element(layer.RuntimePlayer.GetBlendWeights().begin(),
+					layer.RuntimePlayer.GetBlendWeights().end()) - layer.RuntimePlayer.GetBlendWeights().begin());
 			layer.RuntimeReference = skeleton.GetRestPose();
 			clip->Sample(0.0f, layer.RuntimeReference);
 			const glm::quat identity(1.0f, 0.0f, 0.0f, 0.0f);
@@ -176,10 +179,10 @@ namespace Bellows {
 		{
 			base.ComputePose(skeleton);
 			outPose = base.GetPose();
-			bool moving = static_cast<bool>(base.GetClip());
+			bool moving = base.HasMotion();
 			for (AnimationLayer& layer : layers)
 			{
-				if (!layer.RuntimePlayer.GetClip() || layer.GetShownWeight() <= 0.0f)
+				if (!layer.RuntimePlayer.HasMotion() || layer.GetShownWeight() <= 0.0f)
 					continue;
 				Apply(skeleton, layer, outPose);
 				moving = true;

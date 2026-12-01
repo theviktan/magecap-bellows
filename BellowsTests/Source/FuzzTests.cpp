@@ -715,6 +715,15 @@ TEST_CASE("Fuzz: damaged scenes and prefabs are loaded or refused, never crash")
 	Json scene = ReadJsonFile(project / "Scenes" / "FeatureTest.bscene");
 	// The 2D view's guides, which the sample scene has none of.
 	scene["Guides"] = { { "Vertical", { -2.5, 0.0, 8.0 } }, { "Horizontal", { 1.25 } } };
+	// An Animator with layers, parameters and blend spaces, which the sample scene has none of.
+	Json animated = { { "ID", 4242424242u }, { "Name", "Animated" }, { "Parent", 0 }, { "Transform", scene["Entities"][0]["Transform"] } };
+	animated["MeshRenderer"] = { { "Mesh", "Models/Hero.glb" } };
+	animated["Animator"] = Json::parse(R"({ "Clip": "Locomotion", "PlayOnStart": true, "Loop": true, "Speed": 1.0,
+		"Layers": [ { "Name": "Upper Body", "Clip": "Wave", "Mask": [ "Spine", "Head" ], "Blend": "Additive", "Weight": 0.5, "Loop": true, "Speed": -1.0 } ],
+		"Parameters": [ { "Name": "speed", "Value": 1.5 }, { "Name": "direction", "Value": -0.25 } ],
+		"BlendSpaces": [ { "Name": "Locomotion", "TwoD": true, "ParameterX": "speed", "ParameterY": "direction",
+			"Points": [ { "Clip": "Idle", "X": 0.0, "Y": 0.0 }, { "Clip": "Run", "X": 4.0, "Y": 1.0 } ] } ] })");
+	scene["Entities"].push_back(animated);
 	const Json prefab = ReadJsonFile(project / "Prefabs" / "Ball.bprefab");
 	// An asset folder of its own, so references in a damaged scene find nothing to load.
 	const std::filesystem::path assets = GetFuzzDirectory("Scenes");

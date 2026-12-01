@@ -821,3 +821,196 @@ TEST_CASE("An Animator's layers play in the game and the preview, take scripts' 
 		CHECK_FALSE(edited.RuntimeSkinMatrices.empty());
 	}
 }
+
+TEST_CASE("Blend spaces: weights along one parameter or two, clips kept in step, events from the clip that shows most")
+{
+	const Ref<Mesh> mesh = LoadColumn();
+	const MeshSkin& skin = *mesh->GetSkin();
+	BlendSpace line;
+	line.Name = "Line";
+	line.Points = { { "Wave", { 0.0f, 0.0f } }, { "Bend", { 1.0f, 0.0f } }, { "Missing", { 2.0f, 0.0f } } };
+	const Ref<BlendSpaceMotion> motion = BlendSpaceMotion::Create(line, skin.Clips);
+	REQUIRE(motion);
+	CHECK(motion->GetCount() == 2);		// The point whose clip the model doesn't have is left out
+
+	std::vector<float> weights;
+	motion->ComputeWeights({ 0.25f, 0.0f }, weights);
+	CHECK(weights[0] == doctest::Approx(0.75f));
+	CHECK(weights[1] == doctest::Approx(0.25f));
+	CHECK(motion->GetDuration(weights) == doctest::Approx(0.75f * 1.0f + 0.25f * 2.0f));
+	motion->ComputeWeights({ -5.0f, 0.0f }, weights);
+	CHECK(weights == std::vector<float> { 1.0f, 0.0f });	// Held to the ends
+	motion->ComputeWeights({ 9.0f, 0.0f }, weights);
+	CHECK(weights == std::vector<float> { 0.0f, 1.0f });
+	motion->ComputeWeights({ std::numeric_limits<float>::quiet_NaN(), 0.0f }, weights);
+	CHECK(weights == std::vector<float> { 1.0f, 0.0f });
+
+	BlendSpace nothing;
+	nothing.Points = { { "Missing", { 0.0f, 0.0f } } };
+	CHECK_FALSE(BlendSpaceMotion::Create(nothing, skin.Clips));
+
+	SUBCASE("2D: each point alone at its own place, and a blend that adds up to 1 between them")
+	{
+		BlendSpace plane;
+		plane.TwoD = true;
+		plane.Points = { { "Wave", { 0.0f, 0.0f } }, { "Bend", { 1.0f, 0.0f } }, { "Wave", { 0.0f, 1.0f } } };
+		const Ref<BlendSpaceMotion> grid = BlendSpaceMotion::Create(plane, skin.Clips);
+		REQUIRE(grid);
+		grid->ComputeWeights({ 1.0f, 0.0f }, weights);
+		CHECK(weights[1] == doctest::Approx(1.0f));
+		CHECK(weights[0] == doctest::Approx(0.0f));
+		grid->ComputeWeights({ 0.0f, 1.0f }, weights);
+		CHECK(weights[2] == doctest::Approx(1.0f));
+		grid->ComputeWeights({ 0.3f, 0.3f }, weights);
+		CHECK(weights[0] + weights[1] + weights[2] == doctest::Approx(1.0f));
+		CHECK(weights[1] == doctest::Approx(weights[2]));	// The same distance from both
+		CHECK(weights[0] > weights[1]);
+	}
+
+	SUBCASE("A player keeps the clips in step: halfway through the round, each is halfway through itself")
+	{
+		AnimationPlayer player;
+		player.SetBlendInput({ 0.5f, 0.0f });		// Half Wave (1 s), half Bend (2 s): a 1.5 s round
+		player.Play(motion, 0.0f, 1.0f);
+		CHECK(player.GetMotionName() == "Line");
+		CHECK_FALSE(player.GetClip());
+		CHECK(player.GetDuration() == doctest::Approx(1.5f));
+		player.Update(0.75f, 1.0f, true);
+		CHECK(player.GetTime() == doctest::Approx(0.75f));
+		// The top joint: Bend at 1 s turns it 90 degrees about z; Wave leaves it; half of each is 45.
+		const size_t top = static_cast<size_t>(skin.Rig->FindJoint("Top"));
+		player.ComputePose(*skin.Rig);
+		CHECK(TurnDegrees(player.GetPose()[top].Rotation, glm::vec3(0.0f, 0.0f, 1.0f)) == doctest::Approx(45.0f).epsilon(0.001));
+
+		player.SetBlendInput({ 1.0f, 0.0f });		// All Bend: the same share of the round is Bend at 1 s
+		std::vector<glm::mat4> matrices;
+		REQUIRE(player.ComputeSkinMatrices(*skin.Rig, matrices));
+		CHECK(BendDegrees(matrices) == doctest::Approx(90.0f).epsilon(0.001));
+
+		// Bend's events are sent while it shows most, under its own name.
+		const Ref<AnimationClip> bend = skin.FindClip("Bend");
+		bend->SetEvents({ { 1.5f, "late" } });
+		std::vector<const AnimationEvent*> heard;
+		player.Update(0.6f, 1.0f, true, &heard);	// The round is 2 s now: from 1 s of Bend to 1.6 s
+		REQUIRE(heard.size() == 1);
+		CHECK(heard[0]->Name == "late");
+		CHECK(player.GetEventClip() == bend);
+		bend->SetEvents({});
+
+		// A crossfade from the space to a clip, and back.
+		player.Play(skin.FindClip("Wave"), 0.5f, 1.0f);
+		player.Update(0.25f, 1.0f, true);
+		CHECK(player.ComputeSkinMatrices(*skin.Rig, matrices));
+		player.Play(motion, 0.5f, 1.0f);
+		player.Update(0.25f, 1.0f, true);
+		CHECK(player.ComputeSkinMatrices(*skin.Rig, matrices));
+		CHECK(player.GetMotionName() == "Line");
+	}
+
+	SUBCASE("A blend space that doesn't loop ends once, at the end of its round")
+	{
+		AnimationPlayer player;
+		player.SetBlendInput({ 0.0f, 0.0f });		// All Wave: a 1 s round
+		player.Play(motion, 0.0f, 1.0f);
+		CHECK_FALSE(player.Update(0.5f, 1.0f, false));
+		CHECK(player.Update(0.6f, 1.0f, false));
+		CHECK_FALSE(player.IsPlaying());
+	}
+}
+
+TEST_CASE("An Animator plays blend spaces by name, by its parameters, and saves both")
+{
+	const Ref<Mesh> mesh = LoadColumn();
+	Scene scene("Blended");
+	Entity column = MakeAnimated(scene, mesh);
+	AnimatorComponent& edited = column.GetComponent<AnimatorComponent>();
+	edited.Parameters = { { "speed", 1.0f } };
+	BlendSpace space;
+	space.Name = "Locomotion";
+	space.ParameterX = "speed";
+	space.Points = { { "Wave", { 0.0f, 0.0f } }, { "Bend", { 1.0f, 0.0f } } };
+	edited.BlendSpaces = { space };
+	edited.Clip = "Locomotion";
+
+	SUBCASE("Saved with the scene, and damaged entries are left out")
+	{
+		Json json = SceneSerializer::SerializeToJson(scene);
+		Scene loaded("Loaded");
+		REQUIRE(SceneSerializer::DeserializeFromJson(loaded, json));
+		Entity copy = loaded.FindEntityByName("Column");
+		REQUIRE(copy);
+		const AnimatorComponent& read = copy.GetComponent<AnimatorComponent>();
+		CHECK(read.Parameters == edited.Parameters);
+		CHECK(read.BlendSpaces == edited.BlendSpaces);
+
+		for (Json& entity : json["Entities"])
+		{
+			if (!entity.contains("Animator"))
+				continue;
+			Json& animator = entity["Animator"];
+			animator["Parameters"].push_back({ { "Name", "speed" } });		// Another's name
+			animator["Parameters"].push_back({ { "Value", 3.0 } });			// No name
+			animator["Parameters"].push_back({ { "Name", "direction" }, { "Value", "left" } });
+			animator["BlendSpaces"].push_back({ { "Name", "Locomotion" } });
+			animator["BlendSpaces"].push_back({ { "Name", "Strafe" }, { "TwoD", true },
+				{ "Points", Json::array({ { { "Clip", "Wave" }, { "X", 1.0 }, { "Y", "up" } }, { { "Clip", "" } }, 4, { { "Clip", "Bend" }, { "X", -1.0 }, { "Y", 1.0 } } }) } });
+		}
+		Scene damaged("Damaged");
+		REQUIRE(SceneSerializer::DeserializeFromJson(damaged, json));
+		Entity damagedColumn = damaged.FindEntityByName("Column");
+		REQUIRE(damagedColumn);
+		const AnimatorComponent& kept = damagedColumn.GetComponent<AnimatorComponent>();
+		REQUIRE(kept.Parameters.size() == 2);
+		CHECK(kept.Parameters[1].Name == "direction");
+		CHECK(kept.Parameters[1].Value == 0.0f);
+		REQUIRE(kept.BlendSpaces.size() == 2);
+		CHECK(kept.BlendSpaces[1].TwoD);
+		REQUIRE(kept.BlendSpaces[1].Points.size() == 2);	// "up" isn't a number, so that point keeps y 0
+		CHECK(kept.BlendSpaces[1].Points[0].Position == glm::vec2(1.0f, 0.0f));
+		CHECK(kept.BlendSpaces[1].Points[1].Clip == "Bend");
+	}
+
+	SUBCASE("In the game: the start blend space plays by its parameter, which scripts set")
+	{
+		scene.OnRuntimeStart();
+		AnimatorComponent& animator = column.GetComponent<AnimatorComponent>();
+		CHECK(animator.RuntimePlayer.GetMotionName() == "Locomotion");
+		scene.OnUpdateRuntime(Timestep(1.0f));		// speed 1: all Bend, 1 s in
+		CHECK(BendDegrees(animator.RuntimeSkinMatrices) == doctest::Approx(90.0f).epsilon(0.001));
+
+		Scripting::SetContextScene(&scene);
+		const Scripting::AnimatorRef ref { Scripting::ScriptEntity(column) };
+		CHECK(Scripting::Detail::AnimatorGetParameter(ref, "speed") == 1.0f);
+		Scripting::Detail::AnimatorSetParameter(ref, "speed", 0.0);
+		scene.OnUpdateRuntime(Timestep(0.0f));
+		CHECK(BendDegrees(animator.RuntimeSkinMatrices) == doctest::Approx(0.0f).scale(1.0f));	// All Wave: the top doesn't bend
+		CHECK_THROWS_AS(Scripting::Detail::AnimatorSetParameter(ref, "sped", 1.0), Scripting::ScriptValueError);
+		CHECK_THROWS_AS(Scripting::Detail::AnimatorSetParameter(ref, "speed", std::numeric_limits<double>::infinity()), Scripting::ScriptValueError);
+		CHECK(Scripting::Detail::AnimatorBlendSpaceNames(ref) == std::vector<std::string> { "Locomotion" });
+
+		// Playing it by name again changes nothing; a clip by name crossfades to the clip.
+		Scripting::Detail::AnimatorPlay(ref, "Locomotion", 0.2);
+		CHECK(animator.RuntimePlayer.GetTime() > 0.0f);
+		Scripting::Detail::AnimatorPlay(ref, "Bend", 0.2);
+		CHECK(animator.RuntimePlayer.GetMotionName() == "Bend");
+		CHECK_THROWS_AS(Scripting::Detail::AnimatorPlay(ref, "Strafe", 0.2), Scripting::ScriptValueError);
+		Scripting::SetContextScene(nullptr);
+		scene.OnRuntimeStop();
+	}
+
+	SUBCASE("The editor's preview uses the parameters' Inspector values, and follows an edit of the space")
+	{
+		edited.RuntimePreview = true;
+		edited.Parameters[0].Value = 1.0f;
+		scene.OnUpdateEditor(Timestep(1.0f));
+		CHECK(BendDegrees(edited.RuntimeSkinMatrices) == doctest::Approx(90.0f).epsilon(0.001));
+		edited.Parameters[0].Value = 0.0f;
+		scene.OnUpdateEditor(Timestep(0.0f));
+		CHECK(BendDegrees(edited.RuntimeSkinMatrices) == doctest::Approx(0.0f).scale(1.0f));
+		edited.BlendSpaces[0].Points[0].Clip = "Bend";		// Both points Bend now: the preview starts the edited space
+		scene.OnUpdateEditor(Timestep(0.5f));
+		REQUIRE(edited.RuntimePlayer.GetBlendSpace());
+		CHECK(edited.RuntimePlayer.GetBlendSpace()->GetClip(0)->GetName() == "Bend");
+		CHECK(BendDegrees(edited.RuntimeSkinMatrices) == doctest::Approx(45.0f).epsilon(0.001));	// 0.5 s of Bend
+	}
+}

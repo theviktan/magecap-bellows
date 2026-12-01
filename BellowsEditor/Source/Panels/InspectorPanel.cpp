@@ -15,6 +15,7 @@
 #include "Bellows/Asset/AssetManager.h"
 #include "Bellows/Audio/AudioEngine.h"
 #include "Bellows/Core/FileSystem.h"
+#include "Bellows/Scene/AnimatorSystem.h"
 #include "Bellows/Scene/EffectShapeSystem.h"
 #include "Bellows/Scene/EntityTags.h"
 #include "Bellows/Scene/ParticleSystem.h"
@@ -2032,14 +2033,19 @@ namespace Bellows {
 		{
 			if (hasClips)
 			{
-				// "First Clip" is an empty Clip; a name the mesh doesn't have stays listed, marked missing.
+				// "First Clip" is an empty Clip; then the clips and the blend spaces. A name that's neither stays
+				// listed, marked missing.
 				std::vector<std::string> names = { "First Clip" };
-				int selected = 0;
 				for (const Ref<AnimationClip>& clip : skin->Clips)
-				{
-					if (clip->GetName() == c.Clip)
-						selected = static_cast<int>(names.size());
 					names.push_back(clip->GetName());
+				for (const BlendSpace& space : c.BlendSpaces)
+					names.push_back(space.Name);
+				const size_t choices = names.size();
+				int selected = 0;
+				for (size_t n = 1; n < choices; n++)
+				{
+					if (names[n] == c.Clip && selected == 0)
+						selected = static_cast<int>(n);
 				}
 				if (selected == 0 && !c.Clip.empty())
 				{
@@ -2049,12 +2055,12 @@ namespace Bellows {
 				std::vector<const char*> items;
 				for (const std::string& name : names)
 					items.push_back(name.c_str());
-				if (UI::PropertyCombo("Clip", selected, items.data(), static_cast<int>(items.size()), "The clip played when the game starts"))
+				if (UI::PropertyCombo("Clip", selected, items.data(), static_cast<int>(items.size()), "The clip or blend space played when the game starts"))
 				{
 					if (selected == 0)
 						c.Clip.clear();
-					else if (selected <= static_cast<int>(skin->Clips.size()))
-						c.Clip = skin->Clips[static_cast<size_t>(selected - 1)]->GetName();
+					else if (selected < static_cast<int>(choices))
+						c.Clip = names[static_cast<size_t>(selected)];
 				}
 			}
 			else
@@ -2068,10 +2074,10 @@ namespace Bellows {
 			{
 				UI::Property("Preview", c.RuntimePreview, "Plays the clip in the viewport while the game isn't running");
 				AnimationPlayer& player = c.RuntimePlayer;
-				if (c.RuntimePreview && player.GetClip())
+				if (c.RuntimePreview && player.HasMotion())
 				{
 					float time = player.GetTime();
-					if (UI::PropertySlider("Time", time, 0.0f, player.GetClip()->GetDuration(), "%.2f s", "Drag to look at any moment of the clip"))
+					if (UI::PropertySlider("Time", time, 0.0f, player.GetDuration(), "%.2f s", "Drag to look at any moment of the clip"))
 					{
 						player.Pause();
 						player.SetTime(time);
@@ -2090,7 +2096,7 @@ namespace Bellows {
 			UI::TextMuted("This model has a skeleton but no animations.");
 		else
 		{
-			if (c.RuntimePreview && c.RuntimePlayer.GetClip())
+			if (c.RuntimePreview && c.RuntimePlayer.HasMotion())
 			{
 				AnimationPlayer& player = c.RuntimePlayer;
 				const bool moving = player.IsPlaying();
@@ -2101,7 +2107,7 @@ namespace Bellows {
 					else if (player.IsPaused())
 						player.Resume();
 					else
-						player.Play(player.GetClip(), 0.0f, c.Speed);
+						player.Play(player.GetMotion(), 0.0f, c.Speed);
 				}
 			}
 			// The events of the clip on show: the preview's, else the one the game starts with.
@@ -2110,8 +2116,310 @@ namespace Bellows {
 				clip = c.Clip.empty() ? skin->Clips.front() : skin->FindClip(c.Clip);
 			if (clip && !AssetManager::IsBuiltinPath(meshRenderer->MeshPath))
 				DrawClipEvents(meshRenderer->MeshPath, c, clip);
+			DrawAnimatorParameters(c);
+			DrawBlendSpaces(c, *skin);
 			DrawAnimatorLayers(c, *skin);
 		}
+	}
+
+	void InspectorPanel::DrawAnimatorParameters(AnimatorComponent& c)
+	{
+		ImGui::PushID("AnimatorParameters");
+		ImGui::Spacing();
+		ImGui::TextUnformatted(ICON_SLIDERS_HORIZONTAL "  Parameters");
+		ImGui::SetItemTooltip("Numbers blend spaces read, like speed or direction. Each starts the game at the value here\n"
+			"(the Preview uses it too); scripts change them with set_parameter(\"speed\", 3).");
+		size_t remove = c.Parameters.size();
+		const float removeWidth = ImGui::GetFrameHeight();
+		const float valueWidth = std::max(ImGui::GetFontSize() * 5.0f, 60.0f);
+		for (size_t i = 0; i < c.Parameters.size(); i++)
+		{
+			AnimatorParameter& parameter = c.Parameters[i];
+			ImGui::PushID(static_cast<int>(i));
+			ImGui::SetNextItemWidth(std::max(ImGui::GetContentRegionAvail().x - valueWidth - removeWidth - ImGui::GetStyle().ItemSpacing.x * 2.0f, 40.0f));
+			std::string name = parameter.Name;
+			if (ImGui::InputText("##Name", &name))
+			{
+				if (name.size() > AnimatorParameter::MaxNameLength)
+					name.resize(AnimatorParameter::MaxNameLength);
+				// An empty name or another parameter's is kept out. Blend spaces reading the old name follow it.
+				if (!name.empty() && c.FindParameter(name) < 0)
+				{
+					for (BlendSpace& space : c.BlendSpaces)
+					{
+						if (space.ParameterX == parameter.Name)
+							space.ParameterX = name;
+						if (space.ParameterY == parameter.Name)
+							space.ParameterY = name;
+					}
+					parameter.Name = name;
+				}
+			}
+			ImGui::SetItemTooltip("What blend spaces and scripts call it");
+			ImGui::SameLine();
+			ImGui::SetNextItemWidth(valueWidth);
+			ImGui::DragFloat("##Value", &parameter.Value, 0.05f, 0.0f, 0.0f, "%.2f");
+			ImGui::SetItemTooltip("Its value when the game starts, and in the Preview");
+			if (!std::isfinite(parameter.Value))
+				parameter.Value = 0.0f;
+			ImGui::SameLine();
+			if (ImGui::Button(ICON_X, ImVec2(removeWidth, 0.0f)))
+				remove = i;
+			ImGui::SetItemTooltip("Remove this parameter");
+			ImGui::PopID();
+		}
+		if (remove < c.Parameters.size())
+		{
+			c.Parameters.erase(c.Parameters.begin() + static_cast<std::ptrdiff_t>(remove));
+			m_Editor.CommitChange("Remove animation parameter");
+		}
+		ImGui::BeginDisabled(c.Parameters.size() >= AnimatorParameter::MaxParameters);
+		if (ImGui::Button(ICON_PLUS "  Add Parameter", ImVec2(-FLT_MIN, 0.0f)))
+		{
+			std::string name = c.Parameters.empty() ? "speed" : "parameter";
+			for (int n = 2; c.FindParameter(name) >= 0; n++)
+				name = "parameter " + std::to_string(n);
+			c.Parameters.push_back({ name, 0.0f });
+			m_Editor.CommitChange("Add animation parameter");
+		}
+		ImGui::EndDisabled();
+		ImGui::PopID();
+	}
+
+	void InspectorPanel::DrawBlendSpaces(AnimatorComponent& c, const MeshSkin& skin)
+	{
+		ImGui::PushID("BlendSpaces");
+		ImGui::Spacing();
+		ImGui::TextUnformatted(ICON_CHART_SCATTER "  Blend Spaces");
+		ImGui::SetItemTooltip("Clips blended by one or two parameters: walk to run by speed, or strafing by speed and direction.\n"
+			"Play one by name, like a clip (it's also in the Clip lists). Its clips keep in step.");
+
+		std::vector<std::string> parameterNames = { "None" };
+		for (const AnimatorParameter& parameter : c.Parameters)
+			parameterNames.push_back(parameter.Name);
+		const auto parameterCombo = [&](const char* label, std::string& value, const char* tooltip)
+		{
+			int selected = 0;
+			std::vector<std::string> shown = parameterNames;
+			for (size_t n = 1; n < parameterNames.size(); n++)
+			{
+				if (parameterNames[n] == value)
+					selected = static_cast<int>(n);
+			}
+			if (selected == 0 && !value.empty())
+			{
+				selected = static_cast<int>(shown.size());
+				shown.push_back(value + " (missing)");
+			}
+			std::vector<const char*> items;
+			for (const std::string& item : shown)
+				items.push_back(item.c_str());
+			if (UI::PropertyCombo(label, selected, items.data(), static_cast<int>(items.size()), tooltip))
+			{
+				if (selected == 0)
+					value.clear();
+				else if (selected < static_cast<int>(parameterNames.size()))
+					value = parameterNames[static_cast<size_t>(selected)];
+			}
+		};
+
+		size_t remove = c.BlendSpaces.size();
+		for (size_t i = 0; i < c.BlendSpaces.size(); i++)
+		{
+			BlendSpace& space = c.BlendSpaces[i];
+			ImGui::PushID(static_cast<int>(i));
+			const float right = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x;
+			const bool open = ImGui::TreeNodeEx("##Space", ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_AllowOverlap | ImGuiTreeNodeFlags_SpanAvailWidth,
+				"%s", space.Name.c_str());
+			ImGui::SameLine(std::max(right - ImGui::GetFrameHeight(), 0.0f));
+			if (UI::IconButton(ICON_X, "Remove this blend space"))
+				remove = i;
+			if (open)
+			{
+				if (UI::BeginPropertyGrid("Space"))
+				{
+					std::string name = space.Name;
+					if (UI::Property("Name", name, "What Clip lists and scripts call it; unique on this Animator"))
+					{
+						if (name.size() > BlendSpace::MaxNameLength)
+							name.resize(BlendSpace::MaxNameLength);
+						const bool taken = std::any_of(c.BlendSpaces.begin(), c.BlendSpaces.end(),
+							[&](const BlendSpace& other) { return &other != &space && other.Name == name; });
+						if (!name.empty() && !taken && !skin.FindClip(name))
+						{
+							for (AnimationLayer& layer : c.Layers)
+							{
+								if (layer.Clip == space.Name)
+									layer.Clip = name;
+							}
+							if (c.Clip == space.Name)
+								c.Clip = name;
+							space.Name = name;
+						}
+					}
+					int dimensions = space.TwoD ? 1 : 0;
+					static const char* const s_Dimensions[] = { "1D", "2D" };
+					if (UI::PropertyCombo("Dimensions", dimensions, s_Dimensions, 2, "1D blends by one parameter; 2D by two (x and y)"))
+						space.TwoD = dimensions == 1;
+					parameterCombo(space.TwoD ? "Parameter X" : "Parameter", space.ParameterX, "The parameter that places the blend along x");
+					if (space.TwoD)
+						parameterCombo("Parameter Y", space.ParameterY, "The parameter that places the blend along y");
+					UI::EndPropertyGrid();
+				}
+				DrawBlendSpacePlot(c, space, skin);
+
+				// One row a point: its clip, where it sits, and a button that takes it away.
+				size_t removePoint = space.Points.size();
+				const float removeWidth = ImGui::GetFrameHeight();
+				const float numberWidth = std::max(ImGui::GetFontSize() * 3.5f, 44.0f);
+				for (size_t p = 0; p < space.Points.size(); p++)
+				{
+					BlendSpacePoint& point = space.Points[p];
+					ImGui::PushID(static_cast<int>(p));
+					const float numbers = (numberWidth + ImGui::GetStyle().ItemSpacing.x) * (space.TwoD ? 2.0f : 1.0f);
+					ImGui::SetNextItemWidth(std::max(ImGui::GetContentRegionAvail().x - numbers - removeWidth - ImGui::GetStyle().ItemSpacing.x, 60.0f));
+					const bool known = static_cast<bool>(skin.FindClip(point.Clip));
+					const std::string preview = known ? point.Clip : point.Clip + " (missing)";
+					if (ImGui::BeginCombo("##Clip", preview.c_str()))
+					{
+						for (const Ref<AnimationClip>& clip : skin.Clips)
+						{
+							if (ImGui::Selectable(clip->GetName().c_str(), clip->GetName() == point.Clip))
+							{
+								point.Clip = clip->GetName();
+								m_Editor.CommitChange("Blend space clip");
+							}
+						}
+						ImGui::EndCombo();
+					}
+					ImGui::SameLine();
+					ImGui::SetNextItemWidth(numberWidth);
+					ImGui::DragFloat("##X", &point.Position.x, 0.05f, 0.0f, 0.0f, "%.2f");
+					ImGui::SetItemTooltip("Where the clip sits along x: the parameter's value where it shows alone");
+					if (space.TwoD)
+					{
+						ImGui::SameLine();
+						ImGui::SetNextItemWidth(numberWidth);
+						ImGui::DragFloat("##Y", &point.Position.y, 0.05f, 0.0f, 0.0f, "%.2f");
+						ImGui::SetItemTooltip("Where the clip sits along y");
+					}
+					if (!std::isfinite(point.Position.x))
+						point.Position.x = 0.0f;
+					if (!std::isfinite(point.Position.y))
+						point.Position.y = 0.0f;
+					ImGui::SameLine();
+					if (ImGui::Button(ICON_X, ImVec2(removeWidth, 0.0f)))
+						removePoint = p;
+					ImGui::SetItemTooltip("Remove this point");
+					ImGui::PopID();
+				}
+				if (removePoint < space.Points.size())
+				{
+					space.Points.erase(space.Points.begin() + static_cast<std::ptrdiff_t>(removePoint));
+					m_Editor.CommitChange("Remove blend space point");
+				}
+				ImGui::BeginDisabled(space.Points.size() >= BlendSpace::MaxPoints);
+				if (ImGui::Button(ICON_PLUS "  Add Point", ImVec2(-FLT_MIN, 0.0f)))
+				{
+					// The next clip along, one step past the last point.
+					BlendSpacePoint point;
+					point.Clip = skin.Clips[space.Points.size() % skin.Clips.size()]->GetName();
+					if (!space.Points.empty())
+						point.Position = space.Points.back().Position + glm::vec2(1.0f, 0.0f);
+					space.Points.push_back(std::move(point));
+					m_Editor.CommitChange("Add blend space point");
+				}
+				ImGui::EndDisabled();
+				ImGui::TreePop();
+			}
+			ImGui::PopID();
+		}
+		if (remove < c.BlendSpaces.size())
+		{
+			c.BlendSpaces.erase(c.BlendSpaces.begin() + static_cast<std::ptrdiff_t>(remove));
+			m_Editor.CommitChange("Remove blend space");
+		}
+
+		ImGui::BeginDisabled(c.BlendSpaces.size() >= BlendSpace::MaxSpaces);
+		if (ImGui::Button(ICON_PLUS "  Add Blend Space", ImVec2(-FLT_MIN, 0.0f)))
+		{
+			BlendSpace space;
+			space.Name = "Locomotion";
+			for (int n = 2; std::any_of(c.BlendSpaces.begin(), c.BlendSpaces.end(), [&](const BlendSpace& other) { return other.Name == space.Name; })
+				|| skin.FindClip(space.Name); n++)
+				space.Name = "Blend Space " + std::to_string(n);
+			space.ParameterX = c.Parameters.empty() ? std::string() : c.Parameters.front().Name;
+			c.BlendSpaces.push_back(std::move(space));
+			m_Editor.CommitChange("Add blend space");
+		}
+		ImGui::EndDisabled();
+		ImGui::PopID();
+	}
+
+	void InspectorPanel::DrawBlendSpacePlot(const AnimatorComponent& c, const BlendSpace& space, const MeshSkin& skin)
+	{
+		if (space.Points.empty())
+			return;
+		// The points on a graph of the space, the input (the parameters now) as a ring, and each point
+		// drawn as large as it shows there.
+		glm::vec2 low(std::numeric_limits<float>::max()), high(std::numeric_limits<float>::lowest());
+		for (const BlendSpacePoint& point : space.Points)
+		{
+			low = glm::min(low, point.Position);
+			high = glm::max(high, point.Position);
+		}
+		const glm::vec2 input(AnimatorSystem::GetParameter(c, space.ParameterX), space.TwoD ? AnimatorSystem::GetParameter(c, space.ParameterY) : 0.0f);
+		low = glm::min(low, input);
+		high = glm::max(high, input);
+		const glm::vec2 margin = glm::max((high - low) * 0.1f, glm::vec2(0.5f));
+		low -= margin;
+		high += margin;
+
+		const float scale = Theme::GetScale();
+		const float width = std::max(ImGui::GetContentRegionAvail().x, 1.0f);
+		const float height = space.TwoD ? std::min(width, 160.0f * scale) : 34.0f * scale;
+		const ImVec2 min = ImGui::GetCursorScreenPos();
+		const ImVec2 max(min.x + width, min.y + height);
+		ImGui::Dummy(ImVec2(width, height));
+		ImDrawList* draw = ImGui::GetWindowDrawList();
+		draw->AddRectFilled(min, max, Theme::Field, ImGui::GetStyle().FrameRounding);
+		const auto place = [&](glm::vec2 position)
+		{
+			const glm::vec2 t = (position - low) / (high - low);
+			return ImVec2(min.x + t.x * width, space.TwoD ? max.y - t.y * height : (min.y + max.y) * 0.5f);
+		};
+		if (!space.TwoD)
+			draw->AddLine(ImVec2(min.x + 6.0f * scale, (min.y + max.y) * 0.5f), ImVec2(max.x - 6.0f * scale, (min.y + max.y) * 0.5f), Theme::Border, 1.0f * scale);
+
+		// The space with its clips found, as it would play (with or without the Preview).
+		std::vector<float> weights;
+		const Ref<const BlendSpaceMotion> resolved = BlendSpaceMotion::Create(space, skin.Clips);
+		if (resolved)
+			resolved->ComputeWeights(input, weights);
+		ImFont* font = ImGui::GetFont();
+		for (size_t p = 0; p < space.Points.size(); p++)
+		{
+			const ImVec2 at = place(space.Points[p].Position);
+			// The resolved space leaves out points with missing clips, so find this point's weight by place.
+			float weight = 0.0f;
+			if (resolved)
+			{
+				for (size_t i = 0; i < resolved->GetCount(); i++)
+				{
+					if (resolved->GetPosition(i) == (space.TwoD ? space.Points[p].Position : glm::vec2(space.Points[p].Position.x, 0.0f))
+						&& resolved->GetClip(i)->GetName() == space.Points[p].Clip)
+						weight = std::max(weight, weights[i]);
+				}
+			}
+			draw->AddCircleFilled(at, (3.0f + 5.0f * weight) * scale, Theme::Accent);
+			draw->AddText(font, ImGui::GetFontSize() * 0.85f, ImVec2(at.x + 6.0f * scale, at.y - ImGui::GetFontSize() - 1.0f * scale), Theme::TextMuted,
+				space.Points[p].Clip.c_str());
+		}
+		const ImVec2 ring = place(input);
+		draw->AddCircle(ring, 6.0f * scale, Theme::Text, 0, 1.5f * scale);
+		if (ImGui::IsItemHovered())
+			ImGui::SetTooltip(space.TwoD ? "The ring is the parameters' values now (%.2f, %.2f); dots grow with how much their clip shows"
+				: "The ring is the parameter's value now (%.2f); dots grow with how much their clip shows", input.x, input.y);
 	}
 
 	void InspectorPanel::DrawAnimatorLayers(AnimatorComponent& c, const MeshSkin& skin)

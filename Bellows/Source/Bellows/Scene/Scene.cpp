@@ -10,6 +10,7 @@
 #include "Bellows/Physics/Physics2DWorld.h"
 #include "Bellows/Physics/PhysicsWorld.h"
 #include "Bellows/Renderer/Renderer.h"
+#include "Bellows/Scene/AnimatorSystem.h"
 #include "Bellows/Scene/Entity.h"
 #include "Bellows/Scene/ParticleSystem.h"
 #include "Bellows/Scene/BeamSystem.h"
@@ -1188,20 +1189,20 @@ namespace Bellows {
 	namespace {
 
 		// The clip an Animator starts with: its Clip, or the mesh's first. Null for an unknown name.
-		Ref<AnimationClip> FindStartClip(const AnimatorComponent& animator, const MeshSkin& skin)
+		// What the Animator plays when it starts: its clip or blend space, or the mesh's first clip.
+		AnimationMotion FindStartMotion(AnimatorComponent& animator, const MeshSkin& skin)
 		{
 			if (animator.Clip.empty())
-				return skin.Clips.empty() ? nullptr : skin.Clips.front();
-			return skin.FindClip(animator.Clip);
+				return { skin.Clips.empty() ? nullptr : skin.Clips.front(), nullptr };
+			return AnimatorSystem::FindMotion(animator, skin, animator.Clip);
 		}
 
 		// The editor's preview shows each layer's start clip; a change of one starts the preview over.
-		bool LayerClipsChanged(const AnimatorComponent& animator, const MeshSkin& skin)
+		bool LayerClipsChanged(AnimatorComponent& animator, const MeshSkin& skin)
 		{
 			for (const AnimationLayer& layer : animator.Layers)
 			{
-				const Ref<AnimationClip> start = layer.Clip.empty() ? nullptr : skin.FindClip(layer.Clip);
-				if (layer.RuntimePlayer.GetClip() != start)
+				if (layer.RuntimePlayer.GetMotion() != AnimatorSystem::FindMotion(animator, skin, layer.Clip))
 					return true;
 			}
 			return false;
@@ -1215,25 +1216,26 @@ namespace Bellows {
 		animator.RuntimePlayer.Reset();
 		for (AnimationLayer& layer : animator.Layers)
 			layer.Reset();
+		AnimatorSystem::ResetParameters(animator);
 		animator.RuntimeSkinMatrices.clear();
 		const MeshSkin* skin = mesh ? mesh->GetSkin() : nullptr;
 		if (!skin)
 			return;
-		const Ref<AnimationClip> startClip = FindStartClip(animator, *skin);
-		if (!startClip && !animator.Clip.empty() && warnUnknownClip)
-			BW_CORE_WARN("Animator on '{}': the mesh has no clip '{}'", entity.GetName(), animator.Clip);
+		const AnimationMotion startMotion = FindStartMotion(animator, *skin);
+		if (!startMotion && !animator.Clip.empty() && warnUnknownClip)
+			BW_CORE_WARN("Animator on '{}': the mesh has no clip '{}', and the Animator no blend space of that name with clips", entity.GetName(), animator.Clip);
 		const bool start = animator.PlayOnStart || !m_IsRunning;
-		if (startClip && start)
-			animator.RuntimePlayer.Play(startClip, 0.0f, animator.Speed);
+		if (startMotion && start)
+			animator.RuntimePlayer.Play(startMotion, 0.0f, animator.Speed);
 		for (AnimationLayer& layer : animator.Layers)
 		{
 			if (layer.Clip.empty())
 				continue;
-			const Ref<AnimationClip> layerClip = skin->FindClip(layer.Clip);
-			if (!layerClip && warnUnknownClip)
-				BW_CORE_WARN("Animator on '{}': layer '{}' plays '{}', which the mesh doesn't have", entity.GetName(), layer.Name, layer.Clip);
-			if (layerClip && start)
-				layer.Play(layerClip, 0.0f);
+			const AnimationMotion layerMotion = AnimatorSystem::FindMotion(animator, *skin, layer.Clip);
+			if (!layerMotion && warnUnknownClip)
+				BW_CORE_WARN("Animator on '{}': layer '{}' plays '{}', which is neither a clip of the mesh nor a blend space with clips", entity.GetName(), layer.Name, layer.Clip);
+			if (layerMotion && start)
+				layer.Play(layerMotion, 0.0f);
 		}
 	}
 
@@ -1272,11 +1274,15 @@ namespace Bellows {
 
 			// A new mesh (or the game's start) begins with the Animator's clip; the editor's preview
 			// always plays it, and follows a change of clip.
-			const Ref<AnimationClip> startClip = FindStartClip(animator, *skin);
 			const bool newMesh = animator.RuntimeMesh != mesh;
-			const bool clipChanged = !m_IsRunning && (animator.RuntimePlayer.GetClip() != startClip || LayerClipsChanged(animator, *skin));
+			const bool clipChanged = !m_IsRunning
+				&& (animator.RuntimePlayer.GetMotion() != FindStartMotion(animator, *skin) || LayerClipsChanged(animator, *skin));
 			if (newMesh || clipChanged)
 				StartAnimator(Entity(handle, this), animator, mesh, newMesh);
+			// In the editor, the parameters hold their Inspector values; in the game, scripts set them.
+			if (!m_IsRunning)
+				AnimatorSystem::ResetParameters(animator);
+			AnimatorSystem::UpdateBlendInputs(animator);
 
 			// The Animator's own clip, then each layer's. The editor's preview plays without scripts, so it
 			// collects nothing.
@@ -1287,17 +1293,17 @@ namespace Bellows {
 				if (m_IsRunning && (finished || !events.empty()))
 				{
 					const UUID id = m_Registry.get<IDComponent>(handle).ID;
-					const std::string& clip = player.GetClip()->GetName();
+					// An event names the clip it belongs to; 'animation finished', the clip or blend space.
 					for (const AnimationEvent* event : events)
-						told.push_back({ id, event->Name, clip });
+						told.push_back({ id, event->Name, player.GetEventClip()->GetName() });
 					if (finished)
-						told.push_back({ id, "animation finished", clip });
+						told.push_back({ id, "animation finished", player.GetMotionName() });
 				}
 			};
 			advance(animator.RuntimePlayer, animator.Speed, animator.Loop);
 			for (AnimationLayer& layer : animator.Layers)
 			{
-				if (layer.RuntimePlayer.GetClip())
+				if (layer.RuntimePlayer.HasMotion())
 					advance(layer.RuntimePlayer, layer.Speed, layer.Loop);
 				layer.UpdateFade(seconds);
 			}

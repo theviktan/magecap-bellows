@@ -2237,7 +2237,7 @@
 					"kind": "property",
 					"type": "str",
 					"readonly": true,
-					"doc": "The clip playing or held, or \"\" for none (the model stands in its rest pose)"
+					"doc": "The clip or blend space playing or held, or \"\" for none (the model stands in its rest pose)"
 				},
 				{
 					"name": "playing",
@@ -2251,7 +2251,49 @@
 					"kind": "property",
 					"type": "float",
 					"readonly": true,
-					"doc": "The current clip's length in seconds (0 for none)"
+					"doc": "The current clip's length in seconds (0 for none); a blend space's, one round at its parameters' values now"
+				},
+				{
+					"name": "blend_spaces",
+					"kind": "property",
+					"type": "list[str]",
+					"readonly": true,
+					"doc": "The blend spaces' names: play one by name, like a clip"
+				},
+				{
+					"name": "parameters",
+					"kind": "property",
+					"type": "list[str]",
+					"readonly": true,
+					"doc": "The animation parameters' names, which blend spaces read"
+				},
+				{
+					"name": "parameter",
+					"kind": "method",
+					"params": [
+						{
+							"name": "name",
+							"type": "str"
+						}
+					],
+					"returns": "float",
+					"doc": "An animation parameter's value now"
+				},
+				{
+					"name": "set_parameter",
+					"kind": "method",
+					"params": [
+						{
+							"name": "name",
+							"type": "str"
+						},
+						{
+							"name": "value",
+							"type": "float"
+						}
+					],
+					"returns": "None",
+					"doc": "Sets an animation parameter, like speed: blend spaces that read it blend their clips by it from this frame on"
 				},
 				{
 					"name": "clips",

@@ -110,14 +110,28 @@ namespace Bellows {
 		std::string LoadedMaterialPath;
 	};
 
+	// A number an Animator's blend spaces read (speed, direction), set by scripts while the game runs.
+	struct AnimatorParameter
+	{
+		static constexpr size_t MaxParameters = 32;	// An Animator's
+		static constexpr size_t MaxNameLength = 64;
+
+		std::string Name;
+		float Value = 0.0f;			// Its value when the game starts (and in the editor's preview)
+
+		bool operator==(const AnimatorParameter&) const = default;
+	};
+
 	// Plays the animation clips of the entity's skinned MeshRenderer mesh.
 	struct AnimatorComponent
 	{
-		std::string Clip;			// Played when the game starts; empty = the mesh's first clip
+		std::string Clip;			// The clip or blend space played when the game starts; empty = the mesh's first clip
 		bool PlayOnStart = true;
 		bool Loop = true;
 		float Speed = 1.0f;			// Times as fast; -10 to 10, negative plays backward
 		std::vector<AnimationLayer> Layers;	// Clips over the Animator's own, in order (at most AnimationLayer::MaxLayers)
+		std::vector<AnimatorParameter> Parameters;
+		std::vector<BlendSpace> BlendSpaces;
 
 		// The layer with this name, or null.
 		AnimationLayer* FindLayer(std::string_view name)
@@ -137,6 +151,21 @@ namespace Bellows {
 		std::vector<JointPose> RuntimePose;			// Working space for the pose with its layers
 		std::vector<glm::mat4> RuntimeModelMatrices;
 		bool RuntimePreview = false;				// The editor plays it while the game isn't running
+		std::vector<float> RuntimeParameters;		// The parameters' values now, in Parameters' order
+		std::vector<Ref<const BlendSpaceMotion>> RuntimeBlendSpaces;	// BlendSpaces with their clips found (null: none)
+		std::vector<BlendSpace> RuntimeBlendSpaceDefinitions;		// The BlendSpaces they were made from
+		const MeshSkin* RuntimeBlendSpacesSkin = nullptr;			// The skin they were found in
+
+		// The parameter's place in Parameters, or -1.
+		int FindParameter(std::string_view name) const
+		{
+			for (size_t i = 0; i < Parameters.size(); i++)
+			{
+				if (Parameters[i].Name == name)
+					return static_cast<int>(i);
+			}
+			return -1;
+		}
 	};
 
 	// Walks the entity over the scene's navmesh to a destination, steering around walls and other
