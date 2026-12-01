@@ -5,6 +5,8 @@ Each version of the language and its `forgescript` tool, newest first. The versi
 `serverInfo` and MageCap Bellows' `Install.json` (`ForgeScriptVersion`). The minor number goes up
 with new language or tool features, the patch number with fixes.
 
+Built by MageCap Games. AI tools assist with development; every change is directed, reviewed and tested by a human developer before release.
+
 ## 1.9.0 (not released yet)
 
 - **Grids, queues, priority queues and sets** (Roadmap 3.0, item 8; Ron, 9:26 PM Nov 28), four new
