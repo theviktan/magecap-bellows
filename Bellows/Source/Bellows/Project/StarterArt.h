@@ -48,6 +48,25 @@ namespace Bellows {
 		SpriteFrames MakeClip(const std::string& name, const std::string& sheet, glm::ivec2 cellSize, float fps,
 			std::initializer_list<int> cells);
 
+		// The top-down tileset: 16 x 16 tiles seen from above, four across and six down. 0 grass, 1 grass with
+		// tufts, 2 grass with flowers, 3 a dirt path; 4 a stone wall, 5 a tree, 6 a berry bush and 7 a rock,
+		// all solid; 8 to 23 the Water terrain, solid: water with a sandy shore on the sides that don't
+		// join more water, tile 8 + the sides it joins (N 1, E 2, S 4, W 8).
+		enum TopDownTile : int { GrassFloor = 0, TuftFloor, FlowerFloor, PathFloor, WallTile, TreeTile, BushTile, BoulderTile,
+			WaterTerrainTiles = 8 };
+		Image MakeTopDownTiles();
+		TileSet MakeTopDownTileSet(const std::string& texturePath);
+
+		// The top-down game's props, 16 x 16 cells.
+		Image MakeGemSheet();		// A blue gem: two cells, the second with a glint
+		Image MakeKey();			// A gold key
+		Image MakeGate();			// A locked wooden gate
+		Image MakeChestSheet();		// A treasure chest: closed, then open and full of gold
+		Image MakeHeart();			// A red heart, for a HUD
+		// Each pixel as a 'factor' x 'factor' block: pixel art made big enough for the UI, which isn't
+		// drawn with Nearest filtering.
+		Image ScaleUp(const Image& image, int factor);
+
 	}
 
 }

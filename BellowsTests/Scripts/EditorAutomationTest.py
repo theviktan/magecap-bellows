@@ -624,6 +624,13 @@ editor.play()
 editor.wait_seconds(1.0)
 check(bellows.find_entity("Coins").text == "Coins: 0 / 20", "the Platformer's HUD counts its coins when it plays")
 editor.stop()
+check(editor.new_project(str(root / "Quest"), "Quest", "2D", template="Top-Down"), "new_project makes a Top-Down project")
+check(editor.view_2d() and len(bellows.find_tagged("gem")) == 10 and bellows.find_entity("Gate") is not None,
+      "the Top-Down game opens in the 2D view with its gems and gate")
+editor.play()
+editor.wait_seconds(1.0)
+check(bellows.find_entity("Gems").text == "Gems: 0 / 10", "the Top-Down game's HUD counts its gems when it plays")
+editor.stop()
 
 # Console-style evaluation and errors ---------------------------------------------------
 check(editor.error_count() == 0, f"no errors were logged ({editor.error_count()})")
