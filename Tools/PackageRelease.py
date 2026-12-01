@@ -130,8 +130,8 @@ def main(argv=None) -> int:
 
     python_version = copy_python_runtime(package)
 
-    shutil.copytree(REPOSITORY / "Projects" / "FeatureTest", package / "Projects" / "FeatureTest",
-                    ignore=ignore_names(EXCLUDED_PROJECT))
+    for sample in ("FeatureTest", "FeatureTest2D"):
+        shutil.copytree(REPOSITORY / "Projects" / sample, package / "Projects" / sample, ignore=ignore_names(EXCLUDED_PROJECT))
     shutil.copytree(REPOSITORY / "docs", package / "Docs", ignore=ignore_names(set(), ("Images",)))
     # ForgeScript's version history lives with the language; the package keeps it with the other docs.
     shutil.copy2(REPOSITORY / "ForgeScript" / "CHANGELOG.md", package / "Docs" / "ForgeScript" / "CHANGELOG.md")
@@ -140,8 +140,8 @@ def main(argv=None) -> int:
     (package / "START HERE.txt").write_text(
         f"MageCap Bellows {engine_version()} (build {commit})\n\n"
         f"1. Double-click BellowsEditor{extension} to start the editor.\n"
-        "2. Click Open Project... and open Projects/FeatureTest/FeatureTest.bproject to see a sample scene,\n"
-        "   or click New Project to start your own.\n"
+        "2. Click Open Project... and open Projects/FeatureTest/FeatureTest.bproject to see a sample scene\n"
+        "   (Projects/FeatureTest2D/FeatureTest2D.bproject for a 2D one), or click New Project to start your own.\n"
         "3. Press Play (Ctrl+P) to run the game inside the editor.\n\n"
         "Requirements: a graphics driver with Vulkan 1.3 (any recent Intel, AMD or NVIDIA driver).\n"
         f"Python {python_version} is included; nothing else needs to be installed.\n"

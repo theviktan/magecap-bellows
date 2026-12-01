@@ -1,0 +1,196 @@
+{
+	"Texture": "Textures/Tiles.png",
+	"TileSize": [
+		16,
+		16
+	],
+	"Margin": [
+		0,
+		0
+	],
+	"Spacing": [
+		0,
+		0
+	],
+	"Filter": "Nearest",
+	"Terrains": [
+		{
+			"Name": "Grass",
+			"Mode": "Sides",
+			"Color": [
+				0.44999998807907104,
+				0.75,
+				0.3499999940395355
+			]
+		}
+	],
+	"Tiles": [
+		{
+			"Collision": "Solid",
+			"Tile": 0
+		},
+		{
+			"Collision": "Solid",
+			"Tile": 1
+		},
+		{
+			"Collision": "Platform",
+			"Tile": 2
+		},
+		{
+			"Animation": {
+				"Frames": [
+					4,
+					5,
+					6,
+					7
+				],
+				"Fps": 6.0
+			},
+			"Tile": 4
+		},
+		{
+			"Collision": "Solid",
+			"Terrain": "Grass",
+			"Joins": [],
+			"Tile": 8
+		},
+		{
+			"Collision": "Solid",
+			"Terrain": "Grass",
+			"Joins": [
+				"N"
+			],
+			"Tile": 9
+		},
+		{
+			"Collision": "Solid",
+			"Terrain": "Grass",
+			"Joins": [
+				"E"
+			],
+			"Tile": 10
+		},
+		{
+			"Collision": "Solid",
+			"Terrain": "Grass",
+			"Joins": [
+				"N",
+				"E"
+			],
+			"Tile": 11
+		},
+		{
+			"Collision": "Solid",
+			"Terrain": "Grass",
+			"Joins": [
+				"S"
+			],
+			"Tile": 12
+		},
+		{
+			"Collision": "Solid",
+			"Terrain": "Grass",
+			"Joins": [
+				"N",
+				"S"
+			],
+			"Tile": 13
+		},
+		{
+			"Collision": "Solid",
+			"Terrain": "Grass",
+			"Joins": [
+				"E",
+				"S"
+			],
+			"Tile": 14
+		},
+		{
+			"Collision": "Solid",
+			"Terrain": "Grass",
+			"Joins": [
+				"N",
+				"E",
+				"S"
+			],
+			"Tile": 15
+		},
+		{
+			"Collision": "Solid",
+			"Terrain": "Grass",
+			"Joins": [
+				"W"
+			],
+			"Tile": 16
+		},
+		{
+			"Collision": "Solid",
+			"Terrain": "Grass",
+			"Joins": [
+				"N",
+				"W"
+			],
+			"Tile": 17
+		},
+		{
+			"Collision": "Solid",
+			"Terrain": "Grass",
+			"Joins": [
+				"E",
+				"W"
+			],
+			"Tile": 18
+		},
+		{
+			"Collision": "Solid",
+			"Terrain": "Grass",
+			"Joins": [
+				"N",
+				"E",
+				"W"
+			],
+			"Tile": 19
+		},
+		{
+			"Collision": "Solid",
+			"Terrain": "Grass",
+			"Joins": [
+				"S",
+				"W"
+			],
+			"Tile": 20
+		},
+		{
+			"Collision": "Solid",
+			"Terrain": "Grass",
+			"Joins": [
+				"N",
+				"S",
+				"W"
+			],
+			"Tile": 21
+		},
+		{
+			"Collision": "Solid",
+			"Terrain": "Grass",
+			"Joins": [
+				"E",
+				"S",
+				"W"
+			],
+			"Tile": 22
+		},
+		{
+			"Collision": "Solid",
+			"Terrain": "Grass",
+			"Joins": [
+				"N",
+				"E",
+				"S",
+				"W"
+			],
+			"Tile": 23
+		}
+	]
+}

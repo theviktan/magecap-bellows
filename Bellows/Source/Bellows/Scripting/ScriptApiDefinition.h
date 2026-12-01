@@ -1367,7 +1367,7 @@ namespace Bellows::Scripting {
 		rigidBody.Method("add_force", [](const RigidBodyRef& r, const glm::vec3& f) { Entity e = r.GetEntity(); r.Get(); if (GetPhysics(e)) GetPhysics(e)->AddForce(e, f); }, "", Arg("force"));
 		rigidBody.Method("add_impulse", [](const RigidBodyRef& r, const glm::vec3& i) { Detail::AddImpulse(r, i); }, "", Arg("impulse"));
 		rigidBody.Method("add_torque", [](const RigidBodyRef& r, const glm::vec3& t) { Entity e = r.GetEntity(); r.Get(); if (GetPhysics(e)) GetPhysics(e)->AddTorque(e, t); }, "", Arg("torque"));
-		rigidBody.Method("teleport", [](const RigidBodyRef& r, const glm::vec3& position) { r.Get(); SetWorldPosition(r.Owner, position); }, "", Arg("position"));
+		rigidBody.Method("teleport", [](const RigidBodyRef& r, const glm::vec3& position) { r.Get(); TeleportTo(r.Owner, position); }, "", Arg("position"));
 
 		auto boxCollider = api.template Class<BoxColliderRef>("BoxCollider", "");
 		boxCollider.Property("half_extents", [](const BoxColliderRef& r) { return r.Get().HalfExtents; }, [](const BoxColliderRef& r, const glm::vec3& v) { r.Get().HalfExtents = v; }, "");
@@ -1470,7 +1470,7 @@ namespace Bellows::Scripting {
 				if (GetPhysics2D(e))
 					GetPhysics2D(e)->AddTorque(e, t);
 			}, "Turns it (counterclockwise above 0) for this step", Arg("torque"));
-		rigidBody2D.Method("teleport", [](const RigidBody2DRef& r, const glm::vec3& position) { r.Get(); SetWorldPosition(r.Owner, position); },
+		rigidBody2D.Method("teleport", [](const RigidBody2DRef& r, const glm::vec3& position) { r.Get(); TeleportTo(r.Owner, position); },
 			"Puts it at 'position' at once", Arg("position"));
 
 		auto boxCollider2D = api.template Class<BoxCollider2DRef>("BoxCollider2D", "A 2D box collider; changes take effect when its body is made");

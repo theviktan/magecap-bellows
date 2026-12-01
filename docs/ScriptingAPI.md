@@ -938,6 +938,9 @@ label.text, label.size, label.alignment = "Score: 0", 32.0, "right"
   `add_impulse(Vec3)`, `add_torque(Vec3)`, `teleport(Vec3)`.
   Type, mass, locks and colliders apply when the body is created (start of play or when the entity
   is created); friction, restitution, damping and gravity scale apply immediately.
+  Moving an entity (its position or rotation, a tween) puts its body there at once, except a kinematic
+  body's: that one follows its entity at the next physics step, at the speed it takes, so a moving
+  platform carries what rests on it. `teleport(position)` jumps any body, kinematic too.
 * `BoxCollider`: `half_extents`, `offset`. `SphereCollider`: `radius`, `offset`.
   `CapsuleCollider`: `radius`, `half_height` (cylinder part), `offset` (Y-up capsule).
   `MeshCollider`: `use_mesh_renderer` (triangle mesh from the MeshRenderer; static bodies only).
@@ -957,7 +960,10 @@ ForgeScript), once per pair of entities however many shapes touch.
   `velocity` (`Vec3`, x and y used), `angular_velocity` (degrees per second, counterclockwise),
   `add_force(Vec3)`, `add_impulse(Vec3)`, `add_torque(float)`, `teleport(Vec3)`,
   `drop_through(seconds=0.25)`, `dropping_through`. Friction, restitution, damping, gravity scale and
-  `one_way` apply immediately; the rest apply when the body is created.
+  `one_way` apply immediately; the rest apply when the body is created. A kinematic body follows its
+  entity: move the entity (set its position, or tween it) and the body goes there at the speed that
+  takes, carrying what rests on it; setting its `velocity` doesn't move it, and `teleport(position)`
+  jumps it there instead.
 * `BoxCollider2D`: `half_extents` (`Vec3`, x and y used, both above 0), `offset`.
   `CircleCollider2D`: `radius`, `offset`. `CapsuleCollider2D`: `radius`, `half_height` (the
   straight part, upright), `offset`. Sizes are multiplied by the entity's X and Y scale, and several

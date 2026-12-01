@@ -1,0 +1,10 @@
+# The trigger zone: notes what enters and leaves it as its own tags ("entered Dropper", "exited
+# Dropper"), for FeatureTest2D.forge to read.
+
+when entered by other
+	tag self as "entered {other.name}"
+end
+
+when exited by other
+	tag self as "exited {other.name}"
+end

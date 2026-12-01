@@ -161,6 +161,53 @@ TEST_CASE("2D bodies: kinematic ones push, fixed rotation holds, mass weighs, sc
 		CHECK(box.GetTransform().Translation.y > 3.4f);
 	}
 
+	SUBCASE("a kinematic platform moved sideways carries a box asleep on it")
+	{
+		World2D world;
+		Entity lift = world.AddBox("Lift", { 0.0f, 1.0f, 0.0f }, RigidBodyType::Kinematic);
+		lift.GetComponent<BoxCollider2DComponent>().HalfExtents = { 2.0f, 0.25f };
+		Entity box = world.AddBox("Box", { 0.0f, 2.0f, 0.0f });
+		box.GetComponent<RigidBody2DComponent>().Friction = 1.0f;
+		world.World->OnRuntimeStart();
+		world.Run(2.0f);
+		for (int frame = 0; frame < 60; frame++)
+		{
+			lift.GetTransform().Translation.x += 1.0f / 60.0f;
+			world.World->OnUpdateRuntime(1.0f / 60.0f);
+		}
+		world.Run(0.5f);
+		CHECK(box.GetTransform().Translation.x == doctest::Approx(1.0f).epsilon(0.1));
+		CHECK(box.GetTransform().Translation.y == doctest::Approx(1.75f).epsilon(0.02));
+	}
+
+	SUBCASE("a kinematic platform a script moves carries its box too; teleporting it jumps it")
+	{
+		// Scripts move entities through Scene::TeleportSimulatedBody: a kinematic body isn't jumped
+		// there, it follows at the next step, so what rests on it rides along.
+		World2D world;
+		Entity lift = world.AddBox("Lift", { 0.0f, 1.0f, 0.0f }, RigidBodyType::Kinematic);
+		lift.GetComponent<BoxCollider2DComponent>().HalfExtents = { 2.0f, 0.25f };
+		Entity box = world.AddBox("Box", { 0.0f, 2.0f, 0.0f });
+		box.GetComponent<RigidBody2DComponent>().Friction = 1.0f;
+		world.World->OnRuntimeStart();
+		world.Run(2.0f);
+		for (int frame = 0; frame < 60; frame++)
+		{
+			lift.GetTransform().Translation.x += 1.0f / 60.0f;
+			world.World->TeleportSimulatedBody(lift);
+			world.World->OnUpdateRuntime(1.0f / 60.0f);
+		}
+		world.Run(0.5f);
+		CHECK(box.GetTransform().Translation.x == doctest::Approx(1.0f).epsilon(0.1));
+
+		Physics2DWorld& physics = *world.World->GetPhysics2DWorld();
+		RaycastHit hit;
+		lift.GetTransform().Translation = { 20.0f, 1.0f, 0.0f };
+		world.World->TeleportSimulatedBody(lift, true);
+		REQUIRE(physics.Raycast({ 20.0f, 5.0f }, { 0.0f, -1.0f }, 10.0f, hit));
+		CHECK(hit.Entity == lift.GetUUID());
+	}
+
 	SUBCASE("fixed rotation doesn't turn; a free body does")
 	{
 		World2D world;

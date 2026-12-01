@@ -414,6 +414,13 @@ namespace Bellows::Scripting {
 		TeleportIfSimulated(entity);
 	}
 
+	void TeleportTo(const ScriptEntity& handle, const glm::vec3& position)
+	{
+		SetWorldPosition(handle, position);
+		Entity entity = handle.Resolve();
+		entity.GetScene()->TeleportSimulatedBody(entity, true);
+	}
+
 	void LookAt(const ScriptEntity& handle, const glm::vec3& target, const glm::vec3& up)
 	{
 		Entity entity = handle.Resolve();
