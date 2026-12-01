@@ -11,3 +11,7 @@ Colors `.forge` files and auto-indents blocks. The extension and `.forge` files 
    - Linux: `~/.vscode/extensions/`
 3. Open Visual Studio Code again.
 4. Open any `.forge` file. The language name in the bottom-right corner should say **ForgeScript**.
+
+## About
+
+Built by MageCap Games. AI tools assist with development; every change is directed, reviewed and tested by a human developer before release.

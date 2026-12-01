@@ -167,3 +167,9 @@ Editor/               Visual Studio Code extension (syntax highlighting, icon)
 Icons/                the ForgeScript icon: ForgeScript.svg and the PNG and ICO made from it
                       (rebuild all of them with Icons/GenerateForgeScriptIcon.py)
 ```
+
+## About
+
+Built by MageCap Games. AI tools assist with development; every change is directed, reviewed and tested by a human developer before release.
+
+ForgeScript is part of MageCap Bellows and shares its Apache-2.0 license (`LICENSE` and `NOTICE` at the top of the repository).
