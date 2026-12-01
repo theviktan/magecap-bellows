@@ -332,6 +332,7 @@ with a skeleton), one at a time. Clips run in game time, so `set_paused(True)` h
 | `events(clip="")` | A clip's events as `[time, name]` pairs in time order (`""` for the clip playing). See [Animation events](#animation-events). An unknown clip raises `ValueError`. |
 | `stop()`, `pause()`, `resume()` | `stop` holds the current pose; `pause` and `resume` hold it and let it go on. |
 | `bone_position(bone)`, `bone_rotation(bone)` | A bone's world position and rotation (degrees, like `rotation`) where it's drawn this frame (layers, root motion and IK included), to put something in a hand. |
+| `clip_sources` | Other models whose clips also play on this skeleton, like `["Models/Animations.glb"]` ([retargeting](#retargeting)). At most 16; an empty path raises `ValueError`. |
 | `ik_chains` | Read-only: the [IK chains](#inverse-kinematics-ik)' names, in the order they apply. |
 | `set_ik_target(chain, target)`, `ik_target(chain)` | Points a chain at an entity (it follows it) or a `Vec3` point in the world; `None` lets go of the entity and keeps the last point. `ik_target` gives the entity, or the point. An entity in another scene, or any other value, raises `ValueError`. |
 | `ik_weight(chain)`, `set_ik_weight(chain, weight)` | How much of the solved pose shows, 0 to 1: 0 is the clip's pose, 1 the target reached. Change it over time to ease a reach in and out. Other values raise `ValueError`. |
@@ -400,6 +401,22 @@ where the character really is.
 * It follows the Animator's own clip, blend space or state (layers on top don't move the entity), and
   works with speed, playing backward and looping. The editor's Preview plays in place without moving
   the entity.
+
+#### Retargeting
+An animation pack made for another character can play on yours. In the Animator's card, **Clips From
+Other Models → Add Model** picks a model; its clips join the Animator's own (`clips` lists them after
+the mesh's own, and a name the mesh already has keeps the mesh's clip). They play everywhere a clip
+does: the Clip, blend spaces, states, layers and `play`.
+
+* **Bones match by name**, ignoring a rig's prefix (whatever comes before the last `:` or `|`, as in
+  `mixamorig:Hips`), capitals, spaces and underscores. The card shows how many of your skeleton's
+  bones matched. **Map Bone** pairs a bone whose name differs ("their `Pelvis`" to your `Hips`).
+* Each matched bone takes the other bone's turn away from its rest pose, in the model's space, so rigs
+  whose bones point their axes different ways still move alike. Unmatched bones keep their rest pose.
+* The hips (the topmost matched bone the clip moves) also take its movement, scaled to how tall your
+  skeleton stands against the other; every bone keeps its own length.
+* Both skeletons should be made in the same rest pose (both in a T-pose, or both in an A-pose).
+* A retargeted clip's events come from the other model, and are edited there.
 
 #### Inverse kinematics (IK)
 IK bends the pose the clips and layers made so a bone reaches something in the world. An Animator's

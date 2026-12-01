@@ -8,6 +8,15 @@
 
 namespace Bellows::AnimatorSystem {
 
+	// The clips the Animator can play: its mesh's, then the ones retargeted from its ClipSources (a name
+	// already taken is left out). Made again when the skin, the sources, their models or the bone map
+	// change.
+	const std::vector<Ref<AnimationClip>>& GetClips(AnimatorComponent& animator, const MeshSkin& skin);
+	// One of those clips by name, or null.
+	Ref<AnimationClip> FindClip(AnimatorComponent& animator, const MeshSkin& skin, std::string_view name);
+	// How many of the skin's bones follow a bone of the source model (0 for a model with no skeleton).
+	size_t CountMatchedBones(const AnimatorComponent& animator, const MeshSkin& skin, const Mesh& source);
+
 	// The clip with that name, else the Animator's blend space with that name (its clips found in the
 	// skin, and kept until the space or the skin changes); empty for neither.
 	AnimationMotion FindMotion(AnimatorComponent& animator, const MeshSkin& skin, std::string_view name);

@@ -2468,6 +2468,12 @@
 					"doc": "Sets how much of a layer's clip shows, from 0 to 1: 0.5 is halfway between the pose under it and the clip"
 				},
 				{
+					"name": "clip_sources",
+					"kind": "property",
+					"type": "list[str]",
+					"doc": "Other models whose clips also play on this one's skeleton (retargeted), like [\"Models/Animations.glb\"]: bones match by name, or by the Animator's bone map; the mesh's own clips keep their names"
+				},
+				{
 					"name": "ik_chains",
 					"kind": "property",
 					"type": "list[str]",

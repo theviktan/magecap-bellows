@@ -2028,7 +2028,10 @@ namespace Bellows {
 	{
 		const MeshRendererComponent* meshRenderer = entity.TryGetComponent<MeshRendererComponent>();
 		const MeshSkin* skin = meshRenderer && meshRenderer->RuntimeMesh ? meshRenderer->RuntimeMesh->GetSkin() : nullptr;
-		const bool hasClips = skin && !skin->Clips.empty();
+		// The mesh's clips and those retargeted from other models.
+		const std::vector<Ref<AnimationClip>> noClips;
+		const std::vector<Ref<AnimationClip>>& clips = skin ? AnimatorSystem::GetClips(c, *skin) : noClips;
+		const bool hasClips = !clips.empty();
 		if (UI::BeginPropertyGrid("Animator"))
 		{
 			// With states, the state machine chooses what plays: Clip and Loop are the states' own.
@@ -2038,7 +2041,7 @@ namespace Bellows {
 				// "First Clip" is an empty Clip; then the clips and the blend spaces. A name that's neither stays
 				// listed, marked missing.
 				std::vector<std::string> names = { "First Clip" };
-				for (const Ref<AnimationClip>& clip : skin->Clips)
+				for (const Ref<AnimationClip>& clip : clips)
 					names.push_back(clip->GetName());
 				for (const BlendSpace& space : c.BlendSpaces)
 					names.push_back(space.Name);
@@ -2135,7 +2138,11 @@ namespace Bellows {
 				: "Add a Mesh Renderer with a skinned glTF model to animate.");
 		}
 		else if (!hasClips)
-			UI::TextMuted("This model has a skeleton but no animations.");
+		{
+			// A skeleton with no clips of its own can still play another model's.
+			UI::TextMutedWrapped("This model has a skeleton but no animations. Add a model below to play its clips here.");
+			DrawClipSources(c, *skin);
+		}
 		else
 		{
 			if (c.RuntimePreview && c.RuntimePlayer.HasMotion())
@@ -2155,9 +2162,16 @@ namespace Bellows {
 			// The events of the clip on show: the preview's, else the one the game starts with.
 			Ref<AnimationClip> clip = c.RuntimePreview ? c.RuntimePlayer.GetClip() : nullptr;
 			if (!clip)
-				clip = c.Clip.empty() ? skin->Clips.front() : skin->FindClip(c.Clip);
-			if (clip && !AssetManager::IsBuiltinPath(meshRenderer->MeshPath))
+				clip = c.Clip.empty() ? clips.front() : AnimatorSystem::FindClip(c, *skin, c.Clip);
+			// A clip from another model keeps its events in that model's import settings.
+			if (clip && skin->FindClip(clip->GetName()) != clip)
+			{
+				ImGui::Spacing();
+				UI::TextMutedWrapped(("\"" + clip->GetName() + "\" comes from another model; its events are edited on that model.").c_str());
+			}
+			else if (clip && !AssetManager::IsBuiltinPath(meshRenderer->MeshPath))
 				DrawClipEvents(meshRenderer->MeshPath, c, clip);
+			DrawClipSources(c, *skin);
 			DrawAnimatorParameters(c);
 			DrawBlendSpaces(c, *skin);
 			DrawAnimatorLayers(c, *skin);
@@ -2340,7 +2354,7 @@ namespace Bellows {
 							name.resize(BlendSpace::MaxNameLength);
 						const bool taken = std::any_of(c.BlendSpaces.begin(), c.BlendSpaces.end(),
 							[&](const BlendSpace& other) { return &other != &space && other.Name == name; });
-						if (!name.empty() && !taken && !skin.FindClip(name))
+						if (!name.empty() && !taken && !AnimatorSystem::FindClip(c, skin, name))
 						{
 							for (AnimationLayer& layer : c.Layers)
 							{
@@ -2373,11 +2387,11 @@ namespace Bellows {
 					ImGui::PushID(static_cast<int>(p));
 					const float numbers = (numberWidth + ImGui::GetStyle().ItemSpacing.x) * (space.TwoD ? 2.0f : 1.0f);
 					ImGui::SetNextItemWidth(std::max(ImGui::GetContentRegionAvail().x - numbers - removeWidth - ImGui::GetStyle().ItemSpacing.x, 60.0f));
-					const bool known = static_cast<bool>(skin.FindClip(point.Clip));
+					const bool known = static_cast<bool>(AnimatorSystem::FindClip(c, skin, point.Clip));
 					const std::string preview = known ? point.Clip : point.Clip + " (missing)";
 					if (ImGui::BeginCombo("##Clip", preview.c_str()))
 					{
-						for (const Ref<AnimationClip>& clip : skin.Clips)
+						for (const Ref<AnimationClip>& clip : AnimatorSystem::GetClips(c, skin))
 						{
 							if (ImGui::Selectable(clip->GetName().c_str(), clip->GetName() == point.Clip))
 							{
@@ -2418,7 +2432,7 @@ namespace Bellows {
 				{
 					// The next clip along, one step past the last point.
 					BlendSpacePoint point;
-					point.Clip = skin.Clips[space.Points.size() % skin.Clips.size()]->GetName();
+					point.Clip = AnimatorSystem::GetClips(c, skin)[space.Points.size() % AnimatorSystem::GetClips(c, skin).size()]->GetName();
 					if (!space.Points.empty())
 						point.Position = space.Points.back().Position + glm::vec2(1.0f, 0.0f);
 					space.Points.push_back(std::move(point));
@@ -2441,7 +2455,7 @@ namespace Bellows {
 			BlendSpace space;
 			space.Name = "Locomotion";
 			for (int n = 2; std::any_of(c.BlendSpaces.begin(), c.BlendSpaces.end(), [&](const BlendSpace& other) { return other.Name == space.Name; })
-				|| skin.FindClip(space.Name); n++)
+				|| AnimatorSystem::FindClip(c, skin, space.Name); n++)
 				space.Name = "Blend Space " + std::to_string(n);
 			space.ParameterX = c.Parameters.empty() ? std::string() : c.Parameters.front().Name;
 			c.BlendSpaces.push_back(std::move(space));
@@ -2451,7 +2465,7 @@ namespace Bellows {
 		ImGui::PopID();
 	}
 
-	void InspectorPanel::DrawBlendSpacePlot(const AnimatorComponent& c, const BlendSpace& space, const MeshSkin& skin)
+	void InspectorPanel::DrawBlendSpacePlot(AnimatorComponent& c, const BlendSpace& space, const MeshSkin& skin)
 	{
 		if (space.Points.empty())
 			return;
@@ -2488,7 +2502,7 @@ namespace Bellows {
 
 		// The space with its clips found, as it would play (with or without the Preview).
 		std::vector<float> weights;
-		const Ref<const BlendSpaceMotion> resolved = BlendSpaceMotion::Create(space, skin.Clips);
+		const Ref<const BlendSpaceMotion> resolved = BlendSpaceMotion::Create(space, AnimatorSystem::GetClips(c, skin));
 		if (resolved)
 			resolved->ComputeWeights(input, weights);
 		ImFont* font = ImGui::GetFont();
@@ -2528,7 +2542,7 @@ namespace Bellows {
 
 		// The clip choices: none (scripts play one), then the model's clips; an unknown name stays listed.
 		std::vector<std::string> clipNames = { "None" };
-		for (const Ref<AnimationClip>& clip : skin.Clips)
+		for (const Ref<AnimationClip>& clip : AnimatorSystem::GetClips(c, skin))
 			clipNames.push_back(clip->GetName());
 		const std::vector<Joint>& joints = skin.Rig->GetJoints();
 
@@ -2680,6 +2694,107 @@ namespace Bellows {
 			m_Editor.CommitChange("Add animation layer");
 		}
 		ImGui::EndDisabled();
+		ImGui::PopID();
+	}
+
+	void InspectorPanel::DrawClipSources(AnimatorComponent& c, const MeshSkin& skin)
+	{
+		ImGui::PushID("ClipSources");
+		ImGui::Spacing();
+		ImGui::TextUnformatted(ICON_USERS "  Clips From Other Models");
+		ImGui::SetItemTooltip("Play clips made for another character's skeleton on this one (retargeting): an animation pack,\n"
+			"or another model's walk. Bones match by name (a prefix like \"mixamorig:\", capitals and underscores\n"
+			"don't matter); map the ones that differ below. Both skeletons should share a rest pose (a T-pose, say).");
+
+		size_t remove = c.ClipSources.size();
+		for (size_t i = 0; i < c.ClipSources.size(); i++)
+		{
+			ImGui::PushID(static_cast<int>(i));
+			if (UI::BeginPropertyGrid("Source"))
+			{
+				UI::PropertyAsset("Model", c.ClipSources[i], AssetType::Mesh, "A model whose clips play here");
+				UI::EndPropertyGrid();
+			}
+			const Ref<Mesh> source = c.ClipSources[i].empty() ? nullptr : AssetManager::GetMesh(c.ClipSources[i]);
+			const float rowRight = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x;
+			std::string summary;
+			if (c.ClipSources[i].empty())
+				summary = "Pick a model.";
+			else if (!source || !source->GetSkin())
+				summary = "This model has no skeleton to take clips from.";
+			else
+			{
+				const size_t matched = AnimatorSystem::CountMatchedBones(c, skin, *source);
+				const size_t clipCount = source->GetSkin()->Clips.size();
+				summary = std::to_string(clipCount) + (clipCount == 1 ? " clip, " : " clips, ") + std::to_string(matched) + " of "
+					+ std::to_string(skin.Rig->GetJointCount()) + " bones matched.";
+			}
+			UI::TextMuted(summary.c_str());
+			ImGui::SameLine(std::max(rowRight - ImGui::GetFrameHeight(), 0.0f));
+			if (UI::IconButton(ICON_X, "Stop taking clips from this model"))
+				remove = i;
+			ImGui::PopID();
+		}
+		if (remove < c.ClipSources.size())
+		{
+			c.ClipSources.erase(c.ClipSources.begin() + static_cast<std::ptrdiff_t>(remove));
+			m_Editor.CommitChange("Remove clip source");
+		}
+		ImGui::BeginDisabled(c.ClipSources.size() >= AnimatorComponent::MaxClipSources);
+		if (ImGui::Button(ICON_PLUS "  Add Model", ImVec2(-FLT_MIN, 0.0f)))
+		{
+			c.ClipSources.emplace_back();
+			m_Editor.CommitChange("Add clip source");
+		}
+		ImGui::EndDisabled();
+
+		// The bone map: only where names don't match on their own.
+		if (!c.ClipSources.empty())
+		{
+			UI::TextMutedWrapped(c.BoneMap.empty() ? "Bones match by name. Map a bone whose name differs:" : "Bones mapped by hand (the rest match by name):");
+			const std::vector<Joint>& joints = skin.Rig->GetJoints();
+			size_t removeMapping = c.BoneMap.size();
+			const float removeWidth = ImGui::GetFrameHeight();
+			for (size_t i = 0; i < c.BoneMap.size(); i++)
+			{
+				BoneMapping& mapping = c.BoneMap[i];
+				ImGui::PushID(static_cast<int>(i));
+				const float half = std::max((ImGui::GetContentRegionAvail().x - removeWidth - ImGui::GetStyle().ItemSpacing.x * 2.0f) * 0.5f, 40.0f);
+				ImGui::SetNextItemWidth(half);
+				ImGui::InputTextWithHint("##Source", "Their bone", &mapping.Source);
+				ImGui::SetItemTooltip("The bone's name in the other model, as it is there");
+				ImGui::SameLine();
+				ImGui::SetNextItemWidth(half);
+				if (ImGui::BeginCombo("##Target", mapping.Target.empty() ? "This bone" : mapping.Target.c_str()))
+				{
+					for (const Joint& joint : joints)
+					{
+						if (ImGui::Selectable(joint.Name.c_str(), joint.Name == mapping.Target))
+						{
+							mapping.Target = joint.Name;
+							m_Editor.CommitChange("Map bone");
+						}
+					}
+					ImGui::EndCombo();
+				}
+				ImGui::SameLine();
+				if (UI::IconButton(ICON_X, "Remove this mapping"))
+					removeMapping = i;
+				ImGui::PopID();
+			}
+			if (removeMapping < c.BoneMap.size())
+			{
+				c.BoneMap.erase(c.BoneMap.begin() + static_cast<std::ptrdiff_t>(removeMapping));
+				m_Editor.CommitChange("Remove bone mapping");
+			}
+			ImGui::BeginDisabled(c.BoneMap.size() >= BoneMapping::MaxMappings);
+			if (ImGui::Button(ICON_PLUS "  Map Bone", ImVec2(-FLT_MIN, 0.0f)))
+			{
+				c.BoneMap.emplace_back();
+				m_Editor.CommitChange("Add bone mapping");
+			}
+			ImGui::EndDisabled();
+		}
 		ImGui::PopID();
 	}
 

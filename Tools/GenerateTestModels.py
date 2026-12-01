@@ -13,6 +13,13 @@ joint) through "Knee" (1 m down) to "Ankle" (on the floor), with one clip:
 
 * "Step" (1 s, LINEAR): the thigh swings 30 degrees forward and the knee bends 60 degrees at 0.5 s, and back.
 
+BellowsTests/Data/SkinnedLegShort.glb, for retargeting, is the same leg at half the size, rigged another
+way: "rig:Hips" (1 m up) > "rig:Knee" (0.5 m down, its rest turned a quarter turn about Y, so its own
+axes differ from the long leg's Knee) > "rig:Ankle" (on the floor), with one clip:
+
+* "Kick" (1 s, LINEAR): at 0.5 s the thigh swings 45 degrees forward, the knee bends 90 degrees (about
+  its own Z, which its rest turn points along the leg's X) and the hips rise 0.1 m; and back.
+
 They are written by hand (no third-party modules) so the files are the same everywhere:
     python Tools/GenerateTestModels.py
 """
@@ -30,6 +37,7 @@ COLUMN_OUTPUTS = [
     ROOT / "Projects" / "FeatureTest" / "Assets" / "Models" / "SkinnedColumn.glb",
 ]
 LEG_OUTPUTS = [ROOT / "BellowsTests" / "Data" / "SkinnedLeg.glb"]
+SHORT_LEG_OUTPUTS = [ROOT / "BellowsTests" / "Data" / "SkinnedLegShort.glb"]
 
 FLOAT, UNSIGNED_BYTE, UNSIGNED_SHORT = 5126, 5121, 5123
 ARRAY_BUFFER, ELEMENT_ARRAY_BUFFER = 34962, 34963
@@ -197,6 +205,60 @@ def build_leg() -> bytes:
     return glb(builder, document)
 
 
+def build_short_leg() -> bytes:
+    builder = Builder()
+    heights = [1.0, 0.75, 0.6, 0.5, 0.4, 0.25, 0.05, 0.0]
+    ring_joints = [(0, 1, 0.0), (0, 1, 0.0), (0, 1, 0.0), (0, 1, 0.5), (0, 1, 1.0), (1, 2, 0.0), (1, 2, 0.5), (1, 2, 1.0)]
+    primitive = skinned_mesh(builder, tube(heights, ring_joints))
+
+    def lifted(y: float) -> list[float]:
+        return [1.0, 0, 0, 0, 0, 1.0, 0, 0, 0, 0, 1.0, 0, 0.0, -y, 0.0, 1.0]
+    # The knee's bind matrix holds its rest turn: model to its space is the turn undone, then the lift.
+    knee_turn = quat_about((0, 1, 0), 90)
+    knee_inverse = [0.0, 0, 1.0, 0, 0, 1.0, 0, 0, -1.0, 0, 0.0, 0, 0.0, -0.5, 0.0, 1.0]
+    inverse_binds = builder.floats(lifted(1.0) + knee_inverse + lifted(0.0), "MAT4")
+
+    def product(a: list[float], b: list[float]) -> list[float]:
+        """The quaternion product a * b (x, y, z, w): b's turn, then a's."""
+        ax, ay, az, aw = a
+        bx, by, bz, bw = b
+        return [aw * bx + ax * bw + ay * bz - az * by,
+                aw * by - ax * bz + ay * bw + az * bx,
+                aw * bz + ax * by - ay * bx + az * bw,
+                aw * bw - ax * bx - ay * by - az * bz]
+
+    kick_times = builder.floats([0.0, 0.5, 1.0], "SCALAR", bounds=True)
+    thigh = builder.floats(quat_about((1, 0, 0), 0) + quat_about((1, 0, 0), -45) + quat_about((1, 0, 0), 0), "VEC4")
+    knee = builder.floats(knee_turn + product(knee_turn, quat_about((0, 0, 1), 90)) + knee_turn, "VEC4")
+    hop = builder.floats([0.0, 1.0, 0.0, 0.0, 1.1, 0.0, 0.0, 1.0, 0.0], "VEC3")
+
+    document = {
+        "asset": {"version": "2.0", "generator": "MageCap Bellows Tools/GenerateTestModels.py"},
+        "scene": 0,
+        "scenes": [{"nodes": [0, 1]}],
+        "nodes": [
+            {"name": "ShortLeg", "mesh": 0, "skin": 0},
+            {"name": "rig:Hips", "translation": [0.0, 1.0, 0.0], "children": [2]},
+            {"name": "rig:Knee", "translation": [0.0, -0.5, 0.0], "rotation": knee_turn, "children": [3]},
+            {"name": "rig:Ankle", "translation": [0.0, -0.5, 0.0]},
+        ],
+        "meshes": [{"name": "ShortLeg", "primitives": [primitive]}],
+        "skins": [{"name": "ShortLegRig", "joints": [1, 2, 3], "inverseBindMatrices": inverse_binds, "skeleton": 1}],
+        "animations": [
+            {"name": "Kick",
+             "samplers": [
+                 {"input": kick_times, "output": thigh, "interpolation": "LINEAR"},
+                 {"input": kick_times, "output": knee, "interpolation": "LINEAR"},
+                 {"input": kick_times, "output": hop, "interpolation": "LINEAR"}],
+             "channels": [
+                 {"sampler": 0, "target": {"node": 1, "path": "rotation"}},
+                 {"sampler": 1, "target": {"node": 2, "path": "rotation"}},
+                 {"sampler": 2, "target": {"node": 1, "path": "translation"}}]},
+        ],
+    }
+    return glb(builder, document)
+
+
 def build_column() -> bytes:
     builder = Builder()
     positions, normals, joints, weights, indices = column()
@@ -262,7 +324,7 @@ def build_column() -> bytes:
 
 
 def main() -> None:
-    for build, outputs in ((build_column, COLUMN_OUTPUTS), (build_leg, LEG_OUTPUTS)):
+    for build, outputs in ((build_column, COLUMN_OUTPUTS), (build_leg, LEG_OUTPUTS), (build_short_leg, SHORT_LEG_OUTPUTS)):
         model = build()
         for output in outputs:
             output.write_bytes(model)

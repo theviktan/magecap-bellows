@@ -213,6 +213,11 @@ class Animator:
     def set_layer_weight(self, layer: str, weight: float) -> None:
         """Sets how much of a layer's clip shows, from 0 to 1: 0.5 is halfway between the pose under it and the clip"""
     @property
+    def clip_sources(self) -> list[str]:
+        """Other models whose clips also play on this one's skeleton (retargeted), like ["Models/Animations.glb"]: bones match by name, or by the Animator's bone map; the mesh's own clips keep their names"""
+    @clip_sources.setter
+    def clip_sources(self, value: typing.Sequence[str]) -> None: ...
+    @property
     def ik_chains(self) -> list[str]:
         """The IK chains' names, in the order they apply"""
     def set_ik_target(self, chain: str, target: typing.Any) -> None:

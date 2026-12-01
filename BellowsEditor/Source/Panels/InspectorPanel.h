@@ -38,9 +38,10 @@ namespace Bellows {
 		void DrawClipEvents(const std::string& meshPath, AnimatorComponent& component, const Ref<AnimationClip>& clip);
 		void DrawAnimatorLayers(AnimatorComponent& component, const MeshSkin& skin);
 		void DrawAnimatorIK(Entity entity, AnimatorComponent& component, const MeshSkin& skin);
+		void DrawClipSources(AnimatorComponent& component, const MeshSkin& skin);
 		void DrawAnimatorParameters(AnimatorComponent& component);
 		void DrawBlendSpaces(AnimatorComponent& component, const MeshSkin& skin);
-		void DrawBlendSpacePlot(const AnimatorComponent& component, const BlendSpace& space, const MeshSkin& skin);
+		void DrawBlendSpacePlot(AnimatorComponent& component, const BlendSpace& space, const MeshSkin& skin);
 		void DrawSpriteAnimator(Entity entity, SpriteAnimatorComponent& component);
 		bool DrawMaterialEditor(const Ref<Material>& material, const std::string& assetPath);
 		// A tileset's image, tile size, margin, spacing and filter, and its tiles to click solid or not.

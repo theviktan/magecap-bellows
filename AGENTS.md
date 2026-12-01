@@ -95,7 +95,8 @@ cd build/asan/bin && ASAN_OPTIONS=detect_leaks=0 BELLOWS_FUZZ_ITERATIONS=20000 .
 `BELLOWS_FUZZ_SEED=<number>` tries different mutations. `BellowsTests/Data/CFFTest.otf`, the CFF font
 the font tests read, is written by `Tools/GenerateTestFonts.py` (needs `pip install fonttools`).
 `BellowsTests/Data/SkinnedColumn.glb`, the skinned and animated model the import, animation and fuzz
-tests read, and `BellowsTests/Data/SkinnedLeg.glb`, the three-joint leg the IK tests read, are written by
+tests read, `BellowsTests/Data/SkinnedLeg.glb`, the three-joint leg the IK tests read, and
+`BellowsTests/Data/SkinnedLegShort.glb`, a half-size leg rigged another way for the retargeting tests, are written by
 `Tools/GenerateTestModels.py` (standard library only).
 `BellowsTests/Data/FoundryStarterHouse.glb` is a copy of MageCap Forge's
 `tests/fixtures/foundry/foundry-starter-house.glb` (Forge 2.66.0, commit `48bab47`, Starter

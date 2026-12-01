@@ -700,6 +700,36 @@ namespace Bellows {
 				JsonRead(*it, "RootBone", component.RootBone);
 				JsonRead(*it, "RootMotionY", component.RootMotionY);
 				JsonRead(*it, "IKLowerHips", component.IKLowerHips);
+				if (auto sources = it->find("ClipSources"); sources != it->end() && sources->is_array())
+				{
+					for (const Json& source : *sources)
+					{
+						if (source.is_string() && !source.get_ref<const std::string&>().empty() && component.ClipSources.size() < AnimatorComponent::MaxClipSources)
+							component.ClipSources.push_back(source.get<std::string>());
+						else
+							JsonReadIssues::Report(*it, "ClipSources");
+					}
+				}
+				else if (sources != it->end())
+					JsonReadIssues::Report(*it, "ClipSources");
+				if (auto map = it->find("BoneMap"); map != it->end() && map->is_array())
+				{
+					for (const Json& entry : *map)
+					{
+						BoneMapping mapping;
+						if (entry.is_object())
+						{
+							JsonRead(entry, "Source", mapping.Source);
+							JsonRead(entry, "Target", mapping.Target);
+						}
+						if (mapping.Source.empty() || mapping.Target.empty() || component.BoneMap.size() >= BoneMapping::MaxMappings)
+							JsonReadIssues::Report(*it, "BoneMap");
+						else
+							component.BoneMap.push_back(std::move(mapping));
+					}
+				}
+				else if (map != it->end())
+					JsonReadIssues::Report(*it, "BoneMap");
 				if (auto chains = it->find("IK"); chains != it->end() && chains->is_array())
 				{
 					for (const Json& entry : *chains)
@@ -1444,6 +1474,15 @@ namespace Bellows {
 						{ "HasExitTime", transition.HasExitTime }, { "ExitTime", transition.ExitTime }, { "Conditions", std::move(conditions) } });
 				}
 				j["Transitions"] = std::move(transitions);
+			}
+			if (!c->ClipSources.empty())
+				j["ClipSources"] = c->ClipSources;
+			if (!c->BoneMap.empty())
+			{
+				Json map = Json::array();
+				for (const BoneMapping& mapping : c->BoneMap)
+					map.push_back({ { "Source", mapping.Source }, { "Target", mapping.Target } });
+				j["BoneMap"] = std::move(map);
 			}
 			if (!c->IK.empty() || c->IKLowerHips)
 			{

@@ -655,10 +655,10 @@ namespace Bellows::Scripting {
 		{
 			std::vector<std::string> names;
 			const MeshRendererComponent* meshRenderer = r.GetEntity().TryGetComponent<MeshRendererComponent>();
-			r.Get();
+			AnimatorComponent& animator = r.Get();
 			if (meshRenderer && meshRenderer->RuntimeMesh && meshRenderer->RuntimeMesh->GetSkin())
 			{
-				for (const Ref<AnimationClip>& clip : meshRenderer->RuntimeMesh->GetSkin()->Clips)
+				for (const Ref<AnimationClip>& clip : AnimatorSystem::GetClips(animator, *meshRenderer->RuntimeMesh->GetSkin()))
 					names.push_back(clip->GetName());
 			}
 			return names;
@@ -1074,7 +1074,7 @@ namespace Bellows::Scripting {
 		{
 			const MeshSkin& skin = RequireSkin(r);
 			const AnimationPlayer& player = r.Get().RuntimePlayer;
-			Ref<AnimationClip> clip = !name.empty() ? skin.FindClip(name) : player.GetClip() ? player.GetClip() : player.GetEventClip();
+			Ref<AnimationClip> clip = !name.empty() ? AnimatorSystem::FindClip(r.Get(), skin, name) : player.GetClip() ? player.GetClip() : player.GetEventClip();
 			if (!clip && !name.empty())
 				throw ScriptValueError("'" + r.GetEntity().GetName() + "' has no animation '" + name + "'; it has: " + ListNames(AnimatorClips(r)));
 			ScriptValueList events;
@@ -1900,6 +1900,19 @@ namespace Bellows::Scripting {
 			"How much of a layer's clip shows, from 0 to 1", Arg("layer"));
 		animator.Method("set_layer_weight", [](const AnimatorRef& r, const std::string& layer, double weight) { Detail::AnimatorSetLayerWeight(r, layer, weight); },
 			"Sets how much of a layer's clip shows, from 0 to 1: 0.5 is halfway between the pose under it and the clip", Arg("layer"), Arg("weight"));
+		animator.Property("clip_sources", [](const AnimatorRef& r) { return r.Get().ClipSources; },
+			[](const AnimatorRef& r, const std::vector<std::string>& sources)
+			{
+				if (sources.size() > AnimatorComponent::MaxClipSources)
+					throw ScriptValueError("An Animator takes clips from at most " + std::to_string(AnimatorComponent::MaxClipSources) + " other models");
+				for (const std::string& source : sources)
+				{
+					if (source.empty() || source.size() > 1024)
+						throw ScriptValueError("Animator.clip_sources are model paths in the project, like \"Models/Run.glb\"");
+				}
+				r.Get().ClipSources = sources;
+			}, "Other models whose clips also play on this one's skeleton (retargeted), like [\"Models/Animations.glb\"]: bones match by name, "
+			"or by the Animator's bone map; the mesh's own clips keep their names");
 		animator.ReadOnly("ik_chains", [](const AnimatorRef& r) { return Detail::AnimatorIKNames(r); },
 			"The IK chains' names, in the order they apply");
 		animator.Method("set_ik_target", [](const AnimatorRef& r, const std::string& chain, const ScriptValue& target) { Detail::AnimatorSetIKTarget(r, chain, target); },
