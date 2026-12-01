@@ -20,6 +20,9 @@ namespace Bellows {
 		std::string Texture;		// An image of its own, shown whole; empty = 'Cell' of the clip's sheet
 		int Cell = 0;				// The sheet's cell, numbered like a tileset's tiles
 		float Duration = 1.0f;		// How long it shows, in frames of the clip's rate (2 holds it twice as long)
+		std::string Event;			// Sent to scripts when the frame starts to show ("footstep"); empty for none
+
+		static constexpr size_t MaxEventLength = 64;
 
 		bool operator==(const SpriteFrame&) const = default;
 	};
@@ -96,6 +99,7 @@ namespace Bellows {
 			bool Playing = false;		// Moving (not stopped, paused or at the end of a clip that doesn't loop)
 			bool Ended = false;			// It reached the end of a clip that doesn't loop (backward: its start), or was
 										// stopped: playing the clip again starts it over
+			bool Shown = false;			// The frame's event was sent (Start leaves it for the first Advance)
 		};
 
 		// Starts a clip at 'frame' (held inside it). Playing backward ('speed' below 0) starts at the
@@ -103,8 +107,9 @@ namespace Bellows {
 		void Start(const SpriteClip& clip, PlayState& state, int frame, float speed);
 		// Moves a playing clip on by 'seconds' times 'speed' (backward when negative). True when a clip
 		// that doesn't loop reached its end in this step: it then holds its last frame (backward: its
-		// first) and stops.
-		bool Advance(const SpriteClip& clip, PlayState& state, float seconds, float speed);
+		// first) and stops. The frames that started to show (the first one, the first time after Start)
+		// are added to 'outShown' in order.
+		bool Advance(const SpriteClip& clip, PlayState& state, float seconds, float speed, std::vector<int>* outShown = nullptr);
 
 	}
 

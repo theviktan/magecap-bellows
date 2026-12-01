@@ -752,6 +752,8 @@ TEST_CASE("Fuzz: damaged materials, themes, import settings and project files ar
 	Json importSettings;
 	importSettings["Version"] = 1;
 	importSettings["FrontFaces"] = "+Z";
+	importSettings["Clips"]["Walk"]["Events"] = Json::array({ { { "Time", 0.25 }, { "Name", "footstep" } }, { { "Time", 0.75 }, { "Name", "footstep" } } });
+	importSettings["Clips"]["Attack"]["Events"] = Json::array({ { { "Time", 0.4 }, { "Name", "hit" } } });
 
 	// Loading a project makes it the active one; the project active before comes back at the end, so
 	// tests run after this one (a screenshot's folder is named after the active project) don't see it.
@@ -781,7 +783,16 @@ TEST_CASE("Fuzz: damaged materials, themes, import settings and project files ar
 			{
 				const std::string text = mutator.MutateJson(importSettings);
 				WriteInput(folder / "Model.glb.bimport", text.data(), text.size());
-				MeshImportSettings::Load(folder / "Model.glb");
+				if (const std::optional<MeshImportSettings> read = MeshImportSettings::Load(folder / "Model.glb"))
+				{
+					CHECK(read->Clips.size() <= MeshImportSettings::MaxClips);
+					for (const auto& [name, clip] : read->Clips)
+					{
+						CHECK((!name.empty() && clip.Events.size() <= AnimationEvent::MaxEvents));
+						for (const AnimationEvent& event : clip.Events)
+							CHECK((!event.Name.empty() && std::isfinite(event.Time)));
+					}
+				}
 				break;
 			}
 			default:
@@ -893,7 +904,7 @@ TEST_CASE("Fuzz: damaged sprite frames are read or refused, never crash, and wha
 	run.Grid.Spacing = { 2, 2 };
 	run.Fps = 12.0f;
 	for (int cell = 0; cell < 6; cell++)
-		run.Frames.push_back({ "", cell, cell == 3 ? 2.0f : 1.0f });
+		run.Frames.push_back({ "", cell, cell == 3 ? 2.0f : 1.0f, cell % 3 == 1 ? "footstep" : "" });
 	frames.AddClip(run);
 	SpriteClip hit;
 	hit.Name = "Hit";
@@ -922,11 +933,16 @@ TEST_CASE("Fuzz: damaged sprite frames are read or refused, never crash, and wha
 			{
 				SpriteAnimation::PlayState state;
 				SpriteAnimation::Start(clip, state, 0, speed);
-				SpriteAnimation::Advance(clip, state, 12.345f, speed);
+				std::vector<int> shown;
+				SpriteAnimation::Advance(clip, state, 12.345f, speed, &shown);
 				CHECK((clip.Frames.empty() || (state.Frame >= 0 && static_cast<size_t>(state.Frame) < clip.Frames.size())));
+				CHECK(shown.size() <= 2 * clip.Frames.size() + 3);
+				for (const int frame : shown)
+					CHECK((frame >= 0 && static_cast<size_t>(frame) < clip.Frames.size()));
 			}
 			for (const SpriteFrame& frame : clip.Frames)
 			{
+				CHECK(frame.Event.size() <= SpriteFrame::MaxEventLength);
 				if (const std::optional<glm::ivec4> rect = clip.Grid.GetCellRect(frame.Cell, { 200, 100 }, 1 << 20))
 					CHECK((rect->x >= 0 && rect->y >= 0 && rect->x + rect->z <= 200 && rect->y + rect->w <= 100));
 			}

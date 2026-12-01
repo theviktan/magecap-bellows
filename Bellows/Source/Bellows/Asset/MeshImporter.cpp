@@ -577,6 +577,21 @@ namespace Bellows {
 		return std::nullopt;
 	}
 
+	namespace {
+
+		// A float's time written as the 7 digits it holds (0.2474227, not 0.24742268025875092 as the
+		// double it widens to), without going through text, whose decimal point depends on the locale.
+		double ReadableSeconds(float seconds)
+		{
+			const double value = seconds;
+			if (value == 0.0 || !std::isfinite(value))
+				return value;
+			const double scale = std::pow(10.0, 7.0 - std::ceil(std::log10(std::abs(value))));
+			return std::round(value * scale) / scale;
+		}
+
+	}
+
 	std::filesystem::path MeshImportSettings::GetFilePath(const std::filesystem::path& modelPath)
 	{
 		std::filesystem::path path = modelPath;
@@ -604,6 +619,29 @@ namespace Bellows {
 			settings.Front = *parsed;
 		else
 			BW_CORE_WARN("Import settings '{}': FrontFaces is \"{}\"; it must be \"-Z\" or \"+Z\"", file.string(), front);
+		// "Clips": { "Walk": { "Events": [ { "Time": 0.25, "Name": "footstep" } ] } }; anything else is skipped.
+		if (const auto clips = json.find("Clips"); clips != json.end() && clips->is_object())
+		{
+			for (const auto& [name, clip] : clips->items())
+			{
+				if (settings.Clips.size() >= MaxClips || name.empty() || !clip.is_object())
+					continue;
+				ClipImportSettings& clipSettings = settings.Clips[name];
+				const auto events = clip.find("Events");
+				if (events == clip.end() || !events->is_array())
+					continue;
+				for (const Json& event : *events)
+				{
+					if (clipSettings.Events.size() >= AnimationEvent::MaxEvents || !event.is_object())
+						continue;
+					AnimationEvent read;
+					JsonRead(event, "Time", read.Time);
+					JsonRead(event, "Name", read.Name);
+					if (!read.Name.empty() && std::isfinite(read.Time))
+						clipSettings.Events.push_back(std::move(read));
+				}
+			}
+		}
 		return settings;
 	}
 
@@ -612,6 +650,15 @@ namespace Bellows {
 		Json json;
 		json["Version"] = 1;
 		json["FrontFaces"] = ModelFrontToString(Front);
+		for (const auto& [name, clip] : Clips)
+		{
+			if (clip.Events.empty())
+				continue;
+			Json events = Json::array();
+			for (const AnimationEvent& event : clip.Events)
+				events.push_back({ { "Time", ReadableSeconds(event.Time) }, { "Name", event.Name } });
+			json["Clips"][name]["Events"] = std::move(events);
+		}
 		return FileSystem::WriteTextFile(GetFilePath(modelPath), json.dump(1, '\t') + "\n");
 	}
 
@@ -761,6 +808,11 @@ namespace Bellows {
 			meshSkin.Rig = skin->Rig;
 			meshSkin.Vertices = std::move(skinVertices);
 			meshSkin.Clips = ImportClips(*data, *skin);
+			for (const Ref<AnimationClip>& clip : meshSkin.Clips)
+			{
+				if (const auto found = settings.Clips.find(clip->GetName()); found != settings.Clips.end())
+					clip->SetEvents(found->second.Events);
+			}
 			BW_CORE_INFO("'{}' is skinned: {} joints, {} animations", path.filename().string(), meshSkin.Rig->GetJointCount(), meshSkin.Clips.size());
 			mesh->SetSkin(std::move(meshSkin));
 		}

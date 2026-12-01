@@ -2285,6 +2285,19 @@
 					"doc": "Plays a clip, fading from the current pose over 'fade' seconds (0 cuts). Asking for the clip that's already playing changes nothing (and resumes it if paused), so it's safe every frame for a looping clip; set time to 0 to restart it. A clip that doesn't loop and has ended starts over, sending 'animation finished' again at its end"
 				},
 				{
+					"name": "events",
+					"kind": "method",
+					"params": [
+						{
+							"name": "clip",
+							"type": "str",
+							"default": ""
+						}
+					],
+					"returns": "Value",
+					"doc": "A clip's events as [time, name] pairs in time order (\"\" for the clip playing). Each is sent to scripts as an event of its name, with the entity and the clip, when the clip plays past its time; they are set in the Animator's Inspector"
+				},
+				{
 					"name": "stop",
 					"kind": "method",
 					"params": [],
@@ -3459,6 +3472,19 @@
 					"type": "list[str]",
 					"readonly": true,
 					"doc": "The set's clip names, in its order"
+				},
+				{
+					"name": "events",
+					"kind": "method",
+					"params": [
+						{
+							"name": "clip",
+							"type": "str",
+							"default": ""
+						}
+					],
+					"returns": "Value",
+					"doc": "A clip's frame events as [frame, name] pairs, frames counted from 0 (\"\" for the clip on show). Each is sent to scripts as an event of its name, with the entity and the clip, when its frame starts to show; they are set in the Sprite Frames editor"
 				},
 				{
 					"name": "play",

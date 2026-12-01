@@ -855,6 +855,31 @@ namespace Bellows {
 		return true;
 	}
 
+	bool EditorLayer::SetClipEvents(const std::string& meshPath, const std::string& clip, std::vector<AnimationEvent> events)
+	{
+		if (clip.empty() || AssetManager::IsBuiltinPath(meshPath) || AssetManager::GetAssetType(meshPath) != AssetType::Mesh || !AssetManager::Exists(meshPath))
+			return false;
+		// Kept as the clip keeps them (trimmed, held to its length, in time order) when it's loaded.
+		const Ref<Mesh> mesh = AssetManager::GetMesh(meshPath);
+		const Ref<AnimationClip> loaded = mesh && mesh->GetSkin() ? mesh->GetSkin()->FindClip(clip) : nullptr;
+		if (loaded)
+		{
+			loaded->SetEvents(std::move(events));
+			events = loaded->GetEvents();
+		}
+		MeshImportSettings settings = AssetManager::GetMeshImportSettings(meshPath);
+		if (events.empty())
+			settings.Clips.erase(clip);
+		else
+			settings.Clips[clip].Events = std::move(events);
+		if (!settings.Save(AssetManager::GetAbsolutePath(meshPath)))
+		{
+			BW_ERROR("Could not save the import settings of '{}'", meshPath);
+			return false;
+		}
+		return true;
+	}
+
 	void EditorLayer::ReloadPlacedMeshes(const std::string& meshPath)
 	{
 		// Placed copies hold the mesh they loaded; clearing its path makes them load it again.

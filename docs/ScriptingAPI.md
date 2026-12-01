@@ -78,6 +78,7 @@ in both languages (Python's `on_event`, ForgeScript's `when <name> with ...`):
 | `scene loaded` | `name`, `path` | After `load_scene` has loaded a scene, to every script, kept ones included: the new scene's name and its asset path. New scripts have had `on_create` by then, so a kept player can find the new level's things. |
 | `tween finished` | `entity`, `property`, `id` | A tween reached its end (see [Tweens](#tweens)). |
 | `animation finished` | `entity`, `clip` | A clip that doesn't loop reached its end: a 3D model's (see [`Animator`](#animator)) or a sprite's (see [`SpriteAnimator`](#spriteanimator)). |
+| *an animation event's name* | `entity`, `clip` | A clip played past one of its events: a moment of a 3D model's clip (see [Animation events](#animation-events)) or a frame of a sprite's. The event is sent under the name it was given, like `footstep` or `hit`. |
 | `field changed` | `entity`, `field`, `now`, `before` | An entity script's Inspector field got a different value, after `on_create` (or `when created`), from any script or the Inspector during play: a HUD can show a player's health without checking it every frame. Sent after the script's line has finished, in the same frame. Setting the same value sends nothing. |
 | `destination reached` | `entity`, `reached` | A [`NavAgent`](#navagent) stopped at the end of its path: `reached` is true at its destination, false when it can't get there and stopped as close as it could. |
 | `game quitting` | none | Once, just before a normal quit: the window closing, `quit()`, the end of a `--frames` run, and the editor's Stop. Never when `load_scene` changes the scene (`on_destroy` runs then too for what isn't kept, so it can't tell the two apart; `scene loaded` follows the change). Everything waits for the handlers to finish, so they can still save or use the network. A crash, or stopping a game window from the editor (which ends its program at once), sends nothing. |
@@ -317,12 +318,39 @@ with a skeleton), one at a time. Clips run in game time, so `set_paused(True)` h
 | `clip`, `playing`, `length` | Read-only: the clip playing or held (`""` for none, the rest pose), whether it moves, its length in seconds. |
 | `clips`, `bones` | Read-only: the model's clip names in file order, and its bone names, parents first. |
 | `play(clip, fade=0.2)` | Plays a clip, fading from the current pose over `fade` seconds (0 cuts, at most 10). Asking for the clip that's already playing changes nothing (a paused one resumes), so it's safe every frame for a looping clip. A clip that doesn't loop and has ended starts over, and sends `animation finished` again at its end. An unknown clip raises `ValueError` listing the clips. Only while the game is playing. |
+| `events(clip="")` | A clip's events as `[time, name]` pairs in time order (`""` for the clip playing). See [Animation events](#animation-events). An unknown clip raises `ValueError`. |
 | `stop()`, `pause()`, `resume()` | `stop` holds the current pose; `pause` and `resume` hold it and let it go on. |
 | `bone_position(bone)`, `bone_rotation(bone)` | A bone's world position and rotation (degrees, like `rotation`) this frame, to put something in a hand. |
 
 When a clip that doesn't loop reaches its end (or its start, played backward), every script gets
 **`animation finished`** with the entity and the clip's name: `on_event(self, name, entity, clip)`,
 or ForgeScript's `when animation finished with who, clip` (and `wait for animation finished`).
+
+#### Animation events
+An animation event is a moment of a clip that scripts hear about as the clip plays past it: a
+`footstep` as a foot lands, `hit` on the frame a sword connects. Each is sent to every script under its
+own name, with the entity and the clip's name: ForgeScript's `when footstep with who, clip`, or Python's
+`on_event(self, name, entity, clip)`. Events are part of the clip, so every Animator playing it sends
+them; they're saved with the model in its `<model>.bimport` file beside it.
+
+Add them in the Animator's Inspector card, under **Events**, for the clip shown (the Preview's clip, or
+the start clip): the strip shows the clip with a tick for each event, and with **Preview** on, the time
+playing; click or drag on it to look at any moment. **Add Event** adds one at the moment the preview
+shows; type its name, drag its time, or remove it with its **X**. A name is 1 to 64 characters; a clip
+holds up to 256 events. Times past the clip's end are held to it.
+
+* Forward, an event is sent when the clip's time reaches it; backward (negative `speed`), when the time
+  comes down to it. An event at the very start is sent as the clip starts.
+* A looping clip sends its events again each time round, the last ones before the first; a clip that
+  doesn't loop sends its last events before `animation finished`.
+* However long a frame is, each event is sent at most once in it, in the order the clip meets them.
+* The editor's Preview sends nothing; neither does a paused or stopped clip, or `speed` 0.
+
+```forgescript
+when footstep with who, clip
+	if who is self then play_sound("Audio/Step.wav")
+end
+```
 
 ```python
 class Hero(bellows.Script):
@@ -464,9 +492,14 @@ with **Preview** on, in the editor); a paused game, or an inactive entity, holds
   while the game is playing.
 * `stop()` holds the frame (playing the clip again starts it over), `pause()` holds it (`resume()` or
   `play` with the same clip goes on).
+* `events(clip="")` lists a clip's frame events as `[frame, name]` pairs, frames from 0 (`""` for the
+  clip shown); an unknown clip raises `ValueError`.
 
 A clip that doesn't loop holds its last frame at its end and sends **`animation finished`** with the
-entity and the clip's name, like a 3D `Animator`.
+entity and the clip's name, like a 3D `Animator`. A frame with an **Event** (set in the Sprite Frames
+editor: select the frame, type the name) sends that event, with the entity and the clip's name, each
+time it starts to show, the first frame too as a clip starts (see
+[Animation events](#animation-events)); a frame's events come before `animation finished`.
 
 ```python
 class Hero(bellows.Script):
@@ -1193,8 +1226,9 @@ A sprite frames set (`.bspriteframes`) holds a character's or object's animation
 name, a rate (`Fps`, 0.1 to 1000), whether it loops, and its frames in order. A frame is a cell of the
 clip's sheet (an image cut into a grid of equal cells, numbered from 0 left to right, then top to
 bottom, past its margin and spacing, like a tileset's tiles) or an image of its own, shown whole; each
-frame can show longer than the others (`Duration` 2 holds it twice as long). Clip names are unique in a
-set. SpriteAnimators name a set by its path, so editing it in the editor changes every sprite playing it.
+frame can show longer than the others (`Duration` 2 holds it twice as long), and can send an animation
+event as it starts to show (`Event`, up to 64 characters; see [Animation events](#animation-events)).
+Clip names are unique in a set. SpriteAnimators name a set by its path, so editing it in the editor changes every sprite playing it.
 
 The editor makes them: the Content panel's **+ > Sprite Frames**, or right-click an image > **Create
 Sprite Frames** (one clip of every cell, its cell size guessed from the image's shape: a row of square
@@ -1209,7 +1243,7 @@ Shift+click adds every cell from the last one added). The file is JSON:
 			"Name": "Run", "Texture": "Sprites/Hero.png",
 			"CellSize": [16, 16], "Margin": [0, 0], "Spacing": [0, 0],
 			"Fps": 12, "Loop": true,
-			"Frames": [ { "Cell": 4, "Duration": 1 }, { "Cell": 5, "Duration": 1 }, { "Texture": "Sprites/Hero Kick.png", "Duration": 2 } ]
+			"Frames": [ { "Cell": 4, "Duration": 1 }, { "Cell": 5, "Duration": 1, "Event": "footstep" }, { "Texture": "Sprites/Hero Kick.png", "Duration": 2 } ]
 		}
 	]
 }

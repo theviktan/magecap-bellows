@@ -314,6 +314,50 @@ namespace Bellows {
 					throw py::value_error("'" + path + "' is not a model file in this project, or its settings could not be saved");
 			}, py::arg("path"), py::arg("front"),
 				"Saves the model's front (\"-Z\" or \"+Z\") in '<model>.bimport' and reloads it where it is placed");
+			m.def("clip_events", [](const std::string& path, const std::string& clip)
+			{
+				if (AssetManager::GetAssetType(path) != AssetType::Mesh || AssetManager::IsBuiltinPath(path))
+					throw py::value_error("'" + path + "' is not a model file (.glb or .gltf)");
+				py::list events;
+				const MeshImportSettings settings = AssetManager::GetMeshImportSettings(path);
+				if (const auto found = settings.Clips.find(clip); found != settings.Clips.end())
+				{
+					for (const AnimationEvent& event : found->second.Events)
+						events.append(py::make_tuple(event.Time, event.Name));
+				}
+				return events;
+			}, py::arg("path"), py::arg("clip"), "A clip's events as saved for the model: a list of (time, name) tuples in time order");
+			m.def("set_clip_events", [](const std::string& path, const std::string& clip, const py::iterable& events)
+			{
+				std::vector<AnimationEvent> parsed;
+				for (const py::handle item : events)
+				{
+					if (!py::isinstance<py::sequence>(item) || py::isinstance<py::str>(item) || py::len(item) != 2)
+						throw py::value_error("each event is a (time, name) pair");
+					const py::sequence pair = py::reinterpret_borrow<py::sequence>(item);
+					const py::object time = pair[0], name = pair[1];
+					if (py::isinstance<py::bool_>(time) || !(py::isinstance<py::float_>(time) || py::isinstance<py::int_>(time)))
+						throw py::value_error("an event's time is a number of seconds, not " + py::repr(time).cast<std::string>());
+					if (!py::isinstance<py::str>(name))
+						throw py::value_error("an event's name is text, not " + py::repr(name).cast<std::string>());
+					AnimationEvent event;
+					event.Time = time.cast<float>();
+					event.Name = name.cast<std::string>();
+					if (!std::isfinite(event.Time) || event.Time < 0.0f)
+						throw py::value_error("an event's time is seconds from 0, not " + py::repr(time).cast<std::string>());
+					if (event.Name.find_first_not_of(" \t\r\n") == std::string::npos)
+						throw py::value_error("an event needs a name");
+					if (event.Name.size() > AnimationEvent::MaxNameLength)
+						throw py::value_error("an event's name is at most 64 characters");
+					parsed.push_back(std::move(event));
+				}
+				if (parsed.size() > AnimationEvent::MaxEvents)
+					throw py::value_error("a clip has at most 256 events");
+				if (!Editor().SetClipEvents(path, clip, std::move(parsed)))
+					throw py::value_error("'" + path + "' is not a model file in this project, or its settings could not be saved");
+			}, py::arg("path"), py::arg("clip"), py::arg("events"),
+				"Saves a clip's events, a list of (time, name) pairs, in '<model>.bimport'; the loaded clip uses them at once. "
+				"Times past the clip's end are held to it");
 
 			// Viewport --------------------------------------------------------------------------
 			m.def("set_camera", [](const py::object& position, const py::object& target)

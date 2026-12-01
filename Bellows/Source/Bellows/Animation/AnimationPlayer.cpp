@@ -33,6 +33,7 @@ namespace Bellows {
 		m_Time = Finite(speed, 1.0f) < 0.0f ? clip->GetDuration() : 0.0f;
 		m_Playing = true;
 		m_Paused = false;
+		m_AtStart = true;
 	}
 
 	void AnimationPlayer::Stop()
@@ -69,7 +70,7 @@ namespace Bellows {
 		return std::clamp(time, 0.0f, duration);
 	}
 
-	bool AnimationPlayer::Update(float seconds, float speed, bool loop)
+	bool AnimationPlayer::Update(float seconds, float speed, bool loop, std::vector<const AnimationEvent*>* outEvents)
 	{
 		seconds = std::max(Finite(seconds, 0.0f), 0.0f);
 		speed = std::clamp(Finite(speed, 1.0f), -MaxSpeed, MaxSpeed);
@@ -86,7 +87,24 @@ namespace Bellows {
 		if (!m_Playing)
 			return false;
 
+		const float before = m_Time;
 		m_Time = Advance(*m_Clip, m_Time, delta, loop);
+		// A still clip (speed 0, or a step of nothing as the game starts) plays past nothing yet.
+		if (delta != 0.0f)
+		{
+			const float duration = m_Clip->GetDuration();
+			const bool forward = delta > 0.0f;
+			if (outEvents && duration <= 0.0f)
+				m_Clip->CollectEvents(0.0f, 0.0f, forward, false, m_AtStart, *outEvents);	// One moment: heard as it starts
+			else if (outEvents)
+			{
+				// Once round or more in one step: every event once, starting where it was.
+				const bool fullCircle = loop && std::abs(delta) >= duration;
+				const bool wrapped = loop && (fullCircle || (forward ? m_Time < before : m_Time > before));
+				m_Clip->CollectEvents(before, fullCircle ? before : m_Time, forward, wrapped, m_AtStart, *outEvents);
+			}
+			m_AtStart = false;
+		}
 		if (loop)
 			return false;
 		// A clip that doesn't loop finishes at the end it was heading for.
@@ -132,7 +150,10 @@ namespace Bellows {
 	void AnimationPlayer::SetTime(float time)
 	{
 		if (m_Clip)
+		{
 			m_Time = std::clamp(Finite(time, 0.0f), 0.0f, m_Clip->GetDuration());
+			m_AtStart = true;
+		}
 	}
 
 }

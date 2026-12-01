@@ -13,6 +13,7 @@
 #include "Bellows/Scene/SpriteFrames.h"
 #include "Bellows/Scene/SpriteSystem.h"
 #include "Bellows/Scripting/ScriptApi.h"
+#include "Bellows/Scripting/ScriptApiDefinition.h"
 
 #include <cmath>
 #include <filesystem>
@@ -459,4 +460,99 @@ TEST_CASE("Sprite frames editing: a sheet's likely grid, a clip of all its cells
 	SpriteClip full;
 	AddCells(full, 0, 100000);
 	CHECK(full.Frames.size() == SpriteClip::MaxFrames);
+}
+
+TEST_CASE("Sprite frame events are saved, sent as their frames start to show (the first frame too), and listed for scripts")
+{
+	AnimatedWorld world("SpriteFrameEvents");
+	SpriteClip idle = world.Frames->GetClips()[0];
+	idle.Frames[0].Event = "  start  ";	// Trimmed
+	idle.Frames[2].Event = "step";
+	idle.Frames[3].Event = std::string(100, 'x');	// Cut to the longest name
+	REQUIRE(world.Frames->SetClip(0, idle));
+	CHECK(world.Frames->GetClips()[0].Frames[0].Event == "start");
+	CHECK(world.Frames->GetClips()[0].Frames[3].Event.size() == SpriteFrame::MaxEventLength);
+	SpriteClip attack = world.Frames->GetClips()[1];
+	attack.Frames[1].Event = "hit";
+	REQUIRE(world.Frames->SetClip(1, attack));
+
+	// Saved and read back with the set; frames without one write nothing.
+	const Json json = world.Frames->ToJson();
+	CHECK_FALSE(json["Clips"][0]["Frames"][1].contains("Event"));
+	const Ref<SpriteFrames> read = SpriteFrames::FromJson(json);
+	REQUIRE(read);
+	CHECK(read->GetClips() == world.Frames->GetClips());
+	REQUIRE(AssetManager::SaveSpriteFrames(world.Frames, "Hero.bspriteframes"));
+
+	// Every event for the Hero, in the order sent: the event's name and its clip.
+	std::vector<std::pair<std::string, std::string>> heard;
+	const Scripting::ScriptEventListenerID listener = Scripting::AddScriptEventListener(
+		[&](const std::string& event, const Scripting::ScriptValueList& values, const Scripting::ScriptEventDelivery&)
+		{
+			if (values.size() == 2 && std::holds_alternative<Scripting::ScriptEntity>(values[0].Data)
+				&& std::get<Scripting::ScriptEntity>(values[0].Data).ID == world.Hero.GetUUID())
+				heard.emplace_back(event, std::get<std::string>(values[1].Data));
+		});
+
+	// The editor's preview sends nothing.
+	world.Animator().RuntimePreview = true;
+	world.World->OnUpdateEditor(Timestep(0.5f));
+	CHECK(heard.empty());
+	world.Animator().RuntimePreview = false;
+
+	world.World->OnRuntimeStart();
+	world.Run(c_Frame);
+	using Heard = std::vector<std::pair<std::string, std::string>>;
+	CHECK(heard == Heard { { "start", "Idle" } });		// The first frame, as play begins
+	world.Run(0.15f);	// To frame 1 (no event)
+	CHECK(heard.size() == 1);
+	world.Run(0.1f);	// Frame 2
+	CHECK(heard == Heard { { "start", "Idle" }, { "step", "Idle" } });
+	world.Run(0.2f);	// Frame 3, then round to 0
+	REQUIRE(heard.size() == 4);
+	CHECK(heard[2].first == std::string(SpriteFrame::MaxEventLength, 'x'));
+	CHECK(heard[3] == std::make_pair(std::string("start"), std::string("Idle")));
+
+	SUBCASE("A long step sends every frame passed, in order, once each")
+	{
+		heard.clear();
+		world.World->OnUpdateRuntime(Timestep(0.3f));	// From early in frame 0 to 3, through 1 and 2
+		REQUIRE(heard.size() == 2);
+		CHECK(heard[0].first == "step");
+		CHECK(heard[1].first == std::string(SpriteFrame::MaxEventLength, 'x'));
+	}
+
+	SUBCASE("Backward, a frame's event is sent as it starts to show going that way")
+	{
+		heard.clear();
+		world.Animator().Speed = -1.0f;
+		world.Run(0.1f);	// From frame 0 back round to 3
+		REQUIRE(heard.size() == 1);
+		CHECK(heard[0].first == std::string(SpriteFrame::MaxEventLength, 'x'));
+		world.Run(0.1f);
+		REQUIRE(heard.size() == 2);
+		CHECK(heard[1].first == "step");
+	}
+
+	SUBCASE("A clip that ends sends its events before 'animation finished'")
+	{
+		heard.clear();
+		Scripting::SetContextScene(world.World.get());
+		const Scripting::SpriteAnimatorRef hero { Scripting::ScriptEntity(world.Hero) };
+		Scripting::Detail::SpriteAnimatorPlay(hero, "Attack");
+		world.Run(0.35f);
+		CHECK(heard == Heard { { "hit", "Attack" }, { "animation finished", "Attack" } });
+
+		// Listed for scripts: [frame, name] pairs of the clip on show, or of a clip by name.
+		const Scripting::ScriptValue listed = Scripting::Detail::SpriteAnimatorEvents(hero, "");
+		const Scripting::ScriptValueList& pairs = std::get<Scripting::ScriptValueList>(listed.Data);
+		REQUIRE(pairs.size() == 1);
+		const Scripting::ScriptValueList& pair = std::get<Scripting::ScriptValueList>(pairs[0].Data);
+		CHECK(std::get<double>(pair[0].Data) == 1.0);
+		CHECK(std::get<std::string>(pair[1].Data) == "hit");
+		CHECK(std::get<Scripting::ScriptValueList>(Scripting::Detail::SpriteAnimatorEvents(hero, "Idle").Data).size() == 3);
+		CHECK_THROWS_AS(Scripting::Detail::SpriteAnimatorEvents(hero, "Nope"), Scripting::ScriptValueError);
+		Scripting::SetContextScene(nullptr);
+	}
+	Scripting::RemoveScriptEventListener(listener);
 }

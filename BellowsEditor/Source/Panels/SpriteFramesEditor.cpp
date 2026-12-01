@@ -356,15 +356,21 @@ namespace Bellows {
 				char number[24];
 				std::snprintf(number, sizeof(number), "%zu", index + 1);
 				drawList->AddText(ImVec2(min.x + 3.0f, min.y + 1.0f), Theme::TextMuted, number);
+				if (!clip.Frames[index].Event.empty())
+				{
+					const ImVec2 flagSize = ImGui::CalcTextSize(ICON_FLAG);
+					drawList->AddText(ImVec2(max.x - flagSize.x - 3.0f, min.y + 1.0f), Theme::Accent, ICON_FLAG);
+				}
 				if (selected)
 					drawList->AddRect(min, max, Theme::Accent, 3.0f * Theme::GetScale(), 2.0f * Theme::GetScale());
 				if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
 				{
 					const SpriteFrame& frame = clip.Frames[index];
+					const std::string event = frame.Event.empty() ? std::string() : "\nSends '" + frame.Event + "' when it shows.";
 					if (frame.Texture.empty())
-						ImGui::SetTooltip("Frame %zu: cell %d, %.3g frame%s long. Drag to move it.", index + 1, frame.Cell, frame.Duration, frame.Duration == 1.0f ? "" : "s");
+						ImGui::SetTooltip("Frame %zu: cell %d, %.3g frame%s long. Drag to move it.%s", index + 1, frame.Cell, frame.Duration, frame.Duration == 1.0f ? "" : "s", event.c_str());
 					else
-						ImGui::SetTooltip("Frame %zu: %s, %.3g frame%s long. Drag to move it.", index + 1, frame.Texture.c_str(), frame.Duration, frame.Duration == 1.0f ? "" : "s");
+						ImGui::SetTooltip("Frame %zu: %s, %.3g frame%s long. Drag to move it.%s", index + 1, frame.Texture.c_str(), frame.Duration, frame.Duration == 1.0f ? "" : "s", event.c_str());
 				}
 
 				// Frames are dragged to a new place in the strip.
@@ -419,6 +425,13 @@ namespace Bellows {
 			{
 				changed |= UI::Property("Duration", frame.Duration, 0.05f, SpriteFrame::MinDuration, SpriteFrame::MaxDuration, "%.3g",
 					"How long the frame shows, in frames of the clip's rate: 2 holds it twice as long");
+				if (UI::Property("Event", frame.Event, "Sent to scripts when the frame starts to show, like footstep or hit: ForgeScript "
+					"'when footstep with who, clip', Python 'on_event(self, name, who, clip)'. Empty sends none"))
+				{
+					if (frame.Event.size() > SpriteFrame::MaxEventLength)
+						frame.Event.resize(SpriteFrame::MaxEventLength);
+					changed = true;
+				}
 				if (frame.Texture.empty())
 					changed |= UI::Property("Cell", frame.Cell, 0, c_MaxCells - 1, "The sheet's cell, numbered from 0 left to right, then top to bottom");
 				else

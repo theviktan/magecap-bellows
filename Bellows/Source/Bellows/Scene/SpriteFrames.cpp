@@ -85,6 +85,10 @@ namespace Bellows {
 		{
 			frame.Cell = std::clamp(frame.Cell, 0, c_MaxCell);
 			frame.Duration = HeldOr(frame.Duration, SpriteFrame::MinDuration, SpriteFrame::MaxDuration, 1.0f);
+			const size_t first = frame.Event.find_first_not_of(" \t\r\n");
+			frame.Event = first == std::string::npos ? std::string() : frame.Event.substr(first, frame.Event.find_last_not_of(" \t\r\n") - first + 1);
+			if (frame.Event.size() > SpriteFrame::MaxEventLength)
+				frame.Event.resize(SpriteFrame::MaxEventLength);
 		}
 		return clip;
 	}
@@ -169,6 +173,8 @@ namespace Bellows {
 				else
 					entry["Texture"] = frame.Texture;
 				entry["Duration"] = frame.Duration;
+				if (!frame.Event.empty())
+					entry["Event"] = frame.Event;
 				frames.push_back(std::move(entry));
 			}
 			Json entry;
@@ -230,6 +236,7 @@ namespace Bellows {
 					JsonRead(item, "Texture", frame.Texture);
 					JsonRead(item, "Cell", cell);
 					JsonRead(item, "Duration", frame.Duration);
+					JsonRead(item, "Event", frame.Event);
 					if (frame.Texture.empty() && (cell < 0.0 || cell > c_MaxCell || cell != std::floor(cell)))
 					{
 						JsonReadIssues::Report(entry, "Frames");
@@ -260,7 +267,7 @@ namespace Bellows {
 			state.Playing = true;
 		}
 
-		bool Advance(const SpriteClip& clip, PlayState& state, float seconds, float speed)
+		bool Advance(const SpriteClip& clip, PlayState& state, float seconds, float speed, std::vector<int>* outShown)
 		{
 			if (!state.Playing || clip.Frames.empty())
 				return false;
@@ -268,6 +275,12 @@ namespace Bellows {
 			// The clip may have been edited since the frame was chosen.
 			state.Frame = std::clamp(state.Frame, 0, count - 1);
 			state.FrameTime = std::clamp(state.FrameTime, 0.0f, clip.GetFrameSeconds(state.Frame));
+			if (!state.Shown)
+			{
+				state.Shown = true;
+				if (outShown)
+					outShown->push_back(state.Frame);
+			}
 
 			float step = seconds * std::abs(speed);
 			if (!std::isfinite(step) || step <= 0.0f)
@@ -301,6 +314,8 @@ namespace Bellows {
 						return true;
 					}
 					state.FrameTime = 0.0f;
+					if (outShown)
+						outShown->push_back(state.Frame);
 				}
 				else
 				{
@@ -322,6 +337,8 @@ namespace Bellows {
 						return true;
 					}
 					state.FrameTime = clip.GetFrameSeconds(state.Frame);
+					if (outShown)
+						outShown->push_back(state.Frame);
 				}
 			}
 			return false;

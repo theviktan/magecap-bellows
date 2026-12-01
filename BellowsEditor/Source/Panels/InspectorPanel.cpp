@@ -2088,20 +2088,142 @@ namespace Bellows {
 		}
 		else if (!hasClips)
 			UI::TextMuted("This model has a skeleton but no animations.");
-		else if (c.RuntimePreview && c.RuntimePlayer.GetClip())
+		else
 		{
-			AnimationPlayer& player = c.RuntimePlayer;
-			const bool moving = player.IsPlaying();
-			if (ImGui::Button(moving ? ICON_PAUSE "  Pause Preview" : ICON_PLAY "  Play Preview", ImVec2(-FLT_MIN, 0.0f)))
+			if (c.RuntimePreview && c.RuntimePlayer.GetClip())
 			{
-				if (moving)
-					player.Pause();
-				else if (player.IsPaused())
-					player.Resume();
-				else
-					player.Play(player.GetClip(), 0.0f, c.Speed);
+				AnimationPlayer& player = c.RuntimePlayer;
+				const bool moving = player.IsPlaying();
+				if (ImGui::Button(moving ? ICON_PAUSE "  Pause Preview" : ICON_PLAY "  Play Preview", ImVec2(-FLT_MIN, 0.0f)))
+				{
+					if (moving)
+						player.Pause();
+					else if (player.IsPaused())
+						player.Resume();
+					else
+						player.Play(player.GetClip(), 0.0f, c.Speed);
+				}
 			}
+			// The events of the clip on show: the preview's, else the one the game starts with.
+			Ref<AnimationClip> clip = c.RuntimePreview ? c.RuntimePlayer.GetClip() : nullptr;
+			if (!clip)
+				clip = c.Clip.empty() ? skin->Clips.front() : skin->FindClip(c.Clip);
+			if (clip && !AssetManager::IsBuiltinPath(meshRenderer->MeshPath))
+				DrawClipEvents(meshRenderer->MeshPath, c, clip);
 		}
+	}
+
+	void InspectorPanel::DrawClipEvents(const std::string& meshPath, AnimatorComponent& c, const Ref<AnimationClip>& clip)
+	{
+		ImGui::PushID("ClipEvents");
+		const std::string key = meshPath + "|" + clip->GetName();
+		if (!m_ClipEventsEditing || m_ClipEventsKey != key)
+		{
+			m_ClipEventsDraft = clip->GetEvents();
+			m_ClipEventsKey = key;
+		}
+		m_ClipEventsEditing = false;
+		std::vector<AnimationEvent>& events = m_ClipEventsDraft;
+		const float duration = clip->GetDuration();
+		const bool previewing = c.RuntimePreview && c.RuntimePlayer.GetClip() == clip;
+		bool save = false;
+
+		ImGui::Spacing();
+		ImGui::TextUnformatted(ICON_FLAG "  Events");
+		ImGui::SameLine();
+		UI::TextMuted(clip->GetName().c_str());
+		ImGui::SetItemTooltip("Scripts hear each event, by its name, as the clip plays past its time:\n"
+			"ForgeScript 'when footstep with who, clip', Python 'on_event(self, name, who, clip)'.\n"
+			"Saved with the model (in its .bimport file), so every Animator playing the clip sends them.");
+
+		// The clip as a strip: a tick at each event and, while previewing, the time playing. Clicking it
+		// (previewing) moves the preview there.
+		const float stripHeight = ImGui::GetFrameHeight() * 0.8f;
+		const ImVec2 stripMin = ImGui::GetCursorScreenPos();
+		const float stripWidth = std::max(ImGui::GetContentRegionAvail().x, 1.0f);
+		const ImVec2 stripMax(stripMin.x + stripWidth, stripMin.y + stripHeight);
+		ImGui::InvisibleButton("##Strip", ImVec2(stripWidth, stripHeight));
+		const auto timeToX = [&](float time) { return stripMin.x + (duration > 0.0f ? time / duration : 0.0f) * stripWidth; };
+		if (previewing && duration > 0.0f && ImGui::IsItemActive())
+		{
+			c.RuntimePlayer.Pause();
+			c.RuntimePlayer.SetTime(std::clamp((ImGui::GetIO().MousePos.x - stripMin.x) / stripWidth, 0.0f, 1.0f) * duration);
+		}
+		// Events are accent ticks; the time playing is a light line with a notch on top.
+		ImDrawList* draw = ImGui::GetWindowDrawList();
+		const float scale = Theme::GetScale();
+		draw->AddRectFilled(stripMin, stripMax, ImGui::IsItemHovered() ? Theme::FieldHovered : Theme::Field, ImGui::GetStyle().FrameRounding);
+		for (const AnimationEvent& event : events)
+		{
+			const float x = timeToX(std::clamp(event.Time, 0.0f, duration));
+			draw->AddLine(ImVec2(x, stripMin.y + 3.0f * scale), ImVec2(x, stripMax.y - 3.0f * scale), Theme::Accent, 3.0f * scale);
+		}
+		if (previewing)
+		{
+			const float x = timeToX(c.RuntimePlayer.GetTime());
+			const float notch = 4.0f * scale;
+			draw->AddLine(ImVec2(x, stripMin.y), ImVec2(x, stripMax.y), Theme::Text, 1.5f * scale);
+			draw->AddTriangleFilled(ImVec2(x - notch, stripMin.y), ImVec2(x + notch, stripMin.y), ImVec2(x, stripMin.y + notch), Theme::Text);
+		}
+		if (ImGui::IsItemHovered() && duration > 0.0f)
+		{
+			const float hovered = std::clamp((ImGui::GetIO().MousePos.x - stripMin.x) / stripWidth, 0.0f, 1.0f) * duration;
+			ImGui::SetTooltip("%.2f s of %.2f s%s", hovered, duration, previewing ? "\nClick or drag to look at this moment" : "");
+		}
+
+		// One row an event: its time, its name, and a button that takes it away.
+		size_t remove = events.size();
+		const float removeWidth = ImGui::GetFrameHeight();
+		const float timeWidth = std::max(ImGui::GetFontSize() * 5.0f, 60.0f);
+		for (size_t i = 0; i < events.size(); i++)
+		{
+			ImGui::PushID(static_cast<int>(i));
+			ImGui::SetNextItemWidth(timeWidth);
+			ImGui::DragFloat("##Time", &events[i].Time, 0.01f, 0.0f, duration, "%.2f s", ImGuiSliderFlags_AlwaysClamp);
+			ImGui::SetItemTooltip("Seconds into the clip");
+			m_ClipEventsEditing |= ImGui::IsItemActive();
+			save |= ImGui::IsItemDeactivatedAfterEdit();
+			ImGui::SameLine();
+			ImGui::SetNextItemWidth(std::max(ImGui::GetContentRegionAvail().x - removeWidth - ImGui::GetStyle().ItemSpacing.x, 40.0f));
+			if (ImGui::InputText("##Name", &events[i].Name) && events[i].Name.size() > AnimationEvent::MaxNameLength)
+				events[i].Name.resize(AnimationEvent::MaxNameLength);
+			ImGui::SetItemTooltip("The event scripts hear, like footstep or hit");
+			m_ClipEventsEditing |= ImGui::IsItemActive();
+			save |= ImGui::IsItemDeactivatedAfterEdit();
+			ImGui::SameLine();
+			if (ImGui::Button(ICON_X, ImVec2(removeWidth, 0.0f)))
+				remove = i;
+			ImGui::SetItemTooltip("Remove this event");
+			ImGui::PopID();
+		}
+		if (remove < events.size())
+		{
+			events.erase(events.begin() + static_cast<std::ptrdiff_t>(remove));
+			save = true;
+		}
+		ImGui::BeginDisabled(events.size() >= AnimationEvent::MaxEvents);
+		if (ImGui::Button(ICON_PLUS "  Add Event", ImVec2(-FLT_MIN, 0.0f)))
+		{
+			// At the moment the preview shows, else at the start.
+			events.push_back({ previewing ? c.RuntimePlayer.GetTime() : 0.0f, "event" });
+			save = true;
+		}
+		ImGui::EndDisabled();
+		if (!previewing)
+			UI::TextMutedWrapped("Turn on Preview to scrub the clip and add an event at the moment showing.");
+
+		if (save)
+		{
+			// A name emptied is put back rather than dropping its event; remove it with its button.
+			for (size_t i = 0; i < events.size(); i++)
+			{
+				if (events[i].Name.find_first_not_of(" \t\r\n") == std::string::npos)
+					events[i].Name = i < clip->GetEvents().size() ? clip->GetEvents()[i].Name : "event";
+			}
+			m_Editor.SetClipEvents(meshPath, clip->GetName(), events);
+			m_ClipEventsEditing = false;
+		}
+		ImGui::PopID();
 	}
 
 	void InspectorPanel::DrawMeshRenderer(Entity entity, MeshRendererComponent& c)

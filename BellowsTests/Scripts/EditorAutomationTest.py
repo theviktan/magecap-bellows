@@ -258,6 +258,32 @@ for bad_call in (lambda: editor.set_model_front("Models/Front.gltf", "up"),
         check(True, "bad model front calls raise ValueError")
 editor.set_model_front("Models/Front.gltf", "+Z")
 
+# Clip events: saved with the model, given to the loaded clip at once ---------------------------
+column_path = editor.import_asset(str(pathlib.Path(__file__).resolve().parents[1] / "Data" / "SkinnedColumn.glb"), "Models")
+check(editor.clip_events(column_path, "Bend") == [], "a clip starts with no events")
+editor.set_clip_events(column_path, "Bend", [(1.5, "late"), [0.5, "  footstep "], (9.0, "end")])
+check(editor.clip_events(column_path, "Bend") == [(0.5, "footstep"), (1.5, "late"), (2.0, "end")],
+      "clip events are tidied (trimmed, held to the clip, in time order) and saved")
+column = bellows.create_entity("Column")
+column.add_component(bellows.MeshRenderer).mesh = column_path
+animator = column.add_component(bellows.Animator)
+animator.start_clip = "Bend"
+editor.run_frames(2)
+check([name for _, name in animator.events("Bend")] == ["footstep", "late", "end"], "the loaded clip has the events")
+editor.set_clip_events(column_path, "Bend", [(0.25, "step")])
+check(animator.events("Bend") == [[0.25, "step"]], "a change reaches the loaded clip without reloading the model")
+for bad_events in ([(-1.0, "early")], [(0.5, "   ")], [(0.5, "x" * 65)], [("soon", "step")], ["step"], [(0.1, "a", "b")]):
+    try:
+        editor.set_clip_events(column_path, "Bend", bad_events)
+        check(False, "unusable clip events raise ValueError")
+    except ValueError:
+        check(True, "unusable clip events raise ValueError")
+check(editor.clip_events(column_path, "Bend") == [(0.25, "step")], "a refused change keeps the saved events")
+editor.set_clip_events(column_path, "Bend", [])
+check(editor.clip_events(column_path, "Bend") == [], "an empty list clears a clip's events")
+column.destroy()
+editor.commit("Clip events")
+
 # Play mode ----------------------------------------------------------------------------
 scripts = pathlib.Path(editor.asset_directory()) / "Scripts"
 (scripts / "Mover.py").write_text(
