@@ -853,7 +853,23 @@ namespace Bellows::Scripting {
 			return ScriptValue(std::move(events));
 		}
 
-		inline void AnimatorPlay(const AnimatorRef& r, const std::string& name, double fade)
+		inline std::vector<std::string> AnimatorLayerNames(const AnimatorRef& r)
+		{
+			std::vector<std::string> names;
+			for (const AnimationLayer& layer : r.Get().Layers)
+				names.push_back(layer.Name);
+			return names;
+		}
+
+		inline AnimationLayer& RequireLayer(const AnimatorRef& r, const std::string& name)
+		{
+			AnimationLayer* layer = r.Get().FindLayer(name);
+			if (!layer)
+				throw ScriptValueError("'" + r.GetEntity().GetName() + "' has no animation layer '" + name + "'; its layers are: " + ListNames(AnimatorLayerNames(r)));
+			return *layer;
+		}
+
+		inline void AnimatorPlay(const AnimatorRef& r, const std::string& name, double fade, const std::string& layerName = std::string())
 		{
 			if (!std::isfinite(fade))
 				throw ScriptValueError("Animator.play needs ordinary numbers, not NaN or infinity");
@@ -865,8 +881,29 @@ namespace Bellows::Scripting {
 			const Ref<AnimationClip> clip = skin.FindClip(name);
 			if (!clip)
 				throw ScriptValueError("'" + r.GetEntity().GetName() + "' has no animation '" + name + "'; it has: " + ListNames(AnimatorClips(r)));
+			if (!layerName.empty())
+			{
+				RequireLayer(r, layerName).Play(clip, static_cast<float>(fade));
+				return;
+			}
 			AnimatorComponent& animator = r.Get();
 			animator.RuntimePlayer.Play(clip, static_cast<float>(fade), animator.Speed);
+		}
+
+		inline void AnimatorStopLayer(const AnimatorRef& r, const std::string& layerName, double fade)
+		{
+			if (!std::isfinite(fade))
+				throw ScriptValueError("Animator.stop_layer needs ordinary numbers, not NaN or infinity");
+			if (fade < 0.0 || fade > AnimationPlayer::MaxFadeSeconds)
+				throw ScriptValueError("An animation's fade is from 0 to 10 seconds");
+			RequireLayer(r, layerName).Stop(static_cast<float>(fade));
+		}
+
+		inline void AnimatorSetLayerWeight(const AnimatorRef& r, const std::string& layerName, double weight)
+		{
+			if (!std::isfinite(weight) || weight < 0.0 || weight > 1.0)
+				throw ScriptValueError("A layer's weight is from 0 to 1");
+			RequireLayer(r, layerName).Weight = static_cast<float>(weight);
 		}
 
 		// A clip's events as [time, name] pairs in time order; "" means the clip playing (or held).
@@ -904,8 +941,12 @@ namespace Bellows::Scripting {
 					break;
 				}
 			}
+			// The pose this frame, its layers included.
+			AnimatorComponent& animator = r.Get();
+			std::vector<JointPose> pose;
 			std::vector<glm::mat4> model;
-			r.Get().RuntimePlayer.ComputeModelMatrices(*skin.Rig, model);
+			AnimationLayers::ComposePose(*skin.Rig, animator.RuntimePlayer, animator.Layers, pose);
+			skin.Rig->ComputeModelMatrices(pose, model);
 			return entity.GetScene()->GetWorldTransform(entity) * turn * model[static_cast<size_t>(joint)];
 		}
 
@@ -1652,10 +1693,25 @@ namespace Bellows::Scripting {
 			"The current clip's length in seconds (0 for none)");
 		animator.ReadOnly("clips", [](const AnimatorRef& r) { return Detail::AnimatorClips(r); }, "The model's clip names, in file order");
 		animator.ReadOnly("bones", [](const AnimatorRef& r) { return Detail::AnimatorBones(r); }, "The model's bone (joint) names, parents first");
-		animator.Method("play", [](const AnimatorRef& r, const std::string& clip, double fade) { Detail::AnimatorPlay(r, clip, fade); },
+		animator.Method("play", [](const AnimatorRef& r, const std::string& clip, double fade, const std::string& layer) { Detail::AnimatorPlay(r, clip, fade, layer); },
 			"Plays a clip, fading from the current pose over 'fade' seconds (0 cuts). Asking for the clip that's already playing changes "
 			"nothing (and resumes it if paused), so it's safe every frame for a looping clip; set time to 0 to restart it. A clip that "
-			"doesn't loop and has ended starts over, sending 'animation finished' again at its end", Arg("clip"), Arg("fade", 0.2));
+			"doesn't loop and has ended starts over, sending 'animation finished' again at its end. With a layer's name, the clip plays "
+			"on that layer, over the Animator's own clip (a layer showing nothing fades in over 'fade' seconds)",
+			Arg("clip"), Arg("fade", 0.2), Arg("layer", std::string()));
+		animator.ReadOnly("layers", [](const AnimatorRef& r) { return Detail::AnimatorLayerNames(r); },
+			"The layers' names, in the order they apply (each over the ones before it)");
+		animator.Method("stop_layer", [](const AnimatorRef& r, const std::string& layer, double fade) { Detail::AnimatorStopLayer(r, layer, fade); },
+			"Fades a layer out over 'fade' seconds, then stops its clip, so the pose under it shows again", Arg("layer"), Arg("fade", 0.2));
+		animator.Method("layer_clip", [](const AnimatorRef& r, const std::string& layer)
+			{
+				const AnimationLayer& found = Detail::RequireLayer(r, layer);
+				return found.RuntimePlayer.GetClip() && found.RuntimeFadeTarget > 0.0f ? found.RuntimePlayer.GetClip()->GetName() : std::string();
+			}, "The clip a layer plays, or \"\" when it shows nothing (or is fading out)", Arg("layer"));
+		animator.Method("layer_weight", [](const AnimatorRef& r, const std::string& layer) { return Detail::RequireLayer(r, layer).Weight; },
+			"How much of a layer's clip shows, from 0 to 1", Arg("layer"));
+		animator.Method("set_layer_weight", [](const AnimatorRef& r, const std::string& layer, double weight) { Detail::AnimatorSetLayerWeight(r, layer, weight); },
+			"Sets how much of a layer's clip shows, from 0 to 1: 0.5 is halfway between the pose under it and the clip", Arg("layer"), Arg("weight"));
 		animator.Method("events", [](const AnimatorRef& r, const std::string& clip) { return Detail::AnimatorEvents(r, clip); },
 			"A clip's events as [time, name] pairs in time order (\"\" for the clip playing). Each is sent to scripts as an event of "
 			"its name, with the entity and the clip, when the clip plays past its time; they are set in the Animator's Inspector",

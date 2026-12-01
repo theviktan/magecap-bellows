@@ -454,6 +454,8 @@ class FeatureTest(bellows.Script):
         self.check(animator.clips == [] and animator.bones == [] and animator.clip == "" and not animator.playing, "an Animator without a skeleton")
         self.check(raises(lambda: animator.play("Run"), ValueError), "an Animator without a skeleton can't play")
         self.check(raises(lambda: animator.events(), ValueError), "an Animator without a skeleton has no clip events")
+        self.check(animator.layers == [] and raises(lambda: animator.layer_weight("Upper Body"), ValueError)
+                   and raises(lambda: animator.stop_layer("Upper Body"), ValueError), "an Animator without layers")
         agent = entity.add_component(bellows.NavAgent)
         self.check(close(agent.speed, 3.5) and close(agent.acceleration, 8.0) and close(agent.radius, 0.4) and close(agent.height, 1.8)
                    and close(agent.base_offset, 0.0) and close(agent.stopping_distance, 0.1) and close(agent.turn_speed, 720.0) and agent.avoid_others,

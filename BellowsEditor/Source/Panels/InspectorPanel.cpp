@@ -2110,7 +2110,174 @@ namespace Bellows {
 				clip = c.Clip.empty() ? skin->Clips.front() : skin->FindClip(c.Clip);
 			if (clip && !AssetManager::IsBuiltinPath(meshRenderer->MeshPath))
 				DrawClipEvents(meshRenderer->MeshPath, c, clip);
+			DrawAnimatorLayers(c, *skin);
 		}
+	}
+
+	void InspectorPanel::DrawAnimatorLayers(AnimatorComponent& c, const MeshSkin& skin)
+	{
+		ImGui::PushID("AnimatorLayers");
+		ImGui::Spacing();
+		ImGui::TextUnformatted(ICON_LAYERS "  Layers");
+		ImGui::SetItemTooltip("Clips that play over the Animator's own, on part of the skeleton or all of it: an upper body\n"
+			"that shoots while the legs run, a head that turns. Each layer applies over the ones before it.\n"
+			"Scripts play clips on a layer with play(clip, layer=\"Upper Body\").");
+
+		// The clip choices: none (scripts play one), then the model's clips; an unknown name stays listed.
+		std::vector<std::string> clipNames = { "None" };
+		for (const Ref<AnimationClip>& clip : skin.Clips)
+			clipNames.push_back(clip->GetName());
+		const std::vector<Joint>& joints = skin.Rig->GetJoints();
+
+		size_t remove = c.Layers.size();
+		std::optional<std::pair<size_t, size_t>> move;
+		for (size_t i = 0; i < c.Layers.size(); i++)
+		{
+			AnimationLayer& layer = c.Layers[i];
+			ImGui::PushID(static_cast<int>(i));
+			const float buttons = (ImGui::GetFrameHeight() + ImGui::GetStyle().ItemSpacing.x) * 3.0f;
+			const float right = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x;
+			const bool open = ImGui::TreeNodeEx("##Layer", ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_AllowOverlap | ImGuiTreeNodeFlags_SpanAvailWidth,
+				"%s", layer.Name.c_str());
+			ImGui::SameLine(std::max(right - buttons, 0.0f));
+			ImGui::BeginDisabled(i == 0);
+			if (UI::IconButton(ICON_ARROW_UP, "Apply this layer earlier"))
+				move = std::make_pair(i, i - 1);
+			ImGui::EndDisabled();
+			ImGui::SameLine();
+			ImGui::BeginDisabled(i + 1 >= c.Layers.size());
+			if (UI::IconButton(ICON_ARROW_DOWN, "Apply this layer later"))
+				move = std::make_pair(i, i + 1);
+			ImGui::EndDisabled();
+			ImGui::SameLine();
+			if (UI::IconButton(ICON_X, "Remove this layer"))
+				remove = i;
+
+			if (open)
+			{
+				if (UI::BeginPropertyGrid("Layer"))
+				{
+					std::string name = layer.Name;
+					if (UI::Property("Name", name, "What scripts call the layer; unique on this Animator"))
+					{
+						if (name.size() > AnimationLayer::MaxNameLength)
+							name.resize(AnimationLayer::MaxNameLength);
+						// An empty name or another layer's is kept out; the field shows the name kept.
+						const AnimationLayer* other = c.FindLayer(name);
+						if (!name.empty() && (!other || other == &layer))
+							layer.Name = name;
+					}
+
+					int selected = 0;
+					for (size_t n = 1; n < clipNames.size(); n++)
+					{
+						if (clipNames[n] == layer.Clip)
+							selected = static_cast<int>(n);
+					}
+					std::vector<std::string> shown = clipNames;
+					if (selected == 0 && !layer.Clip.empty())
+					{
+						selected = static_cast<int>(shown.size());
+						shown.push_back(layer.Clip + " (missing)");
+					}
+					std::vector<const char*> items;
+					for (const std::string& item : shown)
+						items.push_back(item.c_str());
+					if (UI::PropertyCombo("Clip", selected, items.data(), static_cast<int>(items.size()), "Played on the layer when the game starts; None waits for a script"))
+					{
+						if (selected == 0)
+							layer.Clip.clear();
+						else if (selected < static_cast<int>(clipNames.size()))
+							layer.Clip = clipNames[static_cast<size_t>(selected)];
+					}
+
+					int blend = static_cast<int>(layer.Blend);
+					static const char* const s_Blends[] = { "Override", "Additive" };
+					if (UI::PropertyCombo("Blend", blend, s_Blends, 2, "Override: its bones take the clip's pose.\n"
+						"Additive: the clip's movement from its first frame is added to the pose under it (a breath, a flinch, recoil)."))
+						layer.Blend = static_cast<AnimationLayerBlend>(blend);
+					UI::PropertySlider("Weight", layer.Weight, 0.0f, 1.0f, "%.2f", "How much of the clip shows: 0.5 is halfway between the pose under it and the clip");
+					UI::Property("Loop", layer.Loop);
+					UI::PropertySlider("Speed", layer.Speed, -AnimationPlayer::MaxSpeed, AnimationPlayer::MaxSpeed, "%.2f", "Times as fast; negative plays backward");
+					UI::EndPropertyGrid();
+				}
+
+				// The mask: bones the layer moves, each with everything under it.
+				UI::TextMutedWrapped(layer.Mask.empty() ? "Moves the whole skeleton. Add a bone to move only it and the bones under it."
+					: "Moves these bones and the bones under them:");
+				size_t removeBone = layer.Mask.size();
+				for (size_t b = 0; b < layer.Mask.size(); b++)
+				{
+					ImGui::PushID(static_cast<int>(b));
+					const bool known = skin.Rig->FindJoint(layer.Mask[b]) >= 0;
+					const float rowRight = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x;
+					ImGui::Bullet();
+					ImGui::SameLine();
+					if (known)
+						ImGui::TextUnformatted(layer.Mask[b].c_str());
+					else
+						UI::TextMuted((layer.Mask[b] + " (missing)").c_str());
+					ImGui::SameLine(std::max(rowRight - ImGui::GetFrameHeight(), 0.0f));
+					if (UI::IconButton(ICON_X, "Take this bone out of the mask"))
+						removeBone = b;
+					ImGui::PopID();
+				}
+				if (removeBone < layer.Mask.size())
+				{
+					layer.Mask.erase(layer.Mask.begin() + static_cast<std::ptrdiff_t>(removeBone));
+					m_Editor.CommitChange("Remove mask bone");
+				}
+				ImGui::BeginDisabled(layer.Mask.size() >= AnimationLayer::MaxMaskBones);
+				ImGui::SetNextItemWidth(-FLT_MIN);
+				if (ImGui::BeginCombo("##AddBone", ICON_PLUS "  Add Bone", ImGuiComboFlags_HeightLarge))
+				{
+					// Bones in skeleton order, set in by how deep they are.
+					for (size_t j = 0; j < joints.size(); j++)
+					{
+						int depth = 0;
+						for (int32_t parent = joints[j].Parent; parent >= 0; parent = joints[static_cast<size_t>(parent)].Parent)
+							depth++;
+						const bool inMask = std::find(layer.Mask.begin(), layer.Mask.end(), joints[j].Name) != layer.Mask.end();
+						ImGui::PushID(static_cast<int>(j));
+						ImGui::Indent(static_cast<float>(depth) * ImGui::GetStyle().IndentSpacing * 0.5f + 0.001f);
+						if (ImGui::Selectable(joints[j].Name.c_str(), inMask, inMask ? ImGuiSelectableFlags_Disabled : 0))
+						{
+							layer.Mask.push_back(joints[j].Name);
+							m_Editor.CommitChange("Add mask bone");
+						}
+						ImGui::Unindent(static_cast<float>(depth) * ImGui::GetStyle().IndentSpacing * 0.5f + 0.001f);
+						ImGui::PopID();
+					}
+					ImGui::EndCombo();
+				}
+				ImGui::EndDisabled();
+				ImGui::TreePop();
+			}
+			ImGui::PopID();
+		}
+		if (remove < c.Layers.size())
+		{
+			c.Layers.erase(c.Layers.begin() + static_cast<std::ptrdiff_t>(remove));
+			m_Editor.CommitChange("Remove animation layer");
+		}
+		else if (move)
+		{
+			std::swap(c.Layers[move->first], c.Layers[move->second]);
+			m_Editor.CommitChange("Move animation layer");
+		}
+
+		ImGui::BeginDisabled(c.Layers.size() >= AnimationLayer::MaxLayers);
+		if (ImGui::Button(ICON_PLUS "  Add Layer", ImVec2(-FLT_MIN, 0.0f)))
+		{
+			AnimationLayer layer;
+			layer.Name = c.Layers.empty() ? "Upper Body" : "Layer " + std::to_string(c.Layers.size() + 1);
+			for (int n = 2; c.FindLayer(layer.Name); n++)
+				layer.Name = "Layer " + std::to_string(n);
+			c.Layers.push_back(std::move(layer));
+			m_Editor.CommitChange("Add animation layer");
+		}
+		ImGui::EndDisabled();
+		ImGui::PopID();
 	}
 
 	void InspectorPanel::DrawClipEvents(const std::string& meshPath, AnimatorComponent& c, const Ref<AnimationClip>& clip)

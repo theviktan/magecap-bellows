@@ -318,6 +318,11 @@ with a skeleton), one at a time. Clips run in game time, so `set_paused(True)` h
 | `clip`, `playing`, `length` | Read-only: the clip playing or held (`""` for none, the rest pose), whether it moves, its length in seconds. |
 | `clips`, `bones` | Read-only: the model's clip names in file order, and its bone names, parents first. |
 | `play(clip, fade=0.2)` | Plays a clip, fading from the current pose over `fade` seconds (0 cuts, at most 10). Asking for the clip that's already playing changes nothing (a paused one resumes), so it's safe every frame for a looping clip. A clip that doesn't loop and has ended starts over, and sends `animation finished` again at its end. An unknown clip raises `ValueError` listing the clips. Only while the game is playing. |
+| `layers` | Read-only: the layers' names, in the order they apply. See [Animation layers](#animation-layers). |
+| `play(clip, fade=0.2, layer="")` on a layer | With a layer's name, the clip plays on that layer, over the Animator's own clip. A layer showing nothing fades in over `fade` seconds; one already playing crossfades. An unknown layer raises `ValueError` listing the layers. |
+| `stop_layer(layer, fade=0.2)` | Fades the layer out over `fade` seconds, then stops its clip, so the pose under it shows again. |
+| `layer_clip(layer)` | The clip a layer plays, or `""` when it shows nothing (or is fading out). |
+| `layer_weight(layer)`, `set_layer_weight(layer, weight)` | How much of a layer's clip shows, 0 to 1 (0.5 is halfway between the pose under it and the clip). Other values raise `ValueError`. |
 | `events(clip="")` | A clip's events as `[time, name]` pairs in time order (`""` for the clip playing). See [Animation events](#animation-events). An unknown clip raises `ValueError`. |
 | `stop()`, `pause()`, `resume()` | `stop` holds the current pose; `pause` and `resume` hold it and let it go on. |
 | `bone_position(bone)`, `bone_rotation(bone)` | A bone's world position and rotation (degrees, like `rotation`) this frame, to put something in a hand. |
@@ -325,6 +330,51 @@ with a skeleton), one at a time. Clips run in game time, so `set_paused(True)` h
 When a clip that doesn't loop reaches its end (or its start, played backward), every script gets
 **`animation finished`** with the entity and the clip's name: `on_event(self, name, entity, clip)`,
 or ForgeScript's `when animation finished with who, clip` (and `wait for animation finished`).
+
+#### Animation layers
+Layers play clips over the Animator's own, on part of the skeleton or all of it: an upper body that
+shoots while the legs run, a head that turns, a flinch over whatever plays. Add them in the Animator's
+Inspector card, under **Layers** (up to 8). Each layer has:
+
+* **Name**: what scripts call it, unique on the Animator.
+* **Clip**: played on the layer when the game starts; **None** waits for a script.
+* **Blend**: **Override** (its bones take the clip's pose) or **Additive** (the clip's movement from its
+  first frame is added to the pose under it: a breath, a flinch, recoil).
+* **Weight** (0 to 1), **Loop** and **Speed**, like the Animator's own.
+* **Mask**: the bones it moves, each with every bone under it (**Add Bone**; up to 64). With none, it
+  moves the whole skeleton.
+
+Layers apply in order, each over the pose the ones before it made; the arrows move a layer earlier or
+later. Each layer's clip sends its own [events](#animation-events) and `animation finished`. The editor's
+Preview plays the layers' start clips too, and `bone_position` and `bone_rotation` include them.
+
+```forgescript
+set _animator to nothing
+
+when created
+	set _animator to my get_component("Animator")
+end
+
+when update with delta
+	if is_key_pressed("F") then _animator.play("Shoot", 0.1, layer: "Upper Body")
+end
+
+when animation finished with who, clip
+	if who is self and clip is "Shoot" then _animator.stop_layer("Upper Body")
+end
+```
+
+```python
+class Soldier(bellows.Script):
+    def on_update(self, dt):
+        animator = self.entity.get_component("Animator")
+        if bellows.is_key_pressed("F"):
+            animator.play("Shoot", fade=0.1, layer="Upper Body")
+
+    def on_event(self, name, *values):
+        if name == "animation finished" and values == (self.entity, "Shoot"):
+            self.entity.get_component("Animator").stop_layer("Upper Body")
+```
 
 #### Animation events
 An animation event is a moment of a clip that scripts hear about as the clip plays past it: a
