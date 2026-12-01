@@ -1684,3 +1684,43 @@ TEST_CASE("ReachingAnotherScriptsUnderscoreNamesWarns")
 	CHECK(vm.Load("use \"helpers\" as h\nsay h._cache\nsay h._helper()\n", "main.forge").Success);
 	CHECK_EQ(printed, std::string("[1]\n3\n"));
 }
+
+TEST_CASE("AFunctionThatAPhraseHidesWarns")
+{
+	// say(...) is the 'say (message)' phrase, which comes before a script function named say, so that
+	// function is never called (MCBellows found it in a template). Only a warning: the script runs as before.
+	VM vm;
+	auto hidden = [&vm](const std::string& source)
+	{
+		std::vector<CompileError> found;
+		for (CompileError& warning : vm.FindWarnings(source, "main.forge"))
+		{
+			if (warning.Message.find("is never called") != std::string::npos)
+				found.push_back(std::move(warning));
+		}
+		return found;
+	};
+
+	const std::string sayFunction = "function say(words)\n\tprint(\"mine: \" + words)\nend\nsay(\"hi\")\n";
+	auto found = hidden(sayFunction);
+	REQUIRE(found.size() == 1);
+	CHECK_EQ(found[0].Line, 1);
+	CHECK_EQ(found[0].Column, 10);
+	CHECK_EQ(found[0].Message, std::string("Your function 'say' is never called: say(...) is the phrase 'say (message)', "
+		"which comes before a function of the same name. Rename yours, like 'my_say'."));
+	std::string output;
+	vm.SetPrintHandler([&output](const std::string& text) { output += text + "\n"; });
+	REQUIRE(vm.Load(sayFunction, "main.forge").Success);
+	CHECK_EQ(output, std::string("hi\n"));
+
+	// Nothing hides these, so no warning: a function made inside another (a local wins over a phrase
+	// before '('), and one named like a phrase whose next part is a word ('random number from ...').
+	CHECK(hidden("function outer()\n\tfunction say(w)\n\t\treturn w\n\tend\n\treturn say(\"x\")\nend\n").empty());
+	CHECK(hidden("function random(a)\n\treturn a\nend\nsay random(3)\n").empty());
+	CHECK(hidden("function tell(words)\n\tprint(words)\nend\n").empty());
+
+	// A script's own phrase that starts with a value hides a function of its first word too.
+	found = hidden("phrase greet (who)\n\tsay \"hi \" + who\nend\nfunction greet(who)\n\treturn who\nend\n");
+	REQUIRE(found.size() == 1);
+	CHECK_EQ(found[0].Line, 4);
+}

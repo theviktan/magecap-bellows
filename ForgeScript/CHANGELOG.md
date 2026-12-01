@@ -68,6 +68,11 @@ with new language or tool features, the patch number with fixes.
   "'play animation' needs an entity with an Animator or a SpriteAnimator, and 'Hero' has none." New
   phrase: `drop (entity) through platforms`, RigidBody2D's `drop_through()` (0.25 seconds). There's no
   form with seconds, since `for` can't go inside a phrase; `drop_through(seconds)` gives another time.
+- **A warning for a function a phrase hides** (MCBellows found it in a game template, board seq 2940):
+  a phrase comes before a script function named like its first word, so with `function say(words)`,
+  `say("hi")` runs the `say` phrase and the function never runs, with no word from the checker. Now:
+  "Your function 'say' is never called: say(...) is the phrase 'say (message)', which comes before a
+  function of the same name. Rename yours, like 'my_say'." Only a warning: scripts run as before.
 
 ## 1.8.0 (2026-11-28)
 
