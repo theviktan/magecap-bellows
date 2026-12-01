@@ -272,6 +272,8 @@ namespace Bellows {
 		// Start is on (always in the editor's preview), otherwise it holds the rest pose. The scene's update
 		// calls it, and so do scripts that reach an Animator before that, so both start it the same way.
 		void StartAnimator(Entity entity, AnimatorComponent& animator, const Ref<Mesh>& mesh, bool warnUnknownClip = true);
+		// Moves (and turns) the entity by its Animator's root motion this frame.
+		void ApplyRootMotion(Entity entity, const AnimatorComponent& animator, const Mesh& mesh, float seconds);
 		// What agents walk on, or null before a bake. Loaded with the scene from its .bnav file, shared
 		// with copies (Play), and replaced by BakeNavigation.
 		const Ref<NavMesh>& GetNavMesh() const { return m_NavMesh; }

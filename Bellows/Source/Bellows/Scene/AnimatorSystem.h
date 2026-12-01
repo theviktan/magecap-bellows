@@ -30,6 +30,12 @@ namespace Bellows::AnimatorSystem {
 	// conditions and exit time hold, using up the triggers it tests. Gives back the state it left, or -2
 	// when none was taken.
 	int StepStateMachine(AnimatorComponent& animator, const MeshSkin& skin);
+	// Root motion. The bone it takes the movement of (Joint -1 for none: off, or no such bone).
+	RootMotionJoint FindRootMotionJoint(const AnimatorComponent& animator, const Skeleton& skeleton);
+	// Takes the root bone's movement out of a pose (along the ground and its turn, and up and down too
+	// with RootMotionY), so the model plays in place while the entity moves.
+	void StripRootMotion(const AnimatorComponent& animator, const Skeleton& skeleton, std::vector<JointPose>& pose);
+
 	// The speed and looping the Animator's own player plays at: its state's, or its own.
 	float GetPlaySpeed(const AnimatorComponent& animator);
 	bool GetPlayLoop(const AnimatorComponent& animator);

@@ -63,6 +63,8 @@ namespace Bellows {
 		// Sets the animated parts of 'pose' to the clip at 'time' (held to 0 to the duration). Joints and
 		// parts the clip doesn't animate keep the values they had.
 		void Sample(float time, std::vector<JointPose>& pose) const;
+		// The same for one joint: its tracks set the parts of 'pose' they animate.
+		void SampleJoint(float time, uint32_t joint, JointPose& pose) const;
 
 		// The clip's events in time order. SetEvents keeps the usable ones: each name trimmed and cut to
 		// MaxNameLength, empty names dropped, times held to the clip, at most MaxEvents.

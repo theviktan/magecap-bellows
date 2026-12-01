@@ -316,6 +316,7 @@ with a skeleton), one at a time. Clips run in game time, so `set_paused(True)` h
 | `loop` | When off, a clip stops at its end, holds its last pose and sends `animation finished`. |
 | `speed` | Times as fast, from -10 to 10; negative plays backward. Other values raise `ValueError`. |
 | `time` | Seconds into the clip, held to its length. Set it to 0 to start the clip over. |
+| `root_motion`, `root_bone`, `vertical_root_motion` | [Root motion](#root-motion): the root bone's movement moves and turns the entity, and the model plays in place. `root_bone` is the bone it follows (`""`: the skeleton's first root bone); `vertical_root_motion` takes up and down too. |
 | `clip`, `playing`, `length` | Read-only: the clip or blend space playing or held (`""` for none, the rest pose), whether it moves, its length in seconds (a blend space's: one round at its parameters' values now). |
 | `clips`, `bones` | Read-only: the model's clip names in file order, and its bone names, parents first. |
 | `play(clip, fade=0.2)` | Plays a clip, fading from the current pose over `fade` seconds (0 cuts, at most 10). Asking for the clip that's already playing changes nothing (a paused one resumes), so it's safe every frame for a looping clip. A clip that doesn't loop and has ended starts over, and sends `animation finished` again at its end. An unknown clip raises `ValueError` listing the clips. Only while the game is playing. |
@@ -375,6 +376,24 @@ when update with delta
 	if is_key_pressed("Space") then _animator.trigger("jump")
 end
 ```
+
+#### Root motion
+Clips made to walk, run or turn move the character's root bone (often the hips) across the floor. Played
+as they are, the model walks away from its entity and snaps back when the clip loops. With **Root
+Motion** on (the Animator's card, or `root_motion = True`), that movement moves and turns the
+**entity** instead, and the model plays in place, so feet don't slide and the entity's position is
+where the character really is.
+
+* **Root Bone** is the bone it follows; the default is the skeleton's first root bone. Pick the hips
+  for a model whose root bone stays still and whose hips carry the movement.
+* Only movement along the ground and the turn about up are taken; the model keeps its own bob and
+  lean. **Vertical Motion** takes up and down too (a jump or climb that moves the entity up).
+* An entity with a **dynamic Rigid Body** is moved by its velocity (along the ground, and up and down
+  with Vertical Motion; otherwise gravity keeps its own), so it still collides and falls. Any other
+  entity is placed, together with its kinematic body if it has one.
+* It follows the Animator's own clip, blend space or state (layers on top don't move the entity), and
+  works with speed, playing backward and looping. The editor's Preview plays in place without moving
+  the entity.
 
 #### Blend spaces
 A blend space blends clips by one or two **parameters**: walk to run by `speed`, or forward, backward and

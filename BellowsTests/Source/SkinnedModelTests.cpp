@@ -25,7 +25,8 @@ namespace {
 
 	// Tools/GenerateTestModels.py writes this: a 2 m column, joint "Base" at its foot and "Top" 1 m up,
 	// with the clips "Bend" (Top turns 90 degrees about Z and back over 2 s) and "Wave" (1 s: Base turns
-	// about Y, steps up 0.5 m at 0.5 s, and Top's scale eases from 1 to 2 and back).
+	// about Y, steps up 0.5 m at 0.5 s, and Top's scale eases from 1 to 2 and back), and "Walk" (1 s:
+	// Base moves 2 m along +Z and turns a quarter turn about Y).
 	std::filesystem::path GetSkinnedColumnPath()
 	{
 		return BellowsTests::GetSourceDirectory() / "BellowsTests" / "Data" / "SkinnedColumn.glb";
@@ -132,12 +133,14 @@ TEST_CASE("A skinned glTF model brings its skeleton, weights and clips")
 			CHECK(onTop == doctest::Approx(1.0f));
 	}
 
-	REQUIRE(skin->Clips.size() == 2);
+	REQUIRE(skin->Clips.size() == 3);
 	CHECK(skin->Clips[0]->GetName() == "Bend");
 	CHECK(skin->Clips[0]->GetDuration() == doctest::Approx(2.0f));
 	CHECK(skin->Clips[1]->GetName() == "Wave");
 	CHECK(skin->Clips[1]->GetDuration() == doctest::Approx(1.0f));
 	CHECK(skin->FindClip("Wave") == skin->Clips[1]);
+	CHECK(skin->Clips[2]->GetName() == "Walk");
+	CHECK(skin->Clips[2]->GetDuration() == doctest::Approx(1.0f));
 	CHECK_FALSE(skin->FindClip("Run"));
 
 	const AnimationClip& wave = *skin->Clips[1];
@@ -333,6 +336,7 @@ TEST_CASE("Animations of nodes outside the skin, and broken tracks, are left out
 {
 	GLTFParts parts = ReadSkinnedColumn();
 	Json& animations = parts.Document["animations"];
+	animations.erase(2);	// Walk plays no part here
 	// Bend now moves the mesh node, which isn't a joint, so the clip has no tracks and is dropped.
 	animations[0]["channels"][0]["target"]["node"] = 0;
 	// Wave's rotation gets the step track's three-number values, which can't be a rotation.

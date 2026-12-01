@@ -23,6 +23,26 @@ namespace Bellows {
 		const std::string& GetName() const;
 	};
 
+	// How far a clip moved its root bone in one Update: the movement root motion takes out of the pose
+	// and gives the entity.
+	struct RootMotionDelta
+	{
+		glm::vec3 Translation { 0.0f };		// In the model's space, turned to the root's facing where the step began
+		float Yaw = 0.0f;					// Radians about the model's up (+Y), counterclockwise seen from above
+	};
+
+	// The turn of a rotation about 'axis' (a unit vector; its twist), in radians: -pi to pi.
+	float TwistAngle(const glm::quat& rotation, const glm::vec3& axis);
+
+	// Which joint root motion follows, and how its space sits in the model's.
+	struct RootMotionJoint
+	{
+		int32_t Joint = -1;					// -1: no root motion
+		JointPose Rest;						// Its pose where clips don't animate it
+		glm::vec3 Up { 0.0f, 1.0f, 0.0f };	// The model's up (+Y), in the joint's parent space (a unit vector)
+		glm::mat3 ToModel { 1.0f };			// The joint's parent space to the model's
+	};
+
 	// Plays a skeleton's clips, or blend spaces of them, one at a time, crossfading from the pose on
 	// screen to the next. Speed and looping are passed to Update each frame, so they can change while it
 	// plays; a blend space's input (its parameters' values) is set before each Update.
@@ -44,6 +64,11 @@ namespace Bellows {
 		void Resume() { m_Paused = false; }
 		// Back to the rest pose, with nothing playing.
 		void Reset();
+
+		// The joint whose movement Update measures for root motion (Joint -1: none).
+		void SetRootMotionJoint(const RootMotionJoint& root) { m_Root = root; }
+		// The root bone's movement in the last Update (nothing without a root motion joint).
+		const RootMotionDelta& GetRootMotion() const { return m_RootMotion; }
 
 		// Where a blend space is: its parameters' values (y unused by a 1D space).
 		void SetBlendInput(glm::vec2 input) { m_Input = input; }
@@ -103,6 +128,8 @@ namespace Bellows {
 		// The length of one round: the clip's, or the space's at the input.
 		float Length(const Motion& motion, std::vector<float>& weights) const;
 		void Sample(const Motion& motion, std::vector<float>& weights, std::vector<JointPose>& pose);
+		// Adds one clip's root movement from 'from' to 'to' seconds, round its end 'wraps' times, times 'weight'.
+		void AddRootMotion(const AnimationClip& clip, float from, float to, float wraps, float weight);
 		static float Advance(float time, float delta, float length, bool loop);
 	private:
 		Motion m_Motion;
@@ -116,6 +143,9 @@ namespace Bellows {
 		Motion m_From;
 		float m_FadeSeconds = 0.0f;
 		float m_FadeElapsed = 0.0f;
+
+		RootMotionJoint m_Root;
+		RootMotionDelta m_RootMotion;
 
 		Ref<AnimationClip> m_EventClip;
 		std::vector<float> m_Weights;
