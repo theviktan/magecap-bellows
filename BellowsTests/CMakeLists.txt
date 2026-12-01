@@ -75,6 +75,16 @@ set_tests_properties(BellowsFeatureTest PROPERTIES
 	FAIL_REGULAR_EXPRESSION "FEATURE TEST FAILED;Traceback;script error"
 	TIMEOUT 900)
 
+# The 2D engine at work in Projects/FeatureTest2D: FeatureTest2D.forge and FeatureTest2D.py.
+add_test(NAME BellowsFeatureTest2D
+	COMMAND BellowsRuntime --project "${PROJECT_SOURCE_DIR}/Projects/FeatureTest2D" --headless --width 640 --height 360 --frames 5000
+	WORKING_DIRECTORY "${BELLOWS_OUTPUT_DIR}")
+set_tests_properties(BellowsFeatureTest2D PROPERTIES
+	ENVIRONMENT "BELLOWS_FEATURE_TEST=1;BELLOWS_USER_DATA_DIR=${CMAKE_BINARY_DIR}/TestUserData"
+	PASS_REGULAR_EXPRESSION "FEATURE TEST 2D PASSED"
+	FAIL_REGULAR_EXPRESSION "FEATURE TEST 2D FAILED;Traceback;script error"
+	TIMEOUT 900)
+
 # Nothing we push carries an AI label or a content-credentials stamp (AGENTS.md, rule 7).
 add_test(NAME RepositoryNoAiStamps
 	COMMAND "${Python_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/Tools/CheckNoAiStamps.py"
@@ -122,6 +132,13 @@ if(TARGET BellowsEditor)
 			--run-script "${CMAKE_CURRENT_SOURCE_DIR}/Scripts/EditorFeatureTest.py" --exit
 		WORKING_DIRECTORY "${BELLOWS_OUTPUT_DIR}")
 	set_tests_properties(BellowsEditorFeatureTest PROPERTIES
+		ENVIRONMENT "BELLOWS_FEATURE_TEST=1;BELLOWS_CONFIG_DIR=${CMAKE_BINARY_DIR}/TestEditorConfig;BELLOWS_USER_DATA_DIR=${CMAKE_BINARY_DIR}/TestUserData"
+		TIMEOUT 900)
+	add_test(NAME BellowsEditorFeatureTest2D
+		COMMAND BellowsEditor --headless --no-agent-server --width 960 --height 540 --project "${PROJECT_SOURCE_DIR}/Projects/FeatureTest2D"
+			--run-script "${CMAKE_CURRENT_SOURCE_DIR}/Scripts/EditorFeatureTest.py" --exit
+		WORKING_DIRECTORY "${BELLOWS_OUTPUT_DIR}")
+	set_tests_properties(BellowsEditorFeatureTest2D PROPERTIES
 		ENVIRONMENT "BELLOWS_FEATURE_TEST=1;BELLOWS_CONFIG_DIR=${CMAKE_BINARY_DIR}/TestEditorConfig;BELLOWS_USER_DATA_DIR=${CMAKE_BINARY_DIR}/TestUserData"
 		TIMEOUT 900)
 endif()

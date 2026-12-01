@@ -1500,11 +1500,13 @@ namespace Bellows {
 		}
 	}
 
-	void Scene::TeleportSimulatedBody(Entity entity)
+	void Scene::TeleportSimulatedBody(Entity entity, bool kinematicToo)
 	{
-		if (m_PhysicsWorld && m_PhysicsWorld->HasBody(entity))
+		const auto* body3D = entity.TryGetComponent<RigidBodyComponent>();
+		if (m_PhysicsWorld && m_PhysicsWorld->HasBody(entity) && (kinematicToo || !body3D || body3D->Type != RigidBodyType::Kinematic))
 			m_PhysicsWorld->TeleportToEntity(entity);
-		if (m_Physics2DWorld && m_Physics2DWorld->HasBody(entity))
+		const auto* body2D = entity.TryGetComponent<RigidBody2DComponent>();
+		if (m_Physics2DWorld && m_Physics2DWorld->HasBody(entity) && (kinematicToo || !body2D || body2D->Type != RigidBodyType::Kinematic))
 			m_Physics2DWorld->TeleportToEntity(entity);
 	}
 

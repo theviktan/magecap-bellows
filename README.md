@@ -242,6 +242,7 @@ tested version.
 | `ForgeScript/` | The ForgeScript language: compiler, virtual machine, `forgescript` tool, tests |
 | `Python/bellows/` | The `bellows` Python package |
 | `Projects/FeatureTest/` | Sample project that uses every feature and tests the scripting API |
+| `Projects/FeatureTest2D/` | The 2D sample project, which tests the 2D engine at work |
 | `Tools/` | Agent CLI and build tools |
 | `docs/` | Scripting, ForgeScript and automation reference |
 

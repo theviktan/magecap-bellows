@@ -139,6 +139,19 @@ TEST_CASE("Velocity, impulses, kinematic motion and runtime body changes")
 	REQUIRE(physics.Raycast({ 10.0f, 10.0f, 0.0f }, { 0.0f, -1.0f, 0.0f }, 100.0f, hit));
 	CHECK(hit.Point.y == doctest::Approx(4.5f).epsilon(0.01));
 
+	// Moved by a script, a kinematic body follows at the next step rather than jumping; teleported, it jumps.
+	mover.GetTransform().Translation = { 10.0f, 6.0f, 0.0f };
+	scene->TeleportSimulatedBody(mover);
+	REQUIRE(physics.Raycast({ 10.0f, 10.0f, 0.0f }, { 0.0f, -1.0f, 0.0f }, 100.0f, hit));
+	CHECK(hit.Point.y == doctest::Approx(4.5f).epsilon(0.01));
+	Simulate(*scene, 0.1f);
+	REQUIRE(physics.Raycast({ 10.0f, 10.0f, 0.0f }, { 0.0f, -1.0f, 0.0f }, 100.0f, hit));
+	CHECK(hit.Point.y == doctest::Approx(6.5f).epsilon(0.01));
+	mover.GetTransform().Translation = { 10.0f, 2.0f, 0.0f };
+	scene->TeleportSimulatedBody(mover, true);
+	REQUIRE(physics.Raycast({ 10.0f, 10.0f, 0.0f }, { 0.0f, -1.0f, 0.0f }, 100.0f, hit));
+	CHECK(hit.Point.y == doctest::Approx(2.5f).epsilon(0.01));
+
 	// Bodies appear and disappear with entities during play.
 	Entity spawned = CreateBox(*scene, "Spawned", { -5.0f, 0.0f, 0.0f });
 	Simulate(*scene, 0.05f);

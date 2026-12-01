@@ -1,0 +1,310 @@
+# Puts the 2D engine to work in the FeatureTest2D scene, from ForgeScript: the camera, sprites and their
+# animation, tilemaps (solid, one-way, terrain and animated tiles, painted during play), every kind of
+# 2D body and collider, triggers, one-way platforms, continuous collision and 2D rays.
+#
+# Attached to the "ForgeScript Test Runner" entity. When it is done it renames its entity to
+#     ForgeScript Test Passed (N checks)    or    ForgeScript Test Failed (N of M checks)
+# and FeatureTest2D.py includes that result in the final "FEATURE TEST 2D PASSED" line.
+
+set checks to 0
+set failures to []
+set events to []
+
+# -- Helpers -----------------------------------------------------------------------------
+
+function check(condition, description)
+	add 1 to checks
+	if not condition then
+		add description to failures
+		say "FeatureTest2D.forge: FAILED - {description}"
+	end
+end
+
+function near(a, b, tolerance)
+	if a is a number then return abs(a - b) is at most tolerance end
+	return distance(a, b) is at most tolerance
+end
+
+# Waits until 'condition' is true, or until 'seconds' have passed.
+function wait_for(condition, seconds)
+	set deadline to time() + seconds
+	until condition() or time() is above deadline do
+		wait
+	end
+end
+
+function body_of(name)
+	return find_entity(name).get_component("RigidBody2D")
+end
+
+# Resting: hardly moving, and no longer falling.
+function at_rest(name)
+	return body_of(name).velocity.length is below 0.05
+end
+
+# Waits until a body has stayed at rest for a fifth of a second (a body at the top of a bounce is still
+# for a moment too), or until 'seconds' have passed.
+function settle(name, seconds)
+	set deadline to time() + seconds
+	set still_since to time()
+	until time() - still_since is at least 0.2 or time() is above deadline do
+		wait
+		if not at_rest(name) then
+			set still_since to time()
+		end
+	end
+end
+
+# -- Events ------------------------------------------------------------------------------
+
+when collided with other
+	add "collided {other.name}" to events
+end
+
+when animation finished with who, clip
+	add "finished {who.name} {clip}" to events
+end
+
+# -- Tests -------------------------------------------------------------------------------
+
+function test_scene()
+	set level to find_entity("Level").get_component("TileMap")
+	check(level.tileset is "Tiles/FeatureTest2D.btileset", "the level's tileset")
+	check(level.get_collision(5, 0) is "Solid" and level.get_collision(27, 6) is "Platform" and level.get_collision(9, 1) is "None",
+		"the level's solid, platform and decoration tiles")
+	# The Grass strip was painted as a terrain: its ends are open to the side, its middle joins both ways.
+	set tileset to TileSet.load(level.tileset)
+	check(level.get_terrain(5, 1) is "Grass" and tileset.get_tile_joins(level.get_cell(5, 1)) is ["E", "W"], "a terrain strip's middle joins east and west")
+	check(tileset.get_tile_joins(level.get_cell(4, 1)) is ["E"] and tileset.get_tile_joins(level.get_cell(7, 1)) is ["W"], "a terrain strip's ends")
+	check(tileset.get_animation(4) is [4, 5, 6, 7] and tileset.get_animation_fps(4) is 6, "the water tile is animated")
+	set view to find_entity("Main Camera").get_component("Camera2D")
+	check(view.pixel_perfect and view.pixels_per_unit is 16 and view.follow is find_entity("Hero") and view.use_limits, "the camera follows the hero")
+	set sign to find_entity("Sign").get_component("SpriteRenderer")
+	check(sign.flip_x and sign.order_in_layer is 1 and find_entity("Backing").get_component("SpriteRenderer").order_in_layer is 0,
+		"the sign draws over its backing, flipped")
+end
+
+function test_landing()
+	# Everything dropped at the start has come to rest on the tiles (their tops at y = 1).
+	settle("Hero", 4)
+	settle("Crate", 4)
+	settle("Capsule", 4)
+	set hero to find_entity("Hero")
+	check(near(hero.position.y, 1, 0.02), "the hero stands on the tiles ({hero.position})")
+	check(near(find_entity("Crate").position.y, 1.5, 0.02), "a box collider rests on the tiles")
+	check(near(find_entity("Capsule").position.y, 1.7, 0.03), "a capsule rests on its end ({find_entity("Capsule").position})")
+	check(near(find_entity("Floater").position, vector(16.5, 5, 0), 0.001), "a body with gravity_scale 0 floats")
+	check(near(hero.rotation.z, 0, 0.01), "fixed_rotation keeps the hero upright")
+end
+
+function test_bounce()
+	# Restitution 0.8: the ball bounces up again after it lands.
+	set ball to body_of("Ball")
+	teleport_to("Ball", vector(11.5, 6, 0))
+	set ball.velocity to vector(0, 0, 0)
+	wait_for(function() return ball.velocity.y is above 2 end, 3)
+	check(ball.velocity.y is above 2, "a bouncy ball bounces ({ball.velocity})")
+end
+
+function teleport_to(name, place)
+	body_of(name).teleport(place)
+end
+
+function test_forces()
+	set floater to body_of("Floater")
+	set before to find_entity("Floater").position.x
+	floater.add_impulse(vector(2, 0, 0))
+	check(near(floater.velocity.x, 2 / floater.mass, 0.01), "an impulse changes velocity by impulse / mass ({floater.velocity})")
+	wait 0.5 seconds
+	check(find_entity("Floater").position.x is above before + 0.5, "the floater drifts after its push")
+	set floater.velocity to vector(0, 0, 0)
+	floater.add_torque(5)
+	wait 0.2 seconds
+	check(floater.angular_velocity is above 1, "a torque turns a body that may turn ({floater.angular_velocity})")
+	set floater.angular_velocity to 0
+	set floater.mass to 2
+	check(floater.mass is 2, "RigidBody2D mass")
+end
+
+function test_hero_and_camera()
+	set hero to find_entity("Hero")
+	set body to body_of("Hero")
+	set camera to find_entity("Main Camera")
+	# The camera follows the hero, three units above it.
+	check(near(camera.position, hero.position + vector(0, 3, 0), 0.05), "the camera is on the hero ({camera.position}, hero {hero.position})")
+	set body.velocity to vector(4, 0, 0)
+	wait 0.5 seconds
+	set body.velocity to vector(0, 0, 0)
+	wait 0.2 seconds
+	check(near(camera.position.x, hero.position.x, 0.05), "the camera keeps up with the hero ({camera.position.x}, {hero.position.x})")
+	set screen to world_to_screen(hero.position + vector(0, 3, 0))
+	check(screen is not nothing, "world_to_screen sees the hero")
+	# A jump: up, then back down onto the tiles.
+	set body.velocity to vector(0, 8, 0)
+	wait 0.25 seconds
+	check(hero.position.y is above 2, "the hero jumps ({hero.position.y})")
+	settle("Hero", 3)
+	check(near(hero.position.y, 1, 0.02), "and lands again ({hero.position})")
+	# Animation: Idle plays; Wave plays once and sends 'animation finished'.
+	set animator to hero.get_component("SpriteAnimator")
+	check(animator.clips is ["Idle", "Wave"] and animator.clip is "Idle" and animator.playing, "the hero's Idle clip plays")
+	play animation "Wave" on hero
+	wait_for(function() return events.contains("finished Hero Wave") end, 2)
+	check(events.contains("finished Hero Wave") and animator.frame is 2, "play animation (clip) on (entity), and when animation finished")
+	set hero.get_component("SpriteRenderer").flip_x to true
+	check(hero.get_component("SpriteRenderer").flip_x, "flipping the hero")
+	set body.velocity to vector(-4, 0, 0)
+	wait 0.5 seconds
+	set body.velocity to vector(0, 0, 0)
+end
+
+function test_lift()
+	# A kinematic body follows its entity at the speed that takes, and carries what rests on it.
+	set lift to find_entity("Lift")
+	set rider to find_entity("Rider")
+	settle("Rider", 3)
+	set before to rider.position
+	move lift to vector(21, 2.5, 0) over 1 second
+	wait 1.2 seconds
+	check(near(lift.position, vector(21, 2.5, 0), 0.01), "a kinematic body goes where its entity is moved ({lift.position})")
+	check(rider.position.y is above before.y + 0.8 and rider.position.x is above before.x + 0.6, "the lift carries its rider ({before} to {rider.position})")
+end
+
+function test_one_way()
+	# The jumper goes up through the One Way ledge and lands on it, then drops back through.
+	set jumper to find_entity("Jumper")
+	set body to body_of("Jumper")
+	settle("Jumper", 3)
+	set body.velocity to vector(0, 9, 0)
+	wait_for(function() return body.velocity.y is below 0 end, 2)
+	settle("Jumper", 3)
+	check(near(jumper.position.y, 3.625, 0.03), "a body jumps up through a one-way platform and lands on it ({jumper.position.y})")
+	drop jumper through platforms
+	check(body.dropping_through, "drop (entity) through platforms")
+	wait_for(function() return jumper.position.y is below 2 end, 3)
+	settle("Jumper", 3)
+	check(near(jumper.position.y, 1.5, 0.03), "it drops back through ({jumper.position.y})")
+	# The plank tiles at y = 6 are one-way too: up through them, and onto them.
+	set body.velocity to vector(0, 14, 0)
+	wait_for(function() return body.velocity.y is below 0 end, 2)
+	settle("Jumper", 3)
+	check(near(jumper.position.y, 7.5, 0.03), "a body lands on platform tiles from below ({jumper.position.y})")
+	body.drop_through(seconds: 0.3)
+	wait_for(function() return jumper.position.y is below 6 end, 3)
+	settle("Jumper", 3)
+	check(jumper.position.y is below 6, "and drops through them")
+end
+
+function test_trigger()
+	# A ball falls through the trigger zone: it enters, then leaves; nothing stops it. It hung still
+	# (gravity_scale 0) until now.
+	set dropper to body_of("Dropper")
+	set dropper.gravity_scale to 1
+	body_of("Dropper").add_impulse(vector(0, -0.1, 0))
+	check(raycast_2d(vector(37, 8, 0), vector(0, -1, 0), 20, ignore: find_entity("Dropper")).entity is find_entity("Level"),
+		"a 2D ray passes through a trigger to the tiles below")
+end
+
+function test_tiles_in_play()
+	set level to find_entity("Level").get_component("TileMap")
+	set sitter to find_entity("Sitter")
+	settle("Sitter", 3)
+	check(near(sitter.position.y, 1.5, 0.02), "a crate rests on tiles")
+	level.fill(43, 0, 47, 0, -1)
+	check(level.get_cell(45, 0) is -1, "tiles taken away during play")
+	wait_for(function() return sitter.position.y is below -4 end, 4)
+	settle("Sitter", 3)
+	check(near(sitter.position.y, -4.5, 0.03), "the crate falls to the floor below ({sitter.position.y})")
+	level.fill(43, 0, 47, 0, 0)
+	check(level.is_solid(45, 0), "tiles put back")
+	# Painted tiles collide from the next physics step.
+	wait 0.1 seconds
+	# A ray finds the tiles, with the surface's normal.
+	set hit to raycast_2d(vector(45, 5, 0), vector(0, -1, 0), 20)
+	check(hit is not nothing and hit.entity is find_entity("Level") and near(hit.point, vector(45, 1, 0), 0.01) and near(hit.normal, vector(0, 1, 0), 0.01),
+		"a 2D ray hits tiles ({hit})")
+	# Painting a terrain during play fits its tiles to their neighbors.
+	level.paint_terrain(8, 1, "Grass")
+	set tileset to TileSet.load(level.tileset)
+	check(tileset.get_tile_joins(level.get_cell(7, 1)) is ["E", "W"] and tileset.get_tile_joins(level.get_cell(8, 1)) is ["W"], "painting a terrain refits its neighbors")
+end
+
+function test_continuous()
+	# A continuous bullet at 200 units a second stops at a wall a tenth of a unit thick.
+	set bullet to find_entity("Bullet")
+	set body to body_of("Bullet")
+	set body.velocity to vector(200, 0, 0)
+	wait 0.3 seconds
+	check(bullet.position.x is below 55, "a continuous body doesn't pass through a thin wall ({bullet.position.x})")
+end
+
+function test_gravity()
+	# Scene gravity reaches the 2D world: turned upward, the floater with gravity_scale -1 falls.
+	set floater to body_of("Floater")
+	set floater.gravity_scale to -1
+	wait 0.3 seconds
+	check(floater.velocity.y is above 1, "a negative gravity_scale lifts a body ({floater.velocity})")
+	set floater.gravity_scale to 0
+	set floater.velocity to vector(0, 0, 0)
+	set_gravity(vector(0, 9.81, 0))
+	body_of("Crate").add_impulse(vector(0, 0.1, 0))
+	wait 0.3 seconds
+	check(body_of("Crate").velocity.y is above 1, "set_gravity turns the 2D world's gravity ({body_of("Crate").velocity})")
+	set_gravity(vector(0, -9.81, 0))
+	wait 0.5 seconds
+	settle("Crate", 4)
+	check(near(find_entity("Crate").position.y, 1.5, 0.05), "the crate falls back ({find_entity("Crate").position})")
+end
+
+function test_active_and_destroy()
+	# Turned off, a body leaves the world (rays miss it); turned on again, it's back.
+	set crate to find_entity("Crate")
+	set crate.active to false
+	wait 2 frames
+	set hit to raycast_2d(vector(13.5, 5, 0), vector(0, -1, 0), 10)
+	check(hit is not nothing and hit.entity is find_entity("Level"), "an inactive body is left out of the 2D world")
+	set crate.active to true
+	wait 2 frames
+	check(raycast_2d(vector(13.5, 5, 0), vector(0, -1, 0), 10).entity is crate, "and comes back when it's active again")
+	crate.destroy()
+	wait 2 frames
+	check(raycast_2d(vector(13.5, 5, 0), vector(0, -1, 0), 10).entity is find_entity("Level"), "a destroyed body leaves the 2D world")
+end
+
+function run_tests()
+	try
+		test_scene()
+		test_landing()
+		test_bounce()
+		test_forces()
+		test_hero_and_camera()
+		test_lift()
+		test_one_way()
+		test_trigger()
+		set zone to find_entity("Zone")
+		wait_for(function() return zone.has_tag("exited Dropper") end, 4)
+		check(zone.has_tag("entered Dropper") and zone.has_tag("exited Dropper"), "when entered by and when exited by, from a trigger ({zone.tags})")
+		test_tiles_in_play()
+		test_continuous()
+		test_gravity()
+		test_active_and_destroy()
+	catch problem
+		add "unexpected error: {problem}" to failures
+	end
+	wait 1 frame
+	if failures.is_empty() then
+		say "ForgeScript 2D feature test passed ({checks} checks)"
+		set my name to "ForgeScript Test Passed ({checks} checks)"
+	else
+		say "ForgeScript 2D feature test failed: {length(failures)} of {checks} checks"
+		for each failure in failures do
+			say "  - {failure}"
+		end
+		set my name to "ForgeScript Test Failed ({length(failures)} of {checks} checks)"
+	end
+end
+
+when created
+	wait 3 frames
+	run_tests()
+end

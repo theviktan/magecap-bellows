@@ -1,0 +1,64 @@
+{
+	"Clips": [
+		{
+			"Name": "Idle",
+			"Texture": "Textures/Hero.png",
+			"CellSize": [
+				16,
+				16
+			],
+			"Margin": [
+				0,
+				0
+			],
+			"Spacing": [
+				0,
+				0
+			],
+			"Fps": 4.0,
+			"Loop": true,
+			"Frames": [
+				{
+					"Cell": 0,
+					"Duration": 3.0
+				},
+				{
+					"Cell": 1,
+					"Duration": 1.0
+				}
+			]
+		},
+		{
+			"Name": "Wave",
+			"Texture": "Textures/Hero.png",
+			"CellSize": [
+				16,
+				16
+			],
+			"Margin": [
+				0,
+				0
+			],
+			"Spacing": [
+				0,
+				0
+			],
+			"Fps": 10.0,
+			"Loop": false,
+			"Frames": [
+				{
+					"Cell": 2,
+					"Duration": 1.0
+				},
+				{
+					"Cell": 3,
+					"Duration": 1.0
+				},
+				{
+					"Cell": 2,
+					"Duration": 1.0
+				}
+			]
+		}
+	]
+}

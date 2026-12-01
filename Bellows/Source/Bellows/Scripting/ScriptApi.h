@@ -450,8 +450,11 @@ namespace Bellows::Scripting {
 
 	glm::vec3 GetWorldPosition(const ScriptEntity& handle);
 	void SetWorldPosition(const ScriptEntity& handle, const glm::vec3& position);
+	// SetWorldPosition that also jumps a kinematic body there (RigidBody.teleport and RigidBody2D.teleport).
+	void TeleportTo(const ScriptEntity& handle, const glm::vec3& position);
 	void LookAt(const ScriptEntity& handle, const glm::vec3& target, const glm::vec3& up);
-	// Moves the simulated physics body to the entity after its transform was changed by a script.
+	// Moves the simulated physics body to the entity after its transform was changed by a script (a
+	// kinematic one moves there at the next physics step instead, carrying what rests on it).
 	void TeleportIfSimulated(Entity entity);
 	// Pushes edited RigidBody (or RigidBody2D) settings to the simulated body (no-op outside play mode).
 	void ApplyBodySettings(Entity entity);

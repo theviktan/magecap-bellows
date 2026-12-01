@@ -1,0 +1,13 @@
+{
+	"Name": "Feature Test 2D",
+	"Engine": "MageCap Bellows 0.8.0",
+	"Dimension": "2D",
+	"StartScene": "Scenes/FeatureTest2D.bscene",
+	"AssetDirectory": "Assets",
+	"Runtime": {
+		"WindowWidth": 1600,
+		"WindowHeight": 900,
+		"Fullscreen": false,
+		"VSync": true
+	}
+}

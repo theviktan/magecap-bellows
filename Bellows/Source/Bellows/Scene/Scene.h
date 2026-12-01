@@ -257,8 +257,10 @@ namespace Bellows {
 		PhysicsWorld* GetPhysicsWorld() const { return m_PhysicsWorld.get(); }
 		Physics2DWorld* GetPhysics2DWorld() const { return m_Physics2DWorld.get(); }
 		// Puts the entity's body (3D or 2D) where the entity now is, with no interpolation across the
-		// jump: for code that moves a simulated entity (scripts, the editor's gizmo during play).
-		void TeleportSimulatedBody(Entity entity);
+		// jump: for code that moves a simulated entity (scripts, the editor's gizmo during play). A
+		// kinematic body is left to follow its entity at the next physics step instead, moving there at
+		// the speed that takes so it carries what rests on it, unless 'kinematicToo' (a teleport()).
+		void TeleportSimulatedBody(Entity entity, bool kinematicToo = false);
 		SceneAudio* GetAudio() const { return m_Audio.get(); }
 		// The running tweens; null when the scene isn't playing.
 		SceneTweens* GetTweens() const { return m_Tweens.get(); }

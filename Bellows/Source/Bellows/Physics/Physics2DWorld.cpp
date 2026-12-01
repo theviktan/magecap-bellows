@@ -11,6 +11,7 @@
 #include <glm/gtc/quaternion.hpp>
 
 #include <map>
+#include <vector>
 
 namespace Bellows {
 
@@ -181,6 +182,25 @@ namespace Bellows {
 			if (b2Body_GetType(body) != b2_staticBody)
 				b2Body_SetAwake(body, true);
 			return true;
+		}
+
+		// Wakes the dynamic bodies touching 'body'.
+		void WakeTouching(b2BodyId body)
+		{
+			const int capacity = b2Body_GetContactCapacity(body);
+			if (capacity <= 0)
+				return;
+			std::vector<b2ContactData> contacts(static_cast<size_t>(capacity));
+			const int count = b2Body_GetContactData(body, contacts.data(), capacity);
+			for (int i = 0; i < count; i++)
+			{
+				for (const b2ShapeId shape : { contacts[static_cast<size_t>(i)].shapeIdA, contacts[static_cast<size_t>(i)].shapeIdB })
+				{
+					const b2BodyId other = b2Shape_GetBody(shape);
+					if (!B2_ID_EQUALS(other, body) && b2Body_GetType(other) == b2_dynamicBody && !b2Body_IsAwake(other))
+						b2Body_SetAwake(other, true);
+				}
+			}
 		}
 
 		float RayCallback(b2ShapeId shape, b2Pos point, b2Vec2 normal, float fraction, void* context)
@@ -590,7 +610,13 @@ namespace Bellows {
 			const b2WorldTransform target { b2Pos { pose.Position.x, pose.Position.y }, b2MakeRot(pose.Angle) };
 			if (type == RigidBodyType::Kinematic)
 			{
+				const b2WorldTransform current = b2Body_GetTransform(body);
+				const bool moving = current.p.x != target.p.x || current.p.y != target.p.y || current.q.c != target.q.c || current.q.s != target.q.s;
 				b2Body_SetTargetTransform(body, target, timestep, true);
+				// Bodies asleep on it don't feel it start to move (friction from a moving kinematic body
+				// never wakes them), so a lift would slide out from under a crate resting on it: wake them.
+				if (moving)
+					WakeTouching(body);
 			}
 			else
 			{

@@ -62,6 +62,7 @@ LOADED_FILES = (
     "Docs/ForgeScript/Reference.md",
     "Docs/ForgeScript/CHANGELOG.md",
     "Projects/FeatureTest/FeatureTest.bproject",
+    "Projects/FeatureTest2D/FeatureTest2D.bproject",
 )
 
 
