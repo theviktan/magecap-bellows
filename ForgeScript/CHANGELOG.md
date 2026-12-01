@@ -75,6 +75,14 @@ Built by MageCap Games. AI tools assist with development; every change is direct
   `say("hi")` runs the `say` phrase and the function never runs, with no word from the checker. Now:
   "Your function 'say' is never called: say(...) is the phrase 'say (message)', which comes before a
   function of the same name. Rename yours, like 'my_say'." Only a warning: scripts run as before.
+- **Faster counting loops and `add`** (speed stage 1; Ron, 7:59 AM CT Dec 1): no change to the
+  language, only to the VM's instructions. A `for ... from ... to` loop steps, checks and jumps back
+  in one instruction, `add` and `take` into a function's own variable are one instruction, and `set`
+  on a script variable writes to the place reading it already found (constants, built-ins and
+  variables a host watches still go the long way). A loop adding 10 million numbers in a function
+  takes 0.15 s instead of 0.31 s; the new `Benchmarks/loops.forge` runs 53% fewer instructions, and
+  the others up to 11% fewer. A loop that never waits runs more rounds before the instruction limit
+  stops it, since each round counts fewer instructions.
 
 ## 1.8.0 (2026-11-28)
 

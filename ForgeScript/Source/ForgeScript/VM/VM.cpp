@@ -2288,6 +2288,12 @@ namespace ForgeScript {
 		return shared != m_SharedGlobals.end() ? &shared->second : nullptr;
 	}
 
+	bool VM::IsWritableGlobal(Module* module, String* name, const Value* slot) const
+	{
+		auto it = module->Globals.find(name);
+		return it != module->Globals.end() && &it->second == slot && module->Constants.count(name) == 0;
+	}
+
 	bool VM::LookupGlobal(Module* module, String* name, Value& outValue)
 	{
 		if (module)
@@ -2855,6 +2861,50 @@ namespace ForgeScript {
 	}
 
 	// ======================================================================= Operators
+
+	// 'add amount to current' and 'take amount from current': numbers change, a list gets the item or loses the first
+	// equal one, a map loses the key, and anything else adds or subtracts as '+' and '-' would.
+	bool VM::AddOrTake(Task* task, bool isAdd, const Value& current, const Value& amount, Value& outValue)
+	{
+		if (current.IsNumber() && amount.IsNumber())
+		{
+			outValue = Value::FromNumber(isAdd ? current.AsNumber() + amount.AsNumber() : current.AsNumber() - amount.AsNumber());
+			return true;
+		}
+		if (IsObjectType(current, ObjectType::List))
+		{
+			std::vector<Value>& items = As<List>(current)->Items;
+			if (isAdd)
+				items.push_back(amount);
+			else
+			{
+				auto found = std::find_if(items.begin(), items.end(), [&amount](const Value& v) { return ContentsEqual(v, amount); });
+				if (found != items.end())
+					items.erase(found);
+			}
+			outValue = current;
+			return true;
+		}
+		if (current.IsNothing())
+		{
+			m_ErrorMessage = isAdd
+				? "Cannot add to something that has no value yet. Set it first, like: set score to 0"
+				: "Cannot take from something that has no value yet. Set it first, like: set health to 100";
+			return false;
+		}
+		if (IsObjectType(current, ObjectType::Map))
+		{
+			if (isAdd)
+			{
+				m_ErrorMessage = "Use 'set my_map[key] to value' to put things in a map.";
+				return false;
+			}
+			As<Map>(current)->Remove(amount);
+			outValue = current;
+			return true;
+		}
+		return Arithmetic(task, isAdd ? OpCode::Add : OpCode::Subtract, current, amount, outValue);
+	}
 
 	bool VM::Arithmetic(Task* task, OpCode op, const Value& a, const Value& b, Value& outValue)
 	{
@@ -3515,7 +3565,7 @@ namespace ForgeScript {
 					{
 						if (cache.size() <= nameIndex)
 							cache.resize(fn->Chunk.GetConstants().size());
-						cache[nameIndex] = { owner, owner->GlobalsVersion, m_SharedGlobalsVersion, slot };
+						cache[nameIndex] = { owner, owner->GlobalsVersion, m_SharedGlobalsVersion, slot, IsWritableGlobal(owner, name, slot) };
 						stack.push_back(*slot);
 						break;
 					}
@@ -3534,14 +3584,33 @@ namespace ForgeScript {
 				}
 				case OpCode::SetGlobal:
 				{
-					String* name = FORGESCRIPT_READ_STRING();
-					Module* module = frame->Function->Fn->Owner;
+					const uint16_t nameIndex = FORGESCRIPT_READ_U16();
+					Function* fn = frame->Function->Fn;
+					Module* module = fn->Owner;
+					auto& cache = fn->Chunk.GetGlobalCache();
+					// The same cache GetGlobal fills: a script variable set again goes straight to its value,
+					// unless the host watches the script's variables (the Inspector), which takes the long way.
+					if (nameIndex < cache.size() && module->WatchedGlobals.empty())
+					{
+						const Chunk::GlobalCacheEntry& entry = cache[nameIndex];
+						if (entry.Writable && entry.Module == module && entry.ModuleVersion == module->GlobalsVersion &&
+							entry.SharedVersion == m_SharedGlobalsVersion)
+						{
+							*entry.Slot = stack.back();
+							break;
+						}
+					}
+					String* name = As<String>(constants[nameIndex]);
 					if (module->Constants.count(name))
 						FORGESCRIPT_FAIL("'" + name->Text + "' is a constant and cannot be changed.");
 					if (module->WatchedGlobals.empty())
 						module->SetGlobal(name, stack.back());
 					else
 						WriteScriptVariable(module, name, stack.back());
+					Value* slot = &module->Globals.find(name)->second;
+					if (cache.size() <= nameIndex)
+						cache.resize(fn->Chunk.GetConstants().size());
+					cache[nameIndex] = { module, module->GlobalsVersion, m_SharedGlobalsVersion, slot, true };
 					break;
 				}
 				case OpCode::DefineConstant:
@@ -3552,6 +3621,8 @@ namespace ForgeScript {
 						FORGESCRIPT_FAIL("The constant '" + name->Text + "' was already made.");
 					module->SetGlobal(name, stack.back());
 					module->Constants.insert(name);
+					// A name that was a variable is now a constant: forget the writable places cached for it.
+					module->GlobalsVersion++;
 					stack.pop_back();
 					break;
 				}
@@ -3813,45 +3884,35 @@ namespace ForgeScript {
 				case OpCode::AddTo:
 				case OpCode::TakeFrom:
 				{
-					Value amount = stack.back();
-					Value current = stack[stack.size() - 2];
+					// Copies, as before: nothing here calls script code today, but a reference into the
+					// stack would not survive a call that grows it.
+					const Value current = stack[stack.size() - 2];
+					const Value amount = stack.back();
 					Value result;
-					if (IsObjectType(current, ObjectType::List))
-					{
-						std::vector<Value>& items = As<List>(current)->Items;
-						if (op == OpCode::AddTo)
-							items.push_back(amount);
-						else
-						{
-							auto found = std::find_if(items.begin(), items.end(), [&amount](const Value& v) { return ContentsEqual(v, amount); });
-							if (found != items.end())
-								items.erase(found);
-						}
-						result = current;
-					}
-					else if (current.IsNothing())
-					{
-						FORGESCRIPT_FAIL(op == OpCode::AddTo
-							? std::string("Cannot add to something that has no value yet. Set it first, like: set score to 0")
-							: std::string("Cannot take from something that has no value yet. Set it first, like: set health to 100"));
-					}
-					else if (IsObjectType(current, ObjectType::Map))
-					{
-						if (op == OpCode::AddTo)
-							FORGESCRIPT_FAIL("Use 'set my_map[key] to value' to put things in a map.");
-						As<Map>(current)->Remove(amount);
-						result = current;
-					}
-					else if (current.IsNumber() && amount.IsNumber())
-					{
-						result = Value::FromNumber(op == OpCode::AddTo ? current.AsNumber() + amount.AsNumber() : current.AsNumber() - amount.AsNumber());
-					}
-					else
-					{
-						FORGESCRIPT_CHECK(Arithmetic(task, op == OpCode::AddTo ? OpCode::Add : OpCode::Subtract, current, amount, result));
-					}
+					FORGESCRIPT_CHECK(AddOrTake(task, op == OpCode::AddTo, current, amount, result));
 					stack.pop_back();
 					stack.back() = result;
+					break;
+				}
+				case OpCode::AddToLocal:
+				case OpCode::TakeFromLocal:
+				{
+					// 'add x to total' with total a local: the amount is on top of the stack, the total in its slot.
+					const size_t slot = frame->Base + FORGESCRIPT_READ_BYTE();
+					const bool isAdd = op == OpCode::AddToLocal;
+					Value& total = stack[slot];
+					const Value& amount = stack.back();
+					if (total.IsNumber() && amount.IsNumber())
+						total = Value::FromNumber(isAdd ? total.AsNumber() + amount.AsNumber() : total.AsNumber() - amount.AsNumber());
+					else
+					{
+						const Value current = total;
+						const Value given = amount;
+						Value result;
+						FORGESCRIPT_CHECK(AddOrTake(task, isAdd, current, given, result));
+						stack[slot] = result;
+					}
+					stack.pop_back();
 					break;
 				}
 
@@ -3970,10 +4031,16 @@ namespace ForgeScript {
 						frame->Ip += exit;
 					break;
 				}
-				case OpCode::ForStep:
+				case OpCode::ForLoop:
 				{
 					size_t slot = frame->Base + FORGESCRIPT_READ_BYTE();
-					stack[slot] = Value::FromNumber(stack[slot].AsNumber() + stack[slot + 2].AsNumber());
+					uint16_t back = FORGESCRIPT_READ_U16();
+					double step = stack[slot + 2].AsNumber();
+					double counter = stack[slot].AsNumber() + step;
+					stack[slot] = Value::FromNumber(counter);
+					double end = stack[slot + 1].AsNumber();
+					if (step > 0 ? counter <= end : counter >= end)
+						frame->Ip -= back;
 					break;
 				}
 				case OpCode::RepeatCheck:

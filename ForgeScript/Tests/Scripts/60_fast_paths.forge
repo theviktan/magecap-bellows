@@ -1,0 +1,180 @@
+# The VM's shortcuts (speed stage 1) must mean exactly what the long way meant: a 'for ... from ... to'
+# loop steps, checks and jumps back in one instruction; 'add' and 'take' into a function's own variable
+# are one instruction; and 'set' writes a script variable through the place reading it already found.
+
+# 'for ... from ... to': every kind of range.
+function steps(first, last, step)
+	set seen to []
+	if step is nothing then
+		for i from first to last do
+			add i to seen
+		end
+	else
+		for i from first to last by step do
+			add i to seen
+		end
+	end
+	return seen
+end
+say steps(1, 5, nothing)                    # expect: [1, 2, 3, 4, 5]
+say steps(5, 1, nothing)                    # expect: [5, 4, 3, 2, 1]
+say steps(1, 6, 2)                          # expect: [1, 3, 5]
+say steps(6, 1, -2)                         # expect: [6, 4, 2]
+say steps(1, 2, 0.5)                        # expect: [1, 1.5, 2]
+say steps(1, 2.5, nothing)                  # expect: [1, 2]
+say steps(3, 3, nothing)                    # expect: [3]
+say steps(1, 3, -1)                         # expect: []
+
+# skip and stop, and nested loops.
+function odd_until_seven()
+	set seen to []
+	for i from 1 to 20 do
+		if i is even then
+			skip
+		end
+		if i > 7 then
+			stop
+		end
+		add i to seen
+	end
+	return seen
+end
+say odd_until_seven()                       # expect: [1, 3, 5, 7]
+
+function grid_cells()
+	set count to 0
+	for x from 1 to 3 do
+		for y from 1 to 4 do
+			add 1 to count
+		end
+	end
+	return count
+end
+say grid_cells()                            # expect: 12
+
+# Changing i, or the end, inside the loop changes neither how many passes there are nor the next i.
+function passes()
+	set last to 3
+	set seen to []
+	for i from 1 to last do
+		add i to seen
+		set i to 100
+		set last to 10
+	end
+	return seen
+end
+say passes()                                # expect: [1, 2, 3]
+
+# Each pass has its own i, so functions made in the loop keep theirs.
+function makers()
+	set made to []
+	for i from 1 to 3 do
+		add function() return i * 10 end to made
+	end
+	return made
+end
+set made to makers()
+print(made[1](), made[2](), made[3]())      # expect: 10 20 30
+
+# The same loop at the top of a script, where i and total are script variables.
+set total to 0
+for i from 1 to 100 do
+	add i to total
+end
+say total                                   # expect: 5050
+
+# 'add' and 'take' into a function's own variable: numbers, text, vectors, lists and maps.
+function counts()
+	set n to 10
+	add 5 to n
+	take 2.5 from n
+	add -1 to n
+	set name to "Ron"
+	add " the Brave" to name
+	set v to vector(1, 2, 3)
+	add vector(1, 1, 1) to v
+	take vector(0, 1, 0) from v
+	print(n, name, v)
+end
+counts()                                    # expect: 11.5 Ron the Brave (2, 2, 4)
+
+function bags()
+	set items to ["sword"]
+	set same to items
+	add "shield" to items
+	add "sword" to items
+	take "sword" from items
+	take "bow" from items
+	set stock to { apples: 3, pears: 2 }
+	take "apples" from stock
+	print(items, same, stock)
+end
+bags()                                      # expect: ["shield", "sword"] ["shield", "sword"] {"pears": 2}
+
+# A variable a function made inside it can see: the function sees each change.
+function shared_count()
+	set n to 0
+	set read to function() return n end
+	add 5 to n
+	take 1 from n
+	return read()
+end
+say shared_count()                          # expect: 4
+
+# Mistakes say the same as before.
+function mistakes()
+	try
+		set nobody to nothing
+		add 1 to nobody
+	catch problem
+		say problem
+	end
+	try
+		set nobody to nothing
+		take 1 from nobody
+	catch problem
+		say problem
+	end
+	try
+		set stock to { apples: 3 }
+		add 2 to stock
+	catch problem
+		say problem
+	end
+	try
+		set name to "Ron"
+		take "R" from name
+	catch problem
+		say problem
+	end
+end
+mistakes()
+# expect: Cannot add to something that has no value yet. Set it first, like: set score to 0
+# expect: Cannot take from something that has no value yet. Set it first, like: set health to 100
+# expect: Use 'set my_map[key] to value' to put things in a map.
+# expect: Cannot subtract text and text.
+
+# 'set' on a script variable from a function, again and again, then after the name becomes a constant.
+set speed to 1
+function change_speed(value)
+	set speed to value
+end
+change_speed(2)
+change_speed(3)
+say speed                                   # expect: 3
+constant speed is 9
+try
+	change_speed(4)
+catch problem
+	say problem                             # expect: 'speed' is a constant and cannot be changed.
+end
+say speed                                   # expect: 9
+
+# A script variable named like a built-in hides it; a function's sets go to the script variable.
+set round to "mine"
+function shadow(value)
+	set round to value
+end
+shadow("again")
+shadow("and again")
+say round                                   # expect: and again

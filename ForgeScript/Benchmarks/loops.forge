@@ -1,0 +1,18 @@
+# Loops: counting loops that add into a function's own variable and into a script variable, the
+# shapes speed stage 1 made one instruction each (the loop step, and 'add' into a local).
+function sum_to(last)
+	set total to 0
+	for i from 1 to last do
+		add i to total
+	end
+	return total
+end
+set score to 0
+function score_points(times)
+	for i from 1 to times do
+		set score to score + 2
+	end
+end
+say sum_to(200000)
+score_points(50000)
+say score

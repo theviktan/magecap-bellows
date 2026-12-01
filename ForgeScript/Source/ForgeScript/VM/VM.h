@@ -488,10 +488,13 @@ namespace ForgeScript {
 		// Where a global's value is kept: the module's own name first, then a built-in; null if neither.
 		Value* FindGlobalSlot(Module* module, String* name);
 		bool LookupGlobal(Module* module, String* name, Value& outValue);
+		// Whether 'slot' is the module's own variable 'name' (not a constant, not a built-in), which 'set' may write.
+		bool IsWritableGlobal(Module* module, String* name, const Value* slot) const;
 		// Every name code in this function can read, for a "Did you mean ...?" hint: its variables, its
 		// script's and the shared ones.
 		std::vector<std::string_view> GlobalNameCandidates(const Function* fn) const;
 
+		bool AddOrTake(Task* task, bool isAdd, const Value& current, const Value& amount, Value& outValue);
 		bool Arithmetic(Task* task, OpCode op, const Value& a, const Value& b, Value& outValue);
 		// Arithmetic's text, list and vector cases, which may run out of memory.
 		bool ArithmeticOnObjects(OpCode op, const Value& a, const Value& b, Value& outValue);
