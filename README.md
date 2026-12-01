@@ -255,6 +255,8 @@ MageCap Forge integration are in [docs/Roadmap.md](docs/Roadmap.md).
 MageCap Bellows and MageCap ForgeScript are free and open source under the
 [Apache License 2.0](LICENSE). Copyright 2026 MageCap Games; see [NOTICE](NOTICE).
 
+Built by MageCap Games. AI tools assist with development; every change is directed, reviewed and tested by a human developer before release.
+
 The games you make with Bellows are yours: you can sell them under any license you choose, with
 no royalties. An exported game includes the engine's license and notice files
 (`Bellows-LICENSE.txt` and `Bellows-NOTICE.txt`) because it contains the Bellows runtime.

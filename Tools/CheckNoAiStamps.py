@@ -1,5 +1,9 @@
-"""Checks that nothing we push or share carries an AI label, an AI tool's notice or a content-credentials
-stamp (Sync rule 16, from Ron, Nov 25, 2026).
+"""Checks that nothing we push or share carries hidden AI metadata, an AI tool's notice, an AI co-author
+or an AI as a commit's author or committer (Sync rule 16, from Ron, Nov 25, 2026; changed Dec 1, 2026).
+
+AI help itself is disclosed, not hidden (Ron, Dec 1, 2026): a commit message may carry the line
+"Assisted-by: Claude (AI assistant)", in exactly that form, and the READMEs and release notes carry the
+studio's one-line statement. Neither is flagged.
 
 Checks every file git tracks (outside vendor/), and with --commits, a range of commits: their messages, and
 the names and email addresses of their authors and committers:
@@ -8,8 +12,10 @@ the names and email addresses of their authors and committers:
     python Tools/CheckNoAiStamps.py --commits origin/main..HEAD
     python Tools/CheckNoAiStamps.py --self-test
 
-- Text files: an AI-made label, such as a generated-with or generated-by footer naming Claude, a link to
-  Claude's coding tool, or a co-author or session trailer naming Claude.
+- Text files and commit messages: a tool's notice, such as a generated-with or generated-by footer naming
+  Claude or a link to Claude's coding tool; a session trailer; a Co-Authored-By trailer naming an AI tool
+  or its maker (GitHub would show the AI as a co-author); and an Assisted-by line in any form but the
+  one above.
 - PNG files: a caBX chunk (C2PA content credentials), or a text chunk that names C2PA.
 - JPEG files: an APP11 segment holding a JUMBF box (where C2PA keeps its manifest).
 - Commits: an author or committer named for an AI tool or its maker, or with an address at an AI company
@@ -27,28 +33,36 @@ from pathlib import Path
 
 # Spelled in pieces, so this file doesn't match itself.
 _CLAUDE = "Cl" + "aude"
+# Names of AI tools and their makers, matched as whole words, and their companies' domains in an address.
+_AI_NAMES = r"\b(" + _CLAUDE.lower() + r"|anthropic|openai|chatgpt|gpt-\d\w*|copilot|gemini|codex|cursor\s*agent|devin)\b"
+_AI_DOMAINS = r"@([\w-]+\.)*(anthropic\.com|openai\.com|" + _CLAUDE.lower() + r"\.ai)\b"
 TEXT_PATTERNS = [
     re.compile(r"generated\s+(with|by)\s+\[?" + _CLAUDE, re.IGNORECASE),
     re.compile(r"\b" + _CLAUDE.lower() + r"\.ai/code\b", re.IGNORECASE),
-    re.compile(r"co-authored-by:\s*" + _CLAUDE, re.IGNORECASE),
+    re.compile(r"^[ \t>]*co-authored-by:[^\n]*(" + _AI_NAMES + "|" + _AI_DOMAINS + ")", re.IGNORECASE | re.MULTILINE),
     re.compile(_CLAUDE + r"-session:", re.IGNORECASE),
-    re.compile(r"(made|created|generated)\s+(with|by)\s+(an\s+)?A" + r"I\b", re.IGNORECASE),
-    re.compile(r"\bA" + r"I-generated\b", re.IGNORECASE),
 ]
-# Who may not appear as a commit's author or committer: names of AI tools and their makers, matched as
-# whole words in a name, and their companies' domains in an address.
-IDENTITY_NAME_PATTERN = re.compile(
-    r"\b(" + _CLAUDE.lower() + r"|anthropic|openai|chatgpt|gpt-\d\w*|copilot|gemini|codex|cursor\s*agent|devin)\b(\[bot\])?",
-    re.IGNORECASE)
-IDENTITY_EMAIL_PATTERN = re.compile(r"@([\w-]+\.)*(anthropic\.com|openai\.com|" + _CLAUDE.lower() + r"\.ai)\b", re.IGNORECASE)
+# The one form an AI-assistant line in a commit message takes; any other Assisted-by line is flagged.
+ASSISTED_BY_LINE = "Assisted-by: " + _CLAUDE + " (AI assistant)"
+ASSISTED_BY_PATTERN = re.compile(r"^[ \t]*assisted-by:.*$", re.IGNORECASE | re.MULTILINE)
+# Who may not appear as a commit's author or committer.
+IDENTITY_NAME_PATTERN = re.compile(_AI_NAMES + r"(\[bot\])?", re.IGNORECASE)
+IDENTITY_EMAIL_PATTERN = re.compile(_AI_DOMAINS, re.IGNORECASE)
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg"}
 SKIPPED_DIRECTORIES = ("vendor/",)
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 
 
 def text_problems(text):
-    """The labels found in text, one per pattern at most."""
+    """The notices and trailers found in text, one per pattern at most."""
     return [match.group(0) for pattern in TEXT_PATTERNS if (match := pattern.search(text))]
+
+
+def message_problems(message):
+    """A commit message's notices and trailers, and any Assisted-by line not in the agreed form."""
+    problems = text_problems(message)
+    problems += [line.strip() for line in ASSISTED_BY_PATTERN.findall(message) if line.strip() != ASSISTED_BY_LINE]
+    return problems
 
 
 def png_problems(data):
@@ -126,7 +140,7 @@ def commit_problems(root, commits):
         sha, author, author_email, committer, committer_email, message = entry.strip().split("\0", 5)
         for problem in identity_problems("author", author, author_email) + identity_problems("committer", committer, committer_email):
             yield sha[:7], problem
-        for problem in text_problems(message):
+        for problem in message_problems(message):
             yield sha[:7], problem
 
 
@@ -143,11 +157,16 @@ def self_test():
         ("a generated-with footer", bool(text_problems(footer)), True),
         ("a generated-by footer", bool(text_problems("_Generated by [" + _CLAUDE + " Code](https://example.com)_")), True),
         ("a bare tool link", bool(text_problems("See https://" + _CLAUDE.lower() + ".ai/code for more")), True),
-        ("a co-author trailer", bool(text_problems("Co-Authored-By: " + _CLAUDE + " <x@example.com>")), True),
+        ("an AI co-author trailer", bool(text_problems("Co-Authored-By: " + _CLAUDE + " Opus <x@example.com>")), True),
+        ("another AI as co-author", bool(text_problems("Fix\n\nco-authored-by: Copilot <copilot@github.com>")), True),
+        ("a co-author at an AI company", bool(text_problems("Co-Authored-By: Bot <noreply@anthropic.com>")), True),
         ("a session trailer", bool(text_problems(_CLAUDE + "-Session: https://example.com")), True),
-        ("a made-with-AI note", bool(text_problems("This page was made with A" + "I.")), True),
-        ("a generated-by-AI note", bool(text_problems("An A" + "I-generated picture")), True),
         ("ordinary text", bool(text_problems("Co-Authored-By: Ron\nMade with ForgeScript\nsaid " + _CLAUDE)), False),
+        ("the studio's AI statement", bool(text_problems("Built by MageCap Games. A" + "I tools assist with development; every change "
+                                                         "is directed, reviewed and tested by a human developer before release.")), False),
+        ("the agreed Assisted-by line", bool(message_problems("Add a thing\n\nWhat and why.\n\n" + ASSISTED_BY_LINE + "\n")), False),
+        ("another Assisted-by form", bool(message_problems("Add a thing\n\nAssisted-by: " + _CLAUDE + " Opus 5.5\n")), True),
+        ("the agreed line beside an AI co-author", bool(message_problems(ASSISTED_BY_LINE + "\nCo-Authored-By: " + _CLAUDE + " <x@example.com>")), True),
         ("a PNG with caBX", bool(png_problems(png((b"IHDR", b"x" * 13), (b"caBX", b"jumb"), (b"IEND", b"")))), True),
         ("a PNG naming C2PA", bool(png_problems(png((b"IHDR", b"x" * 13), (b"iTXt", b"c2pa manifest"), (b"IEND", b"")))), True),
         ("a plain PNG", bool(png_problems(png((b"IHDR", b"x" * 13), (b"IDAT", b"c2pa"), (b"IEND", b"")))), False),
@@ -189,7 +208,8 @@ def main():
     for problem in problems:
         print(f"AI STAMP: {problem}")
     if problems:
-        print(f"{len(problems)} AI stamp(s) found. Strip them before pushing or sharing (AGENTS.md rule 7, Sync rule 16).")
+        print(f"{len(problems)} AI stamp(s) found. Strip them before pushing or sharing (AGENTS.md rule 7, Sync rule 16). "
+              f"AI help is disclosed only as the commit line '{ASSISTED_BY_LINE}'.")
         return 1
     print("NO AI STAMPS FOUND")
     return 0
