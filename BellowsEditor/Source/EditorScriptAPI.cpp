@@ -74,14 +74,22 @@ namespace Bellows {
 				"Absolute path of the open project's folder");
 			m.def("asset_directory", [] { return AssetManager::GetAssetDirectory().string(); },
 				"Absolute path of the open project's asset folder");
-			m.def("new_project", [](const std::string& directory, const std::string& name, const std::string& dimension, bool empty)
+			m.def("new_project", [](const std::string& directory, const std::string& name, const std::string& dimension, bool empty,
+				const std::string& templateName)
 			{
 				const std::optional<ProjectDimension> kind = ProjectDimensionFromString(dimension);
 				if (!kind)
 					throw py::value_error("dimension must be \"3D\" or \"2D\", not '" + dimension + "'");
-				return Editor().NewProject(directory, name, empty, *kind);
-			}, py::arg("directory"), py::arg("name"), py::arg("dimension") = "3D", py::arg("empty") = false,
-				"Creates a project in 'directory' and opens it: a 3D or 2D starter scene, or an empty one");
+				const std::optional<ProjectTemplate> chosen = ProjectTemplateFromString(templateName);
+				if (!chosen)
+					throw py::value_error("template must be \"Starter\", \"Empty\" or \"Platformer\", not '" + templateName + "'");
+				if (empty && *chosen != ProjectTemplate::Starter && *chosen != ProjectTemplate::Empty)
+					throw py::value_error("empty=True starts with an empty scene, so it can't go with the " + std::string(ProjectTemplateToString(*chosen)) + " template");
+				if (!ProjectTemplateFits(*chosen, *kind))
+					throw py::value_error("the " + std::string(ProjectTemplateToString(*chosen)) + " template makes a 2D game, not a " + dimension + " one");
+				return Editor().NewProject(directory, name, empty ? ProjectTemplate::Empty : *chosen, *kind);
+			}, py::arg("directory"), py::arg("name"), py::arg("dimension") = "3D", py::arg("empty") = false, py::arg("template") = "Starter",
+				"Creates a project in 'directory' from a template and opens it: \"Starter\" (a 3D or 2D starter scene), \"Empty\", or the 2D \"Platformer\" game");
 			m.def("project_dimension", [] { return Editor().GetProject() ? std::string(ProjectDimensionToString(Editor().GetProject()->GetConfig().Dimension)) : std::string(); },
 				"\"3D\" or \"2D\": the kind of game the open project makes ('' when none)");
 			m.def("open_project", [](const std::string& path) { return Editor().OpenProject(path); },

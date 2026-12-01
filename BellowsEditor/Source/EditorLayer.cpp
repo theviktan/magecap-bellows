@@ -225,21 +225,13 @@ namespace Bellows {
 	// Project and scene management
 	// -------------------------------------------------------------------------
 
-	bool EditorLayer::NewProject(const std::filesystem::path& directory, const std::string& name, bool emptyScene, ProjectDimension dimension)
+	bool EditorLayer::NewProject(const std::filesystem::path& directory, const std::string& name, ProjectTemplate kind, ProjectDimension dimension)
 	{
 		if (m_SceneState != SceneState::Edit)
 			Stop();
-		Ref<Project> project = Project::Create(directory, name, dimension);
+		Ref<Project> project = Project::Create(directory, name, dimension, kind);
 		if (!project)
 			return false;
-		if (emptyScene)
-		{
-			// The "Empty" template: replace the starter scene with one that has nothing in it.
-			const std::filesystem::path startScene = project->GetAssetDirectory() / project->GetConfig().StartScene;
-			Scene scene(std::filesystem::path(project->GetConfig().StartScene).stem().string());
-			if (!SceneSerializer::Serialize(scene, startScene))
-				BW_WARN("Could not write an empty start scene; the project keeps the starter scene");
-		}
 		return OpenProject(project->GetProjectFilePath());
 	}
 

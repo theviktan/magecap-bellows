@@ -548,7 +548,7 @@ namespace Bellows {
 		m_NewName = "My Game";
 		m_NewLocation = GetDefaultLocation().string();
 		m_NewCreateFolder = true;
-		m_NewEmptyScene = false;
+		m_NewTemplate = ProjectTemplate::Starter;
 		m_OpenNewProject = true;
 	}
 
@@ -609,7 +609,12 @@ namespace Bellows {
 				ImGui::PushStyleColor(ImGuiCol_Border, Theme::ToVec4(selected ? Theme::Accent : Theme::Border));
 				ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, selected ? 1.5f * scale : 1.0f);
 				if (ImGui::Button(kinds[i].Label, ImVec2(halfWidth, 30.0f * scale)))
+				{
 					m_New2D = kinds[i].Is2D;
+					// A game template of the other kind isn't offered any more.
+					if (!ProjectTemplateFits(m_NewTemplate, m_New2D ? ProjectDimension::TwoD : ProjectDimension::ThreeD))
+						m_NewTemplate = ProjectTemplate::Starter;
+				}
 				ImGui::PopStyleVar();
 				ImGui::PopStyleColor(2);
 			}
@@ -618,25 +623,31 @@ namespace Bellows {
 		// Template cards
 		ImGui::Spacing();
 		UI::TextMuted("Start with");
-		struct Template { const char* Title; const char* Description; bool Empty; };
-		const Template templates[] = {
-			m_New2D ? Template { ICON_LAYERS "  2D Starter", "A 2D camera, a ground strip and a pixel-art player, ready to play.", false }
-				: Template { ICON_BOX "  3D Starter", "A camera, sunlight, sky, a ground plane and a cube, ready to play.", false },
+		struct Template { const char* Title; const char* Description; ProjectTemplate Kind; };
+		std::vector<Template> templates = {
+			m_New2D ? Template { ICON_LAYERS "  2D Starter", "A 2D camera, a ground strip and a pixel-art player, ready to play.", ProjectTemplate::Starter }
+				: Template { ICON_BOX "  3D Starter", "A camera, sunlight, sky, a ground plane and a cube, ready to play.", ProjectTemplate::Starter },
 			{ ICON_SQUARE "  Empty", m_New2D ? "An empty scene that opens in the 2D view. Add everything yourself."
-				: "An empty scene. Add everything yourself.", true },
+				: "An empty scene. Add everything yourself.", ProjectTemplate::Empty },
 		};
+		if (m_New2D)
+		{
+			templates.push_back({ ICON_FLAG "  Platformer", "A level of coins, slimes and spikes to run and jump through, in ForgeScript.",
+				ProjectTemplate::Platformer });
+		}
+		// Two cards a row.
 		const float cardWidth = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f;
-		for (int i = 0; i < 2; i++)
+		for (size_t i = 0; i < templates.size(); i++)
 		{
 			const Template& card = templates[i];
-			if (i > 0)
+			if (i % 2 == 1)
 				ImGui::SameLine();
-			ImGui::PushID(i);
-			const bool selected = m_NewEmptyScene == card.Empty;
+			ImGui::PushID(static_cast<int>(i));
+			const bool selected = m_NewTemplate == card.Kind;
 			const ImVec2 cardPosition = ImGui::GetCursorScreenPos();
 			const float cardHeight = 74.0f * scale;
-			if (ImGui::Selectable("##card", selected, ImGuiSelectableFlags_None, ImVec2(cardWidth, cardHeight)))
-				m_NewEmptyScene = card.Empty;
+			if (ImGui::Selectable("##card", selected, ImGuiSelectableFlags_NoAutoClosePopups, ImVec2(cardWidth, cardHeight)))
+				m_NewTemplate = card.Kind;
 			ImDrawList* drawList = ImGui::GetWindowDrawList();
 			drawList->AddRect(cardPosition, ImVec2(cardPosition.x + cardWidth, cardPosition.y + cardHeight), selected ? Theme::Accent : Theme::Border,
 				6.0f * scale, selected ? 1.5f * scale : 1.0f);
@@ -679,7 +690,7 @@ namespace Bellows {
 				name.pop_back();
 			while (!name.empty() && name.front() == ' ')
 				name.erase(name.begin());
-			const bool emptyScene = m_NewEmptyScene;
+			const ProjectTemplate kind = m_NewTemplate;
 			const ProjectDimension dimension = m_New2D ? ProjectDimension::TwoD : ProjectDimension::ThreeD;
 
 			EditorSettings& settings = m_Editor.GetSettings();
@@ -687,9 +698,9 @@ namespace Bellows {
 			settings.Save();
 			ImGui::CloseCurrentPopup();
 			// Creating opens the project, which replaces this window, so it happens after the frame.
-			Application::Get().SubmitToMainThread([this, folder, name, emptyScene, dimension]
+			Application::Get().SubmitToMainThread([this, folder, name, kind, dimension]
 			{
-				if (!m_Editor.NewProject(folder, name, emptyScene, dimension))
+				if (!m_Editor.NewProject(folder, name, kind, dimension))
 					SetStatus("The project could not be created in '" + folder.string() + "'. The Console has the details.", true);
 			});
 		}

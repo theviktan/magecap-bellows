@@ -22,6 +22,21 @@ namespace Bellows {
 	const char* ProjectDimensionToString(ProjectDimension dimension);
 	std::optional<ProjectDimension> ProjectDimensionFromString(std::string_view text);
 
+	// What a new project starts with. Starter and Empty suit both kinds of game; the game templates are
+	// small finished games of one kind, to play and then change.
+	enum class ProjectTemplate : uint8_t
+	{
+		Starter = 0,	// A small scene for the kind of game, ready to play
+		Empty,			// An empty start scene
+		Platformer,		// 2D: a side-on level to run and jump through, with coins, enemies and a goal flag
+	};
+	// "Starter", "Empty", "Platformer".
+	const char* ProjectTemplateToString(ProjectTemplate kind);
+	// Letter case and spaces don't count ("platformer").
+	std::optional<ProjectTemplate> ProjectTemplateFromString(std::string_view text);
+	// Whether a template makes that kind of game: the game templates are for one kind only.
+	bool ProjectTemplateFits(ProjectTemplate kind, ProjectDimension dimension);
+
 	struct ProjectConfig
 	{
 		std::string Name = "Untitled";
@@ -52,9 +67,11 @@ namespace Bellows {
 	public:
 		static constexpr const char* FileExtension = ".bproject";
 
-		// Creates the folder structure, a starter scene for the kind of game and the project file.
+		// Creates the folder structure, the template's start scene and assets, and the project file. A start
+		// scene already in the folder is kept. Null, with an error, for a template that doesn't fit the
+		// dimension or a folder that can't be written.
 		static Ref<Project> Create(const std::filesystem::path& directory, const std::string& name,
-			ProjectDimension dimension = ProjectDimension::ThreeD);
+			ProjectDimension dimension = ProjectDimension::ThreeD, ProjectTemplate kind = ProjectTemplate::Starter);
 		// Loads a .bproject file (or the first .bproject inside a folder) and makes it active.
 		static Ref<Project> Load(const std::filesystem::path& path);
 		bool Save();

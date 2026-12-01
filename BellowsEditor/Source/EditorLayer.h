@@ -98,10 +98,9 @@ namespace Bellows {
 		static bool HasInstance() { return s_Instance != nullptr; }
 
 		// Project ------------------------------------------------------------
-		// Creates a project in 'directory' and opens it. 'emptyScene' starts with an empty scene
-		// instead of the starter scene (camera, light, ground and a cube).
-		bool NewProject(const std::filesystem::path& directory, const std::string& name, bool emptyScene = false,
-			ProjectDimension dimension = ProjectDimension::ThreeD);
+		// Creates a project in 'directory' from a template (see ProjectTemplate) and opens it.
+		bool NewProject(const std::filesystem::path& directory, const std::string& name,
+			ProjectTemplate kind = ProjectTemplate::Starter, ProjectDimension dimension = ProjectDimension::ThreeD);
 		bool OpenProject(const std::filesystem::path& path);
 		Ref<Project> GetProject() const { return m_Project; }
 		// Saves open scripts, closes the project and returns to the Project Manager.

@@ -187,7 +187,8 @@ namespace Bellows {
 		{
 			RayContext& ray = *static_cast<RayContext*>(context);
 			const b2BodyId body = b2Shape_GetBody(shape);
-			if (!B2_IS_NULL(ray.Ignore) && B2_ID_EQUALS(body, ray.Ignore))
+			// Triggers only notice what enters them: rays pass through, as they do in 3D.
+			if (b2Shape_IsSensor(shape) || (!B2_IS_NULL(ray.Ignore) && B2_ID_EQUALS(body, ray.Ignore)))
 				return -1.0f;	// Passes through it
 			ray.Hit = true;
 			ray.Shape = shape;
