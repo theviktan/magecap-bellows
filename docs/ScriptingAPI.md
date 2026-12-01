@@ -557,7 +557,7 @@ Text drawn in the world, crisp at any distance (multi-channel signed distance fi
 * `box_size` (`Vec3`; x is the width and y the height in meters, z is unused; 0 sizes the box to
   the text), `wrap` (wrap at the box's width), `overflow` (`"visible"`, `"clip"` cuts the text at
   the box, `"ellipsis"` ends the last line that fits with "...").
-* `outline_width` (in ems, 0 to 0.1; 0 = no outline), `outline_color`.
+* `outline_width` (in ems, 0 to 0.1; 0 = no outline), `outline_color` (its alpha is multiplied by `color`'s, so text faded out takes its outline with it).
 * `face_camera` (always turned toward the camera, like a name over a character), `visible`,
   `theme_color` (screen text: the color comes from its canvas's theme; see Themes).
 * `measured_size` (read-only `Vec3`): the laid-out text's width and height in meters.
@@ -972,7 +972,7 @@ ForgeScript), once per pair of entities however many shapes touch.
 
 | Function | Description |
 |----------|-------------|
-| `raycast_2d(origin, direction, max_distance=1000, ignore=None)` | First 2D collider hit along X and Y, as a `RaycastHit` (its `point` keeps the origin's Z) or `None`. Play mode only. `ignore` is an entity the ray passes through, usually the caster. |
+| `raycast_2d(origin, direction, max_distance=1000, ignore=None)` | First 2D collider hit along X and Y, as a `RaycastHit` (its `point` keeps the origin's Z) or `None`. Play mode only. `ignore` is an entity the ray passes through, usually the caster; triggers never stop a ray. |
 
 ```python
 ball = bellows.create_entity("Ball")

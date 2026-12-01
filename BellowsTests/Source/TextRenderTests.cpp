@@ -122,6 +122,13 @@ TEST_CASE("[gpu] World text draws in its color, can be picked, and hides behind 
 	CHECK(outlined.GreenPixels > 300);
 	CHECK(outlined.RedPixels > plain.RedPixels / 2);
 
+	// Fading the text out takes its outline with it.
+	scene.Text().Color.a = 0.0f;
+	const Rendered faded = Render(renderer, *scene.SceneRef);
+	CHECK(faded.GreenPixels == 0);
+	CHECK(faded.RedPixels == 0);
+	scene.Text().Color.a = 1.0f;
+
 	// A cube between the camera and the text hides it.
 	scene.Text().OutlineWidth = 0.0f;
 	Entity wall = scene.SceneRef->CreateEntity("Wall");

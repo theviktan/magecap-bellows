@@ -124,7 +124,9 @@ namespace Bellows {
 	};
 
 	// How a block of text is drawn. Colors are sRGB with alpha; the outline grows the glyphs outward
-	// by OutlineWidth ems (up to half the font's distance range, 0.1 em with the default atlas).
+	// by OutlineWidth ems (up to half the font's distance range, 0.1 em with the default atlas). The
+	// outline's alpha is multiplied by Color's, so text faded out (a fade tween on its color) takes its
+	// outline with it.
 	struct TextStyle
 	{
 		glm::vec4 Color { 1.0f };

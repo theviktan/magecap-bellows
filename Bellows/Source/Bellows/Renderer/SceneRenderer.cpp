@@ -1495,7 +1495,7 @@ namespace Bellows {
 				result.Position = glm::vec3(layoutToWorld * glm::vec4(x, y, 0.0f, 1.0f));
 				result.TexCoord = glm::vec2(u, v);
 				result.Color = style.Color;
-				result.OutlineColor = style.OutlineColor;
+				result.OutlineColor = glm::vec4(glm::vec3(style.OutlineColor), style.OutlineColor.a * style.Color.a);
 				result.OutlineWidth = outlineWidth;
 				result.EntityID = entityID;
 				m_TextVertices.push_back(result);
@@ -2250,7 +2250,7 @@ namespace Bellows {
 				corners[i].Position = positions[i];
 				corners[i].TexCoord = texCoords[i];
 				corners[i].Color = style.Color;
-				corners[i].Color2 = style.OutlineColor;
+				corners[i].Color2 = glm::vec4(glm::vec3(style.OutlineColor), style.OutlineColor.a * style.Color.a);
 				corners[i].Shape = glm::vec4(0.0f);
 				corners[i].Params = params;
 				corners[i].EntityID = entityID;

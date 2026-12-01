@@ -2,6 +2,8 @@
 
 #include "ProjectList.h"
 
+#include "Bellows/Project/Project.h"
+
 #include <filesystem>
 #include <string>
 #include <vector>
@@ -57,7 +59,7 @@ namespace Bellows {
 		std::string m_NewName;
 		std::string m_NewLocation;
 		bool m_NewCreateFolder = true;
-		bool m_NewEmptyScene = false;
+		ProjectTemplate m_NewTemplate = ProjectTemplate::Starter;
 		bool m_New2D = false;			// The kind of game: kept between New Project dialogs
 	};
 

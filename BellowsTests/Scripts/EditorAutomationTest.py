@@ -609,6 +609,21 @@ check(bellows.find_entity("Main Camera").get_component("Camera2D") is not None a
       "a new scene in a 2D project has a 2D camera and no sun")
 check(editor.new_project(str(root / "Blank"), "Blank Game", "2D", empty=True), "new_project makes an empty 2D project")
 check(editor.view_2d() and bellows.find_entity("Player") is None, "an empty 2D project opens in the 2D view with nothing in it")
+for bad_template in ({"dimension": "3D", "template": "Platformer"}, {"dimension": "2D", "template": "Shooter"},
+                     {"dimension": "2D", "template": "Platformer", "empty": True}):
+    try:
+        editor.new_project(str(root / "Wrong"), "Wrong", **bad_template)
+        check(False, f"new_project rejects {bad_template}")
+    except ValueError:
+        pass
+check(not (root / "Wrong").exists(), "a refused template writes nothing")
+check(editor.new_project(str(root / "Hop"), "Hop", "2D", template="platformer"), "new_project makes a Platformer project")
+check(editor.view_2d() and bellows.find_entity("Player").get_component("Script").path == "Scripts/Player.forge"
+      and len(bellows.find_tagged("coin")) == 20, "the Platformer opens in the 2D view with its scripted player and coins")
+editor.play()
+editor.wait_seconds(1.0)
+check(bellows.find_entity("Coins").text == "Coins: 0 / 20", "the Platformer's HUD counts its coins when it plays")
+editor.stop()
 
 # Console-style evaluation and errors ---------------------------------------------------
 check(editor.error_count() == 0, f"no errors were logged ({editor.error_count()})")

@@ -234,6 +234,17 @@ TEST_CASE("2D rays hit the nearest collider and can pass through one entity")
 	CHECK_FALSE(physics.Raycast({ std::nanf(""), 10.0f }, { 0.0f, -1.0f }, 100.0f, hit));
 }
 
+TEST_CASE("2D rays pass through triggers, as 3D rays do")
+{
+	World2D world;
+	Entity zone = world.AddBox("Zone", { 0.0f, 3.0f, 0.0f }, RigidBodyType::Static);
+	zone.GetComponent<RigidBody2DComponent>().IsTrigger = true;
+	world.World->OnRuntimeStart();
+	RaycastHit hit;
+	REQUIRE(world.World->GetPhysics2DWorld()->Raycast({ 0.0f, 10.0f }, { 0.0f, -1.0f }, 100.0f, hit));
+	CHECK(hit.Entity == world.Ground.GetUUID());
+}
+
 TEST_CASE("2D bodies leave with their entity: turned off, destroyed, or without a collider")
 {
 	World2D world;

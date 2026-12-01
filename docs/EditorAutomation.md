@@ -111,7 +111,7 @@ Errors in the request itself (bad token, unknown method) return `{"ok": false, "
 ### Projects and scenes
 | Function | Description |
 |----------|-------------|
-| `new_project(directory, name, dimension="3D", empty=False)` | Creates a project folder (Assets/Scenes, Scripts, Materials, …, a starter scene) and opens it. `dimension` is `"3D"` (a camera, sun, sky, ground and cube) or `"2D"` (a 2D camera, a ground strip and a pixel-art player; the project opens in the 2D view); `empty=True` starts with an empty scene instead. `ValueError` for another dimension. |
+| `new_project(directory, name, dimension="3D", empty=False, template="Starter")` | Creates a project folder (Assets/Scenes, Scripts, Materials, …, a start scene) from a template and opens it. `dimension` is `"3D"` or `"2D"` (the project opens in the 2D view). `template` is `"Starter"` (3D: a camera, sun, sky, ground and cube; 2D: a 2D camera, a ground strip and a pixel-art player), `"Empty"` (an empty scene; `empty=True` means the same) or, for 2D, `"Platformer"`: a finished little game to play and change, a level with coins, slimes, spikes, one-way planks and a goal flag, its player, slimes, coins, flag and rules scripted in ForgeScript (`Scripts/Player.forge` and the rest) and a HUD. Letter case doesn't count. `ValueError` for another dimension or template, a 3D Platformer, or `empty=True` with a game template. |
 | `open_project(path)` | Opens a `.bproject` file or a folder containing one. |
 | `project_name()`, `project_directory()`, `asset_directory()`, `project_dimension()` | Information about the open project; `project_dimension()` is `"3D"` or `"2D"`. |
 | `new_scene(name="Untitled")` | Replaces the open scene with a new one (camera, sun, sky; in a 2D project, a 2D camera). |
