@@ -720,7 +720,15 @@ TEST_CASE("Fuzz: damaged scenes and prefabs are loaded or refused, never crash")
 	animated["MeshRenderer"] = { { "Mesh", "Models/Hero.glb" } };
 	animated["Animator"] = Json::parse(R"({ "Clip": "Locomotion", "PlayOnStart": true, "Loop": true, "Speed": 1.0,
 		"Layers": [ { "Name": "Upper Body", "Clip": "Wave", "Mask": [ "Spine", "Head" ], "Blend": "Additive", "Weight": 0.5, "Loop": true, "Speed": -1.0 } ],
-		"Parameters": [ { "Name": "speed", "Value": 1.5 }, { "Name": "direction", "Value": -0.25 } ],
+		"Parameters": [ { "Name": "speed", "Value": 1.5 }, { "Name": "direction", "Value": -0.25 }, { "Name": "grounded", "Value": 1, "Type": "Flag" },
+			{ "Name": "jump", "Value": 0, "Type": "Trigger" } ],
+		"States": [ { "Name": "Idle", "Motion": "Idle", "Speed": 1.0, "Loop": true, "Position": [ 0, 0 ] },
+			{ "Name": "Move", "Motion": "Locomotion", "Speed": 1.0, "Loop": true, "Position": [ 200, 0 ] } ],
+		"StartState": "Idle",
+		"Transitions": [ { "From": "Idle", "To": "Move", "Fade": 0.2, "HasExitTime": false, "ExitTime": 1.0,
+			"Conditions": [ { "Parameter": "speed", "Test": "Greater", "Value": 0.1 } ] },
+			{ "From": "", "To": "Idle", "Fade": 0.1, "HasExitTime": true, "ExitTime": 0.9,
+			"Conditions": [ { "Parameter": "jump", "Test": "Triggered", "Value": 0 }, { "Parameter": "grounded", "Test": "IsTrue", "Value": 0 } ] } ],
 		"BlendSpaces": [ { "Name": "Locomotion", "TwoD": true, "ParameterX": "speed", "ParameterY": "direction",
 			"Points": [ { "Clip": "Idle", "X": 0.0, "Y": 0.0 }, { "Clip": "Run", "X": 4.0, "Y": 1.0 } ] } ] })");
 	scene["Entities"].push_back(animated);

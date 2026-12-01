@@ -86,6 +86,7 @@ namespace Bellows {
 		std::vector<AnimationEvent> m_ClipEventsDraft;
 		std::string m_ClipEventsKey;		// "<model>|<clip>" the draft is of
 		bool m_ClipEventsEditing = false;
+		std::string m_ClipEventProblem;		// Why the last name typed wasn't kept
 	};
 
 }

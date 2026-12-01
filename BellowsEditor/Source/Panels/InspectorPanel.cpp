@@ -2031,6 +2031,8 @@ namespace Bellows {
 		const bool hasClips = skin && !skin->Clips.empty();
 		if (UI::BeginPropertyGrid("Animator"))
 		{
+			// With states, the state machine chooses what plays: Clip and Loop are the states' own.
+			ImGui::BeginDisabled(!c.States.empty());
 			if (hasClips)
 			{
 				// "First Clip" is an empty Clip; then the clips and the blend spaces. A name that's neither stays
@@ -2067,6 +2069,7 @@ namespace Bellows {
 				UI::Property("Clip", c.Clip, "The clip played when the game starts; empty plays the mesh's first");
 			UI::Property("Play On Start", c.PlayOnStart, "Starts the clip when the game starts; otherwise scripts play one");
 			UI::Property("Loop", c.Loop);
+			ImGui::EndDisabled();
 			UI::PropertySlider("Speed", c.Speed, -AnimationPlayer::MaxSpeed, AnimationPlayer::MaxSpeed, "%.2f", "Times as fast; negative plays backward");
 
 			// The preview plays the clip here without changing the scene: nothing it does is saved or undone.
@@ -2119,6 +2122,21 @@ namespace Bellows {
 			DrawAnimatorParameters(c);
 			DrawBlendSpaces(c, *skin);
 			DrawAnimatorLayers(c, *skin);
+
+			// The state machine is edited in its own panel; here, a summary and the way there.
+			ImGui::Spacing();
+			ImGui::TextUnformatted(ICON_WORKFLOW "  State Machine");
+			if (c.States.empty())
+				UI::TextMutedWrapped("No states: the Animator plays its Clip.");
+			else
+			{
+				const std::string summary = std::to_string(c.States.size()) + (c.States.size() == 1 ? " state, " : " states, ")
+					+ std::to_string(c.Transitions.size()) + (c.Transitions.size() == 1 ? " transition" : " transitions")
+					+ "; the Animator plays its start state (its Clip, Loop and Speed are the states' own).";
+				UI::TextMutedWrapped(summary.c_str());
+			}
+			if (ImGui::Button(ICON_WORKFLOW "  Open State Machine", ImVec2(-FLT_MIN, 0.0f)))
+				m_Editor.ShowStateMachine();
 		}
 	}
 
@@ -2131,12 +2149,13 @@ namespace Bellows {
 			"(the Preview uses it too); scripts change them with set_parameter(\"speed\", 3).");
 		size_t remove = c.Parameters.size();
 		const float removeWidth = ImGui::GetFrameHeight();
-		const float valueWidth = std::max(ImGui::GetFontSize() * 5.0f, 60.0f);
+		const float valueWidth = std::max(ImGui::GetFontSize() * 4.0f, 52.0f);
+		const float typeWidth = std::max(ImGui::GetFontSize() * 5.6f, 72.0f);
 		for (size_t i = 0; i < c.Parameters.size(); i++)
 		{
 			AnimatorParameter& parameter = c.Parameters[i];
 			ImGui::PushID(static_cast<int>(i));
-			ImGui::SetNextItemWidth(std::max(ImGui::GetContentRegionAvail().x - valueWidth - removeWidth - ImGui::GetStyle().ItemSpacing.x * 2.0f, 40.0f));
+			ImGui::SetNextItemWidth(std::max(ImGui::GetContentRegionAvail().x - valueWidth - typeWidth - removeWidth - ImGui::GetStyle().ItemSpacing.x * 3.0f, 40.0f));
 			std::string name = parameter.Name;
 			if (ImGui::InputText("##Name", &name))
 			{
@@ -2155,13 +2174,49 @@ namespace Bellows {
 					parameter.Name = name;
 				}
 			}
-			ImGui::SetItemTooltip("What blend spaces and scripts call it");
+			ImGui::SetItemTooltip("What blend spaces, transitions and scripts call it");
 			ImGui::SameLine();
-			ImGui::SetNextItemWidth(valueWidth);
-			ImGui::DragFloat("##Value", &parameter.Value, 0.05f, 0.0f, 0.0f, "%.2f");
-			ImGui::SetItemTooltip("Its value when the game starts, and in the Preview");
-			if (!std::isfinite(parameter.Value))
-				parameter.Value = 0.0f;
+			ImGui::SetNextItemWidth(typeWidth);
+			int type = static_cast<int>(parameter.Type);
+			static const char* const s_Types[] = { "Number", "Flag", "Trigger" };
+			if (ImGui::Combo("##Type", &type, s_Types, 3))
+			{
+				parameter.Type = static_cast<AnimatorParameterType>(type);
+				if (parameter.Type != AnimatorParameterType::Number)
+					parameter.Value = parameter.Type == AnimatorParameterType::Flag && parameter.Value != 0.0f ? 1.0f : 0.0f;
+			}
+			ImGui::SetItemTooltip("Number: any value (speed). Flag: on or off (grounded). Trigger: set by a script, used up by the\n"
+				"transition that tests it (jump)");
+			ImGui::SameLine();
+			switch (parameter.Type)
+			{
+				case AnimatorParameterType::Number:
+					ImGui::SetNextItemWidth(valueWidth);
+					ImGui::DragFloat("##Value", &parameter.Value, 0.05f, 0.0f, 0.0f, "%.2f");
+					ImGui::SetItemTooltip("Its value when the game starts, and in the Preview");
+					if (!std::isfinite(parameter.Value))
+						parameter.Value = 0.0f;
+					break;
+				case AnimatorParameterType::Flag:
+				{
+					bool on = parameter.Value != 0.0f;
+					if (ImGui::Checkbox("##Value", &on))
+						parameter.Value = on ? 1.0f : 0.0f;
+					ImGui::SetItemTooltip("On or off when the game starts, and in the Preview");
+					ImGui::SameLine(0.0f, std::max(valueWidth - ImGui::GetFrameHeight(), 0.0f) + ImGui::GetStyle().ItemSpacing.x);
+					break;
+				}
+				case AnimatorParameterType::Trigger:
+				{
+					// In the Preview, a trigger can be set by hand to try the transitions that use it.
+					ImGui::BeginDisabled(!c.RuntimePreview || i >= c.RuntimeParameters.size());
+					if (ImGui::Button(ICON_ZAP "##Set", ImVec2(valueWidth, 0.0f)) && i < c.RuntimeParameters.size())
+						c.RuntimeParameters[i] = 1.0f;
+					ImGui::EndDisabled();
+					ImGui::SetItemTooltip("Set the trigger in the Preview (it starts the game unset; scripts set it with trigger)");
+					break;
+				}
+			}
 			ImGui::SameLine();
 			if (ImGui::Button(ICON_X, ImVec2(removeWidth, 0.0f)))
 				remove = i;
@@ -2684,16 +2739,27 @@ namespace Bellows {
 			save = true;
 		}
 		ImGui::EndDisabled();
+		if (!m_ClipEventProblem.empty())
+			UI::TextMutedWrapped(m_ClipEventProblem.c_str());
 		if (!previewing)
 			UI::TextMutedWrapped("Turn on Preview to scrub the clip and add an event at the moment showing.");
 
 		if (save)
 		{
-			// A name emptied is put back rather than dropping its event; remove it with its button.
+			// A name emptied, or one of the engine's own events, is put back rather than kept; remove an event
+			// with its button.
+			m_ClipEventProblem.clear();
 			for (size_t i = 0; i < events.size(); i++)
 			{
-				if (events[i].Name.find_first_not_of(" \t\r\n") == std::string::npos)
+				const size_t first = events[i].Name.find_first_not_of(" \t\r\n");
+				const bool empty = first == std::string::npos;
+				if (empty || Scripting::IsEngineEventName(events[i].Name.substr(first, events[i].Name.find_last_not_of(" \t\r\n") - first + 1)))
+				{
+					if (!empty)
+						m_ClipEventProblem = "'" + events[i].Name + "' is one of the engine's own events; scripts listening for it would get an "
+							"animation's values. Choose another name.";
 					events[i].Name = i < clip->GetEvents().size() ? clip->GetEvents()[i].Name : "event";
+				}
 			}
 			m_Editor.SetClipEvents(meshPath, clip->GetName(), events);
 			m_ClipEventsEditing = false;

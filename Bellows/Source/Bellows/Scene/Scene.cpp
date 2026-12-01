@@ -1197,6 +1197,18 @@ namespace Bellows {
 			return AnimatorSystem::FindMotion(animator, skin, animator.Clip);
 		}
 
+		// The editor's preview follows an edit: a new start clip, or (with states) a new motion for the
+		// state it's in, or that state gone.
+		bool PreviewOutOfDate(AnimatorComponent& animator, const MeshSkin& skin)
+		{
+			if (animator.States.empty())
+				return animator.RuntimeState >= 0 || animator.RuntimePlayer.GetMotion() != FindStartMotion(animator, skin);
+			if (animator.RuntimeState < 0 || static_cast<size_t>(animator.RuntimeState) >= animator.States.size())
+				return true;
+			const AnimationState& state = animator.States[static_cast<size_t>(animator.RuntimeState)];
+			return animator.RuntimePlayer.GetMotion() != AnimatorSystem::FindMotion(animator, skin, state.Motion);
+		}
+
 		// The editor's preview shows each layer's start clip; a change of one starts the preview over.
 		bool LayerClipsChanged(AnimatorComponent& animator, const MeshSkin& skin)
 		{
@@ -1221,12 +1233,25 @@ namespace Bellows {
 		const MeshSkin* skin = mesh ? mesh->GetSkin() : nullptr;
 		if (!skin)
 			return;
-		const AnimationMotion startMotion = FindStartMotion(animator, *skin);
-		if (!startMotion && !animator.Clip.empty() && warnUnknownClip)
-			BW_CORE_WARN("Animator on '{}': the mesh has no clip '{}', and the Animator no blend space of that name with clips", entity.GetName(), animator.Clip);
 		const bool start = animator.PlayOnStart || !m_IsRunning;
-		if (startMotion && start)
-			animator.RuntimePlayer.Play(startMotion, 0.0f, animator.Speed);
+		animator.RuntimeState = -1;
+		if (!animator.States.empty())
+		{
+			// The state machine starts in its start state (the first, unless one is chosen).
+			const int startState = animator.StartState.empty() ? 0 : animator.FindState(animator.StartState);
+			if (startState < 0 && warnUnknownClip)
+				BW_CORE_WARN("Animator on '{}': its start state '{}' isn't one of its states", entity.GetName(), animator.StartState);
+			if (start)
+				AnimatorSystem::EnterState(animator, *skin, std::max(startState, 0), 0.0f);
+		}
+		else
+		{
+			const AnimationMotion startMotion = FindStartMotion(animator, *skin);
+			if (!startMotion && !animator.Clip.empty() && warnUnknownClip)
+				BW_CORE_WARN("Animator on '{}': the mesh has no clip '{}', and the Animator no blend space of that name with clips", entity.GetName(), animator.Clip);
+			if (startMotion && start)
+				animator.RuntimePlayer.Play(startMotion, 0.0f, animator.Speed);
+		}
 		for (AnimationLayer& layer : animator.Layers)
 		{
 			if (layer.Clip.empty())
@@ -1251,6 +1276,8 @@ namespace Bellows {
 			std::string Clip;
 		};
 		std::vector<Told> told;
+		// The state machines' moves: (entity, state entered, state left), told before the clips' events.
+		std::vector<Told> stateChanges;
 		std::vector<const AnimationEvent*> events;
 		auto animators = m_Registry.view<AnimatorComponent, MeshRendererComponent>(entt::exclude<InactiveComponent>);
 		for (entt::entity handle : animators)
@@ -1275,13 +1302,18 @@ namespace Bellows {
 			// A new mesh (or the game's start) begins with the Animator's clip; the editor's preview
 			// always plays it, and follows a change of clip.
 			const bool newMesh = animator.RuntimeMesh != mesh;
-			const bool clipChanged = !m_IsRunning
-				&& (animator.RuntimePlayer.GetMotion() != FindStartMotion(animator, *skin) || LayerClipsChanged(animator, *skin));
+			const bool clipChanged = !m_IsRunning && (PreviewOutOfDate(animator, *skin) || LayerClipsChanged(animator, *skin));
 			if (newMesh || clipChanged)
 				StartAnimator(Entity(handle, this), animator, mesh, newMesh);
 			// In the editor, the parameters hold their Inspector values; in the game, scripts set them.
 			if (!m_IsRunning)
-				AnimatorSystem::ResetParameters(animator);
+				AnimatorSystem::ResetParameters(animator, true);
+
+			// The state machine moves first, so the state it enters plays from this frame.
+			const int left = AnimatorSystem::StepStateMachine(animator, *skin);
+			if (left != -2 && m_IsRunning)
+				stateChanges.push_back({ m_Registry.get<IDComponent>(handle).ID, animator.States[static_cast<size_t>(animator.RuntimeState)].Name,
+					left >= 0 ? animator.States[static_cast<size_t>(left)].Name : std::string() });
 			AnimatorSystem::UpdateBlendInputs(animator);
 
 			// The Animator's own clip, then each layer's. The editor's preview plays without scripts, so it
@@ -1293,14 +1325,18 @@ namespace Bellows {
 				if (m_IsRunning && (finished || !events.empty()))
 				{
 					const UUID id = m_Registry.get<IDComponent>(handle).ID;
-					// An event names the clip it belongs to; 'animation finished', the clip or blend space.
+					// An event names the clip it belongs to; 'animation finished', the clip or blend space. One named
+					// like the engine's own events (a file edited by hand) isn't sent.
 					for (const AnimationEvent* event : events)
-						told.push_back({ id, event->Name, player.GetEventClip()->GetName() });
+					{
+						if (!Scripting::IsEngineEventName(event->Name))
+							told.push_back({ id, event->Name, player.GetEventClip()->GetName() });
+					}
 					if (finished)
 						told.push_back({ id, "animation finished", player.GetMotionName() });
 				}
 			};
-			advance(animator.RuntimePlayer, animator.Speed, animator.Loop);
+			advance(animator.RuntimePlayer, AnimatorSystem::GetPlaySpeed(animator), AnimatorSystem::GetPlayLoop(animator));
 			for (AnimationLayer& layer : animator.Layers)
 			{
 				if (layer.RuntimePlayer.HasMotion())
@@ -1317,6 +1353,13 @@ namespace Bellows {
 				animator.RuntimeSkinMatrices.clear();
 		}
 
+		for (const Told& change : stateChanges)
+		{
+			Scripting::ScriptEntity entity;
+			entity.SceneID = m_SceneID;
+			entity.ID = change.Entity;
+			Scripting::EmitScriptEvent("animation state changed", { entity, change.Event, change.Clip });
+		}
 		for (const Told& item : told)
 		{
 			Scripting::ScriptEntity entity;
@@ -1400,7 +1443,7 @@ namespace Bellows {
 				const UUID id = m_Registry.get<IDComponent>(handle).ID;
 				for (const int frame : shown)
 				{
-					if (!clip.Frames[static_cast<size_t>(frame)].Event.empty())
+					if (!clip.Frames[static_cast<size_t>(frame)].Event.empty() && !Scripting::IsEngineEventName(clip.Frames[static_cast<size_t>(frame)].Event))
 						told.emplace_back(id, clip.Frames[static_cast<size_t>(frame)].Event, clip.Name);
 				}
 				if (finished)

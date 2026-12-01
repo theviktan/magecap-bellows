@@ -907,7 +907,54 @@ namespace Bellows::Scripting {
 		{
 			if (!std::isfinite(value))
 				throw ScriptValueError("Animator.set_parameter needs ordinary numbers, not NaN or infinity");
-			r.Get().RuntimeParameters[RequireParameter(r, name)] = static_cast<float>(value);
+			const size_t index = RequireParameter(r, name);
+			AnimatorComponent& animator = r.Get();
+			switch (animator.Parameters[index].Type)
+			{
+				case AnimatorParameterType::Number:
+					animator.RuntimeParameters[index] = static_cast<float>(value);
+					break;
+				case AnimatorParameterType::Flag:
+					animator.RuntimeParameters[index] = value != 0.0 ? 1.0f : 0.0f;
+					break;
+				case AnimatorParameterType::Trigger:
+					throw ScriptValueError("'" + name + "' is a trigger: set it with trigger(\"" + name + "\")");
+			}
+		}
+
+		inline void AnimatorSetFlag(const AnimatorRef& r, const std::string& name, bool value)
+		{
+			const size_t index = RequireParameter(r, name);
+			AnimatorComponent& animator = r.Get();
+			if (animator.Parameters[index].Type != AnimatorParameterType::Flag)
+				throw ScriptValueError("'" + name + "' isn't a flag: " + (animator.Parameters[index].Type == AnimatorParameterType::Trigger
+					? "set it with trigger(\"" + name + "\")" : "set it with set_parameter"));
+			animator.RuntimeParameters[index] = value ? 1.0f : 0.0f;
+		}
+
+		inline void AnimatorSetTrigger(const AnimatorRef& r, const std::string& name, bool set)
+		{
+			const size_t index = RequireParameter(r, name);
+			AnimatorComponent& animator = r.Get();
+			if (animator.Parameters[index].Type != AnimatorParameterType::Trigger)
+				throw ScriptValueError("'" + name + "' isn't a trigger: set it with " + (animator.Parameters[index].Type == AnimatorParameterType::Flag
+					? "set_flag" : "set_parameter"));
+			animator.RuntimeParameters[index] = set ? 1.0f : 0.0f;
+		}
+
+		inline std::vector<std::string> AnimatorStateNames(const AnimatorRef& r)
+		{
+			std::vector<std::string> names;
+			for (const AnimationState& state : r.Get().States)
+				names.push_back(state.Name);
+			return names;
+		}
+
+		inline std::string AnimatorState(const AnimatorRef& r)
+		{
+			const AnimatorComponent& animator = r.Get();
+			return animator.RuntimeState >= 0 && static_cast<size_t>(animator.RuntimeState) < animator.States.size()
+				? animator.States[static_cast<size_t>(animator.RuntimeState)].Name : std::string();
 		}
 
 		inline void AnimatorPlay(const AnimatorRef& r, const std::string& name, double fade, const std::string& layerName = std::string())
@@ -920,14 +967,26 @@ namespace Bellows::Scripting {
 				throw ScriptValueError("Animations play while the game is playing");
 			const MeshSkin& skin = RequireSkin(r);
 			AnimatorComponent& animator = r.Get();
+			// A state's name moves the state machine there (the state it's in: nothing changes).
+			if (layerName.empty())
+			{
+				if (const int state = animator.FindState(name); state >= 0)
+				{
+					if (state != animator.RuntimeState)
+						AnimatorSystem::EnterState(animator, skin, state, static_cast<float>(fade));
+					return;
+				}
+			}
 			const AnimationMotion motion = AnimatorSystem::FindMotion(animator, skin, name);
 			if (!motion)
 			{
 				std::vector<std::string> names = AnimatorClips(r);
 				for (const std::string& space : AnimatorBlendSpaceNames(r))
 					names.push_back(space);
-				throw ScriptValueError("'" + r.GetEntity().GetName() + "' has no animation or blend space '" + name + "' (a blend space needs at least one "
-					"clip the model has); it has: " + ListNames(names));
+				for (const std::string& state : AnimatorStateNames(r))
+					names.push_back(state);
+				throw ScriptValueError("'" + r.GetEntity().GetName() + "' has no animation, blend space or state '" + name + "' (a blend space needs at "
+					"least one clip the model has); it has: " + ListNames(names));
 			}
 			if (!layerName.empty())
 			{
@@ -935,6 +994,8 @@ namespace Bellows::Scripting {
 				AnimatorSystem::UpdateBlendInputs(animator);
 				return;
 			}
+			// A clip played by name leaves the state machine, until a script plays a state again.
+			animator.RuntimeState = -1;
 			animator.RuntimePlayer.Play(motion, static_cast<float>(fade), animator.Speed);
 			AnimatorSystem::UpdateBlendInputs(animator);
 		}
@@ -1748,7 +1809,17 @@ namespace Bellows::Scripting {
 		animator.Method("parameter", [](const AnimatorRef& r, const std::string& name) { return Detail::AnimatorGetParameter(r, name); },
 			"An animation parameter's value now", Arg("name"));
 		animator.Method("set_parameter", [](const AnimatorRef& r, const std::string& name, double value) { Detail::AnimatorSetParameter(r, name, value); },
-			"Sets an animation parameter, like speed: blend spaces that read it blend their clips by it from this frame on", Arg("name"), Arg("value"));
+			"Sets a number (or flag) parameter, like speed: blend spaces and transitions read it from this frame on", Arg("name"), Arg("value"));
+		animator.Method("set_flag", [](const AnimatorRef& r, const std::string& name, bool value) { Detail::AnimatorSetFlag(r, name, value); },
+			"Turns a flag parameter on or off, like grounded", Arg("name"), Arg("value"));
+		animator.Method("trigger", [](const AnimatorRef& r, const std::string& name) { Detail::AnimatorSetTrigger(r, name, true); },
+			"Sets a trigger parameter, like jump: it stays set until a transition that tests it is taken, which uses it up", Arg("name"));
+		animator.Method("reset_trigger", [](const AnimatorRef& r, const std::string& name) { Detail::AnimatorSetTrigger(r, name, false); },
+			"Clears a trigger that no transition has used yet", Arg("name"));
+		animator.ReadOnly("state", [](const AnimatorRef& r) { return Detail::AnimatorState(r); },
+			"The state machine's state now, or \"\" for none (no states, or a script played a clip by name)");
+		animator.ReadOnly("states", [](const AnimatorRef& r) { return Detail::AnimatorStateNames(r); },
+			"The state machine's states' names: play one by name to go there");
 		animator.ReadOnly("clips", [](const AnimatorRef& r) { return Detail::AnimatorClips(r); }, "The model's clip names, in file order");
 		animator.ReadOnly("bones", [](const AnimatorRef& r) { return Detail::AnimatorBones(r); }, "The model's bone (joint) names, parents first");
 		animator.Method("play", [](const AnimatorRef& r, const std::string& clip, double fade, const std::string& layer) { Detail::AnimatorPlay(r, clip, fade, layer); },

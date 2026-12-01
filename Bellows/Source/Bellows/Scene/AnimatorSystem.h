@@ -12,12 +12,26 @@ namespace Bellows::AnimatorSystem {
 	// skin, and kept until the space or the skin changes); empty for neither.
 	AnimationMotion FindMotion(AnimatorComponent& animator, const MeshSkin& skin, std::string_view name);
 
-	// The parameters' values back to their start values (as the game starts, and in the editor).
-	void ResetParameters(AnimatorComponent& animator);
+	// The parameters' values back to their start values (as the game starts, and in the editor, where
+	// 'keepTriggers' leaves a trigger set from the Inspector for the preview's transitions to use).
+	void ResetParameters(AnimatorComponent& animator, bool keepTriggers = false);
 	// A parameter's value now (0 for one the Animator doesn't have).
 	float GetParameter(const AnimatorComponent& animator, std::string_view name);
 
 	// Gives each of the Animator's players that plays a blend space its parameters' values.
 	void UpdateBlendInputs(AnimatorComponent& animator);
+
+	// The state machine. EnterState plays a state's clip or blend space, crossfading over 'fade'
+	// seconds; false (nothing changes) for a state the Animator doesn't have.
+	bool EnterState(AnimatorComponent& animator, const MeshSkin& skin, int state, float fade);
+	// Whether a transition's conditions hold now (its exit time aside).
+	bool ConditionsHold(const AnimatorComponent& animator, const AnimationTransition& transition);
+	// Takes the first transition out of the current state (its own, then the ones from any state) whose
+	// conditions and exit time hold, using up the triggers it tests. Gives back the state it left, or -2
+	// when none was taken.
+	int StepStateMachine(AnimatorComponent& animator, const MeshSkin& skin);
+	// The speed and looping the Animator's own player plays at: its state's, or its own.
+	float GetPlaySpeed(const AnimatorComponent& animator);
+	bool GetPlayLoop(const AnimatorComponent& animator);
 
 }

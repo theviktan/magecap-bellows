@@ -2293,7 +2293,61 @@
 						}
 					],
 					"returns": "None",
-					"doc": "Sets an animation parameter, like speed: blend spaces that read it blend their clips by it from this frame on"
+					"doc": "Sets a number (or flag) parameter, like speed: blend spaces and transitions read it from this frame on"
+				},
+				{
+					"name": "set_flag",
+					"kind": "method",
+					"params": [
+						{
+							"name": "name",
+							"type": "str"
+						},
+						{
+							"name": "value",
+							"type": "bool"
+						}
+					],
+					"returns": "None",
+					"doc": "Turns a flag parameter on or off, like grounded"
+				},
+				{
+					"name": "trigger",
+					"kind": "method",
+					"params": [
+						{
+							"name": "name",
+							"type": "str"
+						}
+					],
+					"returns": "None",
+					"doc": "Sets a trigger parameter, like jump: it stays set until a transition that tests it is taken, which uses it up"
+				},
+				{
+					"name": "reset_trigger",
+					"kind": "method",
+					"params": [
+						{
+							"name": "name",
+							"type": "str"
+						}
+					],
+					"returns": "None",
+					"doc": "Clears a trigger that no transition has used yet"
+				},
+				{
+					"name": "state",
+					"kind": "property",
+					"type": "str",
+					"readonly": true,
+					"doc": "The state machine's state now, or \"\" for none (no states, or a script played a clip by name)"
+				},
+				{
+					"name": "states",
+					"kind": "property",
+					"type": "list[str]",
+					"readonly": true,
+					"doc": "The state machine's states' names: play one by name to go there"
 				},
 				{
 					"name": "clips",

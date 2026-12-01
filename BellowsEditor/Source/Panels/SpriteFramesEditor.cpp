@@ -8,6 +8,7 @@
 
 #include "Bellows/Asset/AssetManager.h"
 #include "Bellows/Core/Log.h"
+#include "Bellows/Scripting/ScriptApi.h"
 #include "Bellows/ImGui/ImGuiRenderer.h"
 
 #include <imgui.h>
@@ -425,12 +426,23 @@ namespace Bellows {
 			{
 				changed |= UI::Property("Duration", frame.Duration, 0.05f, SpriteFrame::MinDuration, SpriteFrame::MaxDuration, "%.3g",
 					"How long the frame shows, in frames of the clip's rate: 2 holds it twice as long");
+				const std::string before = frame.Event;
 				if (UI::Property("Event", frame.Event, "Sent to scripts when the frame starts to show, like footstep or hit: ForgeScript "
 					"'when footstep with who, clip', Python 'on_event(self, name, who, clip)'. Empty sends none"))
 				{
 					if (frame.Event.size() > SpriteFrame::MaxEventLength)
 						frame.Event.resize(SpriteFrame::MaxEventLength);
-					changed = true;
+					// One of the engine's own events would reach scripts listening for it with an animation's
+					// values: it isn't taken.
+					const size_t first = frame.Event.find_first_not_of(" \t\r\n");
+					m_EventProblem.clear();
+					if (first != std::string::npos && Scripting::IsEngineEventName(frame.Event.substr(first, frame.Event.find_last_not_of(" \t\r\n") - first + 1)))
+					{
+						m_EventProblem = "'" + frame.Event + "' is one of the engine's own events; choose another name.";
+						frame.Event = before;
+					}
+					else
+						changed = true;
 				}
 				if (frame.Texture.empty())
 					changed |= UI::Property("Cell", frame.Cell, 0, c_MaxCells - 1, "The sheet's cell, numbered from 0 left to right, then top to bottom");
@@ -438,6 +450,8 @@ namespace Bellows {
 					changed |= UI::PropertyAsset("Image", frame.Texture, AssetType::Texture, "The frame's own image, shown whole");
 				UI::EndPropertyGrid();
 			}
+			if (!m_EventProblem.empty())
+				UI::TextMutedWrapped(m_EventProblem.c_str());
 			ImGui::BeginDisabled(m_Frame == 0);
 			if (UI::IconButton(ICON_CHEVRON_LEFT, "Move the frame earlier"))
 			{

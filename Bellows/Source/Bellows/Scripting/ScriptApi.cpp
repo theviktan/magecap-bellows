@@ -545,6 +545,18 @@ namespace Bellows::Scripting {
 
 	}
 
+	bool IsEngineEventName(std::string_view name)
+	{
+		static constexpr std::string_view c_Names[] = {
+			"script error", "scene loaded", "tween finished", "animation finished", "animation state changed", "field changed",
+			"destination reached", "game quitting",
+			"created", "update", "physics update", "destroyed", "reloaded", "collided", "collision ends", "entered", "exited",
+			"clicked", "changed", "submitted", "focused", "unfocused", "cancelled" };
+		std::string lower(name);
+		std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+		return std::find(std::begin(c_Names), std::end(c_Names), lower) != std::end(c_Names);
+	}
+
 	void EmitScriptEvent(const std::string& name, const ScriptValueList& values, ScriptEventListenerID skip)
 	{
 		EventNesting nesting(name);

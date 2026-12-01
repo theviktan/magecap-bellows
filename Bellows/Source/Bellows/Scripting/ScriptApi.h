@@ -116,6 +116,12 @@ namespace Bellows::Scripting {
 	// from inside an event handler nest; past 64 levels, or past 10,000 events caused by one outer event,
 	// this throws ScriptValueError instead, so scripts that answer each other's events forever stop
 	// with a clear error.
+	// The events the engine sends itself (script error, animation finished, ...) and the ones ForgeScript's
+	// handlers use for each entity (created, update, collided, clicked, ...), ignoring letter case. An
+	// animation event can't have one of these names: handlers written for the engine's event would get
+	// an animation's values instead.
+	bool IsEngineEventName(std::string_view name);
+
 	void EmitScriptEvent(const std::string& name, const ScriptValueList& values, ScriptEventListenerID skip = 0);
 	// Delivers an event raised by 'source' (a UI widget's clicked, changed, ...) to the scripts on
 	// 'source', then to those on its parent, and so on up to the root, so one script on a menu hears

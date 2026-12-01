@@ -75,6 +75,9 @@ namespace Bellows {
 		// How much each of a blend space's clips shows at its input, as the last Update or pose found.
 		const std::vector<float>& GetBlendWeights() const { return m_Weights; }
 
+		// How much of the clip has played since it started: 1 once through, 2.5 halfway through its third
+		// time round (a blend space: its rounds). For transitions' exit times.
+		float GetProgress() const { return m_Progress; }
 		// Seconds into the clip (a blend space: into its round at the current input), and its length.
 		float GetTime() const;
 		float GetDuration() const;
@@ -106,6 +109,7 @@ namespace Bellows {
 		bool m_Playing = false;
 		bool m_Paused = false;
 		bool m_AtStart = false;		// Just started (or put at a time): an event right there is still to come
+		float m_Progress = 0.0f;
 		glm::vec2 m_Input { 0.0f };
 
 		// The motion being faded from (none: the rest pose).

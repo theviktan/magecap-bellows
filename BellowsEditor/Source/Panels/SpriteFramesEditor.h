@@ -51,6 +51,7 @@ namespace Bellows {
 		const SpriteFrames* m_Shown = nullptr;		// The set the selection below belongs to
 		int m_Clip = 0;
 		int m_Frame = -1;							// The frame selected in the strip, or -1
+		std::string m_EventProblem;				// Why the last event name typed wasn't kept
 		int m_LastAddedCell = -1;					// For Shift+click on the sheet
 		std::string m_NameEdit;
 		int m_NameEditClip = -1;

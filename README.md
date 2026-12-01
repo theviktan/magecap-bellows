@@ -23,7 +23,9 @@ can drive end to end.
   viewport with a time slider to look at any moment. **Animation events** (`footstep`, `hit`) mark
   moments of a clip, or frames of a sprite's, and scripts hear them as they play. **Layers** play
   clips over part of the skeleton (an upper body shooting while the legs run), overriding or adding,
-  and **blend spaces** blend clips by parameters (walk to run by speed), their footfalls in step.
+  and **blend spaces** blend clips by parameters (walk to run by speed), their footfalls in step. A
+  **state machine**, drawn as a graph in its own panel, moves between states on parameters, flags and
+  triggers that scripts set.
 * **Navigation** (Recast/Detour): bake a navmesh from the scene's static colliders in **Scene
   Settings**, and **Nav Agent** characters walk it, steering around walls and each other
   (`walk guard to gate.position`, then `when destination reached`). Scripts can also find paths

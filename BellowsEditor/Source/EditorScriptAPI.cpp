@@ -12,6 +12,7 @@
 #include "Bellows/Core/Log.h"
 #include "Bellows/Core/Profiler.h"
 #include "Bellows/Renderer/GpuTimer.h"
+#include "Bellows/Scripting/ScriptApi.h"
 #include "Bellows/Scripting/ScriptEngine.h"
 #include "Bellows/Scripting/ScriptGlue.h"
 
@@ -349,6 +350,9 @@ namespace Bellows {
 						throw py::value_error("an event needs a name");
 					if (event.Name.size() > AnimationEvent::MaxNameLength)
 						throw py::value_error("an event's name is at most 64 characters");
+					const size_t first = event.Name.find_first_not_of(" \t\r\n");
+					if (Scripting::IsEngineEventName(event.Name.substr(first, event.Name.find_last_not_of(" \t\r\n") - first + 1)))
+						throw py::value_error("'" + event.Name + "' is one of the engine's own events; choose another name for an animation event");
 					parsed.push_back(std::move(event));
 				}
 				if (parsed.size() > AnimationEvent::MaxEvents)

@@ -1014,3 +1014,184 @@ TEST_CASE("An Animator plays blend spaces by name, by its parameters, and saves 
 		CHECK(BendDegrees(edited.RuntimeSkinMatrices) == doctest::Approx(45.0f).epsilon(0.001));	// 0.5 s of Bend
 	}
 }
+
+TEST_CASE("An Animator's state machine starts in its start state, moves on transitions' conditions and exit times, and uses up triggers")
+{
+	const Ref<Mesh> mesh = LoadColumn();
+	Scene scene("States");
+	Entity column = MakeAnimated(scene, mesh);
+	AnimatorComponent& edited = column.GetComponent<AnimatorComponent>();
+	edited.Parameters = { { "speed", 0.0f, AnimatorParameterType::Number }, { "grounded", 1.0f, AnimatorParameterType::Flag },
+		{ "jump", 0.0f, AnimatorParameterType::Trigger } };
+	AnimationState idle;
+	idle.Name = "Idle";
+	idle.Motion = "Wave";
+	AnimationState walk;
+	walk.Name = "Walk";
+	walk.Motion = "Bend";
+	AnimationState jump;
+	jump.Name = "Jump";
+	jump.Motion = "Bend";
+	jump.Loop = false;
+	edited.States = { idle, walk, jump };
+	edited.StartState = "Idle";
+	AnimationTransition toWalk;
+	toWalk.From = "Idle";
+	toWalk.To = "Walk";
+	toWalk.Fade = 0.0f;
+	toWalk.Conditions = { { "speed", TransitionTest::Greater, 0.5f } };
+	AnimationTransition toIdle;
+	toIdle.From = "Walk";
+	toIdle.To = "Idle";
+	toIdle.Fade = 0.0f;
+	toIdle.Conditions = { { "speed", TransitionTest::Less, 0.5f } };
+	AnimationTransition anyJump;		// From any state
+	anyJump.To = "Jump";
+	anyJump.Fade = 0.0f;
+	anyJump.Conditions = { { "jump", TransitionTest::Triggered, 0.0f }, { "grounded", TransitionTest::IsTrue, 0.0f } };
+	AnimationTransition landed;			// Once the jump's clip has played through
+	landed.From = "Jump";
+	landed.To = "Idle";
+	landed.Fade = 0.0f;
+	landed.HasExitTime = true;
+	landed.ExitTime = 1.0f;
+	edited.Transitions = { toWalk, toIdle, anyJump, landed };
+
+	SUBCASE("Saved with the scene, damaged entries left out")
+	{
+		Json json = SceneSerializer::SerializeToJson(scene);
+		Scene loaded("Loaded");
+		REQUIRE(SceneSerializer::DeserializeFromJson(loaded, json));
+		Entity copy = loaded.FindEntityByName("Column");
+		REQUIRE(copy);
+		const AnimatorComponent& read = copy.GetComponent<AnimatorComponent>();
+		CHECK(read.States == edited.States);
+		CHECK(read.Transitions == edited.Transitions);
+		CHECK(read.StartState == "Idle");
+		CHECK(read.Parameters == edited.Parameters);
+
+		for (Json& entity : json["Entities"])
+		{
+			if (!entity.contains("Animator"))
+				continue;
+			Json& animator = entity["Animator"];
+			animator["States"].push_back({ { "Name", "Idle" } });			// Another's name
+			animator["States"].push_back({ { "Name", "Run" }, { "Speed", 99.0 }, { "Position", { "a", 2 } } });
+			animator["Transitions"].push_back({ { "From", "Idle" } });		// Going nowhere
+			animator["Transitions"].push_back({ { "To", "Run" }, { "Fade", -3.0 },
+				{ "Conditions", Json::array({ { { "Parameter", "speed" }, { "Test", "Sideways" } }, { { "Parameter", "speed" }, { "Test", "Less" }, { "Value", 2.0 } } }) } });
+			animator["Parameters"].push_back({ { "Name", "kind" }, { "Type", "Colour" }, { "Value", 3.0 } });
+		}
+		Scene damaged("Damaged");
+		REQUIRE(SceneSerializer::DeserializeFromJson(damaged, json));
+		Entity damagedColumn = damaged.FindEntityByName("Column");
+		REQUIRE(damagedColumn);
+		const AnimatorComponent& kept = damagedColumn.GetComponent<AnimatorComponent>();
+		REQUIRE(kept.States.size() == 4);
+		CHECK(kept.States[3].Name == "Run");
+		CHECK(kept.States[3].Speed == AnimationPlayer::MaxSpeed);
+		REQUIRE(kept.Transitions.size() == 5);
+		CHECK(kept.Transitions[4].Fade == 0.0f);
+		REQUIRE(kept.Transitions[4].Conditions.size() == 1);
+		CHECK(kept.Transitions[4].Conditions[0].Test == TransitionTest::Less);
+		REQUIRE(kept.Parameters.size() == 4);
+		CHECK(kept.Parameters[3].Type == AnimatorParameterType::Number);	// An unknown type keeps the default
+	}
+
+	SUBCASE("In the game")
+	{
+		std::vector<std::pair<std::string, std::string>> changes;
+		const Scripting::ScriptEventListenerID listener = Scripting::AddScriptEventListener(
+			[&](const std::string& event, const Scripting::ScriptValueList& values, const Scripting::ScriptEventDelivery&)
+			{
+				if (event == "animation state changed" && values.size() == 3)
+					changes.emplace_back(std::get<std::string>(values[1].Data), std::get<std::string>(values[2].Data));
+			});
+		scene.OnRuntimeStart();
+		AnimatorComponent& animator = column.GetComponent<AnimatorComponent>();
+		Scripting::SetContextScene(&scene);
+		const Scripting::AnimatorRef ref { Scripting::ScriptEntity(column) };
+		CHECK(Scripting::Detail::AnimatorState(ref) == "Idle");
+		CHECK(animator.RuntimePlayer.GetMotionName() == "Wave");
+
+		scene.OnUpdateRuntime(Timestep(0.1f));
+		CHECK(Scripting::Detail::AnimatorState(ref) == "Idle");
+		Scripting::Detail::AnimatorSetParameter(ref, "speed", 2.0);
+		scene.OnUpdateRuntime(Timestep(0.1f));
+		CHECK(Scripting::Detail::AnimatorState(ref) == "Walk");
+		CHECK(animator.RuntimePlayer.GetMotionName() == "Bend");
+		REQUIRE(changes.size() == 1);
+		CHECK(changes[0] == std::make_pair(std::string("Walk"), std::string("Idle")));
+
+		// A trigger, from any state; it's used up, so the jump happens once.
+		Scripting::Detail::AnimatorSetTrigger(ref, "jump", true);
+		scene.OnUpdateRuntime(Timestep(0.1f));
+		CHECK(Scripting::Detail::AnimatorState(ref) == "Jump");
+		CHECK(Scripting::Detail::AnimatorGetParameter(ref, "jump") == 0.0f);
+		// The exit time: Bend (2 s) plays through before the jump lands.
+		scene.OnUpdateRuntime(Timestep(1.0f));
+		CHECK(Scripting::Detail::AnimatorState(ref) == "Jump");
+		scene.OnUpdateRuntime(Timestep(1.1f));
+		scene.OnUpdateRuntime(Timestep(0.0f));
+		CHECK(Scripting::Detail::AnimatorState(ref) == "Idle");
+		// speed is still 2: on to Walk the next frame.
+		scene.OnUpdateRuntime(Timestep(0.1f));
+		CHECK(Scripting::Detail::AnimatorState(ref) == "Walk");
+
+		// A trigger that a flag blocks waits, set, until it can be used.
+		Scripting::Detail::AnimatorSetFlag(ref, "grounded", false);
+		Scripting::Detail::AnimatorSetTrigger(ref, "jump", true);
+		scene.OnUpdateRuntime(Timestep(0.1f));
+		CHECK(Scripting::Detail::AnimatorState(ref) == "Walk");
+		CHECK(Scripting::Detail::AnimatorGetParameter(ref, "jump") == 1.0f);
+		Scripting::Detail::AnimatorSetTrigger(ref, "jump", false);		// reset_trigger
+		Scripting::Detail::AnimatorSetFlag(ref, "grounded", true);
+		scene.OnUpdateRuntime(Timestep(0.1f));
+		CHECK(Scripting::Detail::AnimatorState(ref) == "Walk");
+
+		// Scripts: a state by name goes there; a clip by name leaves the machine.
+		Scripting::Detail::AnimatorPlay(ref, "Idle", 0.0);
+		CHECK(Scripting::Detail::AnimatorState(ref) == "Idle");
+		Scripting::Detail::AnimatorPlay(ref, "Wave", 0.0);
+		CHECK(Scripting::Detail::AnimatorState(ref).empty());
+		scene.OnUpdateRuntime(Timestep(0.1f));
+		CHECK(Scripting::Detail::AnimatorState(ref).empty());		// No transitions without a state
+		CHECK(Scripting::Detail::AnimatorStateNames(ref) == std::vector<std::string> { "Idle", "Walk", "Jump" });
+
+		// Each parameter is set the way its type is.
+		CHECK_THROWS_AS(Scripting::Detail::AnimatorSetParameter(ref, "jump", 1.0), Scripting::ScriptValueError);
+		CHECK_THROWS_AS(Scripting::Detail::AnimatorSetFlag(ref, "speed", true), Scripting::ScriptValueError);
+		CHECK_THROWS_AS(Scripting::Detail::AnimatorSetTrigger(ref, "grounded", true), Scripting::ScriptValueError);
+		Scripting::Detail::AnimatorSetParameter(ref, "grounded", 5.0);
+		CHECK(Scripting::Detail::AnimatorGetParameter(ref, "grounded") == 1.0f);
+		Scripting::SetContextScene(nullptr);
+		Scripting::RemoveScriptEventListener(listener);
+		scene.OnRuntimeStop();
+	}
+
+	SUBCASE("The editor's preview runs the machine on the Inspector's values, and follows an edit of its state")
+	{
+		edited.RuntimePreview = true;
+		scene.OnUpdateEditor(Timestep(0.1f));
+		CHECK(edited.RuntimeState == 0);
+		edited.Parameters[0].Value = 1.0f;
+		scene.OnUpdateEditor(Timestep(0.1f));
+		CHECK(edited.RuntimeState == 1);
+		edited.States[1].Motion = "Wave";
+		scene.OnUpdateEditor(Timestep(0.1f));
+		CHECK(edited.RuntimePlayer.GetMotionName() == "Wave");
+		// A trigger set by hand in the Preview is used by its transition, not cleared by the frame.
+		edited.RuntimeParameters[2] = 1.0f;
+		scene.OnUpdateEditor(Timestep(0.1f));
+		CHECK(edited.RuntimeState == 2);
+	}
+}
+
+TEST_CASE("The engine's own event names can't name animation events")
+{
+	CHECK(Scripting::IsEngineEventName("animation finished"));
+	CHECK(Scripting::IsEngineEventName("Collided"));
+	CHECK(Scripting::IsEngineEventName("UPDATE"));
+	CHECK_FALSE(Scripting::IsEngineEventName("footstep"));
+	CHECK_FALSE(Scripting::IsEngineEventName("collided twice"));
+}

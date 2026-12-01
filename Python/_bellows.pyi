@@ -165,7 +165,19 @@ class Animator:
     def parameter(self, name: str) -> float:
         """An animation parameter's value now"""
     def set_parameter(self, name: str, value: float) -> None:
-        """Sets an animation parameter, like speed: blend spaces that read it blend their clips by it from this frame on"""
+        """Sets a number (or flag) parameter, like speed: blend spaces and transitions read it from this frame on"""
+    def set_flag(self, name: str, value: bool) -> None:
+        """Turns a flag parameter on or off, like grounded"""
+    def trigger(self, name: str) -> None:
+        """Sets a trigger parameter, like jump: it stays set until a transition that tests it is taken, which uses it up"""
+    def reset_trigger(self, name: str) -> None:
+        """Clears a trigger that no transition has used yet"""
+    @property
+    def state(self) -> str:
+        """The state machine's state now, or "" for none (no states, or a script played a clip by name)"""
+    @property
+    def states(self) -> list[str]:
+        """The state machine's states' names: play one by name to go there"""
     @property
     def clips(self) -> list[str]:
         """The model's clip names, in file order"""

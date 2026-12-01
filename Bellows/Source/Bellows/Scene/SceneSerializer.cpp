@@ -598,6 +598,12 @@ namespace Bellows {
 						{
 							JsonRead(entry, "Name", parameter.Name);
 							JsonRead(entry, "Value", parameter.Value);
+							std::string type = AnimatorParameterTypeToString(parameter.Type);
+							JsonRead(entry, "Type", type);
+							if (const std::optional<AnimatorParameterType> parsed = AnimatorParameterTypeFromString(type))
+								parameter.Type = *parsed;
+							else
+								JsonReadIssues::Report(entry, "Type");
 						}
 						if (!entry.is_object() || parameter.Name.empty() || parameter.Name.size() > AnimatorParameter::MaxNameLength
 							|| component.FindParameter(parameter.Name) >= 0 || component.Parameters.size() >= AnimatorParameter::MaxParameters)
@@ -607,6 +613,8 @@ namespace Bellows {
 						}
 						if (!std::isfinite(parameter.Value))
 							parameter.Value = 0.0f;
+						if (parameter.Type != AnimatorParameterType::Number)
+							parameter.Value = parameter.Type == AnimatorParameterType::Flag && parameter.Value != 0.0f ? 1.0f : 0.0f;
 						component.Parameters.push_back(std::move(parameter));
 					}
 				}
@@ -658,6 +666,86 @@ namespace Bellows {
 				}
 				else if (spaces != it->end())
 					JsonReadIssues::Report(*it, "BlendSpaces");
+
+				if (auto states = it->find("States"); states != it->end() && states->is_array())
+				{
+					for (const Json& entry : *states)
+					{
+						AnimationState state;
+						if (entry.is_object())
+						{
+							JsonRead(entry, "Name", state.Name);
+							JsonRead(entry, "Motion", state.Motion);
+							JsonRead(entry, "Speed", state.Speed);
+							JsonRead(entry, "Loop", state.Loop);
+							JsonRead(entry, "Position", state.Position);
+						}
+						if (!entry.is_object() || state.Name.empty() || state.Name.size() > AnimationState::MaxNameLength || component.FindState(state.Name) >= 0
+							|| component.States.size() >= AnimationState::MaxStates)
+						{
+							JsonReadIssues::Report(*it, "States");
+							continue;
+						}
+						state.Speed = std::isfinite(state.Speed) ? std::clamp(state.Speed, -AnimationPlayer::MaxSpeed, AnimationPlayer::MaxSpeed) : 1.0f;
+						if (!std::isfinite(state.Position.x) || !std::isfinite(state.Position.y))
+							state.Position = glm::vec2(0.0f);
+						state.Position = glm::clamp(state.Position, glm::vec2(-1e6f), glm::vec2(1e6f));
+						component.States.push_back(std::move(state));
+					}
+				}
+				else if (states != it->end())
+					JsonReadIssues::Report(*it, "States");
+				JsonRead(*it, "StartState", component.StartState);
+
+				if (auto transitions = it->find("Transitions"); transitions != it->end() && transitions->is_array())
+				{
+					for (const Json& entry : *transitions)
+					{
+						AnimationTransition transition;
+						bool usable = entry.is_object();
+						if (usable)
+						{
+							JsonRead(entry, "From", transition.From);
+							JsonRead(entry, "To", transition.To);
+							JsonRead(entry, "Fade", transition.Fade);
+							JsonRead(entry, "HasExitTime", transition.HasExitTime);
+							JsonRead(entry, "ExitTime", transition.ExitTime);
+							if (auto conditions = entry.find("Conditions"); conditions != entry.end() && conditions->is_array())
+							{
+								for (const Json& item : *conditions)
+								{
+									TransitionCondition condition;
+									std::string test = TransitionTestToString(condition.Test);
+									if (item.is_object())
+									{
+										JsonRead(item, "Parameter", condition.Parameter);
+										JsonRead(item, "Test", test);
+										JsonRead(item, "Value", condition.Value);
+									}
+									const std::optional<TransitionTest> parsed = TransitionTestFromString(test);
+									if (!item.is_object() || condition.Parameter.empty() || !parsed || !std::isfinite(condition.Value)
+										|| transition.Conditions.size() >= TransitionCondition::MaxConditions)
+									{
+										JsonReadIssues::Report(entry, "Conditions");
+										continue;
+									}
+									condition.Test = *parsed;
+									transition.Conditions.push_back(std::move(condition));
+								}
+							}
+						}
+						if (!usable || transition.To.empty() || component.Transitions.size() >= AnimationTransition::MaxTransitions)
+						{
+							JsonReadIssues::Report(*it, "Transitions");
+							continue;
+						}
+						transition.Fade = std::isfinite(transition.Fade) ? std::clamp(transition.Fade, 0.0f, AnimationPlayer::MaxFadeSeconds) : 0.2f;
+						transition.ExitTime = std::isfinite(transition.ExitTime) ? std::clamp(transition.ExitTime, 0.0f, 100.0f) : 1.0f;
+						component.Transitions.push_back(std::move(transition));
+					}
+				}
+				else if (transitions != it->end())
+					JsonReadIssues::Report(*it, "Transitions");
 			}
 
 			if (auto it = json.find("NavAgent"); it != json.end())
@@ -1259,7 +1347,7 @@ namespace Bellows {
 			{
 				Json parameters = Json::array();
 				for (const AnimatorParameter& parameter : c->Parameters)
-					parameters.push_back({ { "Name", parameter.Name }, { "Value", parameter.Value } });
+					parameters.push_back({ { "Name", parameter.Name }, { "Value", parameter.Value }, { "Type", AnimatorParameterTypeToString(parameter.Type) } });
 				j["Parameters"] = std::move(parameters);
 			}
 			if (!c->BlendSpaces.empty())
@@ -1274,6 +1362,30 @@ namespace Bellows {
 						{ "ParameterY", space.ParameterY }, { "Points", std::move(points) } });
 				}
 				j["BlendSpaces"] = std::move(spaces);
+			}
+			if (!c->States.empty())
+			{
+				Json states = Json::array();
+				for (const AnimationState& state : c->States)
+				{
+					states.push_back({ { "Name", state.Name }, { "Motion", state.Motion }, { "Speed", state.Speed }, { "Loop", state.Loop },
+						{ "Position", Json::array({ state.Position.x, state.Position.y }) } });
+				}
+				j["States"] = std::move(states);
+				j["StartState"] = c->StartState;
+			}
+			if (!c->Transitions.empty())
+			{
+				Json transitions = Json::array();
+				for (const AnimationTransition& transition : c->Transitions)
+				{
+					Json conditions = Json::array();
+					for (const TransitionCondition& condition : transition.Conditions)
+						conditions.push_back({ { "Parameter", condition.Parameter }, { "Test", TransitionTestToString(condition.Test) }, { "Value", condition.Value } });
+					transitions.push_back({ { "From", transition.From }, { "To", transition.To }, { "Fade", transition.Fade },
+						{ "HasExitTime", transition.HasExitTime }, { "ExitTime", transition.ExitTime }, { "Conditions", std::move(conditions) } });
+				}
+				j["Transitions"] = std::move(transitions);
 			}
 		}
 

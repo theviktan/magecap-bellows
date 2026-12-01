@@ -46,6 +46,7 @@ namespace Bellows {
 	class ScriptEditorPanel;
 	class DebuggerPanel;
 	class TilePalettePanel;
+	class StateMachinePanel;
 	class ProjectManager;
 
 	enum class SceneState : uint8_t
@@ -141,6 +142,8 @@ namespace Bellows {
 		void SetSelection(const std::vector<UUID>& selection);
 		void ClearSelection();
 		Entity GetPrimarySelection() const;
+		// Opens the State Machine panel (for the selected entity's Animator).
+		void ShowStateMachine() { m_ShowStateMachine = true; }
 		const std::vector<UUID>& GetSelection() const { return m_Selection; }
 		bool IsSelected(Entity entity) const;
 
@@ -391,6 +394,7 @@ namespace Bellows {
 		Scope<ScriptEditorPanel> m_ScriptEditorPanel;
 		Scope<DebuggerPanel> m_DebuggerPanel;
 		Scope<TilePalettePanel> m_TilePalettePanel;
+		Scope<StateMachinePanel> m_StateMachinePanel;
 		Ref<Texture2D> m_Logo;
 		Ref<Texture2D> m_ForgeScriptIcon;
 		Scope<ProjectManager> m_ProjectManager;
@@ -407,6 +411,7 @@ namespace Bellows {
 		bool m_ShowStatistics = false;
 		bool m_ShowProfiler = false;
 		bool m_ShowTilePalette = false;
+		bool m_ShowStateMachine = false;
 		UUID m_TilePaletteShownFor = 0;		// The TileMap the palette last opened itself for
 		TileStroke m_TileStroke;
 		UUID m_TileStrokeEntity = 0;
