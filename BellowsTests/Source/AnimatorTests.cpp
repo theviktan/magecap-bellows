@@ -1299,7 +1299,12 @@ TEST_CASE("Root motion takes the root bone's movement out of the clip and gives 
 		const AnimatorComponent& running = column.GetComponent<AnimatorComponent>();
 		CHECK(TopOfColumn(running.RuntimeSkinMatrices).x == doctest::Approx(0.0f).scale(1.0f));
 		CHECK(TopOfColumn(running.RuntimeSkinMatrices).z == doctest::Approx(0.0f).scale(1.0f));
-		CHECK(running.RuntimeSkinMatrices[0] == glm::mat4(1.0f));
+		// Base is back at its rest pose, to rounding (an optimized build fuses the arithmetic differently).
+		for (int c = 0; c < 4; c++)
+		{
+			for (int r = 0; r < 4; r++)
+				CHECK(running.RuntimeSkinMatrices[0][c][r] == doctest::Approx(c == r ? 1.0f : 0.0f).scale(1.0f));
+		}
 		scene.OnRuntimeStop();
 	}
 
