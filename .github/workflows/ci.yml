@@ -30,11 +30,13 @@ jobs:
       # link or an AI co-author in its message, an Assisted-by line in any form but the agreed one, or an
       # AI name or address as its author or committer. Only the new commits are checked;
       # older history stays as it is, by Ron's decision.
-      - name: Check the new commits for AI stamps
+      - name: Check the new commits (and a pull request's description) for AI stamps
         if: github.event_name == 'push' || github.event_name == 'pull_request'
         env:
           BEFORE: ${{ github.event_name == 'push' && github.event.before || github.event.pull_request.base.sha }}
           AFTER: ${{ github.event_name == 'push' && github.sha || github.event.pull_request.head.sha }}
+          # Passed through the environment, never pasted into the script, so its text can't run.
+          PR_BODY: ${{ github.event.pull_request.body }}
         run: |
           if [ -z "$BEFORE" ] || [ "$BEFORE" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
             # A new branch or tag, or a forced push: check what the push added beyond main.
@@ -44,6 +46,10 @@ jobs:
             python Tools/CheckNoAiStamps.py --commits "$BEFORE..$AFTER"
           else
             echo "No new commits to check."
+          fi
+          # A pull request's description: no AI tool notices, and no @mentions of anyone but Ron (AGENTS.md rule 8).
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            printf '%s' "$PR_BODY" | python Tools/CheckNoAiStamps.py --text -
           fi
 
       - name: Install dependencies

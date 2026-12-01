@@ -67,7 +67,7 @@ The tests:
 | `BellowsFeatureTest2D`, `BellowsEditorFeatureTest2D` | The runtime, and the editor's play mode, play FeatureTest2D; `FeatureTest2D.forge` and `FeatureTest2D.py` check the 2D engine at work. |
 | `UpdateManifestSelfTest`, `UpdateServerTests` | `Tools/WriteUpdateManifest.py --self-test`, and the update server Worker against a stand-in for GitHub (`Tools/UpdateServer/worker.test.mjs`, only when Node.js is installed). The editor's side of updating is in `BellowsUnitTests` (`UpdateTests.cpp`) and `BellowsEditorAutomationTests`. |
 | `RoadmapChecklist`, `RoadmapChecklistSelfTest` | `Tools/CheckRoadmap.py` on `docs/Roadmap.md`'s feature checklist (section 8): every row has a feature, a release and a status, Done rows name their commit; and the checker on made-up tables. At a version tag, CI runs it with `--release`. |
-| `RepositoryNoAiStamps` | `Tools/CheckNoAiStamps.py` over every tracked file outside `vendor/`: no AI tool notices or AI co-author trailers in text, no content-credentials stamps in PNG or JPEG images (rule 7). `RepositoryNoAiStampsSelfTest` checks the checker on made-up files. |
+| `RepositoryNoAiStamps` | `Tools/CheckNoAiStamps.py` over every tracked file outside `vendor/`: no AI tool notices or AI co-author trailers in text, no content-credentials stamps in PNG or JPEG images (rule 7). `RepositoryNoAiStampsSelfTest` checks the checker on made-up files, including `--text`, which checks text about to be posted on GitHub for AI notices and @mentions of anyone but Ron (rule 8). |
 | `BellowsPackageTest` | `BellowsTests/Scripts/PackageTest.py`: packages the build with `Tools/PackageRelease.py`, checks that everything the programs load is in the package, then runs the packaged programs (check tools, FeatureTest, a game exported by the packaged editor). Add a file the programs load to its list. |
 
 Without a GPU, run on the Mesa software rasterizer:
@@ -158,6 +158,14 @@ GPU tests run with Vulkan validation enabled and fail on any validation message.
    file; before pushing, also run `python Tools/CheckNoAiStamps.py --commits origin/main..HEAD`, which
    checks the new commits' messages, authors and committers. CI runs the same commit check on every
    push and pull request. Old history stays as it is.
+8. **No @ before anyone but Ron on GitHub** (Ron, Dec 1, 2026, after a stranger asked us to stop).
+   On GitHub, `@name` in a pull request, issue, comment, review or release's notes notifies whoever
+   owns the account `name`. The team's chats (MCBellows, MFC, FSC, MCAudit, MCFAC, RA, AC, DC) are not
+   GitHub accounts: `@MFC` reached a real person named mfc. Write chats' names bare ("MFC's cards"),
+   mention only `@theviktan` and only when Ron should be notified, and put code like `@property` or
+   `@types/node` in backticks. Before posting any such text, save it to a file and run
+   `python Tools/CheckNoAiStamps.py --text body.md`, which flags other @mentions and AI tool notices;
+   CI runs it on every pull request's description.
 
 ## Code style (Hazel-style C++)
 
