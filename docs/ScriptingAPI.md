@@ -77,6 +77,7 @@ in both languages (Python's `on_event`, ForgeScript's `when <name> with ...`):
 | `script error` | `message`, `file`, `line`, `stack`, `language`, `name` | A script raised an error (it is also logged as before). `file` is the script's asset path with forward slashes (`Scripts/player.py`), or just a file name for code outside the assets; `line` is 0 when unknown. `stack` is a list of the calls, innermost first, each `"file:line in function"` or `"file:line"` for code at the top of a file. `language` is `"python"` or `"forgescript"`; `name` is the Python exception's class (`"AttributeError"`), or `""`. An error raised while a `script error` handler runs is only logged, never sent again. |
 | `scene loaded` | `name`, `path` | After `load_scene` has loaded a scene, to every script, kept ones included: the new scene's name and its asset path. New scripts have had `on_create` by then, so a kept player can find the new level's things. |
 | `tween finished` | `entity`, `property`, `id` | A tween reached its end (see [Tweens](#tweens)). |
+| `animation state changed` | `entity`, `state`, `previous` | An Animator's [state machine](#animation-state-machine) took a transition: the state it entered, and the one it left. |
 | `animation finished` | `entity`, `clip` | A clip that doesn't loop reached its end: a 3D model's (see [`Animator`](#animator)) or a sprite's (see [`SpriteAnimator`](#spriteanimator)). |
 | *an animation event's name* | `entity`, `clip` | A clip played past one of its events: a moment of a 3D model's clip (see [Animation events](#animation-events)) or a frame of a sprite's. The event is sent under the name it was given, like `footstep` or `hit`. |
 | `field changed` | `entity`, `field`, `now`, `before` | An entity script's Inspector field got a different value, after `on_create` (or `when created`), from any script or the Inspector during play: a HUD can show a player's health without checking it every frame. Sent after the script's line has finished, in the same frame. Setting the same value sends nothing. |
@@ -319,7 +320,9 @@ with a skeleton), one at a time. Clips run in game time, so `set_paused(True)` h
 | `clips`, `bones` | Read-only: the model's clip names in file order, and its bone names, parents first. |
 | `play(clip, fade=0.2)` | Plays a clip, fading from the current pose over `fade` seconds (0 cuts, at most 10). Asking for the clip that's already playing changes nothing (a paused one resumes), so it's safe every frame for a looping clip. A clip that doesn't loop and has ended starts over, and sends `animation finished` again at its end. An unknown clip raises `ValueError` listing the clips. Only while the game is playing. |
 | `parameters`, `blend_spaces` | Read-only: the animation parameters' names, and the blend spaces' names. See [Blend spaces](#blend-spaces). |
-| `parameter(name)`, `set_parameter(name, value)` | An animation parameter's value now, and setting it (blend spaces that read it blend by it from this frame on). An unknown name, or a value that isn't an ordinary number, raises `ValueError`. |
+| `parameter(name)`, `set_parameter(name, value)` | A parameter's value now (a flag or trigger: 1 or 0), and setting a number or flag parameter (blend spaces and transitions read it from this frame on). An unknown name, a trigger, or a value that isn't an ordinary number raises `ValueError`. |
+| `set_flag(name, value)`, `trigger(name)`, `reset_trigger(name)` | Turn a flag parameter on or off; set a trigger (it stays set until a transition that tests it is taken, which uses it up), or clear one no transition has used. Another type of parameter raises `ValueError`. |
+| `state`, `states` | Read-only: the [state machine](#animation-state-machine)'s state now (`""` for none), and its states' names. `play(state)` goes to a state, crossfading over `fade`. |
 | `layers` | Read-only: the layers' names, in the order they apply. See [Animation layers](#animation-layers). |
 | `play(clip, fade=0.2, layer="")` on a layer | With a layer's name, the clip plays on that layer, over the Animator's own clip. A layer showing nothing fades in over `fade` seconds; one already playing crossfades. An unknown layer raises `ValueError` listing the layers. |
 | `stop_layer(layer, fade=0.2)` | Fades the layer out over `fade` seconds, then stops its clip, so the pose under it shows again. |
@@ -332,6 +335,46 @@ with a skeleton), one at a time. Clips run in game time, so `set_paused(True)` h
 When a clip that doesn't loop reaches its end (or its start, played backward), every script gets
 **`animation finished`** with the entity and the clip's name: `on_event(self, name, entity, clip)`,
 or ForgeScript's `when animation finished with who, clip` (and `wait for animation finished`).
+
+#### Animation state machine
+With **states**, an Animator plays its start state when the game starts and moves between states by
+**transitions**, so scripts set parameters (`set_parameter("speed", 3)`, `set_flag("grounded", True)`,
+`trigger("jump")`) instead of choosing clips. Edit it in the **State Machine** panel (**View → State
+Machine**, or **Open State Machine** in the Animator's card), which shows the selected entity's states
+as boxes and transitions as arrows; while the game or the Preview runs, the state it's in is lit, with
+how far its clip has played.
+
+* Right-click the graph to add a state; right-click a state for **Make Transition** (then click the state
+  it goes to), **Set as Start State** and **Delete State**. **Any State** makes a transition from every
+  state. Drag states to arrange them; drag with the right or middle button to move around; Delete removes
+  the selected state or transition. Everything is undoable.
+* A **state** has a name, a **Motion** (a clip or blend space, or nothing), a **Speed** (the Animator's
+  Speed scales it too) and **Loop**. Up to 64 states.
+* A **transition** has a **Fade** (seconds of crossfade), an optional **Exit Time** (it waits until the
+  state's clip has played that far: 0.5 halfway, 1 its end, 2 twice round) and **conditions** on
+  parameters, which must all hold: a number *is above*, *is below*, *is* or *is not* a value; a flag *is
+  on* or *is off*; a trigger *is set*. With no conditions and no exit time it's taken at once.
+* **Parameters** have a type, set in the Animator's card: **Number**, **Flag** (on or off) or **Trigger**
+  (set by a script and used up by the transition that tests it). In the Preview, a trigger's button sets
+  it, to try the transitions that use it.
+* Each frame, at most one transition is taken: the state's own first, then those from any state, each in
+  the order they were made. Then every script gets **`animation state changed`** with the entity, the
+  state entered and the state left.
+* `play(state)` from a script goes to a state; playing a clip or blend space by name leaves the machine
+  (`state` is then `""`) until a script plays a state again.
+
+```forgescript
+set _animator to nothing
+
+when created
+	set _animator to my get_component("Animator")
+end
+
+when update with delta
+	_animator.set_parameter("speed", my get_component("RigidBody").velocity.length())
+	if is_key_pressed("Space") then _animator.trigger("jump")
+end
+```
 
 #### Blend spaces
 A blend space blends clips by one or two **parameters**: walk to run by `speed`, or forward, backward and
@@ -418,7 +461,9 @@ Add them in the Animator's Inspector card, under **Events**, for the clip shown 
 the start clip): the strip shows the clip with a tick for each event, and with **Preview** on, the time
 playing; click or drag on it to look at any moment. **Add Event** adds one at the moment the preview
 shows; type its name, drag its time, or remove it with its **X**. A name is 1 to 64 characters; a clip
-holds up to 256 events. Times past the clip's end are held to it.
+holds up to 256 events. Times past the clip's end are held to it. The engine's own event names
+(`animation finished`, `collided`, `update`, `clicked` and the rest) can't name an animation event:
+scripts listening for them would get an animation's values instead.
 
 * Forward, an event is sent when the clip's time reaches it; backward (negative `speed`), when the time
   comes down to it. An event at the very start is sent as the clip starts.

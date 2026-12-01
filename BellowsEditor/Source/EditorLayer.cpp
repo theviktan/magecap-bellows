@@ -12,6 +12,7 @@
 #include "Panels/SettingsPanel.h"
 #include "Panels/ProfilerPanel.h"
 #include "Panels/StatisticsPanel.h"
+#include "Panels/StateMachinePanel.h"
 #include "Panels/TilePalettePanel.h"
 #include "ProjectManager.h"
 #include "View2D.h"
@@ -122,6 +123,7 @@ namespace Bellows {
 		m_ScriptEditorPanel = CreateScope<ScriptEditorPanel>(*this);
 		m_DebuggerPanel = CreateScope<DebuggerPanel>(*this);
 		m_TilePalettePanel = CreateScope<TilePalettePanel>(*this);
+		m_StateMachinePanel = CreateScope<StateMachinePanel>(*this);
 		// Linear: the UI draws texture values as they are, so decoding sRGB here would darken the icons.
 		const std::filesystem::path iconFolder = Platform::GetExecutableDirectory() / "Resources" / "Icons";
 		if (FileSystem::Exists(iconFolder / "Bellows.png"))
@@ -204,6 +206,7 @@ namespace Bellows {
 		m_ProfilerPanel.reset();
 		m_DebuggerPanel.reset();
 		m_TilePalettePanel.reset();
+		m_StateMachinePanel.reset();
 		m_Logo.reset();
 		m_ForgeScriptIcon.reset();
 		m_RuntimeScene.reset();
@@ -1960,6 +1963,16 @@ namespace Bellows {
 			}
 			m_TilePalettePanel->OnImGuiRender(&m_ShowTilePalette);
 		}
+		if (m_ShowStateMachine)
+		{
+			// A layout saved before the panel existed has no place for it: it joins the Content panel's tabs.
+			if (!ImGui::FindWindowByName(StateMachinePanel::WindowName))
+			{
+				if (const ImGuiWindow* content = ImGui::FindWindowByName("Content"); content && content->DockId != 0)
+					ImGui::SetNextWindowDockID(content->DockId, ImGuiCond_FirstUseEver);
+			}
+			m_StateMachinePanel->OnImGuiRender(&m_ShowStateMachine);
+		}
 		DrawViewport();
 		m_ScriptEditorPanel->OnImGuiRender();
 		DrawDialogs();
@@ -2155,6 +2168,7 @@ namespace Bellows {
 			}
 			ImGui::MenuItem(ICON_ACTIVITY "  Statistics", nullptr, &m_ShowStatistics);
 			ImGui::MenuItem(ICON_GAUGE "  Profiler", nullptr, &m_ShowProfiler);
+			ImGui::MenuItem(ICON_WORKFLOW "  State Machine", nullptr, &m_ShowStateMachine);
 			ImGui::MenuItem(ICON_PAINTBRUSH "  Tile Palette", nullptr, &m_ShowTilePalette);
 			ImGui::Separator();
 			if (ImGui::MenuItem(ICON_LAYOUT_GRID "  Reset Layout"))
@@ -2641,6 +2655,7 @@ namespace Bellows {
 		toggle("Statistics", m_ShowStatistics);
 		toggle("Profiler", m_ShowProfiler);
 		toggle("Tile Palette", m_ShowTilePalette);
+		toggle("State Machine", m_ShowStateMachine);
 		command("Reset Layout", "View", true, [this]
 		{
 			m_Settings.Panels = EditorPanelVisibility();

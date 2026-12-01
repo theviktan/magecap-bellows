@@ -2,6 +2,7 @@
 
 #include "Bellows/Animation/AnimationLayer.h"
 #include "Bellows/Animation/AnimationPlayer.h"
+#include "Bellows/Animation/AnimationStateMachine.h"
 #include "Bellows/Core/UUID.h"
 #include "Bellows/Renderer/Environment.h"
 #include "Bellows/Renderer/Material.h"
@@ -110,14 +111,26 @@ namespace Bellows {
 		std::string LoadedMaterialPath;
 	};
 
-	// A number an Animator's blend spaces read (speed, direction), set by scripts while the game runs.
+	enum class AnimatorParameterType : uint8_t
+	{
+		Number = 0,		// Any number (speed, direction)
+		Flag,			// On or off (grounded)
+		Trigger			// Set by a script, used up by the transition that takes it (jump)
+	};
+
+	const char* AnimatorParameterTypeToString(AnimatorParameterType type);
+	std::optional<AnimatorParameterType> AnimatorParameterTypeFromString(std::string_view text);
+
+	// A value an Animator's blend spaces and state machine read (speed, grounded, jump), set by scripts
+	// while the game runs.
 	struct AnimatorParameter
 	{
 		static constexpr size_t MaxParameters = 32;	// An Animator's
 		static constexpr size_t MaxNameLength = 64;
 
 		std::string Name;
-		float Value = 0.0f;			// Its value when the game starts (and in the editor's preview)
+		float Value = 0.0f;			// Its value when the game starts (and in the editor's preview); a flag: 0 or 1
+		AnimatorParameterType Type = AnimatorParameterType::Number;
 
 		bool operator==(const AnimatorParameter&) const = default;
 	};
@@ -132,6 +145,22 @@ namespace Bellows {
 		std::vector<AnimationLayer> Layers;	// Clips over the Animator's own, in order (at most AnimationLayer::MaxLayers)
 		std::vector<AnimatorParameter> Parameters;
 		std::vector<BlendSpace> BlendSpaces;
+		// The state machine: with states, the Animator plays the start state and moves between states
+		// by the transitions; Clip, Loop and Speed are then the states' (Speed still scales them all).
+		std::vector<AnimationState> States;
+		std::string StartState;		// Empty = the first state
+		std::vector<AnimationTransition> Transitions;
+
+		// The state's place in States, or -1.
+		int FindState(std::string_view name) const
+		{
+			for (size_t i = 0; i < States.size(); i++)
+			{
+				if (States[i].Name == name)
+					return static_cast<int>(i);
+			}
+			return -1;
+		}
 
 		// The layer with this name, or null.
 		AnimationLayer* FindLayer(std::string_view name)
@@ -152,6 +181,7 @@ namespace Bellows {
 		std::vector<glm::mat4> RuntimeModelMatrices;
 		bool RuntimePreview = false;				// The editor plays it while the game isn't running
 		std::vector<float> RuntimeParameters;		// The parameters' values now, in Parameters' order
+		int RuntimeState = -1;						// The state the machine is in, or -1 (none: a script played a clip)
 		std::vector<Ref<const BlendSpaceMotion>> RuntimeBlendSpaces;	// BlendSpaces with their clips found (null: none)
 		std::vector<BlendSpace> RuntimeBlendSpaceDefinitions;		// The BlendSpaces they were made from
 		const MeshSkin* RuntimeBlendSpacesSkin = nullptr;			// The skin they were found in

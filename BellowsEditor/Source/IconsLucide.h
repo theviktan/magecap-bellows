@@ -155,3 +155,5 @@
 #define ICON_MAP                         "\xee\x84\x90"	// U+E110
 #define ICON_BLOCKS                      "\xee\x93\xba"	// U+E4FA
 #define ICON_CHART_SCATTER               "\xee\x92\x8a"	// U+E48A
+#define ICON_ARROW_RIGHT                 "\xee\x81\x89"	// U+E049
+#define ICON_WORKFLOW                    "\xee\x90\xa5"	// U+E425

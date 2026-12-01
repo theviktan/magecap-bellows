@@ -74,6 +74,7 @@ namespace Bellows {
 		m_Playing = true;
 		m_Paused = false;
 		m_AtStart = true;
+		m_Progress = 0.0f;
 	}
 
 	void AnimationPlayer::Stop()
@@ -91,6 +92,7 @@ namespace Bellows {
 		m_FadeElapsed = 0.0f;
 		m_Playing = false;
 		m_Paused = false;
+		m_Progress = 0.0f;
 	}
 
 	const std::string& AnimationPlayer::GetMotionName() const
@@ -166,6 +168,8 @@ namespace Bellows {
 		const float step = m_Motion.Space ? (length > 0.0f ? delta / length : 0.0f) : delta;
 		const float before = m_Motion.Time;
 		m_Motion.Time = Advance(m_Motion.Time, step, span, loop);
+		if (span > 0.0f)
+			m_Progress += loop ? std::abs(step) / span : std::abs(m_Motion.Time - before) / span;
 
 		// The clip whose events are sent, and its times for the step.
 		const Ref<AnimationClip>& eventClip = m_Motion.Space ? m_Motion.Space->GetClip(Dominant(m_Weights)) : m_Motion.Clip;

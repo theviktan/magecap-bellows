@@ -292,4 +292,26 @@ namespace Bellows {
 		return RigidBodyType::Dynamic;
 	}
 
+	const char* AnimatorParameterTypeToString(AnimatorParameterType type)
+	{
+		switch (type)
+		{
+			case AnimatorParameterType::Number:		return "Number";
+			case AnimatorParameterType::Flag:		return "Flag";
+			case AnimatorParameterType::Trigger:	return "Trigger";
+		}
+		return "Number";
+	}
+
+	std::optional<AnimatorParameterType> AnimatorParameterTypeFromString(std::string_view text)
+	{
+		if (text == "Number")
+			return AnimatorParameterType::Number;
+		if (text == "Flag")
+			return AnimatorParameterType::Flag;
+		if (text == "Trigger")
+			return AnimatorParameterType::Trigger;
+		return std::nullopt;
+	}
+
 }
