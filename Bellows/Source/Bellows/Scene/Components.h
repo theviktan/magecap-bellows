@@ -4,6 +4,7 @@
 #include "Bellows/Animation/AnimationPlayer.h"
 #include "Bellows/Animation/AnimationStateMachine.h"
 #include "Bellows/Animation/InverseKinematics.h"
+#include "Bellows/Animation/Retargeting.h"
 #include "Bellows/Core/UUID.h"
 #include "Bellows/Renderer/Environment.h"
 #include "Bellows/Renderer/Material.h"
@@ -156,6 +157,11 @@ namespace Bellows {
 		bool RootMotion = false;
 		std::string RootBone;			// Empty = the skeleton's first root bone
 		bool RootMotionY = false;		// Up and down too (a jump that rises); otherwise only along the ground
+		// Retargeting: other models whose clips also play on this one's skeleton (an animation pack made
+		// for another character), their bones matched by name, or by BoneMap where names differ.
+		static constexpr size_t MaxClipSources = 16;
+		std::vector<std::string> ClipSources;	// Model asset paths
+		std::vector<BoneMapping> BoneMap;
 		// Inverse kinematics on the pose after the clips and layers: reaching, looking, feet on the ground.
 		std::vector<IKChain> IK;
 		// Foot placement lowers the hips (the skeleton's first root bone) as far as the lowest foot needs,
@@ -202,6 +208,13 @@ namespace Bellows {
 		std::vector<JointPose> RuntimePose;			// Working space for the pose with its layers
 		std::vector<glm::mat4> RuntimeModelMatrices;
 		bool RuntimePreview = false;				// The editor plays it while the game isn't running
+		// The clips it can play: the mesh's own, then those retargeted from ClipSources, and what they
+		// were made from (AnimatorSystem::GetClips keeps them up to date).
+		std::vector<Ref<AnimationClip>> RuntimeClips;
+		const MeshSkin* RuntimeClipsSkin = nullptr;
+		std::vector<std::string> RuntimeClipSourcesUsed;
+		std::vector<BoneMapping> RuntimeBoneMapUsed;
+		std::vector<Ref<Mesh>> RuntimeSourceMeshes;
 		std::vector<float> RuntimeParameters;		// The parameters' values now, in Parameters' order
 		int RuntimeState = -1;						// The state the machine is in, or -1 (none: a script played a clip)
 		std::vector<Ref<const BlendSpaceMotion>> RuntimeBlendSpaces;	// BlendSpaces with their clips found (null: none)

@@ -1,6 +1,8 @@
 #include "bwpch.h"
 #include "Bellows/Scene/AnimatorSystem.h"
 
+#include "Bellows/Asset/AssetManager.h"
+
 namespace Bellows::AnimatorSystem {
 
 	namespace {
@@ -13,19 +15,82 @@ namespace Bellows::AnimatorSystem {
 
 	}
 
+	const std::vector<Ref<AnimationClip>>& GetClips(AnimatorComponent& animator, const MeshSkin& skin)
+	{
+		// The source models as loaded now (one edited and imported again is a new mesh).
+		std::vector<Ref<Mesh>> sources;
+		for (const std::string& path : animator.ClipSources)
+			sources.push_back(path.empty() ? nullptr : AssetManager::GetMesh(path));
+		if (animator.RuntimeClipsSkin == &skin && animator.RuntimeClipSourcesUsed == animator.ClipSources
+			&& animator.RuntimeBoneMapUsed == animator.BoneMap && animator.RuntimeSourceMeshes == sources)
+			return animator.RuntimeClips;
+
+		animator.RuntimeClips = skin.Clips;
+		const auto taken = [&](const std::string& name)
+		{
+			return std::any_of(animator.RuntimeClips.begin(), animator.RuntimeClips.end(), [&](const Ref<AnimationClip>& clip) { return clip->GetName() == name; });
+		};
+		for (size_t i = 0; i < sources.size(); i++)
+		{
+			const MeshSkin* sourceSkin = sources[i] ? sources[i]->GetSkin() : nullptr;
+			if (!sourceSkin || !sourceSkin->Rig || !skin.Rig)
+			{
+				if (!animator.ClipSources[i].empty())
+					BW_CORE_WARN("Animator: '{}' has no skeleton to take clips from", animator.ClipSources[i]);
+				continue;
+			}
+			const std::vector<int32_t> match = Retargeting::MatchBones(*sourceSkin->Rig, *skin.Rig, animator.BoneMap);
+			for (const Ref<AnimationClip>& clip : sourceSkin->Clips)
+			{
+				if (taken(clip->GetName()) || animator.RuntimeClips.size() >= AnimationClip::MaxClips)
+					continue;
+				if (Ref<AnimationClip> retargeted = Retargeting::RetargetClip(*clip, *sourceSkin->Rig, *skin.Rig, match))
+					animator.RuntimeClips.push_back(std::move(retargeted));
+			}
+		}
+		animator.RuntimeClipsSkin = &skin;
+		animator.RuntimeClipSourcesUsed = animator.ClipSources;
+		animator.RuntimeBoneMapUsed = animator.BoneMap;
+		animator.RuntimeSourceMeshes = std::move(sources);
+		// Blend spaces hold clips: they're found again from the new ones.
+		animator.RuntimeBlendSpacesSkin = nullptr;
+		return animator.RuntimeClips;
+	}
+
+	Ref<AnimationClip> FindClip(AnimatorComponent& animator, const MeshSkin& skin, std::string_view name)
+	{
+		for (const Ref<AnimationClip>& clip : GetClips(animator, skin))
+		{
+			if (clip->GetName() == name)
+				return clip;
+		}
+		return nullptr;
+	}
+
+	size_t CountMatchedBones(const AnimatorComponent& animator, const MeshSkin& skin, const Mesh& source)
+	{
+		const MeshSkin* sourceSkin = source.GetSkin();
+		if (!sourceSkin || !sourceSkin->Rig || !skin.Rig)
+			return 0;
+		const std::vector<int32_t> match = Retargeting::MatchBones(*sourceSkin->Rig, *skin.Rig, animator.BoneMap);
+		return static_cast<size_t>(std::count_if(match.begin(), match.end(), [](int32_t s) { return s >= 0; }));
+	}
+
 	AnimationMotion FindMotion(AnimatorComponent& animator, const MeshSkin& skin, std::string_view name)
 	{
 		if (name.empty())
 			return {};
-		if (Ref<AnimationClip> clip = skin.FindClip(name))
+		if (Ref<AnimationClip> clip = FindClip(animator, skin, name))
 			return { clip, nullptr };
 
-		// The spaces are found again when the skin changes, or one is edited, added or removed.
+		// The spaces are found again when the skin changes (or its clips: GetClips forgets them), or one
+		// is edited, added or removed.
+		const std::vector<Ref<AnimationClip>>& clips = GetClips(animator, skin);
 		if (animator.RuntimeBlendSpacesSkin != &skin || animator.RuntimeBlendSpaceDefinitions != animator.BlendSpaces)
 		{
 			animator.RuntimeBlendSpaces.clear();
 			for (const BlendSpace& space : animator.BlendSpaces)
-				animator.RuntimeBlendSpaces.push_back(BlendSpaceMotion::Create(space, skin.Clips));
+				animator.RuntimeBlendSpaces.push_back(BlendSpaceMotion::Create(space, clips));
 			animator.RuntimeBlendSpaceDefinitions = animator.BlendSpaces;
 			animator.RuntimeBlendSpacesSkin = &skin;
 		}

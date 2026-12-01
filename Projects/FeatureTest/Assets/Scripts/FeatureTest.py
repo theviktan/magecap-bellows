@@ -463,6 +463,12 @@ class FeatureTest(bellows.Script):
                    and raises(lambda: animator.stop_layer("Upper Body"), ValueError), "an Animator without layers")
         self.check(animator.parameters == [] and animator.blend_spaces == [] and raises(lambda: animator.set_parameter("speed", 1.0), ValueError),
                    "an Animator without parameters or blend spaces")
+        self.check(animator.clip_sources == [], "Animator clip_sources default")
+        animator.clip_sources = ["Models/Animations.glb"]
+        self.check(animator.clip_sources == ["Models/Animations.glb"] and animator.clips == [], "Animator clip_sources (no skeleton here, so no clips)")
+        self.check(raises(lambda: setattr(animator, "clip_sources", [""]), ValueError)
+                   and raises(lambda: setattr(animator, "clip_sources", ["Models/A.glb"] * 17), ValueError), "Animator clip_sources limits")
+        animator.clip_sources = []
         self.check(animator.ik_chains == [] and raises(lambda: animator.set_ik_target("Left Hand", bellows.Vec3(0, 1, 0)), ValueError)
                    and raises(lambda: animator.ik_weight("Left Hand"), ValueError) and raises(lambda: animator.ik_grounded("Left Foot"), ValueError),
                    "an Animator without IK chains")

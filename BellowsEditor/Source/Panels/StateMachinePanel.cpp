@@ -385,8 +385,8 @@ namespace Bellows {
 		AnimationState state;
 		state.Name = UniqueStateName(animator, animator.States.empty() ? "Idle" : "State");
 		state.Position = position;
-		if (skin && !skin->Clips.empty())
-			state.Motion = skin->Clips.front()->GetName();
+		if (skin && !AnimatorSystem::GetClips(animator, *skin).empty())
+			state.Motion = AnimatorSystem::GetClips(animator, *skin).front()->GetName();
 		animator.States.push_back(std::move(state));
 		m_SelectedState = static_cast<int>(animator.States.size()) - 1;
 		m_SelectedTransition = -1;
@@ -468,7 +468,7 @@ namespace Bellows {
 			std::vector<std::string> names = { "Nothing" };
 			if (skin)
 			{
-				for (const Ref<AnimationClip>& clip : skin->Clips)
+				for (const Ref<AnimationClip>& clip : AnimatorSystem::GetClips(animator, *skin))
 					names.push_back(clip->GetName());
 			}
 			for (const BlendSpace& space : animator.BlendSpaces)

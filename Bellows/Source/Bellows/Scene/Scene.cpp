@@ -1205,7 +1205,10 @@ namespace Bellows {
 		AnimationMotion FindStartMotion(AnimatorComponent& animator, const MeshSkin& skin)
 		{
 			if (animator.Clip.empty())
-				return { skin.Clips.empty() ? nullptr : skin.Clips.front(), nullptr };
+			{
+				const std::vector<Ref<AnimationClip>>& clips = AnimatorSystem::GetClips(animator, skin);
+				return { clips.empty() ? nullptr : clips.front(), nullptr };
+			}
 			return AnimatorSystem::FindMotion(animator, skin, animator.Clip);
 		}
 

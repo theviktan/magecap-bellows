@@ -725,6 +725,7 @@ TEST_CASE("Fuzz: damaged scenes and prefabs are loaded or refused, never crash")
 		"States": [ { "Name": "Idle", "Motion": "Idle", "Speed": 1.0, "Loop": true, "Position": [ 0, 0 ] },
 			{ "Name": "Move", "Motion": "Locomotion", "Speed": 1.0, "Loop": true, "Position": [ 200, 0 ] } ],
 		"StartState": "Idle", "RootMotion": true, "RootBone": "Hips", "RootMotionY": false, "IKLowerHips": true,
+		"ClipSources": [ "Models/Animations.glb" ], "BoneMap": [ { "Source": "mixamorig:Hips", "Target": "Hips" } ],
 		"IK": [ { "Name": "Left Foot", "Type": "TwoBone", "Active": true, "Bone": "Ankle", "Target": 0, "TargetPosition": [ 0.0, 0.1, 0.2 ],
 			"Weight": 1.0, "Pole": 0, "Ground": true, "GroundRange": 0.5, "AlignToGround": true, "Forward": "+Z", "MaxAngle": 90.0 },
 			{ "Name": "Head", "Type": "LookAt", "Bone": "Head", "Forward": "-Y", "MaxAngle": 60.0, "Weight": 0.5 } ],
