@@ -588,6 +588,76 @@ namespace Bellows {
 				}
 				else if (layers != it->end())
 					JsonReadIssues::Report(*it, "Layers");
+
+				if (auto parameters = it->find("Parameters"); parameters != it->end() && parameters->is_array())
+				{
+					for (const Json& entry : *parameters)
+					{
+						AnimatorParameter parameter;
+						if (entry.is_object())
+						{
+							JsonRead(entry, "Name", parameter.Name);
+							JsonRead(entry, "Value", parameter.Value);
+						}
+						if (!entry.is_object() || parameter.Name.empty() || parameter.Name.size() > AnimatorParameter::MaxNameLength
+							|| component.FindParameter(parameter.Name) >= 0 || component.Parameters.size() >= AnimatorParameter::MaxParameters)
+						{
+							JsonReadIssues::Report(*it, "Parameters");
+							continue;
+						}
+						if (!std::isfinite(parameter.Value))
+							parameter.Value = 0.0f;
+						component.Parameters.push_back(std::move(parameter));
+					}
+				}
+				else if (parameters != it->end())
+					JsonReadIssues::Report(*it, "Parameters");
+
+				if (auto spaces = it->find("BlendSpaces"); spaces != it->end() && spaces->is_array())
+				{
+					for (const Json& entry : *spaces)
+					{
+						BlendSpace space;
+						if (entry.is_object())
+						{
+							JsonRead(entry, "Name", space.Name);
+							JsonRead(entry, "TwoD", space.TwoD);
+							JsonRead(entry, "ParameterX", space.ParameterX);
+							JsonRead(entry, "ParameterY", space.ParameterY);
+							if (auto points = entry.find("Points"); points != entry.end() && points->is_array())
+							{
+								for (const Json& item : *points)
+								{
+									BlendSpacePoint point;
+									if (item.is_object())
+									{
+										JsonRead(item, "Clip", point.Clip);
+										JsonRead(item, "X", point.Position.x);
+										JsonRead(item, "Y", point.Position.y);
+									}
+									if (!item.is_object() || point.Clip.empty() || !std::isfinite(point.Position.x) || !std::isfinite(point.Position.y)
+										|| space.Points.size() >= BlendSpace::MaxPoints)
+									{
+										JsonReadIssues::Report(entry, "Points");
+										continue;
+									}
+									space.Points.push_back(std::move(point));
+								}
+							}
+						}
+						const bool nameTaken = std::any_of(component.BlendSpaces.begin(), component.BlendSpaces.end(),
+							[&](const BlendSpace& other) { return other.Name == space.Name; });
+						if (!entry.is_object() || space.Name.empty() || space.Name.size() > BlendSpace::MaxNameLength || nameTaken
+							|| component.BlendSpaces.size() >= BlendSpace::MaxSpaces)
+						{
+							JsonReadIssues::Report(*it, "BlendSpaces");
+							continue;
+						}
+						component.BlendSpaces.push_back(std::move(space));
+					}
+				}
+				else if (spaces != it->end())
+					JsonReadIssues::Report(*it, "BlendSpaces");
 			}
 
 			if (auto it = json.find("NavAgent"); it != json.end())
@@ -1184,6 +1254,26 @@ namespace Bellows {
 						{ "Blend", AnimationLayerBlendToString(layer.Blend) }, { "Weight", layer.Weight }, { "Loop", layer.Loop }, { "Speed", layer.Speed } });
 				}
 				j["Layers"] = std::move(layers);
+			}
+			if (!c->Parameters.empty())
+			{
+				Json parameters = Json::array();
+				for (const AnimatorParameter& parameter : c->Parameters)
+					parameters.push_back({ { "Name", parameter.Name }, { "Value", parameter.Value } });
+				j["Parameters"] = std::move(parameters);
+			}
+			if (!c->BlendSpaces.empty())
+			{
+				Json spaces = Json::array();
+				for (const BlendSpace& space : c->BlendSpaces)
+				{
+					Json points = Json::array();
+					for (const BlendSpacePoint& point : space.Points)
+						points.push_back({ { "Clip", point.Clip }, { "X", point.Position.x }, { "Y", point.Position.y } });
+					spaces.push_back({ { "Name", space.Name }, { "TwoD", space.TwoD }, { "ParameterX", space.ParameterX },
+						{ "ParameterY", space.ParameterY }, { "Points", std::move(points) } });
+				}
+				j["BlendSpaces"] = std::move(spaces);
 			}
 		}
 

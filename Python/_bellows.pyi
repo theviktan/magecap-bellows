@@ -149,13 +149,23 @@ class Animator:
     def time(self, value: float) -> None: ...
     @property
     def clip(self) -> str:
-        """The clip playing or held, or "" for none (the model stands in its rest pose)"""
+        """The clip or blend space playing or held, or "" for none (the model stands in its rest pose)"""
     @property
     def playing(self) -> bool:
         """True while the clip moves: not stopped, paused or at the end of a clip that doesn't loop"""
     @property
     def length(self) -> float:
-        """The current clip's length in seconds (0 for none)"""
+        """The current clip's length in seconds (0 for none); a blend space's, one round at its parameters' values now"""
+    @property
+    def blend_spaces(self) -> list[str]:
+        """The blend spaces' names: play one by name, like a clip"""
+    @property
+    def parameters(self) -> list[str]:
+        """The animation parameters' names, which blend spaces read"""
+    def parameter(self, name: str) -> float:
+        """An animation parameter's value now"""
+    def set_parameter(self, name: str, value: float) -> None:
+        """Sets an animation parameter, like speed: blend spaces that read it blend their clips by it from this frame on"""
     @property
     def clips(self) -> list[str]:
         """The model's clip names, in file order"""

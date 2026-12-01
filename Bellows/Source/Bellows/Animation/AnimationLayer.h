@@ -31,7 +31,7 @@ namespace Bellows {
 		static constexpr size_t MaxNameLength = 64;
 
 		std::string Name = "Layer";
-		std::string Clip;					// Played when the game starts; empty = none until a script plays one
+		std::string Clip;					// The clip or blend space played when the game starts; empty = none until a script plays one
 		std::vector<std::string> Mask;		// The bones it moves, each with everything under it; empty = all
 		AnimationLayerBlend Blend = AnimationLayerBlend::Override;
 		float Weight = 1.0f;				// 0 to 1: how much of the clip shows
@@ -54,10 +54,11 @@ namespace Bellows {
 				&& Weight == other.Weight && Loop == other.Loop && Speed == other.Speed;
 		}
 
-		// Starts a clip on the layer. A layer with nothing showing fades in over 'fade' seconds from the
-		// pose under it; one already playing crossfades to the new clip. The clip already playing (and
-		// not fading out) changes nothing.
-		void Play(const Ref<AnimationClip>& clip, float fade);
+		// Starts a clip (or blend space) on the layer. A layer with nothing showing fades in over 'fade'
+		// seconds from the pose under it; one already playing crossfades to the new one. What's already
+		// playing (and not fading out) changes nothing.
+		void Play(const AnimationMotion& motion, float fade);
+		void Play(const Ref<AnimationClip>& clip, float fade) { Play(AnimationMotion { clip, nullptr }, fade); }
 		// Fades the layer out over 'fade' seconds, then stops its clip (0 stops at once).
 		void Stop(float fade);
 		// Back to nothing, as a game starts.

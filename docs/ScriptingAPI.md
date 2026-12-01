@@ -311,13 +311,15 @@ with a skeleton), one at a time. Clips run in game time, so `set_paused(True)` h
 
 | Member | Description |
 |--------|-------------|
-| `start_clip`, `play_on_start` | The clip played when the game starts (empty plays the model's first). |
+| `start_clip`, `play_on_start` | The clip or [blend space](#blend-spaces) played when the game starts (empty plays the model's first clip). |
 | `loop` | When off, a clip stops at its end, holds its last pose and sends `animation finished`. |
 | `speed` | Times as fast, from -10 to 10; negative plays backward. Other values raise `ValueError`. |
 | `time` | Seconds into the clip, held to its length. Set it to 0 to start the clip over. |
-| `clip`, `playing`, `length` | Read-only: the clip playing or held (`""` for none, the rest pose), whether it moves, its length in seconds. |
+| `clip`, `playing`, `length` | Read-only: the clip or blend space playing or held (`""` for none, the rest pose), whether it moves, its length in seconds (a blend space's: one round at its parameters' values now). |
 | `clips`, `bones` | Read-only: the model's clip names in file order, and its bone names, parents first. |
 | `play(clip, fade=0.2)` | Plays a clip, fading from the current pose over `fade` seconds (0 cuts, at most 10). Asking for the clip that's already playing changes nothing (a paused one resumes), so it's safe every frame for a looping clip. A clip that doesn't loop and has ended starts over, and sends `animation finished` again at its end. An unknown clip raises `ValueError` listing the clips. Only while the game is playing. |
+| `parameters`, `blend_spaces` | Read-only: the animation parameters' names, and the blend spaces' names. See [Blend spaces](#blend-spaces). |
+| `parameter(name)`, `set_parameter(name, value)` | An animation parameter's value now, and setting it (blend spaces that read it blend by it from this frame on). An unknown name, or a value that isn't an ordinary number, raises `ValueError`. |
 | `layers` | Read-only: the layers' names, in the order they apply. See [Animation layers](#animation-layers). |
 | `play(clip, fade=0.2, layer="")` on a layer | With a layer's name, the clip plays on that layer, over the Animator's own clip. A layer showing nothing fades in over `fade` seconds; one already playing crossfades. An unknown layer raises `ValueError` listing the layers. |
 | `stop_layer(layer, fade=0.2)` | Fades the layer out over `fade` seconds, then stops its clip, so the pose under it shows again. |
@@ -330,6 +332,35 @@ with a skeleton), one at a time. Clips run in game time, so `set_paused(True)` h
 When a clip that doesn't loop reaches its end (or its start, played backward), every script gets
 **`animation finished`** with the entity and the clip's name: `on_event(self, name, entity, clip)`,
 or ForgeScript's `when animation finished with who, clip` (and `wait for animation finished`).
+
+#### Blend spaces
+A blend space blends clips by one or two **parameters**: walk to run by `speed`, or forward, backward and
+sideways steps by `speed` and `direction`. Play it by name, like a clip (`play("Locomotion")`), on the
+Animator or on a layer, and set its parameters as the game runs (`set_parameter("speed", 3.2)`).
+
+In the Animator's Inspector card:
+* **Parameters**: each has a name and the value it starts the game with (the Preview uses it too, so
+  dragging it shows the blend). Up to 32. Renaming one renames it in the blend spaces that read it.
+* **Blend Spaces**: each has a name, **Dimensions** (1D or 2D), the parameter for x (and y), and
+  **points**: a clip and where it sits (up to 32). The graph shows the points, the parameters' values
+  now as a ring, and each point's dot grows with how much its clip shows. Up to 16 spaces.
+
+A 1D space blends the two points either side of the parameter's value (past either end, the end
+point shows alone). A 2D space places any number of points anywhere and blends them by gradient bands:
+each point shows alone at its own place, and in between the clips share. The clips keep in step: one
+round of the space takes each clip once round, so a walk's and a run's footfalls line up, and the
+round's length goes from the walk's to the run's as the blend moves. A space sends the
+[events](#animation-events) of the clip that shows most, under that clip's name; `animation finished`
+names the space.
+
+```python
+class Hero(bellows.Script):
+    def on_update(self, dt):
+        body = self.entity.get_component("RigidBody")
+        animator = self.entity.get_component("Animator")
+        animator.set_parameter("speed", body.velocity.length())
+        animator.play("Locomotion")
+```
 
 #### Animation layers
 Layers play clips over the Animator's own, on part of the skeleton or all of it: an upper body that

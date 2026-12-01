@@ -24,6 +24,7 @@
 #include "Bellows/Math/Math.h"
 #include "Bellows/Navigation/NavAgents.h"
 #include "Bellows/Scene/EntityTags.h"
+#include "Bellows/Scene/AnimatorSystem.h"
 #include "Bellows/Scene/BeamSystem.h"
 #include "Bellows/Scene/EffectShapeSystem.h"
 #include "Bellows/Scene/ParticleSystem.h"
@@ -869,6 +870,46 @@ namespace Bellows::Scripting {
 			return *layer;
 		}
 
+		inline std::vector<std::string> AnimatorBlendSpaceNames(const AnimatorRef& r)
+		{
+			std::vector<std::string> names;
+			for (const BlendSpace& space : r.Get().BlendSpaces)
+				names.push_back(space.Name);
+			return names;
+		}
+
+		inline std::vector<std::string> AnimatorParameterNames(const AnimatorRef& r)
+		{
+			std::vector<std::string> names;
+			for (const AnimatorParameter& parameter : r.Get().Parameters)
+				names.push_back(parameter.Name);
+			return names;
+		}
+
+		inline size_t RequireParameter(const AnimatorRef& r, const std::string& name)
+		{
+			AnimatorComponent& animator = r.Get();
+			const int index = animator.FindParameter(name);
+			if (index < 0)
+				throw ScriptValueError("'" + r.GetEntity().GetName() + "' has no animation parameter '" + name + "'; its parameters are: "
+					+ ListNames(AnimatorParameterNames(r)));
+			if (animator.RuntimeParameters.size() != animator.Parameters.size())
+				AnimatorSystem::ResetParameters(animator);
+			return static_cast<size_t>(index);
+		}
+
+		inline float AnimatorGetParameter(const AnimatorRef& r, const std::string& name)
+		{
+			return r.Get().RuntimeParameters[RequireParameter(r, name)];
+		}
+
+		inline void AnimatorSetParameter(const AnimatorRef& r, const std::string& name, double value)
+		{
+			if (!std::isfinite(value))
+				throw ScriptValueError("Animator.set_parameter needs ordinary numbers, not NaN or infinity");
+			r.Get().RuntimeParameters[RequireParameter(r, name)] = static_cast<float>(value);
+		}
+
 		inline void AnimatorPlay(const AnimatorRef& r, const std::string& name, double fade, const std::string& layerName = std::string())
 		{
 			if (!std::isfinite(fade))
@@ -878,16 +919,24 @@ namespace Bellows::Scripting {
 			if (!RequireContextScene().IsRunning())
 				throw ScriptValueError("Animations play while the game is playing");
 			const MeshSkin& skin = RequireSkin(r);
-			const Ref<AnimationClip> clip = skin.FindClip(name);
-			if (!clip)
-				throw ScriptValueError("'" + r.GetEntity().GetName() + "' has no animation '" + name + "'; it has: " + ListNames(AnimatorClips(r)));
+			AnimatorComponent& animator = r.Get();
+			const AnimationMotion motion = AnimatorSystem::FindMotion(animator, skin, name);
+			if (!motion)
+			{
+				std::vector<std::string> names = AnimatorClips(r);
+				for (const std::string& space : AnimatorBlendSpaceNames(r))
+					names.push_back(space);
+				throw ScriptValueError("'" + r.GetEntity().GetName() + "' has no animation or blend space '" + name + "' (a blend space needs at least one "
+					"clip the model has); it has: " + ListNames(names));
+			}
 			if (!layerName.empty())
 			{
-				RequireLayer(r, layerName).Play(clip, static_cast<float>(fade));
+				RequireLayer(r, layerName).Play(motion, static_cast<float>(fade));
+				AnimatorSystem::UpdateBlendInputs(animator);
 				return;
 			}
-			AnimatorComponent& animator = r.Get();
-			animator.RuntimePlayer.Play(clip, static_cast<float>(fade), animator.Speed);
+			animator.RuntimePlayer.Play(motion, static_cast<float>(fade), animator.Speed);
+			AnimatorSystem::UpdateBlendInputs(animator);
 		}
 
 		inline void AnimatorStopLayer(const AnimatorRef& r, const std::string& layerName, double fade)
@@ -910,7 +959,8 @@ namespace Bellows::Scripting {
 		inline ScriptValue AnimatorEvents(const AnimatorRef& r, const std::string& name)
 		{
 			const MeshSkin& skin = RequireSkin(r);
-			Ref<AnimationClip> clip = name.empty() ? r.Get().RuntimePlayer.GetClip() : skin.FindClip(name);
+			const AnimationPlayer& player = r.Get().RuntimePlayer;
+			Ref<AnimationClip> clip = !name.empty() ? skin.FindClip(name) : player.GetClip() ? player.GetClip() : player.GetEventClip();
 			if (!clip && !name.empty())
 				throw ScriptValueError("'" + r.GetEntity().GetName() + "' has no animation '" + name + "'; it has: " + ListNames(AnimatorClips(r)));
 			ScriptValueList events;
@@ -1685,12 +1735,20 @@ namespace Bellows::Scripting {
 					throw ScriptValueError("Animator.time needs ordinary numbers, not NaN or infinity");
 				r.Get().RuntimePlayer.SetTime(v);
 			}, "Seconds into the clip (held to its length); set it to 0 to start the clip over");
-		animator.ReadOnly("clip", [](const AnimatorRef& r) { const Ref<AnimationClip>& clip = r.Get().RuntimePlayer.GetClip(); return clip ? clip->GetName() : std::string(); },
-			"The clip playing or held, or \"\" for none (the model stands in its rest pose)");
+		animator.ReadOnly("clip", [](const AnimatorRef& r) { return r.Get().RuntimePlayer.GetMotionName(); },
+			"The clip or blend space playing or held, or \"\" for none (the model stands in its rest pose)");
 		animator.ReadOnly("playing", [](const AnimatorRef& r) { return r.Get().RuntimePlayer.IsPlaying(); },
 			"True while the clip moves: not stopped, paused or at the end of a clip that doesn't loop");
-		animator.ReadOnly("length", [](const AnimatorRef& r) { const Ref<AnimationClip>& clip = r.Get().RuntimePlayer.GetClip(); return clip ? clip->GetDuration() : 0.0f; },
-			"The current clip's length in seconds (0 for none)");
+		animator.ReadOnly("length", [](const AnimatorRef& r) { return r.Get().RuntimePlayer.GetDuration(); },
+			"The current clip's length in seconds (0 for none); a blend space's, one round at its parameters' values now");
+		animator.ReadOnly("blend_spaces", [](const AnimatorRef& r) { return Detail::AnimatorBlendSpaceNames(r); },
+			"The blend spaces' names: play one by name, like a clip");
+		animator.ReadOnly("parameters", [](const AnimatorRef& r) { return Detail::AnimatorParameterNames(r); },
+			"The animation parameters' names, which blend spaces read");
+		animator.Method("parameter", [](const AnimatorRef& r, const std::string& name) { return Detail::AnimatorGetParameter(r, name); },
+			"An animation parameter's value now", Arg("name"));
+		animator.Method("set_parameter", [](const AnimatorRef& r, const std::string& name, double value) { Detail::AnimatorSetParameter(r, name, value); },
+			"Sets an animation parameter, like speed: blend spaces that read it blend their clips by it from this frame on", Arg("name"), Arg("value"));
 		animator.ReadOnly("clips", [](const AnimatorRef& r) { return Detail::AnimatorClips(r); }, "The model's clip names, in file order");
 		animator.ReadOnly("bones", [](const AnimatorRef& r) { return Detail::AnimatorBones(r); }, "The model's bone (joint) names, parents first");
 		animator.Method("play", [](const AnimatorRef& r, const std::string& clip, double fade, const std::string& layer) { Detail::AnimatorPlay(r, clip, fade, layer); },
@@ -1706,7 +1764,7 @@ namespace Bellows::Scripting {
 		animator.Method("layer_clip", [](const AnimatorRef& r, const std::string& layer)
 			{
 				const AnimationLayer& found = Detail::RequireLayer(r, layer);
-				return found.RuntimePlayer.GetClip() && found.RuntimeFadeTarget > 0.0f ? found.RuntimePlayer.GetClip()->GetName() : std::string();
+				return found.RuntimePlayer.HasMotion() && found.RuntimeFadeTarget > 0.0f ? found.RuntimePlayer.GetMotionName() : std::string();
 			}, "The clip a layer plays, or \"\" when it shows nothing (or is fading out)", Arg("layer"));
 		animator.Method("layer_weight", [](const AnimatorRef& r, const std::string& layer) { return Detail::RequireLayer(r, layer).Weight; },
 			"How much of a layer's clip shows, from 0 to 1", Arg("layer"));
