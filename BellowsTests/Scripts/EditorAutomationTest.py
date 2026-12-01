@@ -631,6 +631,13 @@ editor.play()
 editor.wait_seconds(1.0)
 check(bellows.find_entity("Gems").text == "Gems: 0 / 10", "the Top-Down game's HUD counts its gems when it plays")
 editor.stop()
+check(editor.new_project(str(root / "Blox"), "Blox", "2D", template="Puzzle"), "new_project makes a Puzzle project")
+check(editor.view_2d() and bellows.find_entity("Well").get_component("Script").path == "Scripts/Blocks.forge",
+      "the Puzzle opens in the 2D view with its scripted well")
+editor.play()
+editor.wait_seconds(1.0)
+check(bellows.find_entity("Score").text == "0" and bellows.find_entity("Level").text == "1", "the Puzzle shows its score and level when it plays")
+editor.stop()
 
 # Console-style evaluation and errors ---------------------------------------------------
 check(editor.error_count() == 0, f"no errors were logged ({editor.error_count()})")

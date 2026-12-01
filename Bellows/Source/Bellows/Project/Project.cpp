@@ -39,6 +39,7 @@ namespace Bellows {
 			case ProjectTemplate::Empty:		return "Empty";
 			case ProjectTemplate::Platformer:	return "Platformer";
 			case ProjectTemplate::TopDown:		return "TopDown";
+			case ProjectTemplate::Puzzle:		return "Puzzle";
 		}
 		return "Starter";
 	}
@@ -51,7 +52,8 @@ namespace Bellows {
 			if (c != ' ' && c != '-' && c != '_')
 				wanted += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
 		}
-		for (const ProjectTemplate kind : { ProjectTemplate::Starter, ProjectTemplate::Empty, ProjectTemplate::Platformer, ProjectTemplate::TopDown })
+		for (const ProjectTemplate kind : { ProjectTemplate::Starter, ProjectTemplate::Empty, ProjectTemplate::Platformer, ProjectTemplate::TopDown,
+			ProjectTemplate::Puzzle })
 		{
 			std::string name = ProjectTemplateToString(kind);
 			for (char& c : name)
@@ -64,7 +66,7 @@ namespace Bellows {
 
 	bool ProjectTemplateFits(ProjectTemplate kind, ProjectDimension dimension)
 	{
-		const bool only2D = kind == ProjectTemplate::Platformer || kind == ProjectTemplate::TopDown;
+		const bool only2D = kind == ProjectTemplate::Platformer || kind == ProjectTemplate::TopDown || kind == ProjectTemplate::Puzzle;
 		return !only2D || dimension == ProjectDimension::TwoD;
 	}
 

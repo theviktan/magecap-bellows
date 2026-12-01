@@ -840,4 +840,52 @@ namespace Bellows::StarterArt {
 		return scaled;
 	}
 
+	Image MakeBlockTiles()
+	{
+		Image image = BlankImage(64, 48);
+		const glm::ivec3 colors[] = {
+			{ 80, 210, 230 }, { 240, 206, 60 }, { 170, 90, 210 }, { 110, 200, 80 }, { 222, 70, 70 }, { 70, 112, 222 }, { 240, 150, 50 },
+		};
+		const glm::ivec3 well(24, 26, 40), line(34, 37, 56);
+		for (int y = 0; y < 48; y++)
+		{
+			for (int x = 0; x < 64; x++)
+			{
+				const int tile = x / 16 + (y / 16) * 4, lx = x % 16, ly = y % 16;
+				glm::u8vec4 color(0);
+				if (tile <= LastBlockTile || tile == WallBlockTile || tile == FlashBlockTile)
+				{
+					// A bevelled block: lit along its top and left, shaded along its bottom and right, with a glint.
+					const glm::ivec3 base = tile <= LastBlockTile ? colors[tile] : tile == WallBlockTile ? glm::ivec3(96, 100, 120) : glm::ivec3(250);
+					int light = 0;
+					if ((ly <= 1 && lx <= 15 - ly) || (lx <= 1 && ly <= 15 - lx))
+						light = lx < 1 || ly < 1 ? 60 : 36;
+					else if (ly >= 14 || lx >= 14)
+						light = lx > 14 || ly > 14 ? -70 : -44;
+					if ((lx == 3 && ly == 3) || (lx == 4 && ly == 3) || (lx == 3 && ly == 4))
+						light = 90;
+					color = Opaque(base, light);
+				}
+				else if (tile == GhostBlockTile || tile == EmptyBlockTile)
+				{
+					// The well's floor, a faint grid; the ghost (where the piece will land) adds an outline.
+					color = Opaque(lx > 0 && ly > 0 ? well : line);
+					if (tile == GhostBlockTile && (lx == 0 || ly == 0 || lx == 15 || ly == 15))
+						color = { 200, 206, 230, 255 };
+					else if (tile == GhostBlockTile && (lx == 1 || ly == 1 || lx == 14 || ly == 14))
+						color = Opaque(well, 24);
+				}
+				SetPixel(image, x, y, color);
+			}
+		}
+		return image;
+	}
+
+	TileSet MakeBlockTileSet(const std::string& texturePath)
+	{
+		TileSet tiles;
+		tiles.SetTexturePath(texturePath);
+		return tiles;
+	}
+
 }

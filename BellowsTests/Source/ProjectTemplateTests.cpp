@@ -20,6 +20,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -36,7 +37,9 @@ namespace {
 		std::vector<std::string> Errors;
 		Scripting::ScriptEventListenerID Listener = 0;
 
-		explicit TemplateGame(const char* folder, ProjectTemplate kind = ProjectTemplate::Platformer)
+		// 'prepare' may change the scene before it plays.
+		explicit TemplateGame(const char* folder, ProjectTemplate kind = ProjectTemplate::Platformer,
+			const std::function<void(Bellows::Scene&)>& prepare = {})
 		{
 			REQUIRE(ScriptEngine::IsInitialized());
 			const std::filesystem::path directory = BellowsTests::GetTestOutputDirectory() / "Projects" / folder;
@@ -47,6 +50,8 @@ namespace {
 			Input::SetEnabled(true);
 			Input::ResetState();
 			REQUIRE(SceneSerializer::Deserialize(*Play, Game->GetAssetDirectory() / Game->GetConfig().StartScene));
+			if (prepare)
+				prepare(*Play);
 			Listener = Scripting::AddScriptEventListener([this](const std::string& name, const Scripting::ScriptValueList& values,
 				const Scripting::ScriptEventDelivery&)
 			{
@@ -61,6 +66,7 @@ namespace {
 		{
 			Scripting::RemoveScriptEventListener(Listener);
 			Play->OnRuntimeStop();
+			ScriptEngine::SetContextScene(nullptr);
 			Input::ResetState();
 			ScriptEngine::ResetErrorCount();
 			Project::SetActive(nullptr);
@@ -120,6 +126,8 @@ TEST_CASE("Project templates have names, and the game templates make one kind of
 	CHECK(std::string(ProjectTemplateToString(ProjectTemplate::TopDown)) == "TopDown");
 	CHECK(ProjectTemplateFits(ProjectTemplate::TopDown, ProjectDimension::TwoD));
 	CHECK_FALSE(ProjectTemplateFits(ProjectTemplate::TopDown, ProjectDimension::ThreeD));
+	CHECK(ProjectTemplateFromString("puzzle") == ProjectTemplate::Puzzle);
+	CHECK_FALSE(ProjectTemplateFits(ProjectTemplate::Puzzle, ProjectDimension::ThreeD));
 
 	// A 3D Platformer is refused before anything is written.
 	const std::filesystem::path directory = BellowsTests::GetTestOutputDirectory() / "Projects" / "Platformer3D";
@@ -499,4 +507,187 @@ TEST_CASE("The Top-Down game is won: the gate stays locked without the key, the 
 	for (const std::string& error : game.Errors)
 		MESSAGE(error);
 	CHECK(game.Errors.empty());
+}
+
+namespace {
+
+	// The Puzzle's well, read back from its TileMap: the falling piece's and the pile's blocks are tiles 0
+	// to 6, the ghost 7, the floor 9 and a clearing row's flash 10.
+	struct WellCells
+	{
+		std::vector<glm::ivec2> Blocks, Ghost;
+		int Flash = 0;
+
+		explicit WellCells(Entity well, int fromRow = 0)
+		{
+			const TileMapComponent& tiles = well.GetComponent<TileMapComponent>();
+			for (int y = fromRow; y < 20; y++)
+			{
+				for (int x = 0; x < 10; x++)
+				{
+					const int tile = tiles.Cells.Get({ x, y });
+					if (tile >= 0 && tile <= 6)
+						Blocks.emplace_back(x, y);
+					else if (tile == 7)
+						Ghost.emplace_back(x, y);
+					else if (tile == 10)
+						Flash++;
+				}
+			}
+		}
+
+		int MinX() const
+		{
+			int least = 100;
+			for (const glm::ivec2& cell : Blocks)
+				least = std::min(least, cell.x);
+			return least;
+		}
+	};
+
+}
+
+TEST_CASE("The Puzzle template's well, tiles and script are all there, and the script has no mistakes or warnings")
+{
+	const std::filesystem::path directory = BellowsTests::GetTestOutputDirectory() / "Projects" / "PuzzleFiles";
+	std::filesystem::remove_all(directory);
+	Ref<Project> project = Project::Create(directory, "Blox", ProjectDimension::TwoD, ProjectTemplate::Puzzle);
+	REQUIRE(project);
+	const std::filesystem::path assets = project->GetAssetDirectory();
+	CHECK(FileSystem::Exists(assets / "Textures" / "Blocks.png"));
+	const std::optional<std::string> tileSetText = FileSystem::ReadTextFile(assets / "Tiles" / "Blocks.btileset");
+	REQUIRE(tileSetText);
+	const Ref<TileSet> tiles = TileSet::FromJson(ParseJson(*tileSetText));
+	REQUIRE(tiles);
+	CHECK(tiles->GetCollisions().empty());
+	const std::optional<std::string> source = FileSystem::ReadTextFile(assets / "Scripts" / "Blocks.forge");
+	REQUIRE(source);
+	SetForgeScriptCheckSetup(SetUpEngineForgeScriptCheck);
+	const std::vector<ScriptDiagnostic> found = CheckScript(ScriptLanguage::ForgeScript, *source, "Blocks.forge");
+	SetForgeScriptCheckSetup(nullptr);
+	for (const ScriptDiagnostic& diagnostic : found)
+		MESSAGE(diagnostic.Line << ": " << diagnostic.Message);
+	CHECK(found.empty());
+
+	Scene scene;
+	REQUIRE(SceneSerializer::Deserialize(scene, assets / project->GetConfig().StartScene));
+	Entity well = scene.FindEntityByName("Well");
+	REQUIRE(well);
+	const TileMapComponent& wellTiles = well.GetComponent<TileMapComponent>();
+	CHECK(wellTiles.Cells.Get({ -1, 5 }) == 8);
+	CHECK(wellTiles.Cells.Get({ 10, 19 }) == 8);
+	CHECK(wellTiles.Cells.Get({ 4, -1 }) == 8);
+	CHECK(wellTiles.Cells.Get({ 4, 10 }) == 9);
+	for (const char* name : { "Next", "Score", "Rows", "Level", "Message", "Hint" })
+	{
+		CAPTURE(name);
+		CHECK(scene.FindEntityByName(name));
+	}
+	CHECK_FALSE(scene.FindEntityByName("Message").GetComponent<TextComponent>().Visible);
+	Project::SetActive(nullptr);
+}
+
+TEST_CASE("The Puzzle plays: a piece falls, moves, turns and drops, and a full well ends the game")
+{
+	TemplateGame game("PuzzlePlay", ProjectTemplate::Puzzle);
+	game.Wait(0.2f);
+	CHECK(game.Text("Score") == "0");
+	CHECK(game.Text("Rows") == "0");
+	CHECK(game.Text("Level") == "1");
+	Entity well = game.Find("Well");
+	const WellCells first(well);
+	REQUIRE(first.Blocks.size() == 4);
+	CHECK(first.Ghost.size() == 4);
+	for (const glm::ivec2& cell : first.Blocks)
+		CHECK(cell.y >= 17);
+	int next = 0;
+	for (int y = 0; y < 4; y++)
+	{
+		for (int x = 0; x < 4; x++)
+		{
+			const int tile = game.Find("Next").GetComponent<TileMapComponent>().Cells.Get({ x, y });
+			next += tile >= 0 && tile <= 6 ? 1 : 0;
+		}
+	}
+	CHECK(next == 4);
+
+	// It falls a row about every 0.8 seconds at level 1.
+	game.Wait(1.0f);
+	const WellCells fallen(well);
+	REQUIRE(fallen.Blocks.size() == 4);
+	CHECK(fallen.Blocks[0].y < first.Blocks[0].y);
+
+	// A press moves it a column.
+	game.Hold({ KeyCode::Left }, 0.05f);
+	CHECK(WellCells(well).MinX() == fallen.MinX() - 1);
+
+	// Space drops it to the floor, two points a row, and the next piece comes.
+	game.Hold({ KeyCode::Space }, 0.05f);
+	game.Wait(0.1f);
+	CHECK(WellCells(well, 0).Blocks.size() == 8);
+	CHECK(std::stoi(game.Text("Score")) >= 30);
+
+	// Dropping piece after piece in the middle piles them up to the top: game over.
+	for (int drop = 0; drop < 40 && !game.Find("Message").GetComponent<TextComponent>().Visible; drop++)
+		game.Hold({ KeyCode::Space }, 0.05f);
+	CHECK(game.Find("Message").GetComponent<TextComponent>().Visible);
+	CHECK(game.Text("Message").starts_with("Game over\nScore: "));
+
+	for (const std::string& error : game.Errors)
+		MESSAGE(error);
+	CHECK(game.Errors.empty());
+}
+
+TEST_CASE("The Puzzle clears a full row, scores it, and plays the same pieces again with the same seed")
+{
+	// Each game starts with a row painted into the well but for columns 3 to 6, where the long I piece
+	// falls; a seed that deals an I first fills that gap.
+	auto prepare = [](int64_t seed)
+	{
+		return [seed](Bellows::Scene& scene)
+		{
+			Entity well = scene.FindEntityByName("Well");
+			well.GetComponent<ScriptComponent>().Fields["seed"] = seed;
+			for (int x = 0; x < 10; x++)
+			{
+				if (x < 3 || x > 6)
+					well.GetComponent<TileMapComponent>().Cells.Set({ x, 0 }, 1);
+			}
+		};
+	};
+	// The tile of the piece a game starts with (one game at a time: each starts and stops play).
+	auto firstPiece = [&prepare](int64_t seed)
+	{
+		TemplateGame game("PuzzleSeeds", ProjectTemplate::Puzzle, prepare(seed));
+		game.Wait(0.05f);
+		const WellCells start(game.Find("Well"), 1);
+		REQUIRE(start.Blocks.size() == 4);
+		return game.Find("Well").GetComponent<TileMapComponent>().Cells.Get(start.Blocks[0]);
+	};
+	for (int64_t seed = 1; seed <= 3; seed++)
+	{
+		CAPTURE(seed);
+		CHECK(firstPiece(seed) == firstPiece(seed));
+	}
+	for (int64_t seed = 1; seed <= 60; seed++)
+	{
+		CAPTURE(seed);
+		if (firstPiece(seed) != 0)
+			continue;
+
+		// The painted row is part of the pile: the I lands in its gap and the row clears.
+		TemplateGame game("PuzzleRows", ProjectTemplate::Puzzle, prepare(seed));
+		game.Wait(0.05f);
+		game.Hold({ KeyCode::Space }, 0.05f);
+		CHECK(WellCells(game.Find("Well")).Flash == 10);
+		game.Wait(0.4f);
+		CHECK(game.Text("Rows") == "1");
+		CHECK(game.Text("Score") == "138");	// 100 for the row at level 1, and 2 a row for the 19-row drop
+		const WellCells cleared(game.Find("Well"), 0);
+		for (const glm::ivec2& cell : cleared.Blocks)
+			CHECK(cell.y >= 17);
+		CHECK(game.Errors.empty());
+		return;
+	}
+	FAIL("no seed from 1 to 60 dealt an I piece first");
 }

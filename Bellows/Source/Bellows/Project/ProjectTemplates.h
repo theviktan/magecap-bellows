@@ -22,9 +22,10 @@ namespace Bellows {
 		bool WriteStartScene(ProjectTemplate kind, ProjectDimension dimension, const std::filesystem::path& startScene,
 			const std::filesystem::path& assets);
 
-		// The game templates, each in its own file (PlatformerTemplate.cpp, TopDownTemplate.cpp).
+		// The game templates, each in its own file (PlatformerTemplate.cpp, TopDownTemplate.cpp, PuzzleTemplate.cpp).
 		bool WritePlatformer(const std::filesystem::path& startScene, const std::filesystem::path& assets);
 		bool WriteTopDown(const std::filesystem::path& startScene, const std::filesystem::path& assets);
+		bool WritePuzzle(const std::filesystem::path& startScene, const std::filesystem::path& assets);
 
 		// Pieces the game templates share.
 		namespace Parts {

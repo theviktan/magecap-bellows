@@ -30,8 +30,9 @@ namespace Bellows {
 		Empty,			// An empty start scene
 		Platformer,		// 2D: a side-on level to run and jump through, with coins, enemies and a goal flag
 		TopDown,		// 2D: a map seen from above, with gems, slimes, a key, a locked gate and treasure
+		Puzzle,			// 2D: falling blocks, Tetris-style
 	};
-	// "Starter", "Empty", "Platformer", "TopDown".
+	// "Starter", "Empty", "Platformer", "TopDown", "Puzzle".
 	const char* ProjectTemplateToString(ProjectTemplate kind);
 	// Letter case, spaces, hyphens and underscores don't count ("platformer", "top-down").
 	std::optional<ProjectTemplate> ProjectTemplateFromString(std::string_view text);

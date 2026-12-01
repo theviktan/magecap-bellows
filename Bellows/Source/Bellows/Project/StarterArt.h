@@ -67,6 +67,14 @@ namespace Bellows {
 		// drawn with Nearest filtering.
 		Image ScaleUp(const Image& image, int factor);
 
+		// The falling-blocks tileset: 16 x 16 tiles, four across and three down. 0 to 6 are the pieces'
+		// bevelled blocks (cyan, yellow, purple, green, red, blue, orange), 7 the ghost that shows where
+		// the piece will land, 8 the well's walls, 9 its empty floor and 10 a white block for rows that clear.
+		// Nothing collides: the game is all script.
+		enum BlockTile : int { LastBlockTile = 6, GhostBlockTile = 7, WallBlockTile = 8, EmptyBlockTile = 9, FlashBlockTile = 10 };
+		Image MakeBlockTiles();
+		TileSet MakeBlockTileSet(const std::string& texturePath);
+
 	}
 
 }
