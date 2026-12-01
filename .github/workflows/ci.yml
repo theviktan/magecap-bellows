@@ -26,8 +26,9 @@ jobs:
         with:
           python-version: "3.13"
 
-      # Rule 16 (Sync rule 16, Ron's board review 2): no pushed commit may carry an AI label in its
-      # message or an AI name or address as its author or committer. Only the new commits are checked;
+      # Rule 16 (Sync rule 16, changed Dec 1, 2026): no pushed commit may carry a tool notice, a session
+      # link or an AI co-author in its message, an Assisted-by line in any form but the agreed one, or an
+      # AI name or address as its author or committer. Only the new commits are checked;
       # older history stays as it is, by Ron's decision.
       - name: Check the new commits for AI stamps
         if: github.event_name == 'push' || github.event_name == 'pull_request'

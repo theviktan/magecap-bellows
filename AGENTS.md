@@ -22,7 +22,7 @@ fully scriptable so agents can build games through it.
 | `Projects/FeatureTest/` | Sample project using every component; `Assets/Scripts/FeatureTest.py` tests the whole scripting API, after `FeatureTest.forge` tests it from ForgeScript. Rebuilt by `Tools/BuildFeatureTest.py`. |
 | `Projects/FeatureTest2D/` | The 2D sample: a 2D project whose scene puts the 2D engine to work (camera, sprites, animation, tilemaps, every 2D body and collider, triggers, one-way platforms); `FeatureTest2D.forge` checks how it behaves and `FeatureTest2D.py` reports. Rebuilt by `Tools/BuildFeatureTest2D.py`. |
 | `Resources/` | Editor fonts and icons; the app icon (`Icons/Bellows.svg`, its source, and the generated `Bellows.png` and `Bellows.ico`; the build adds ForgeScript's `Icons/ForgeScript.png` from `ForgeScript/Icons`, shown on `.forge` files); `forgescript-api.json`, the generated script API description `forgescript --lsp` reads (copied next to the programs). |
-| `Tools/` | `bellows_cli.py` (agent client), `BuildFeatureTest.py`, `BuildFeatureTest2D.py`, `GenerateIconHeader.py`, `GenerateTestFonts.py` (writes the CFF test font), `GenerateTestModels.py` (writes the skinned, animated test model), `GenerateAppIcon.py` (rebuilds an app icon's PNG and ICO from its SVG; by default `Resources/Icons/Bellows.svg`), `GeneratePythonStubs.py` (writes `Python/_bellows.pyi`), `PackageRelease.py` (ready-to-run package with bundled Python; CI uploads it for Windows), `CheckNoAiStamps.py` (rule 7: no AI labels in tracked files or commit messages, no AI names or addresses on commits, no C2PA stamps in images), `Installer/MageCapBellows.iss` (the Windows setup program, Inno Setup 6), `WriteUpdateManifest.py` (writes a release's `update.json`), `UpdateServer/` (the Cloudflare Worker at updates.magecapgames.com that serves updates from the GitHub releases; see `docs/Updates.md`), `CheckRoadmap.py` (checks `docs/Roadmap.md`'s feature checklist, and at a release that every row planned for it is Done). |
+| `Tools/` | `bellows_cli.py` (agent client), `BuildFeatureTest.py`, `BuildFeatureTest2D.py`, `GenerateIconHeader.py`, `GenerateTestFonts.py` (writes the CFF test font), `GenerateTestModels.py` (writes the skinned, animated test model), `GenerateAppIcon.py` (rebuilds an app icon's PNG and ICO from its SVG; by default `Resources/Icons/Bellows.svg`), `GeneratePythonStubs.py` (writes `Python/_bellows.pyi`), `PackageRelease.py` (ready-to-run package with bundled Python; CI uploads it for Windows), `CheckNoAiStamps.py` (rule 7: no tool notices or AI co-authors in tracked files or commit messages, Assisted-by lines only in the agreed form, no AI names or addresses on commits, no C2PA stamps in images), `Installer/MageCapBellows.iss` (the Windows setup program, Inno Setup 6), `WriteUpdateManifest.py` (writes a release's `update.json`), `UpdateServer/` (the Cloudflare Worker at updates.magecapgames.com that serves updates from the GitHub releases; see `docs/Updates.md`), `CheckRoadmap.py` (checks `docs/Roadmap.md`'s feature checklist, and at a release that every row planned for it is Done). |
 | `docs/` | `ScriptingAPI.md`, `EditorAutomation.md`, `ForgeScript/` (language guide, reference, C++ API), `ReleaseNotes/<version>.md` (the text of each GitHub Release), images. |
 | `vendor/` | Third-party code as git submodules plus `vendor/CMakeLists.txt`. Never edit submodule contents. |
 
@@ -67,7 +67,7 @@ The tests:
 | `BellowsFeatureTest2D`, `BellowsEditorFeatureTest2D` | The runtime, and the editor's play mode, play FeatureTest2D; `FeatureTest2D.forge` and `FeatureTest2D.py` check the 2D engine at work. |
 | `UpdateManifestSelfTest`, `UpdateServerTests` | `Tools/WriteUpdateManifest.py --self-test`, and the update server Worker against a stand-in for GitHub (`Tools/UpdateServer/worker.test.mjs`, only when Node.js is installed). The editor's side of updating is in `BellowsUnitTests` (`UpdateTests.cpp`) and `BellowsEditorAutomationTests`. |
 | `RoadmapChecklist`, `RoadmapChecklistSelfTest` | `Tools/CheckRoadmap.py` on `docs/Roadmap.md`'s feature checklist (section 8): every row has a feature, a release and a status, Done rows name their commit; and the checker on made-up tables. At a version tag, CI runs it with `--release`. |
-| `RepositoryNoAiStamps` | `Tools/CheckNoAiStamps.py` over every tracked file outside `vendor/`: no AI-made labels in text, no content-credentials stamps in PNG or JPEG images (rule 7). `RepositoryNoAiStampsSelfTest` checks the checker on made-up files. |
+| `RepositoryNoAiStamps` | `Tools/CheckNoAiStamps.py` over every tracked file outside `vendor/`: no AI tool notices or AI co-author trailers in text, no content-credentials stamps in PNG or JPEG images (rule 7). `RepositoryNoAiStampsSelfTest` checks the checker on made-up files. |
 | `BellowsPackageTest` | `BellowsTests/Scripts/PackageTest.py`: packages the build with `Tools/PackageRelease.py`, checks that everything the programs load is in the package, then runs the packaged programs (check tools, FeatureTest, a game exported by the packaged editor). Add a file the programs load to its list. |
 
 Without a GPU, run on the Mesa software rasterizer:
@@ -142,13 +142,17 @@ GPU tests run with Vulkan validation enabled and fail on any validation message.
 5. **Keep docs true.** README, AGENTS.md, docs/ and skills describe the code as it is.
 6. **No placeholders.** No TODO stubs, dead code, commented-out code or "hack" fixes in
    committed code. If something is out of scope, leave it out completely.
-7. **No AI stamps, AI labels, tool notices or secrets in anything pushed or shared** (Sync rule 16,
-   from Ron, Nov 25, 2026), private repositories included. That means content credentials (C2PA,
-   such as a PNG's `caBX` chunk) and other AI metadata in images; AI-made labels in files, pages,
-   release notes and PR text (generated-with footers, made-with-AI notes); `Co-Authored-By` and
-   session trailers for an AI in commit messages; notices an AI tool leaves inside files; and
-   secrets; and an AI's name or address as a commit's author or committer. Strip them before every
-   push, release or send. Commit as Ron: set `git config user.name Ron` and
+7. **No hidden AI metadata, tool notices, AI co-authors or secrets in anything pushed or shared**
+   (Sync rule 16, from Ron, Nov 25, 2026; changed Dec 1, 2026), private repositories included. That
+   means content credentials (C2PA, such as a PNG's `caBX` chunk) and other AI metadata in images;
+   notices an AI tool leaves in files, pages, release notes and PR text (generated-with footers, links
+   to the tool, private session links in trailers); `Co-Authored-By` trailers
+   naming an AI (GitHub would show it as a co-author); secrets; and an AI's name or address as a
+   commit's author or committer. Strip them before every push, release or send. AI help itself is
+   disclosed, not hidden: a commit message may carry one line in exactly this form,
+   `Assisted-by: Claude (AI assistant)`, and the README and each release's notes carry the studio's
+   statement, word for word: "Built by MageCap Games. AI tools assist with development; every change
+   is directed, reviewed and tested by a human developer before release." Commit as Ron: set `git config user.name Ron` and
    `git config user.email theviktan@users.noreply.github.com` in every clone (or pass both with `-c`),
    so a session's own identity never reaches a commit. `RepositoryNoAiStamps` checks every tracked
    file; before pushing, also run `python Tools/CheckNoAiStamps.py --commits origin/main..HEAD`, which
