@@ -6,6 +6,7 @@
 #include "Bellows/Asset/MeshImporter.h"
 #include "Bellows/Core/FileSystem.h"
 #include "Bellows/Renderer/Mesh.h"
+#include "Bellows/Scene/AnimatorSystem.h"
 #include "Bellows/Scene/Components.h"
 #include "Bellows/Scene/Entity.h"
 #include "Bellows/Scene/Scene.h"
@@ -26,7 +27,7 @@ using namespace Bellows;
 namespace {
 
 	// The column of Tools/GenerateTestModels.py: "Bend" (2 s) turns Top about Z to 90 degrees at 1 s and
-	// back; "Wave" (1 s) turns Base about Y.
+	// back; "Wave" (1 s) turns Base about Y; "Walk" (1 s) moves Base 2 m along +Z as it turns a quarter turn.
 	Ref<Mesh> LoadColumn()
 	{
 		Ref<Mesh> mesh = MeshImporter::ImportGLTF(BellowsTests::GetSourceDirectory() / "BellowsTests" / "Data" / "SkinnedColumn.glb");
@@ -1194,4 +1195,201 @@ TEST_CASE("The engine's own event names can't name animation events")
 	CHECK(Scripting::IsEngineEventName("UPDATE"));
 	CHECK_FALSE(Scripting::IsEngineEventName("footstep"));
 	CHECK_FALSE(Scripting::IsEngineEventName("collided twice"));
+}
+
+namespace {
+
+	// Degrees the entity is turned about up, from where its +Z points.
+	float YawDegrees(Scene& scene, Entity entity)
+	{
+		const glm::vec3 forward = glm::vec3(scene.GetWorldTransform(entity) * glm::vec4(0.0f, 0.0f, 1.0f, 0.0f));
+		return glm::degrees(std::atan2(forward.x, forward.z));
+	}
+
+}
+
+TEST_CASE("Root motion takes the root bone's movement out of the clip and gives it to the entity")
+{
+	const Ref<Mesh> mesh = LoadColumn();
+	const MeshSkin& skin = *mesh->GetSkin();
+	const Ref<AnimationClip> walk = skin.FindClip("Walk");
+	REQUIRE(walk);
+
+	SUBCASE("A twist is the part of a turn about one axis")
+	{
+		const glm::vec3 up(0.0f, 1.0f, 0.0f);
+		CHECK(glm::degrees(TwistAngle(glm::angleAxis(glm::radians(60.0f), up), up)) == doctest::Approx(60.0f));
+		CHECK(glm::degrees(TwistAngle(glm::angleAxis(glm::radians(-150.0f), up), up)) == doctest::Approx(-150.0f));
+		// -q is the same turn as q.
+		CHECK(glm::degrees(TwistAngle(-glm::angleAxis(glm::radians(60.0f), up), up)) == doctest::Approx(60.0f));
+		// A lean about X has no twist about up; a lean on top of a turn keeps the turn.
+		CHECK(TwistAngle(glm::angleAxis(glm::radians(30.0f), glm::vec3(1.0f, 0.0f, 0.0f)), up) == doctest::Approx(0.0f).scale(1.0f));
+		const glm::quat leaned = glm::angleAxis(glm::radians(20.0f), glm::vec3(1.0f, 0.0f, 0.0f)) * glm::angleAxis(glm::radians(45.0f), up);
+		CHECK(glm::degrees(TwistAngle(leaned, up)) == doctest::Approx(45.0f).epsilon(0.05));
+	}
+
+	SUBCASE("The player measures each step in the root's facing where the step began, round the clip's end as it loops")
+	{
+		AnimatorComponent animator;
+		animator.RootMotion = true;
+		const RootMotionJoint root = AnimatorSystem::FindRootMotionJoint(animator, *skin.Rig);
+		REQUIRE(root.Joint == 0);					// "Base", the first root bone
+		AnimationPlayer player;
+		player.SetRootMotionJoint(root);
+		player.Play(walk);
+
+		player.Update(0.5f, 1.0f, true);
+		CHECK(player.GetRootMotion().Translation.z == doctest::Approx(1.0f));
+		CHECK(player.GetRootMotion().Translation.x == doctest::Approx(0.0f).scale(1.0f));
+		CHECK(glm::degrees(player.GetRootMotion().Yaw) == doctest::Approx(45.0f));
+		// Facing 45 degrees, the root's step along +Z is ahead and to the left of where it faces.
+		player.Update(0.5f, 1.0f, true);
+		CHECK(player.GetRootMotion().Translation.x == doctest::Approx(-std::sqrt(0.5f)));
+		CHECK(player.GetRootMotion().Translation.z == doctest::Approx(std::sqrt(0.5f)));
+		CHECK(glm::degrees(player.GetRootMotion().Yaw) == doctest::Approx(45.0f));
+
+		// One long step goes round the end: half a clip, then a whole one.
+		player.Play(walk);
+		player.SetTime(0.0f);
+		player.Update(1.5f, 1.0f, true);
+		CHECK(player.GetTime() == doctest::Approx(0.5f));
+		CHECK(player.GetRootMotion().Translation.z == doctest::Approx(3.0f));
+		CHECK(glm::degrees(player.GetRootMotion().Yaw) == doctest::Approx(135.0f));
+
+		// Backward walks back; a frame that doesn't play (paused, or no root) moves nothing.
+		player.Update(0.25f, -1.0f, true);
+		CHECK(player.GetRootMotion().Translation.z < 0.0f);
+		player.Pause();
+		player.Update(0.25f, 1.0f, true);
+		CHECK(player.GetRootMotion().Translation == glm::vec3(0.0f));
+		CHECK(player.GetRootMotion().Yaw == 0.0f);
+		player.Resume();
+		player.SetRootMotionJoint(RootMotionJoint());
+		player.Update(0.25f, 1.0f, true);
+		CHECK(player.GetRootMotion().Translation == glm::vec3(0.0f));
+
+		// Without RootMotion, or a bone the skeleton doesn't have, there's no root.
+		animator.RootBone = "Tail";
+		CHECK(AnimatorSystem::FindRootMotionJoint(animator, *skin.Rig).Joint == -1);
+		animator.RootBone = "Top";
+		CHECK(AnimatorSystem::FindRootMotionJoint(animator, *skin.Rig).Joint == 1);
+		animator.RootMotion = false;
+		CHECK(AnimatorSystem::FindRootMotionJoint(animator, *skin.Rig).Joint == -1);
+	}
+
+	Scene scene;
+	Entity column = MakeAnimated(scene, mesh);
+	column.GetTransform().Translation = glm::vec3(1.0f, 0.0f, 0.0f);
+	AnimatorComponent& animator = column.GetComponent<AnimatorComponent>();
+	animator.Clip = "Walk";
+	animator.Loop = false;
+	animator.RootMotion = true;
+
+	SUBCASE("In the game the entity walks and turns, and the model plays in place")
+	{
+		scene.OnRuntimeStart();
+		for (int frame = 0; frame < 70; frame++)
+			scene.OnUpdateRuntime(Timestep(1.0f / 60.0f));
+		const glm::vec3 position = scene.GetWorldPosition(column);
+		CHECK(position.x == doctest::Approx(1.0f));
+		CHECK(position.y == doctest::Approx(0.0f).scale(1.0f));
+		CHECK(position.z == doctest::Approx(2.0f).epsilon(0.001));
+		CHECK(YawDegrees(scene, column) == doctest::Approx(90.0f).epsilon(0.001));
+		// The column stands straight up from the entity: Base's move and turn came off the pose.
+		const AnimatorComponent& running = column.GetComponent<AnimatorComponent>();
+		CHECK(TopOfColumn(running.RuntimeSkinMatrices).x == doctest::Approx(0.0f).scale(1.0f));
+		CHECK(TopOfColumn(running.RuntimeSkinMatrices).z == doctest::Approx(0.0f).scale(1.0f));
+		CHECK(running.RuntimeSkinMatrices[0] == glm::mat4(1.0f));
+		scene.OnRuntimeStop();
+	}
+
+	SUBCASE("Off, the model walks away from the entity; up and down follows RootMotionY")
+	{
+		animator.RootMotion = false;
+		scene.OnRuntimeStart();
+		scene.OnUpdateRuntime(Timestep(1.0f));
+		CHECK(scene.GetWorldPosition(column) == glm::vec3(1.0f, 0.0f, 0.0f));
+		CHECK(TopOfColumn(column.GetComponent<AnimatorComponent>().RuntimeSkinMatrices).z == doctest::Approx(2.0f));
+		scene.OnRuntimeStop();
+
+		// "Wave" lifts Base 0.5 m at 0.5 s: along the ground only, the model's Base rises; with RootMotionY, the entity does.
+		animator.RootMotion = true;
+		animator.Clip = "Wave";
+		scene.OnRuntimeStart();
+		scene.OnUpdateRuntime(Timestep(0.6f));
+		CHECK(scene.GetWorldPosition(column).y == doctest::Approx(0.0f).scale(1.0f));
+		CHECK(column.GetComponent<AnimatorComponent>().RuntimeSkinMatrices[0][3].y == doctest::Approx(0.5f));
+		scene.OnRuntimeStop();
+		column.GetComponent<AnimatorComponent>().RootMotionY = true;
+		scene.OnRuntimeStart();
+		scene.OnUpdateRuntime(Timestep(0.6f));
+		CHECK(scene.GetWorldPosition(column).y == doctest::Approx(0.5f));
+		CHECK(column.GetComponent<AnimatorComponent>().RuntimeSkinMatrices[0][3].y == doctest::Approx(0.0f).scale(1.0f));
+		scene.OnRuntimeStop();
+	}
+
+	SUBCASE("The editor's preview plays in place without moving the entity")
+	{
+		animator.RuntimePreview = true;
+		scene.OnUpdateEditor(Timestep(0.5f));
+		scene.OnUpdateEditor(Timestep(0.5f));
+		CHECK(scene.GetWorldPosition(column) == glm::vec3(1.0f, 0.0f, 0.0f));
+		CHECK(TopOfColumn(animator.RuntimeSkinMatrices).z == doctest::Approx(0.0f).scale(1.0f));
+		CHECK(animator.RuntimePlayer.GetTime() > 0.0f);
+	}
+
+	SUBCASE("A dynamic body is moved by its velocity")
+	{
+		column.AddComponent<RigidBodyComponent>().GravityScale = 0.0f;
+		column.AddComponent<BoxColliderComponent>().HalfExtents = glm::vec3(0.25f, 1.0f, 0.25f);
+		animator.Clip = "Walk";
+		animator.Loop = true;
+		scene.OnRuntimeStart();
+		const float timestep = scene.GetSettings().FixedTimestep;
+		for (int frame = 0; frame < 6; frame++)
+			scene.OnUpdateRuntime(Timestep(timestep));
+		const glm::vec3 velocity = scene.GetPhysicsWorld()->GetLinearVelocity(column);
+		CHECK(glm::length(glm::vec2(velocity.x, velocity.z)) == doctest::Approx(2.0f).epsilon(0.05));
+		CHECK(scene.GetWorldPosition(column).z > 0.1f);
+		CHECK(YawDegrees(scene, column) > 5.0f);
+		// A clip that stops stops the body.
+		column.GetComponent<AnimatorComponent>().RuntimePlayer.Pause();
+		scene.OnUpdateRuntime(Timestep(timestep));
+		const glm::vec3 stopped = scene.GetPhysicsWorld()->GetLinearVelocity(column);
+		CHECK(glm::length(glm::vec2(stopped.x, stopped.z)) == doctest::Approx(0.0f).scale(1.0f));
+		scene.OnRuntimeStop();
+	}
+
+	SUBCASE("It saves, and a damaged file keeps the defaults")
+	{
+		animator.RootBone = "Base";
+		animator.RootMotionY = true;
+		const Json json = SceneSerializer::SerializeToJson(scene);
+		Scene loaded("Loaded");
+		REQUIRE(SceneSerializer::DeserializeFromJson(loaded, json));
+		Entity readColumn = loaded.FindEntityByName("Column");
+		REQUIRE(readColumn);
+		const AnimatorComponent& read = readColumn.GetComponent<AnimatorComponent>();
+		CHECK(read.RootMotion);
+		CHECK(read.RootBone == "Base");
+		CHECK(read.RootMotionY);
+
+		Json damaged = json;
+		for (Json& entityJson : damaged["Entities"])
+		{
+			if (entityJson.contains("Animator"))
+			{
+				entityJson["Animator"]["RootMotion"] = "yes";
+				entityJson["Animator"]["RootBone"] = 7;
+			}
+		}
+		Scene broken("Broken");
+		REQUIRE(SceneSerializer::DeserializeFromJson(broken, damaged));
+		Entity brokenColumn = broken.FindEntityByName("Column");
+		REQUIRE(brokenColumn);
+		const AnimatorComponent& kept = brokenColumn.GetComponent<AnimatorComponent>();
+		CHECK_FALSE(kept.RootMotion);
+		CHECK(kept.RootBone.empty());
+		CHECK(kept.RootMotionY);
+	}
 }

@@ -724,7 +724,7 @@ TEST_CASE("Fuzz: damaged scenes and prefabs are loaded or refused, never crash")
 			{ "Name": "jump", "Value": 0, "Type": "Trigger" } ],
 		"States": [ { "Name": "Idle", "Motion": "Idle", "Speed": 1.0, "Loop": true, "Position": [ 0, 0 ] },
 			{ "Name": "Move", "Motion": "Locomotion", "Speed": 1.0, "Loop": true, "Position": [ 200, 0 ] } ],
-		"StartState": "Idle",
+		"StartState": "Idle", "RootMotion": true, "RootBone": "Hips", "RootMotionY": false,
 		"Transitions": [ { "From": "Idle", "To": "Move", "Fade": 0.2, "HasExitTime": false, "ExitTime": 1.0,
 			"Conditions": [ { "Parameter": "speed", "Test": "Greater", "Value": 0.1 } ] },
 			{ "From": "", "To": "Idle", "Fade": 0.1, "HasExitTime": true, "ExitTime": 0.9,

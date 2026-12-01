@@ -1,11 +1,12 @@
 """Writes the skinned test model the engine's animation tests read.
 
 BellowsTests/Data/SkinnedColumn.glb (and the copy FeatureTest animates, in its Models folder) is a 2 m column standing on the origin, skinned to two joints
-("Base" at the floor and its child "Top" 1 m up), with two clips:
+("Base" at the floor and its child "Top" 1 m up), with three clips:
 
 * "Bend" (2 s, LINEAR): Top turns about Z from 0 to 90 degrees at 1 s and back.
 * "Wave" (1 s): Base turns about Y a quarter turn and back (LINEAR), Base rises 0.5 m at 0.5 s and drops
   back at 1 s (STEP), and Top grows to 2x at 0.5 s (CUBICSPLINE, flat tangents).
+* "Walk" (1 s, LINEAR): Base moves 2 m along +Z and turns a quarter turn about Y, for root motion.
 
 It is written by hand (no third-party modules) so the file is the same everywhere:
     python Tools/GenerateTestModels.py
@@ -116,6 +117,9 @@ def build() -> bytes:
     wave_rotations = builder.floats(quat_about((0, 1, 0), 0) + quat_about((0, 1, 0), 90) + quat_about((0, 1, 0), 0), "VEC4")
     wave_lift = builder.floats([0.0, 0.0, 0.0, 0.0, 0.5, 0.0, 0.0, 0.0, 0.0], "VEC3")
     # CUBICSPLINE keys are (in-tangent, value, out-tangent); flat tangents ease in and out.
+    walk_times = builder.floats([0.0, 1.0], "SCALAR", bounds=True)
+    walk_moves = builder.floats([0.0, 0.0, 0.0, 0.0, 0.0, 2.0], "VEC3")
+    walk_turns = builder.floats(quat_about((0, 1, 0), 0) + quat_about((0, 1, 0), 90), "VEC4")
     zero = [0.0, 0.0, 0.0]
     wave_scale = builder.floats(zero + [1.0, 1.0, 1.0] + zero + zero + [2.0, 2.0, 2.0] + zero + zero + [1.0, 1.0, 1.0] + zero, "VEC3")
 
@@ -145,6 +149,13 @@ def build() -> bytes:
                  {"sampler": 0, "target": {"node": 1, "path": "rotation"}},
                  {"sampler": 1, "target": {"node": 1, "path": "translation"}},
                  {"sampler": 2, "target": {"node": 2, "path": "scale"}}]},
+            {"name": "Walk",
+             "samplers": [
+                 {"input": walk_times, "output": walk_moves, "interpolation": "LINEAR"},
+                 {"input": walk_times, "output": walk_turns, "interpolation": "LINEAR"}],
+             "channels": [
+                 {"sampler": 0, "target": {"node": 1, "path": "translation"}},
+                 {"sampler": 1, "target": {"node": 1, "path": "rotation"}}]},
         ],
         "accessors": builder.accessors,
         "bufferViews": builder.views,

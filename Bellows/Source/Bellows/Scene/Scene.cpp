@@ -1264,6 +1264,56 @@ namespace Bellows {
 		}
 	}
 
+	void Scene::ApplyRootMotion(Entity entity, const AnimatorComponent& animator, const Mesh& mesh, float seconds)
+	{
+		const RootMotionDelta& delta = animator.RuntimePlayer.GetRootMotion();
+		glm::vec3 moved = delta.Translation;
+		if (!animator.RootMotionY)
+			moved.y = 0.0f;
+		// A dynamic body takes its velocity even from a still frame, so it stops when the clip does.
+		const RigidBodyComponent* body = entity.TryGetComponent<RigidBodyComponent>();
+		const bool moveByVelocity = body && body->Type == RigidBodyType::Dynamic && m_PhysicsWorld && m_PhysicsWorld->HasBody(entity);
+		if (!moveByVelocity && moved == glm::vec3(0.0f) && delta.Yaw == 0.0f)
+			return;
+
+		// The skeleton is in the model's own space; the skinned parts' transform (a model turned to face
+		// forward) places it in the entity's.
+		glm::mat4 turn(1.0f);
+		for (const Submesh& submesh : mesh.GetSubmeshes())
+		{
+			if (submesh.Skinned)
+			{
+				turn = submesh.Transform;
+				break;
+			}
+		}
+		const glm::mat4 world = GetWorldTransform(entity);
+		const glm::mat4 model = world * turn;
+		const glm::mat4 movedModel = model * glm::translate(glm::mat4(1.0f), moved) * glm::rotate(glm::mat4(1.0f), delta.Yaw, glm::vec3(0.0f, 1.0f, 0.0f));
+		const glm::mat4 movedWorld = movedModel * glm::inverse(turn);
+
+		// A dynamic body is moved by its velocity, so it still collides and falls; anything else is placed.
+		if (moveByVelocity)
+		{
+			if (seconds <= 0.0f)
+				return;
+			const glm::vec3 step = glm::vec3(movedWorld[3]) - glm::vec3(world[3]);
+			glm::vec3 velocity = m_PhysicsWorld->GetLinearVelocity(entity);
+			velocity.x = step.x / seconds;
+			velocity.z = step.z / seconds;
+			if (animator.RootMotionY)
+				velocity.y = step.y / seconds;
+			m_PhysicsWorld->SetLinearVelocity(entity, velocity);
+			// Only the turn about up is the clip's; a tumble the body is in keeps going.
+			glm::vec3 spin = m_PhysicsWorld->GetAngularVelocity(entity);
+			spin.y = delta.Yaw / seconds;
+			m_PhysicsWorld->SetAngularVelocity(entity, spin);
+			return;
+		}
+		SetWorldTransform(entity, movedWorld);
+		TeleportSimulatedBody(entity);
+	}
+
 	void Scene::UpdateAnimators(float seconds)
 	{
 		// The clips' events played past and the clips that reached their end, told to scripts in that
@@ -1316,6 +1366,10 @@ namespace Bellows {
 					left >= 0 ? animator.States[static_cast<size_t>(left)].Name : std::string() });
 			AnimatorSystem::UpdateBlendInputs(animator);
 
+			// Root motion is measured on the Animator's own clip.
+			const RootMotionJoint root = AnimatorSystem::FindRootMotionJoint(animator, *skin->Rig);
+			animator.RuntimePlayer.SetRootMotionJoint(root);
+
 			// The Animator's own clip, then each layer's. The editor's preview plays without scripts, so it
 			// collects nothing.
 			const auto advance = [&](AnimationPlayer& player, float speed, bool loop)
@@ -1344,8 +1398,11 @@ namespace Bellows {
 				layer.UpdateFade(seconds);
 			}
 
+			if (root.Joint >= 0 && m_IsRunning)
+				ApplyRootMotion(Entity(handle, this), animator, *mesh, seconds);
 			if (AnimationLayers::ComposePose(*skin->Rig, animator.RuntimePlayer, animator.Layers, animator.RuntimePose))
 			{
+				AnimatorSystem::StripRootMotion(animator, *skin->Rig, animator.RuntimePose);
 				skin->Rig->ComputeModelMatrices(animator.RuntimePose, animator.RuntimeModelMatrices);
 				skin->Rig->ComputeSkinMatrices(animator.RuntimeModelMatrices, animator.RuntimeSkinMatrices);
 			}

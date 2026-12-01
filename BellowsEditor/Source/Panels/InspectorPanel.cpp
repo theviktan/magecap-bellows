@@ -2071,6 +2071,45 @@ namespace Bellows {
 			UI::Property("Loop", c.Loop);
 			ImGui::EndDisabled();
 			UI::PropertySlider("Speed", c.Speed, -AnimationPlayer::MaxSpeed, AnimationPlayer::MaxSpeed, "%.2f", "Times as fast; negative plays backward");
+			UI::Property("Root Motion", c.RootMotion, "The root bone's movement in the clips moves and turns the entity, so feet don't\n"
+				"slide; the model plays in place. A dynamic Rigid Body is moved by its velocity, so it still collides.");
+			if (c.RootMotion)
+			{
+				if (skin && skin->Rig)
+				{
+					// The skeleton's bones, after "First Root Bone"; a name the model no longer has stays, marked missing.
+					const std::vector<Joint>& joints = skin->Rig->GetJoints();
+					std::vector<std::string> names = { "First Root Bone" };
+					for (const Joint& joint : joints)
+						names.push_back(joint.Name);
+					int selected = 0;
+					for (size_t n = 1; n < names.size(); n++)
+					{
+						if (names[n] == c.RootBone && selected == 0)
+							selected = static_cast<int>(n);
+					}
+					const size_t choices = names.size();
+					if (selected == 0 && !c.RootBone.empty())
+					{
+						selected = static_cast<int>(names.size());
+						names.push_back(c.RootBone + " (missing)");
+					}
+					std::vector<const char*> items;
+					for (const std::string& name : names)
+						items.push_back(name.c_str());
+					if (UI::PropertyCombo("Root Bone", selected, items.data(), static_cast<int>(items.size()), "The bone whose movement moves the entity: usually the hips or a root bone"))
+					{
+						if (selected == 0)
+							c.RootBone.clear();
+						else if (selected < static_cast<int>(choices))
+							c.RootBone = names[static_cast<size_t>(selected)];
+					}
+				}
+				else
+					UI::Property("Root Bone", c.RootBone, "The bone whose movement moves the entity; empty takes the skeleton's first root bone");
+				UI::Property("Vertical Motion", c.RootMotionY, "Up and down too (a jump that rises); otherwise only along the ground,\n"
+					"and the model keeps its own up and down");
+			}
 
 			// The preview plays the clip here without changing the scene: nothing it does is saved or undone.
 			if (hasClips)

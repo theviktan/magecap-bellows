@@ -696,6 +696,9 @@ namespace Bellows {
 				else if (states != it->end())
 					JsonReadIssues::Report(*it, "States");
 				JsonRead(*it, "StartState", component.StartState);
+				JsonRead(*it, "RootMotion", component.RootMotion);
+				JsonRead(*it, "RootBone", component.RootBone);
+				JsonRead(*it, "RootMotionY", component.RootMotionY);
 
 				if (auto transitions = it->find("Transitions"); transitions != it->end() && transitions->is_array())
 				{
@@ -1386,6 +1389,12 @@ namespace Bellows {
 						{ "HasExitTime", transition.HasExitTime }, { "ExitTime", transition.ExitTime }, { "Conditions", std::move(conditions) } });
 				}
 				j["Transitions"] = std::move(transitions);
+			}
+			if (c->RootMotion || !c->RootBone.empty() || c->RootMotionY)
+			{
+				j["RootMotion"] = c->RootMotion;
+				j["RootBone"] = c->RootBone;
+				j["RootMotionY"] = c->RootMotionY;
 			}
 		}
 

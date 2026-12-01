@@ -7,6 +7,14 @@ namespace Bellows {
 
 		float Finite(float value, float fallback) { return std::isfinite(value) ? value : fallback; }
 
+		// An angle's difference the short way round: -pi to pi.
+		float ShortAngle(float radians)
+		{
+			constexpr float pi = 3.14159265358979f;
+			radians = std::fmod(radians + pi, 2.0f * pi);
+			return (radians < 0.0f ? radians + 2.0f * pi : radians) - pi;
+		}
+
 		const std::string c_NoName;
 
 		// The clip that shows most in a blend space, whose events are sent.
@@ -15,6 +23,16 @@ namespace Bellows {
 			return weights.empty() ? 0 : static_cast<size_t>(std::max_element(weights.begin(), weights.end()) - weights.begin());
 		}
 
+	}
+
+	float TwistAngle(const glm::quat& rotation, const glm::vec3& axis)
+	{
+		// The rotation's part along the axis, with its w, is a turn about the axis of its own (q and -q
+		// are the same turn, so w is taken as positive).
+		const float sign = rotation.w < 0.0f ? -1.0f : 1.0f;
+		const float along = glm::dot(glm::vec3(rotation.x, rotation.y, rotation.z), axis) * sign;
+		const float w = rotation.w * sign;
+		return std::abs(along) + w > 1e-6f ? 2.0f * std::atan2(along, w) : 0.0f;
 	}
 
 	void AnimationPlayer::Play(const Ref<AnimationClip>& clip, float fade, float speed)
@@ -93,6 +111,7 @@ namespace Bellows {
 		m_Playing = false;
 		m_Paused = false;
 		m_Progress = 0.0f;
+		m_RootMotion = RootMotionDelta();
 	}
 
 	const std::string& AnimationPlayer::GetMotionName() const
@@ -143,6 +162,8 @@ namespace Bellows {
 	{
 		seconds = std::max(Finite(seconds, 0.0f), 0.0f);
 		speed = std::clamp(Finite(speed, 1.0f), -MaxSpeed, MaxSpeed);
+		// A frame that doesn't play moves nothing.
+		m_RootMotion = RootMotionDelta();
 		if (!m_Motion || m_Paused)
 			return false;
 
@@ -168,6 +189,26 @@ namespace Bellows {
 		const float step = m_Motion.Space ? (length > 0.0f ? delta / length : 0.0f) : delta;
 		const float before = m_Motion.Time;
 		m_Motion.Time = Advance(m_Motion.Time, step, span, loop);
+
+		// Root motion: how far the root bone went, each clip at its own times, round its end as many
+		// times as the step went round.
+		if (m_Root.Joint >= 0 && span > 0.0f && step != 0.0f)
+		{
+			const float wraps = loop ? std::floor((before + step) / span) : 0.0f;
+			if (m_Motion.Clip)
+				AddRootMotion(*m_Motion.Clip, before, m_Motion.Time, wraps, 1.0f);
+			else
+			{
+				for (size_t i = 0; i < m_Motion.Space->GetCount(); i++)
+				{
+					if (i < m_Weights.size() && m_Weights[i] > 1e-4f)
+					{
+						const AnimationClip& clip = *m_Motion.Space->GetClip(i);
+						AddRootMotion(clip, before * clip.GetDuration(), m_Motion.Time * clip.GetDuration(), wraps, m_Weights[i]);
+					}
+				}
+			}
+		}
 		if (span > 0.0f)
 			m_Progress += loop ? std::abs(step) / span : std::abs(m_Motion.Time - before) / span;
 
@@ -200,6 +241,34 @@ namespace Bellows {
 		if (atEnd)
 			m_Playing = false;
 		return atEnd;
+	}
+
+	void AnimationPlayer::AddRootMotion(const AnimationClip& clip, float from, float to, float wraps, float weight)
+	{
+		const auto sample = [&](float time)
+		{
+			JointPose pose = m_Root.Rest;
+			clip.SampleJoint(time, static_cast<uint32_t>(m_Root.Joint), pose);
+			return pose;
+		};
+		const auto yaw = [&](const JointPose& pose) { return TwistAngle(pose.Rotation, m_Root.Up); };
+		const JointPose start = sample(from), end = sample(to);
+		glm::vec3 moved = end.Translation - start.Translation;
+		float turned = ShortAngle(yaw(end) - yaw(start));
+		if (wraps != 0.0f)
+		{
+			const JointPose first = sample(0.0f), last = sample(clip.GetDuration());
+			moved += (last.Translation - first.Translation) * wraps;
+			turned += ShortAngle(yaw(last) - yaw(first)) * wraps;
+		}
+		// Into the model's space, then as the root saw it facing where it was: the entity turns with
+		// the clip, so the clip's facing comes off.
+		moved = m_Root.ToModel * moved;
+		const float facing = yaw(start);
+		const float c = std::cos(facing), s = std::sin(facing);
+		moved = glm::vec3(c * moved.x - s * moved.z, moved.y, s * moved.x + c * moved.z);
+		m_RootMotion.Translation += moved * weight;
+		m_RootMotion.Yaw += turned * weight;
 	}
 
 	void AnimationPlayer::Sample(const Motion& motion, std::vector<float>& weights, std::vector<JointPose>& pose)

@@ -150,6 +150,11 @@ namespace Bellows {
 		std::vector<AnimationState> States;
 		std::string StartState;		// Empty = the first state
 		std::vector<AnimationTransition> Transitions;
+		// Root motion: the root bone's movement in the clips moves (and turns) the entity instead of the
+		// model, so feet don't slide. The model plays in place.
+		bool RootMotion = false;
+		std::string RootBone;			// Empty = the skeleton's first root bone
+		bool RootMotionY = false;		// Up and down too (a jump that rises); otherwise only along the ground
 
 		// The state's place in States, or -1.
 		int FindState(std::string_view name) const

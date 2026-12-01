@@ -617,11 +617,11 @@ when "ForgeScript Test Runner" is field changed with who, field, now, before
 	if field is "label" then add "only mine: {field}" to events end
 end
 
-# The Dancer plays SkinnedColumn.glb's clips, "Bend" and "Wave".
+# The Dancer plays SkinnedColumn.glb's clips, "Bend" and "Wave" (it also has "Walk").
 function test_animation()
 	set dancer to find_entity("Dancer")
 	set animator to dancer.get_component("Animator")
-	check(animator.clips is ["Bend", "Wave"] and animator.clip is "Wave", "the Dancer's Animator plays its start clip")
+	check(animator.clips is ["Bend", "Wave", "Walk"] and animator.clip is "Wave", "the Dancer's Animator plays its start clip")
 	play animation "Bend" on dancer
 	check(animator.clip is "Bend" and animator.playing, "play animation (clip) on (entity)")
 	wait 2 frames

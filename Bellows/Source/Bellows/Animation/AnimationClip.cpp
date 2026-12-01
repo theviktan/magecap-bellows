@@ -60,15 +60,10 @@ namespace Bellows {
 		}
 	}
 
-	void AnimationClip::Sample(float time, std::vector<JointPose>& pose) const
-	{
-		time = std::clamp(std::isfinite(time) ? time : 0.0f, 0.0f, m_Duration);
-		for (const AnimationTrack& track : m_Tracks)
+	namespace {
+
+		void Apply(const AnimationTrack& track, const glm::vec4& value, JointPose& joint)
 		{
-			if (track.Joint >= pose.size())
-				continue;
-			const glm::vec4 value = SampleTrack(track, time);
-			JointPose& joint = pose[track.Joint];
 			switch (track.Path)
 			{
 				case AnimationPath::Translation:	joint.Translation = glm::vec3(value); break;
@@ -81,6 +76,27 @@ namespace Bellows {
 					break;
 				}
 			}
+		}
+
+	}
+
+	void AnimationClip::Sample(float time, std::vector<JointPose>& pose) const
+	{
+		time = std::clamp(std::isfinite(time) ? time : 0.0f, 0.0f, m_Duration);
+		for (const AnimationTrack& track : m_Tracks)
+		{
+			if (track.Joint < pose.size())
+				Apply(track, SampleTrack(track, time), pose[track.Joint]);
+		}
+	}
+
+	void AnimationClip::SampleJoint(float time, uint32_t joint, JointPose& pose) const
+	{
+		time = std::clamp(std::isfinite(time) ? time : 0.0f, 0.0f, m_Duration);
+		for (const AnimationTrack& track : m_Tracks)
+		{
+			if (track.Joint == joint)
+				Apply(track, SampleTrack(track, time), pose);
 		}
 	}
 

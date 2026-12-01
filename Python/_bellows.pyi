@@ -143,6 +143,21 @@ class Animator:
     @speed.setter
     def speed(self, value: float) -> None: ...
     @property
+    def root_motion(self) -> bool:
+        """When on, the root bone's movement in the clips moves and turns the entity (feet don't slide) and the model plays in place. A dynamic RigidBody is moved by its velocity, so it still collides and falls"""
+    @root_motion.setter
+    def root_motion(self, value: bool) -> None: ...
+    @property
+    def root_bone(self) -> str:
+        """The bone root motion follows; "" takes the skeleton's first root bone"""
+    @root_bone.setter
+    def root_bone(self, value: str) -> None: ...
+    @property
+    def vertical_root_motion(self) -> bool:
+        """Root motion moves the entity up and down too (a jump that rises); otherwise only along the ground"""
+    @vertical_root_motion.setter
+    def vertical_root_motion(self, value: bool) -> None: ...
+    @property
     def time(self) -> float:
         """Seconds into the clip (held to its length); set it to 0 to start the clip over"""
     @time.setter

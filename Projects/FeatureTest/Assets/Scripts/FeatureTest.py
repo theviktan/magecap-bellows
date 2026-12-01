@@ -450,6 +450,11 @@ class FeatureTest(bellows.Script):
                    "Animator properties")
         self.check(raises(lambda: setattr(animator, "speed", 11.0), ValueError) and raises(lambda: setattr(animator, "speed", float("nan")), ValueError),
                    "Animator speed limits")
+        self.check(not animator.root_motion and animator.root_bone == "" and not animator.vertical_root_motion, "Animator root motion defaults")
+        animator.root_motion, animator.root_bone, animator.vertical_root_motion = True, "Hips", True
+        self.check(animator.root_motion and animator.root_bone == "Hips" and animator.vertical_root_motion, "Animator root motion properties")
+        self.check(raises(lambda: setattr(animator, "root_bone", "x" * 257), ValueError), "a root bone name is at most 256 characters")
+        animator.root_motion, animator.root_bone, animator.vertical_root_motion = False, "", False
         # The test entity's sphere has no skeleton: nothing to play, and no clips or bones.
         self.check(animator.clips == [] and animator.bones == [] and animator.clip == "" and not animator.playing, "an Animator without a skeleton")
         self.check(raises(lambda: animator.play("Run"), ValueError), "an Animator without a skeleton can't play")
@@ -1418,13 +1423,13 @@ class FeatureTest(bellows.Script):
 
     def test_animation(self):
         """The Dancer plays SkinnedColumn.glb's clips: "Bend" (2 s) turns its Top bone about Z to 90 degrees
-        at 1 s and back; "Wave" (1 s) turns its Base about Y."""
+        at 1 s and back; "Wave" (1 s) turns its Base about Y; "Walk" (1 s) moves its Base 2 m along +Z."""
         dancer = bellows.find_entity("Dancer")
         self.check(dancer is not None and dancer.has_component("Animator"), "the Dancer is in the scene")
         if dancer is None:
             return
         animator = dancer.get_component(bellows.Animator)
-        self.check(animator.clips == ["Bend", "Wave"] and animator.bones == ["Base", "Top"], "Animator clips and bones")
+        self.check(animator.clips == ["Bend", "Wave", "Walk"] and animator.bones == ["Base", "Top"], "Animator clips and bones")
         self.check(animator.clip == "Wave" and animator.playing and close(animator.length, 1.0), "the Dancer plays Wave (its start clip; FeatureTest.forge plays it again at its end)")
         self.check(raises(lambda: animator.play("Dance"), ValueError), "an unknown clip is refused")
         try:

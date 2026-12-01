@@ -168,4 +168,63 @@ namespace Bellows::AnimatorSystem {
 		return animator.Loop;
 	}
 
+	RootMotionJoint FindRootMotionJoint(const AnimatorComponent& animator, const Skeleton& skeleton)
+	{
+		RootMotionJoint root;
+		if (!animator.RootMotion)
+			return root;
+		const std::vector<Joint>& joints = skeleton.GetJoints();
+		if (!animator.RootBone.empty())
+			root.Joint = skeleton.FindJoint(animator.RootBone);
+		else
+		{
+			for (size_t i = 0; i < joints.size() && root.Joint < 0; i++)
+			{
+				if (joints[i].Parent < 0)
+					root.Joint = static_cast<int32_t>(i);
+			}
+		}
+		if (root.Joint < 0)
+			return root;
+
+		// The joint's parent space: the model's, through its parent joints' rest poses and any nodes
+		// between (an "Armature" turned to stand a Z-up model up).
+		const Joint& joint = joints[static_cast<size_t>(root.Joint)];
+		root.Rest = joint.Rest;
+		glm::mat4 parent = joint.ParentTransform;
+		if (joint.Parent >= 0)
+		{
+			std::vector<glm::mat4> rest;
+			skeleton.ComputeModelMatrices(skeleton.GetRestPose(), rest);
+			parent = rest[static_cast<size_t>(joint.Parent)] * parent;
+		}
+		root.ToModel = glm::mat3(parent);
+		const glm::vec3 up = glm::inverse(root.ToModel) * glm::vec3(0.0f, 1.0f, 0.0f);
+		const float length = glm::length(up);
+		if (std::abs(glm::determinant(root.ToModel)) < 1e-12f || !std::isfinite(length) || length < 1e-6f)
+		{
+			root.ToModel = glm::mat3(1.0f);
+			root.Up = glm::vec3(0.0f, 1.0f, 0.0f);
+		}
+		else
+			root.Up = up / length;
+		return root;
+	}
+
+	void StripRootMotion(const AnimatorComponent& animator, const Skeleton& skeleton, std::vector<JointPose>& pose)
+	{
+		const RootMotionJoint root = FindRootMotionJoint(animator, skeleton);
+		if (root.Joint < 0 || static_cast<size_t>(root.Joint) >= pose.size())
+			return;
+		JointPose& joint = pose[static_cast<size_t>(root.Joint)];
+		// Along the ground it stays where it rests (and up and down too with RootMotionY).
+		const glm::vec3 up = root.Up;
+		const auto ground = [&](const glm::vec3& v) { return v - glm::dot(v, up) * up; };
+		joint.Translation = animator.RootMotionY ? root.Rest.Translation : joint.Translation - ground(joint.Translation) + ground(root.Rest.Translation);
+		// Its turn about up comes off, back to the rest pose's; any lean or roll stays.
+		const glm::quat restTwist = glm::angleAxis(TwistAngle(root.Rest.Rotation, up), up);
+		const glm::quat twist = glm::angleAxis(TwistAngle(joint.Rotation, up), up);
+		joint.Rotation = glm::normalize(restTwist * glm::inverse(twist) * joint.Rotation);
+	}
+
 }

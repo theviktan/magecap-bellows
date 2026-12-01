@@ -1789,6 +1789,18 @@ namespace Bellows::Scripting {
 					throw ScriptValueError("An Animator's speed is from -10 to 10");
 				r.Get().Speed = v;
 			}, "Times as fast, from -10 to 10; negative plays backward");
+		animator.Property("root_motion", [](const AnimatorRef& r) { return r.Get().RootMotion; }, [](const AnimatorRef& r, bool v) { r.Get().RootMotion = v; },
+			"When on, the root bone's movement in the clips moves and turns the entity (feet don't slide) and the model plays in place. "
+			"A dynamic RigidBody is moved by its velocity, so it still collides and falls");
+		animator.Property("root_bone", [](const AnimatorRef& r) { return r.Get().RootBone; },
+			[](const AnimatorRef& r, const std::string& v)
+			{
+				if (v.size() > 256)
+					throw ScriptValueError("Animator.root_bone is a bone's name: at most 256 characters");
+				r.Get().RootBone = v;
+			}, "The bone root motion follows; \"\" takes the skeleton's first root bone");
+		animator.Property("vertical_root_motion", [](const AnimatorRef& r) { return r.Get().RootMotionY; }, [](const AnimatorRef& r, bool v) { r.Get().RootMotionY = v; },
+			"Root motion moves the entity up and down too (a jump that rises); otherwise only along the ground");
 		animator.Property("time", [](const AnimatorRef& r) { return r.Get().RuntimePlayer.GetTime(); },
 			[](const AnimatorRef& r, float v)
 			{
