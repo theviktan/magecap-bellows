@@ -155,6 +155,9 @@ namespace Bellows {
 		void RefreshActiveStates();
 
 		glm::mat4 GetWorldTransform(Entity entity);
+		// An Animator's pose now, in its skeleton's model space: its clips and layers, with root motion
+		// taken out and its IK chains applied. False when nothing poses it (the rest pose shows).
+		bool ComposeAnimatorPose(Entity entity, AnimatorComponent& animator, const Mesh& mesh, const Skeleton& skeleton, std::vector<JointPose>& pose);
 		void SetWorldTransform(Entity entity, const glm::mat4& worldTransform);
 		glm::vec3 GetWorldPosition(Entity entity);
 
@@ -272,6 +275,8 @@ namespace Bellows {
 		// Start is on (always in the editor's preview), otherwise it holds the rest pose. The scene's update
 		// calls it, and so do scripts that reach an Animator before that, so both start it the same way.
 		void StartAnimator(Entity entity, AnimatorComponent& animator, const Ref<Mesh>& mesh, bool warnUnknownClip = true);
+		// Its Animator's IK chains on a pose: targets, poles and the ground found in the world.
+		void ApplyIK(Entity entity, AnimatorComponent& animator, const Mesh& mesh, const Skeleton& skeleton, std::vector<JointPose>& pose);
 		// Moves (and turns) the entity by its Animator's root motion this frame.
 		void ApplyRootMotion(Entity entity, const AnimatorComponent& animator, const Mesh& mesh, float seconds);
 		// What agents walk on, or null before a bake. Loaded with the scene from its .bnav file, shared

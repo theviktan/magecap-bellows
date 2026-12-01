@@ -291,7 +291,8 @@ namespace Bellows {
 			}
 			copy.SetName(NextDuplicateName(entity.GetName(), siblings));
 		}
-		// A beam aimed at (or a 2D camera following) an entity inside the copied tree does so to its copy.
+		// A beam aimed at (or a 2D camera following, or an IK chain reaching for) an entity inside the copied
+		// tree does so to its copy.
 		for (Entity made : created)
 		{
 			if (BeamComponent* beam = made.TryGetComponent<BeamComponent>())
@@ -303,6 +304,17 @@ namespace Bellows {
 			{
 				if (auto it = copies.find(camera->Follow); it != copies.end())
 					camera->Follow = it->second;
+			}
+			if (AnimatorComponent* animator = made.TryGetComponent<AnimatorComponent>())
+			{
+				for (IKChain& chain : animator->IK)
+				{
+					for (UUID* reference : { &chain.Target, &chain.Pole })
+					{
+						if (auto it = copies.find(*reference); it != copies.end())
+							*reference = it->second;
+					}
+				}
 			}
 		}
 
@@ -1278,15 +1290,7 @@ namespace Bellows {
 
 		// The skeleton is in the model's own space; the skinned parts' transform (a model turned to face
 		// forward) places it in the entity's.
-		glm::mat4 turn(1.0f);
-		for (const Submesh& submesh : mesh.GetSubmeshes())
-		{
-			if (submesh.Skinned)
-			{
-				turn = submesh.Transform;
-				break;
-			}
-		}
+		const glm::mat4 turn = AnimatorSystem::SkinnedPartTransform(mesh);
 		const glm::mat4 world = GetWorldTransform(entity);
 		const glm::mat4 model = world * turn;
 		const glm::mat4 movedModel = model * glm::translate(glm::mat4(1.0f), moved) * glm::rotate(glm::mat4(1.0f), delta.Yaw, glm::vec3(0.0f, 1.0f, 0.0f));
@@ -1312,6 +1316,130 @@ namespace Bellows {
 		}
 		SetWorldTransform(entity, movedWorld);
 		TeleportSimulatedBody(entity);
+	}
+
+	bool Scene::ComposeAnimatorPose(Entity entity, AnimatorComponent& animator, const Mesh& mesh, const Skeleton& skeleton, std::vector<JointPose>& pose)
+	{
+		bool posed = AnimationLayers::ComposePose(skeleton, animator.RuntimePlayer, animator.Layers, pose);
+		// IK poses a model that plays nothing, from its rest pose.
+		const bool ik = AnimatorSystem::HasActiveIK(animator);
+		if (!posed && ik)
+		{
+			pose = skeleton.GetRestPose();
+			posed = true;
+		}
+		if (!posed)
+			return false;
+		AnimatorSystem::StripRootMotion(animator, skeleton, pose);
+		if (ik)
+			ApplyIK(entity, animator, mesh, skeleton, pose);
+		return true;
+	}
+
+	void Scene::ApplyIK(Entity entity, AnimatorComponent& animator, const Mesh& mesh, const Skeleton& skeleton, std::vector<JointPose>& pose)
+	{
+		if (pose.size() != skeleton.GetJointCount())
+			return;
+		const glm::mat4 toWorld = GetWorldTransform(entity) * AnimatorSystem::SkinnedPartTransform(mesh);
+		const glm::mat4 toModel = glm::inverse(toWorld);
+		const auto modelPoint = [&](const glm::vec3& world) { return glm::vec3(toModel * glm::vec4(world, 1.0f)); };
+		const auto worldPoint = [&](const glm::vec3& model) { return glm::vec3(toWorld * glm::vec4(model, 1.0f)); };
+		const auto modelDirection = [&](const glm::vec3& world)
+		{
+			const glm::vec3 direction = glm::mat3(toModel) * world;
+			const float length = glm::length(direction);
+			return length > 1e-8f ? direction / length : glm::vec3(0.0f, 1.0f, 0.0f);
+		};
+		glm::vec3 up = glm::mat3(toWorld) * glm::vec3(0.0f, 1.0f, 0.0f);
+		up = glm::length(up) > 1e-8f ? glm::normalize(up) : glm::vec3(0.0f, 1.0f, 0.0f);
+		const glm::vec3 base = glm::vec3(toWorld[3]);
+
+		// Foot placement: the ground under each foot as the clip places it, found from the foot's own
+		// height above the entity's base, so a foot that lifts in the clip still lifts.
+		struct Foothold
+		{
+			glm::vec3 Target { 0.0f };		// Model space
+			glm::vec3 Normal { 0.0f, 1.0f, 0.0f };
+		};
+		std::vector<std::optional<Foothold>> footholds(animator.IK.size());
+		std::vector<glm::mat4> model;
+		skeleton.ComputeModelMatrices(pose, model);
+		float hipsDrop = 0.0f;
+		for (size_t i = 0; i < animator.IK.size(); i++)
+		{
+			IKChain& chain = animator.IK[i];
+			chain.RuntimeGrounded = false;
+			if (!chain.Active || chain.Weight <= 0.0f || chain.Type != IKType::TwoBone || !chain.Ground || !m_IsRunning || !m_PhysicsWorld)
+				continue;
+			const int32_t joint = skeleton.FindJoint(chain.Bone);
+			if (joint < 0)
+				continue;
+			const glm::vec3 foot = worldPoint(glm::vec3(model[static_cast<size_t>(joint)][3]));
+			const float height = glm::dot(foot - base, up);
+			const float range = std::clamp(chain.GroundRange, 0.0f, IKChain::MaxGroundRange);
+			const glm::vec3 sole = foot - up * height;
+			RaycastHit hit;
+			if (range <= 0.0f || !m_PhysicsWorld->Raycast(sole + up * range, -up, 2.0f * range, hit, entity.GetUUID()))
+				continue;
+			chain.RuntimeGrounded = true;
+			const glm::vec3 target = hit.Point + up * height;
+			footholds[i] = Foothold { modelPoint(target), modelDirection(hit.Normal) };
+			hipsDrop = std::max(hipsDrop, std::min(glm::dot(foot - target, up), range));
+		}
+
+		// The hips come down as far as the lowest foot needs, so it can reach.
+		if (animator.IKLowerHips && hipsDrop > 0.0f)
+		{
+			const std::vector<Joint>& joints = skeleton.GetJoints();
+			for (size_t joint = 0; joint < joints.size(); joint++)
+			{
+				if (joints[joint].Parent >= 0)
+					continue;
+				const glm::mat3 parent(joints[joint].ParentTransform);
+				if (std::abs(glm::determinant(parent)) > 1e-12f)
+					pose[joint].Translation += glm::inverse(parent) * (glm::mat3(toModel) * (-up * hipsDrop));
+				break;
+			}
+		}
+
+		// Each chain on the pose the ones before it left.
+		const glm::vec3 upModel = modelDirection(up);
+		for (size_t i = 0; i < animator.IK.size(); i++)
+		{
+			const IKChain& chain = animator.IK[i];
+			if (!chain.Active || chain.Weight <= 0.0f)
+				continue;
+			const int32_t joint = skeleton.FindJoint(chain.Bone);
+			if (joint < 0)
+				continue;
+			const float weight = std::clamp(chain.Weight, 0.0f, 1.0f);
+			glm::vec3 target;
+			if (chain.Type == IKType::TwoBone && chain.Ground)
+			{
+				if (!footholds[i])
+					continue;
+				target = footholds[i]->Target;
+			}
+			else if (Entity aim = chain.Target ? TryGetEntityByUUID(chain.Target) : Entity())
+				target = modelPoint(glm::vec3(GetWorldTransform(aim)[3]));
+			else
+				target = modelPoint(chain.TargetPosition);
+
+			if (chain.Type == IKType::TwoBone)
+			{
+				std::optional<glm::vec3> pole;
+				if (Entity poleEntity = chain.Pole ? TryGetEntityByUUID(chain.Pole) : Entity())
+					pole = modelPoint(glm::vec3(GetWorldTransform(poleEntity)[3]));
+				InverseKinematics::SolveTwoBone(skeleton, pose, static_cast<uint32_t>(joint), target, pole ? &*pole : nullptr, weight);
+				if (chain.Ground && chain.AlignToGround)
+					InverseKinematics::TiltJoint(skeleton, pose, static_cast<uint32_t>(joint), upModel, footholds[i]->Normal, weight);
+			}
+			else
+			{
+				InverseKinematics::SolveLookAt(skeleton, pose, static_cast<uint32_t>(joint), IKAxisVector(chain.Forward), target,
+					glm::radians(std::clamp(chain.MaxAngle, 0.0f, 180.0f)), weight);
+			}
+		}
 	}
 
 	void Scene::UpdateAnimators(float seconds)
@@ -1400,9 +1528,8 @@ namespace Bellows {
 
 			if (root.Joint >= 0 && m_IsRunning)
 				ApplyRootMotion(Entity(handle, this), animator, *mesh, seconds);
-			if (AnimationLayers::ComposePose(*skin->Rig, animator.RuntimePlayer, animator.Layers, animator.RuntimePose))
+			if (ComposeAnimatorPose(Entity(handle, this), animator, *mesh, *skin->Rig, animator.RuntimePose))
 			{
-				AnimatorSystem::StripRootMotion(animator, *skin->Rig, animator.RuntimePose);
 				skin->Rig->ComputeModelMatrices(animator.RuntimePose, animator.RuntimeModelMatrices);
 				skin->Rig->ComputeSkinMatrices(animator.RuntimeModelMatrices, animator.RuntimeSkinMatrices);
 			}

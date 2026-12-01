@@ -227,4 +227,24 @@ namespace Bellows::AnimatorSystem {
 		joint.Rotation = glm::normalize(restTwist * glm::inverse(twist) * joint.Rotation);
 	}
 
+	glm::mat4 SkinnedPartTransform(const Mesh& mesh)
+	{
+		for (const Submesh& submesh : mesh.GetSubmeshes())
+		{
+			if (submesh.Skinned)
+				return submesh.Transform;
+		}
+		return glm::mat4(1.0f);
+	}
+
+	bool HasActiveIK(const AnimatorComponent& animator)
+	{
+		for (const IKChain& chain : animator.IK)
+		{
+			if (chain.Active && chain.Weight > 0.0f)
+				return true;
+		}
+		return false;
+	}
+
 }

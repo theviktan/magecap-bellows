@@ -212,6 +212,19 @@ class Animator:
         """How much of a layer's clip shows, from 0 to 1"""
     def set_layer_weight(self, layer: str, weight: float) -> None:
         """Sets how much of a layer's clip shows, from 0 to 1: 0.5 is halfway between the pose under it and the clip"""
+    @property
+    def ik_chains(self) -> list[str]:
+        """The IK chains' names, in the order they apply"""
+    def set_ik_target(self, chain: str, target: typing.Any) -> None:
+        """Points an IK chain at an entity (it follows it) or a Vec3 point in the world; nothing lets go of the entity and keeps the last point"""
+    def ik_target(self, chain: str) -> typing.Any:
+        """An IK chain's target: its entity, or the point in the world it reaches for"""
+    def ik_weight(self, chain: str) -> float:
+        """How much of an IK chain's solved pose shows, from 0 to 1"""
+    def set_ik_weight(self, chain: str, weight: float) -> None:
+        """Sets how much of an IK chain's solved pose shows: 0 is the clip's pose, 1 the target reached; change it over time to ease in"""
+    def ik_grounded(self, chain: str) -> bool:
+        """Whether a foot placement chain found ground under its foot this frame"""
     def events(self, clip: str = '') -> typing.Any:
         """A clip's events as [time, name] pairs in time order ("" for the clip playing). Each is sent to scripts as an event of its name, with the entity and the clip, when the clip plays past its time; they are set in the Animator's Inspector"""
     def stop(self) -> None:

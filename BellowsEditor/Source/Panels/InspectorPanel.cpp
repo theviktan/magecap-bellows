@@ -2161,6 +2161,7 @@ namespace Bellows {
 			DrawAnimatorParameters(c);
 			DrawBlendSpaces(c, *skin);
 			DrawAnimatorLayers(c, *skin);
+			DrawAnimatorIK(entity, c, *skin);
 
 			// The state machine is edited in its own panel; here, a summary and the way there.
 			ImGui::Spacing();
@@ -2677,6 +2678,170 @@ namespace Bellows {
 				layer.Name = "Layer " + std::to_string(n);
 			c.Layers.push_back(std::move(layer));
 			m_Editor.CommitChange("Add animation layer");
+		}
+		ImGui::EndDisabled();
+		ImGui::PopID();
+	}
+
+	void InspectorPanel::DrawAnimatorIK(Entity entity, AnimatorComponent& c, const MeshSkin& skin)
+	{
+		ImGui::PushID("AnimatorIK");
+		ImGui::Spacing();
+		ImGui::TextUnformatted(ICON_CROSSHAIR "  IK");
+		ImGui::SetItemTooltip("Inverse kinematics after the clips and layers: a hand that reaches a target, a head that\n"
+			"follows one, feet that stand on uneven ground. Chains apply in order, each on the pose the ones before\n"
+			"it left. Scripts move targets with set_ik_target(\"Left Hand\", door) and fade chains with set_ik_weight.");
+
+		// A bone list: the skeleton's bones in order, an unknown name kept and marked.
+		const std::vector<Joint>& joints = skin.Rig->GetJoints();
+		const auto boneCombo = [&](const char* label, std::string& bone, const char* tooltip)
+		{
+			std::vector<std::string> names = { "None" };
+			for (const Joint& joint : joints)
+				names.push_back(joint.Name);
+			const size_t choices = names.size();
+			int selected = 0;
+			for (size_t n = 1; n < choices; n++)
+			{
+				if (names[n] == bone && selected == 0)
+					selected = static_cast<int>(n);
+			}
+			if (selected == 0 && !bone.empty())
+			{
+				selected = static_cast<int>(names.size());
+				names.push_back(bone + " (missing)");
+			}
+			std::vector<const char*> items;
+			for (const std::string& name : names)
+				items.push_back(name.c_str());
+			if (UI::PropertyCombo(label, selected, items.data(), static_cast<int>(items.size()), tooltip))
+			{
+				if (selected == 0)
+					bone.clear();
+				else if (selected < static_cast<int>(choices))
+					bone = names[static_cast<size_t>(selected)];
+			}
+		};
+
+		size_t remove = c.IK.size();
+		std::optional<std::pair<size_t, size_t>> move;
+		bool anyGround = false;
+		for (size_t i = 0; i < c.IK.size(); i++)
+		{
+			IKChain& chain = c.IK[i];
+			ImGui::PushID(static_cast<int>(i));
+			const float buttons = (ImGui::GetFrameHeight() + ImGui::GetStyle().ItemSpacing.x) * 3.0f;
+			const float right = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x;
+			const bool open = ImGui::TreeNodeEx("##Chain", ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_AllowOverlap | ImGuiTreeNodeFlags_SpanAvailWidth,
+				"%s", chain.Name.c_str());
+			ImGui::SameLine(std::max(right - buttons, 0.0f));
+			ImGui::BeginDisabled(i == 0);
+			if (UI::IconButton(ICON_ARROW_UP, "Apply this chain earlier"))
+				move = std::make_pair(i, i - 1);
+			ImGui::EndDisabled();
+			ImGui::SameLine();
+			ImGui::BeginDisabled(i + 1 >= c.IK.size());
+			if (UI::IconButton(ICON_ARROW_DOWN, "Apply this chain later"))
+				move = std::make_pair(i, i + 1);
+			ImGui::EndDisabled();
+			ImGui::SameLine();
+			if (UI::IconButton(ICON_X, "Remove this chain"))
+				remove = i;
+
+			if (open)
+			{
+				if (UI::BeginPropertyGrid("Chain"))
+				{
+					std::string name = chain.Name;
+					if (UI::Property("Name", name, "What scripts call the chain; unique on this Animator"))
+					{
+						if (name.size() > IKChain::MaxNameLength)
+							name.resize(IKChain::MaxNameLength);
+						const IKChain* other = c.FindIK(name);
+						if (!name.empty() && (!other || other == &chain))
+							chain.Name = name;
+					}
+					UI::Property("Active", chain.Active, "Off, the chain leaves the pose as the clips made it");
+					int type = static_cast<int>(chain.Type);
+					static const char* const s_Types[] = { "Two Bone", "Look At" };
+					if (UI::PropertyCombo("Type", type, s_Types, 2, "Two Bone: a limb reaches; the end bone (a hand, a foot) goes to the target and its parent bends.\n"
+						"Look At: one bone (a head, an eye, a turret) turns to point at the target."))
+						chain.Type = static_cast<IKType>(type);
+					if (chain.Type == IKType::TwoBone)
+					{
+						boneCombo("End Bone", chain.Bone, "The hand or foot that reaches. Its parent (the elbow, the knee) bends and its grandparent swings");
+						UI::Property("Foot Placement", chain.Ground, "In the game, the target is the ground under the foot (a raycast down), so\n"
+							"the foot stands on slopes and steps. The foot keeps the height the clip lifts it to");
+					}
+					else
+						boneCombo("Bone", chain.Bone, "The bone that turns to point at the target");
+					if (chain.Type == IKType::TwoBone && chain.Ground)
+					{
+						UI::Property("Ground Range", chain.GroundRange, 0.01f, 0.0f, IKChain::MaxGroundRange, "%.2f m",
+							"How far above and below the foot the ground is looked for; no ground within it, the foot keeps the clip's place");
+						UI::Property("Align To Ground", chain.AlignToGround, "The foot tilts to the ground's slope");
+						anyGround = true;
+					}
+					else
+					{
+						UI::PropertyEntity("Target", chain.Target, *entity.GetScene(), entity, "The entity it reaches or looks at");
+						if (!chain.Target)
+							UI::PropertyVec3("Target Position", chain.TargetPosition, 0.0f, 0.05f, "With no Target entity: the point in the world it reaches or looks at");
+					}
+					if (chain.Type == IKType::TwoBone)
+						UI::PropertyEntity("Pole", chain.Pole, *entity.GetScene(), entity, "The entity the elbow or knee bends toward; none: the way it bends in the clip");
+					else
+					{
+						int forward = static_cast<int>(chain.Forward);
+						static const char* const s_Axes[] = { "+X", "-X", "+Y", "-Y", "+Z", "-Z" };
+						if (UI::PropertyCombo("Forward Axis", forward, s_Axes, 6, "The bone's own axis that points at the target (often +Z, or +Y for bones made along their length)"))
+							chain.Forward = static_cast<IKAxis>(forward);
+						UI::Property("Max Angle", chain.MaxAngle, 1.0f, 0.0f, 180.0f, "%.0f\xc2\xb0", "How far the bone may turn away from where the clip points it");
+					}
+					UI::PropertySlider("Weight", chain.Weight, 0.0f, 1.0f, "%.2f", "How much of the solved pose shows: 0 is the clip's pose, 1 the target reached");
+					UI::EndPropertyGrid();
+				}
+				const int32_t joint = chain.Bone.empty() ? -1 : skin.Rig->FindJoint(chain.Bone);
+				if (chain.Bone.empty())
+					UI::TextMutedWrapped("Pick a bone for the chain to move.");
+				else if (chain.Type == IKType::TwoBone && joint >= 0 && (joints[static_cast<size_t>(joint)].Parent < 0
+					|| joints[static_cast<size_t>(joints[static_cast<size_t>(joint)].Parent)].Parent < 0))
+					UI::TextMutedWrapped("This bone needs a parent and a grandparent to make a limb: pick a hand or a foot.");
+				ImGui::TreePop();
+			}
+			ImGui::PopID();
+		}
+		if (anyGround)
+		{
+			if (UI::BeginPropertyGrid("Hips"))
+			{
+				UI::Property("Lower Hips", c.IKLowerHips, "The hips (the skeleton's first root bone) come down as far as the lowest foot\n"
+					"needs, so a foot can reach ground below the one the character stands on");
+				UI::EndPropertyGrid();
+			}
+		}
+		if (remove < c.IK.size())
+		{
+			c.IK.erase(c.IK.begin() + static_cast<std::ptrdiff_t>(remove));
+			m_Editor.CommitChange("Remove IK chain");
+		}
+		else if (move)
+		{
+			std::swap(c.IK[move->first], c.IK[move->second]);
+			m_Editor.CommitChange("Move IK chain");
+		}
+
+		ImGui::BeginDisabled(c.IK.size() >= IKChain::MaxChains);
+		if (ImGui::Button(ICON_PLUS "  Add IK Chain", ImVec2(-FLT_MIN, 0.0f)))
+		{
+			IKChain chain;
+			chain.Name = "IK " + std::to_string(c.IK.size() + 1);
+			for (int n = static_cast<int>(c.IK.size()) + 2; c.FindIK(chain.Name); n++)
+				chain.Name = "IK " + std::to_string(n);
+			// A new chain starts at the entity, so it reaches somewhere sensible until a target is picked.
+			chain.TargetPosition = glm::vec3(entity.GetScene()->GetWorldTransform(entity)[3]);
+			c.IK.push_back(std::move(chain));
+			m_Editor.CommitChange("Add IK chain");
 		}
 		ImGui::EndDisabled();
 		ImGui::PopID();

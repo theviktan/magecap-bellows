@@ -870,6 +870,59 @@ namespace Bellows::Scripting {
 			return *layer;
 		}
 
+		inline std::vector<std::string> AnimatorIKNames(const AnimatorRef& r)
+		{
+			std::vector<std::string> names;
+			for (const IKChain& chain : r.Get().IK)
+				names.push_back(chain.Name);
+			return names;
+		}
+
+		inline IKChain& RequireIK(const AnimatorRef& r, const std::string& name)
+		{
+			IKChain* chain = r.Get().FindIK(name);
+			if (!chain)
+				throw ScriptValueError("'" + r.GetEntity().GetName() + "' has no IK chain '" + name + "'; its chains are: " + ListNames(AnimatorIKNames(r)));
+			return *chain;
+		}
+
+		// An IK chain's target: an entity (in the same scene), a point in the world, or nothing (the
+		// point it had stays).
+		inline void AnimatorSetIKTarget(const AnimatorRef& r, const std::string& name, const ScriptValue& target)
+		{
+			IKChain& chain = RequireIK(r, name);
+			if (target.IsNothing())
+			{
+				chain.Target = 0;
+				return;
+			}
+			if (const ScriptEntity* entity = std::get_if<ScriptEntity>(&target.Data))
+			{
+				Entity resolved = entity->Resolve();
+				if (resolved.GetScene() != r.GetEntity().GetScene())
+					throw ScriptValueError("An IK chain's target must be in the same scene as its Animator");
+				chain.Target = resolved.GetUUID();
+				return;
+			}
+			if (const glm::vec3* point = std::get_if<glm::vec3>(&target.Data))
+			{
+				if (!std::isfinite(point->x) || !std::isfinite(point->y) || !std::isfinite(point->z))
+					throw ScriptValueError("An IK chain's target point must be finite");
+				chain.Target = 0;
+				chain.TargetPosition = *point;
+				return;
+			}
+			throw ScriptValueError("An IK chain's target is an entity, a Vec3 point in the world, or nothing");
+		}
+
+		inline ScriptValue AnimatorIKTarget(const AnimatorRef& r, const std::string& name)
+		{
+			const IKChain& chain = RequireIK(r, name);
+			if (Entity target = chain.Target ? r.GetEntity().GetScene()->TryGetEntityByUUID(chain.Target) : Entity())
+				return ScriptEntity(target);
+			return chain.TargetPosition;
+		}
+
 		inline std::vector<std::string> AnimatorBlendSpaceNames(const AnimatorRef& r)
 		{
 			std::vector<std::string> names;
@@ -1043,20 +1096,14 @@ namespace Bellows::Scripting {
 			Entity entity = r.GetEntity();
 			const Mesh& mesh = *entity.GetComponent<MeshRendererComponent>().RuntimeMesh;
 			// The skeleton is in the model's own space; the skinned parts' transform turns it.
-			glm::mat4 turn(1.0f);
-			for (const Submesh& submesh : mesh.GetSubmeshes())
-			{
-				if (submesh.Skinned)
-				{
-					turn = submesh.Transform;
-					break;
-				}
-			}
-			// The pose this frame, its layers included.
+			const glm::mat4 turn = AnimatorSystem::SkinnedPartTransform(mesh);
+			// The pose now, as it's drawn: layers, root motion and IK included (a clip a script just set
+			// shows at once).
 			AnimatorComponent& animator = r.Get();
 			std::vector<JointPose> pose;
 			std::vector<glm::mat4> model;
-			AnimationLayers::ComposePose(*skin.Rig, animator.RuntimePlayer, animator.Layers, pose);
+			if (!entity.GetScene()->ComposeAnimatorPose(entity, animator, mesh, *skin.Rig, pose))
+				pose = skin.Rig->GetRestPose();
 			skin.Rig->ComputeModelMatrices(pose, model);
 			return entity.GetScene()->GetWorldTransform(entity) * turn * model[static_cast<size_t>(joint)];
 		}
@@ -1853,6 +1900,24 @@ namespace Bellows::Scripting {
 			"How much of a layer's clip shows, from 0 to 1", Arg("layer"));
 		animator.Method("set_layer_weight", [](const AnimatorRef& r, const std::string& layer, double weight) { Detail::AnimatorSetLayerWeight(r, layer, weight); },
 			"Sets how much of a layer's clip shows, from 0 to 1: 0.5 is halfway between the pose under it and the clip", Arg("layer"), Arg("weight"));
+		animator.ReadOnly("ik_chains", [](const AnimatorRef& r) { return Detail::AnimatorIKNames(r); },
+			"The IK chains' names, in the order they apply");
+		animator.Method("set_ik_target", [](const AnimatorRef& r, const std::string& chain, const ScriptValue& target) { Detail::AnimatorSetIKTarget(r, chain, target); },
+			"Points an IK chain at an entity (it follows it) or a Vec3 point in the world; nothing lets go of the entity and keeps the "
+			"last point", Arg("chain"), Arg("target"));
+		animator.Method("ik_target", [](const AnimatorRef& r, const std::string& chain) { return Detail::AnimatorIKTarget(r, chain); },
+			"An IK chain's target: its entity, or the point in the world it reaches for", Arg("chain"));
+		animator.Method("ik_weight", [](const AnimatorRef& r, const std::string& chain) { return Detail::RequireIK(r, chain).Weight; },
+			"How much of an IK chain's solved pose shows, from 0 to 1", Arg("chain"));
+		animator.Method("set_ik_weight", [](const AnimatorRef& r, const std::string& chain, double weight)
+			{
+				if (!std::isfinite(weight) || weight < 0.0 || weight > 1.0)
+					throw ScriptValueError("An IK chain's weight is from 0 to 1");
+				Detail::RequireIK(r, chain).Weight = static_cast<float>(weight);
+			}, "Sets how much of an IK chain's solved pose shows: 0 is the clip's pose, 1 the target reached; change it over time to ease in",
+			Arg("chain"), Arg("weight"));
+		animator.Method("ik_grounded", [](const AnimatorRef& r, const std::string& chain) { return Detail::RequireIK(r, chain).RuntimeGrounded; },
+			"Whether a foot placement chain found ground under its foot this frame", Arg("chain"));
 		animator.Method("events", [](const AnimatorRef& r, const std::string& clip) { return Detail::AnimatorEvents(r, clip); },
 			"A clip's events as [time, name] pairs in time order (\"\" for the clip playing). Each is sent to scripts as an event of "
 			"its name, with the entity and the clip, when the clip plays past its time; they are set in the Animator's Inspector",

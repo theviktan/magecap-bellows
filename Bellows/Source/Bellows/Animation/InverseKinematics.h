@@ -1,0 +1,93 @@
+#pragma once
+
+#include "Bellows/Animation/Skeleton.h"
+#include "Bellows/Core/UUID.h"
+
+#include <glm/glm.hpp>
+#include <glm/gtc/quaternion.hpp>
+
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace Bellows {
+
+	// What an IK chain does.
+	enum class IKType : uint8_t
+	{
+		TwoBone = 0,	// A limb reaches: the end bone (a hand, a foot) goes to the target, its parent (the elbow, the knee) bends
+		LookAt			// One bone (a head, an eye, a turret) turns to point at the target
+	};
+
+	const char* IKTypeToString(IKType type);
+	std::optional<IKType> IKTypeFromString(std::string_view text);
+
+	// A bone's own axis: the one a look-at points at its target.
+	enum class IKAxis : uint8_t
+	{
+		PositiveX = 0, NegativeX, PositiveY, NegativeY, PositiveZ, NegativeZ
+	};
+
+	const char* IKAxisToString(IKAxis axis);
+	std::optional<IKAxis> IKAxisFromString(std::string_view text);
+	glm::vec3 IKAxisVector(IKAxis axis);
+
+	// Inverse kinematics on an Animator's pose, after its clips and layers: a hand that reaches a door
+	// handle, a head that follows the player, feet that stand on uneven ground. Chains apply in order,
+	// each on the pose the ones before it left.
+	struct IKChain
+	{
+		static constexpr size_t MaxChains = 16;			// An Animator's
+		static constexpr size_t MaxNameLength = 64;
+		static constexpr float MaxGroundRange = 5.0f;	// Meters
+
+		std::string Name = "IK";
+		IKType Type = IKType::TwoBone;
+		bool Active = true;
+		std::string Bone;				// TwoBone: the end bone (its parent bends, its grandparent swings). LookAt: the bone that turns
+		UUID Target = 0;				// The entity it reaches or looks at; 0 or gone: TargetPosition
+		glm::vec3 TargetPosition { 0.0f };	// In the world, when there's no Target (scripts set it)
+		float Weight = 1.0f;			// 0 to 1: how much of the solved pose shows
+
+		// TwoBone
+		UUID Pole = 0;					// The entity the middle joint (elbow, knee) bends toward; 0: the way it bends in the clip
+		bool Ground = false;			// Foot placement: the target is the ground under the end bone, found by a raycast (in the game)
+		float GroundRange = 0.5f;		// How far above and below the animated foot the ground is looked for
+		bool AlignToGround = true;		// The end bone tilts to the ground's slope
+
+		// LookAt
+		IKAxis Forward = IKAxis::PositiveZ;	// The bone's own axis that points at the target
+		float MaxAngle = 90.0f;			// Degrees it may turn away from the clip's aim (0 to 180)
+
+		// Runtime
+		bool RuntimeGrounded = false;	// Foot placement found ground this frame
+	};
+
+	// The solvers. They work on a pose in the skeleton's own (model) space and change the joints' local
+	// rotations only, so bone lengths stay as the clip has them.
+	namespace InverseKinematics {
+
+		// Turns a joint by 'turn', a rotation in model space about the joint, keeping its children attached.
+		// 'model' is the pose's model matrices (Skeleton::ComputeModelMatrices).
+		void RotateJoint(const Skeleton& skeleton, std::vector<JointPose>& pose, const std::vector<glm::mat4>& model, uint32_t joint, const glm::quat& turn);
+
+		// Reaches 'end' (a joint with a parent and a grandparent) toward 'target', its parent bending toward
+		// 'pole' (or as it bends now; a straight limb bends toward the model's front, its own +Z, the way
+		// glTF models face before import turns them to the entity's forward). Out of reach, the
+		// limb straightens toward the target. The end bone keeps the turn the pose gave it. False when the
+		// joint can't make a chain (no grandparent) or the limb has no length.
+		bool SolveTwoBone(const Skeleton& skeleton, std::vector<JointPose>& pose, uint32_t end, const glm::vec3& target,
+			const glm::vec3* pole, float weight);
+
+		// Turns 'joint' so its own 'axis' points at 'target', at most 'maxAngle' radians from where it points now.
+		bool SolveLookAt(const Skeleton& skeleton, std::vector<JointPose>& pose, uint32_t joint, const glm::vec3& axis,
+			const glm::vec3& target, float maxAngle, float weight);
+
+		// Tilts 'joint' by the turn that takes 'from' to 'to' (two directions in model space), by 'weight'.
+		void TiltJoint(const Skeleton& skeleton, std::vector<JointPose>& pose, uint32_t joint, const glm::vec3& from, const glm::vec3& to, float weight);
+
+	}
+
+}

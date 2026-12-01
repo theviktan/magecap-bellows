@@ -3,6 +3,7 @@
 #include "Bellows/Animation/AnimationLayer.h"
 #include "Bellows/Animation/AnimationPlayer.h"
 #include "Bellows/Animation/AnimationStateMachine.h"
+#include "Bellows/Animation/InverseKinematics.h"
 #include "Bellows/Core/UUID.h"
 #include "Bellows/Renderer/Environment.h"
 #include "Bellows/Renderer/Material.h"
@@ -155,6 +156,11 @@ namespace Bellows {
 		bool RootMotion = false;
 		std::string RootBone;			// Empty = the skeleton's first root bone
 		bool RootMotionY = false;		// Up and down too (a jump that rises); otherwise only along the ground
+		// Inverse kinematics on the pose after the clips and layers: reaching, looking, feet on the ground.
+		std::vector<IKChain> IK;
+		// Foot placement lowers the hips (the skeleton's first root bone) as far as the lowest foot needs,
+		// so a foot can reach ground below the one it stands on.
+		bool IKLowerHips = false;
 
 		// The state's place in States, or -1.
 		int FindState(std::string_view name) const
@@ -174,6 +180,17 @@ namespace Bellows {
 			{
 				if (layer.Name == name)
 					return &layer;
+			}
+			return nullptr;
+		}
+
+		// The IK chain with this name, or null.
+		IKChain* FindIK(std::string_view name)
+		{
+			for (IKChain& chain : IK)
+			{
+				if (chain.Name == name)
+					return &chain;
 			}
 			return nullptr;
 		}

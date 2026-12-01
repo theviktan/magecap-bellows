@@ -37,6 +37,7 @@ namespace Bellows {
 		void DrawAnimator(Entity entity, AnimatorComponent& component);
 		void DrawClipEvents(const std::string& meshPath, AnimatorComponent& component, const Ref<AnimationClip>& clip);
 		void DrawAnimatorLayers(AnimatorComponent& component, const MeshSkin& skin);
+		void DrawAnimatorIK(Entity entity, AnimatorComponent& component, const MeshSkin& skin);
 		void DrawAnimatorParameters(AnimatorComponent& component);
 		void DrawBlendSpaces(AnimatorComponent& component, const MeshSkin& skin);
 		void DrawBlendSpacePlot(const AnimatorComponent& component, const BlendSpace& space, const MeshSkin& skin);
