@@ -2279,10 +2279,79 @@
 							"name": "fade",
 							"type": "float",
 							"default": 0.2
+						},
+						{
+							"name": "layer",
+							"type": "str",
+							"default": ""
 						}
 					],
 					"returns": "None",
-					"doc": "Plays a clip, fading from the current pose over 'fade' seconds (0 cuts). Asking for the clip that's already playing changes nothing (and resumes it if paused), so it's safe every frame for a looping clip; set time to 0 to restart it. A clip that doesn't loop and has ended starts over, sending 'animation finished' again at its end"
+					"doc": "Plays a clip, fading from the current pose over 'fade' seconds (0 cuts). Asking for the clip that's already playing changes nothing (and resumes it if paused), so it's safe every frame for a looping clip; set time to 0 to restart it. A clip that doesn't loop and has ended starts over, sending 'animation finished' again at its end. With a layer's name, the clip plays on that layer, over the Animator's own clip (a layer showing nothing fades in over 'fade' seconds)"
+				},
+				{
+					"name": "layers",
+					"kind": "property",
+					"type": "list[str]",
+					"readonly": true,
+					"doc": "The layers' names, in the order they apply (each over the ones before it)"
+				},
+				{
+					"name": "stop_layer",
+					"kind": "method",
+					"params": [
+						{
+							"name": "layer",
+							"type": "str"
+						},
+						{
+							"name": "fade",
+							"type": "float",
+							"default": 0.2
+						}
+					],
+					"returns": "None",
+					"doc": "Fades a layer out over 'fade' seconds, then stops its clip, so the pose under it shows again"
+				},
+				{
+					"name": "layer_clip",
+					"kind": "method",
+					"params": [
+						{
+							"name": "layer",
+							"type": "str"
+						}
+					],
+					"returns": "str",
+					"doc": "The clip a layer plays, or \"\" when it shows nothing (or is fading out)"
+				},
+				{
+					"name": "layer_weight",
+					"kind": "method",
+					"params": [
+						{
+							"name": "layer",
+							"type": "str"
+						}
+					],
+					"returns": "float",
+					"doc": "How much of a layer's clip shows, from 0 to 1"
+				},
+				{
+					"name": "set_layer_weight",
+					"kind": "method",
+					"params": [
+						{
+							"name": "layer",
+							"type": "str"
+						},
+						{
+							"name": "weight",
+							"type": "float"
+						}
+					],
+					"returns": "None",
+					"doc": "Sets how much of a layer's clip shows, from 0 to 1: 0.5 is halfway between the pose under it and the clip"
 				},
 				{
 					"name": "events",

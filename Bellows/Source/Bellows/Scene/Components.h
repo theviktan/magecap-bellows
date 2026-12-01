@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Bellows/Animation/AnimationLayer.h"
 #include "Bellows/Animation/AnimationPlayer.h"
 #include "Bellows/Core/UUID.h"
 #include "Bellows/Renderer/Environment.h"
@@ -116,11 +117,25 @@ namespace Bellows {
 		bool PlayOnStart = true;
 		bool Loop = true;
 		float Speed = 1.0f;			// Times as fast; -10 to 10, negative plays backward
+		std::vector<AnimationLayer> Layers;	// Clips over the Animator's own, in order (at most AnimationLayer::MaxLayers)
+
+		// The layer with this name, or null.
+		AnimationLayer* FindLayer(std::string_view name)
+		{
+			for (AnimationLayer& layer : Layers)
+			{
+				if (layer.Name == name)
+					return &layer;
+			}
+			return nullptr;
+		}
 
 		// Runtime state (not serialized)
 		AnimationPlayer RuntimePlayer;
 		Ref<Mesh> RuntimeMesh;						// The mesh RuntimePlayer's clips come from
 		std::vector<glm::mat4> RuntimeSkinMatrices;	// The pose drawn; empty = the rest pose
+		std::vector<JointPose> RuntimePose;			// Working space for the pose with its layers
+		std::vector<glm::mat4> RuntimeModelMatrices;
 		bool RuntimePreview = false;				// The editor plays it while the game isn't running
 	};
 

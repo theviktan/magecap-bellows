@@ -688,6 +688,8 @@ namespace Bellows {
 		{
 			AnimatorComponent& animator = m_Registry.get<AnimatorComponent>(handle);
 			animator.RuntimePlayer.Reset();
+			for (AnimationLayer& layer : animator.Layers)
+				layer.Reset();
 			animator.RuntimeMesh = nullptr;
 			animator.RuntimeSkinMatrices.clear();
 			animator.RuntimePreview = false;
@@ -1193,12 +1195,26 @@ namespace Bellows {
 			return skin.FindClip(animator.Clip);
 		}
 
+		// The editor's preview shows each layer's start clip; a change of one starts the preview over.
+		bool LayerClipsChanged(const AnimatorComponent& animator, const MeshSkin& skin)
+		{
+			for (const AnimationLayer& layer : animator.Layers)
+			{
+				const Ref<AnimationClip> start = layer.Clip.empty() ? nullptr : skin.FindClip(layer.Clip);
+				if (layer.RuntimePlayer.GetClip() != start)
+					return true;
+			}
+			return false;
+		}
+
 	}
 
 	void Scene::StartAnimator(Entity entity, AnimatorComponent& animator, const Ref<Mesh>& mesh, bool warnUnknownClip)
 	{
 		animator.RuntimeMesh = mesh;
 		animator.RuntimePlayer.Reset();
+		for (AnimationLayer& layer : animator.Layers)
+			layer.Reset();
 		animator.RuntimeSkinMatrices.clear();
 		const MeshSkin* skin = mesh ? mesh->GetSkin() : nullptr;
 		if (!skin)
@@ -1206,8 +1222,19 @@ namespace Bellows {
 		const Ref<AnimationClip> startClip = FindStartClip(animator, *skin);
 		if (!startClip && !animator.Clip.empty() && warnUnknownClip)
 			BW_CORE_WARN("Animator on '{}': the mesh has no clip '{}'", entity.GetName(), animator.Clip);
-		if (startClip && (animator.PlayOnStart || !m_IsRunning))
+		const bool start = animator.PlayOnStart || !m_IsRunning;
+		if (startClip && start)
 			animator.RuntimePlayer.Play(startClip, 0.0f, animator.Speed);
+		for (AnimationLayer& layer : animator.Layers)
+		{
+			if (layer.Clip.empty())
+				continue;
+			const Ref<AnimationClip> layerClip = skin->FindClip(layer.Clip);
+			if (!layerClip && warnUnknownClip)
+				BW_CORE_WARN("Animator on '{}': layer '{}' plays '{}', which the mesh doesn't have", entity.GetName(), layer.Name, layer.Clip);
+			if (layerClip && start)
+				layer.Play(layerClip, 0.0f);
+		}
 	}
 
 	void Scene::UpdateAnimators(float seconds)
@@ -1235,6 +1262,8 @@ namespace Bellows {
 				if (animator.RuntimeMesh || !animator.RuntimeSkinMatrices.empty())
 				{
 					animator.RuntimePlayer.Reset();
+					for (AnimationLayer& layer : animator.Layers)
+						layer.Reset();
 					animator.RuntimeMesh = nullptr;
 					animator.RuntimeSkinMatrices.clear();
 				}
@@ -1245,23 +1274,40 @@ namespace Bellows {
 			// always plays it, and follows a change of clip.
 			const Ref<AnimationClip> startClip = FindStartClip(animator, *skin);
 			const bool newMesh = animator.RuntimeMesh != mesh;
-			const bool clipChanged = !m_IsRunning && animator.RuntimePlayer.GetClip() != startClip;
+			const bool clipChanged = !m_IsRunning && (animator.RuntimePlayer.GetClip() != startClip || LayerClipsChanged(animator, *skin));
 			if (newMesh || clipChanged)
 				StartAnimator(Entity(handle, this), animator, mesh, newMesh);
 
-			// The editor's preview plays without scripts, so it collects nothing.
-			events.clear();
-			const bool finished = animator.RuntimePlayer.Update(seconds, animator.Speed, animator.Loop, m_IsRunning ? &events : nullptr);
-			if (m_IsRunning && (finished || !events.empty()))
+			// The Animator's own clip, then each layer's. The editor's preview plays without scripts, so it
+			// collects nothing.
+			const auto advance = [&](AnimationPlayer& player, float speed, bool loop)
 			{
-				const UUID id = m_Registry.get<IDComponent>(handle).ID;
-				const std::string& clip = animator.RuntimePlayer.GetClip()->GetName();
-				for (const AnimationEvent* event : events)
-					told.push_back({ id, event->Name, clip });
-				if (finished)
-					told.push_back({ id, "animation finished", clip });
+				events.clear();
+				const bool finished = player.Update(seconds, speed, loop, m_IsRunning ? &events : nullptr);
+				if (m_IsRunning && (finished || !events.empty()))
+				{
+					const UUID id = m_Registry.get<IDComponent>(handle).ID;
+					const std::string& clip = player.GetClip()->GetName();
+					for (const AnimationEvent* event : events)
+						told.push_back({ id, event->Name, clip });
+					if (finished)
+						told.push_back({ id, "animation finished", clip });
+				}
+			};
+			advance(animator.RuntimePlayer, animator.Speed, animator.Loop);
+			for (AnimationLayer& layer : animator.Layers)
+			{
+				if (layer.RuntimePlayer.GetClip())
+					advance(layer.RuntimePlayer, layer.Speed, layer.Loop);
+				layer.UpdateFade(seconds);
 			}
-			if (!animator.RuntimePlayer.ComputeSkinMatrices(*skin->Rig, animator.RuntimeSkinMatrices))
+
+			if (AnimationLayers::ComposePose(*skin->Rig, animator.RuntimePlayer, animator.Layers, animator.RuntimePose))
+			{
+				skin->Rig->ComputeModelMatrices(animator.RuntimePose, animator.RuntimeModelMatrices);
+				skin->Rig->ComputeSkinMatrices(animator.RuntimeModelMatrices, animator.RuntimeSkinMatrices);
+			}
+			else
 				animator.RuntimeSkinMatrices.clear();
 		}
 

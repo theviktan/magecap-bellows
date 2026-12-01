@@ -545,6 +545,49 @@ namespace Bellows {
 				JsonRead(*it, "Loop", component.Loop);
 				JsonRead(*it, "Speed", component.Speed);
 				component.Speed = std::isfinite(component.Speed) ? std::clamp(component.Speed, -AnimationPlayer::MaxSpeed, AnimationPlayer::MaxSpeed) : 1.0f;
+				if (auto layers = it->find("Layers"); layers != it->end() && layers->is_array())
+				{
+					for (const Json& entry : *layers)
+					{
+						if (component.Layers.size() >= AnimationLayer::MaxLayers || !entry.is_object())
+						{
+							JsonReadIssues::Report(*it, "Layers");
+							continue;
+						}
+						AnimationLayer layer;
+						JsonRead(entry, "Name", layer.Name);
+						JsonRead(entry, "Clip", layer.Clip);
+						JsonRead(entry, "Weight", layer.Weight);
+						JsonRead(entry, "Loop", layer.Loop);
+						JsonRead(entry, "Speed", layer.Speed);
+						std::string blend = AnimationLayerBlendToString(layer.Blend);
+						JsonRead(entry, "Blend", blend);
+						if (const std::optional<AnimationLayerBlend> parsed = AnimationLayerBlendFromString(blend))
+							layer.Blend = *parsed;
+						else
+							JsonReadIssues::Report(entry, "Blend");
+						if (auto mask = entry.find("Mask"); mask != entry.end() && mask->is_array())
+						{
+							for (const Json& bone : *mask)
+							{
+								if (bone.is_string() && !bone.get_ref<const std::string&>().empty() && layer.Mask.size() < AnimationLayer::MaxMaskBones)
+									layer.Mask.push_back(bone.get<std::string>());
+								else
+									JsonReadIssues::Report(entry, "Mask");
+							}
+						}
+						if (layer.Name.empty() || layer.Name.size() > AnimationLayer::MaxNameLength || component.FindLayer(layer.Name))
+						{
+							JsonReadIssues::Report(*it, "Layers");
+							continue;
+						}
+						layer.Weight = std::isfinite(layer.Weight) ? std::clamp(layer.Weight, 0.0f, 1.0f) : 1.0f;
+						layer.Speed = std::isfinite(layer.Speed) ? std::clamp(layer.Speed, -AnimationPlayer::MaxSpeed, AnimationPlayer::MaxSpeed) : 1.0f;
+						component.Layers.push_back(std::move(layer));
+					}
+				}
+				else if (layers != it->end())
+					JsonReadIssues::Report(*it, "Layers");
 			}
 
 			if (auto it = json.find("NavAgent"); it != json.end())
@@ -1132,6 +1175,16 @@ namespace Bellows {
 			j["PlayOnStart"] = c->PlayOnStart;
 			j["Loop"] = c->Loop;
 			j["Speed"] = c->Speed;
+			if (!c->Layers.empty())
+			{
+				Json layers = Json::array();
+				for (const AnimationLayer& layer : c->Layers)
+				{
+					layers.push_back({ { "Name", layer.Name }, { "Clip", layer.Clip }, { "Mask", layer.Mask },
+						{ "Blend", AnimationLayerBlendToString(layer.Blend) }, { "Weight", layer.Weight }, { "Loop", layer.Loop }, { "Speed", layer.Speed } });
+				}
+				j["Layers"] = std::move(layers);
+			}
 		}
 
 		if (const auto* c = entity.TryGetComponent<NavAgentComponent>())

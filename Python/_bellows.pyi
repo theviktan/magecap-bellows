@@ -162,8 +162,19 @@ class Animator:
     @property
     def bones(self) -> list[str]:
         """The model's bone (joint) names, parents first"""
-    def play(self, clip: str, fade: float = 0.2) -> None:
-        """Plays a clip, fading from the current pose over 'fade' seconds (0 cuts). Asking for the clip that's already playing changes nothing (and resumes it if paused), so it's safe every frame for a looping clip; set time to 0 to restart it. A clip that doesn't loop and has ended starts over, sending 'animation finished' again at its end"""
+    def play(self, clip: str, fade: float = 0.2, layer: str = '') -> None:
+        """Plays a clip, fading from the current pose over 'fade' seconds (0 cuts). Asking for the clip that's already playing changes nothing (and resumes it if paused), so it's safe every frame for a looping clip; set time to 0 to restart it. A clip that doesn't loop and has ended starts over, sending 'animation finished' again at its end. With a layer's name, the clip plays on that layer, over the Animator's own clip (a layer showing nothing fades in over 'fade' seconds)"""
+    @property
+    def layers(self) -> list[str]:
+        """The layers' names, in the order they apply (each over the ones before it)"""
+    def stop_layer(self, layer: str, fade: float = 0.2) -> None:
+        """Fades a layer out over 'fade' seconds, then stops its clip, so the pose under it shows again"""
+    def layer_clip(self, layer: str) -> str:
+        """The clip a layer plays, or "" when it shows nothing (or is fading out)"""
+    def layer_weight(self, layer: str) -> float:
+        """How much of a layer's clip shows, from 0 to 1"""
+    def set_layer_weight(self, layer: str, weight: float) -> None:
+        """Sets how much of a layer's clip shows, from 0 to 1: 0.5 is halfway between the pose under it and the clip"""
     def events(self, clip: str = '') -> typing.Any:
         """A clip's events as [time, name] pairs in time order ("" for the clip playing). Each is sent to scripts as an event of its name, with the entity and the clip, when the clip plays past its time; they are set in the Animator's Inspector"""
     def stop(self) -> None:

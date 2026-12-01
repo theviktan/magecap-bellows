@@ -591,3 +591,233 @@ TEST_CASE("A model's clip events are saved in its import settings and given to i
 	CHECK(kept[1].Time == 0.0f);
 	CHECK(damaged->Clips.size() == 1);
 }
+
+namespace {
+
+	// The angle of a rotation about one axis, in degrees.
+	float TurnDegrees(const glm::quat& rotation, const glm::vec3& axis)
+	{
+		const glm::quat q = glm::normalize(rotation);
+		return glm::degrees(2.0f * std::atan2(glm::dot(glm::vec3(q.x, q.y, q.z), axis), q.w));
+	}
+
+}
+
+TEST_CASE("Animation layers: a mask picks bones with everything under them, and layers blend over the pose under them")
+{
+	const Ref<Mesh> mesh = LoadColumn();
+	const Skeleton& rig = *mesh->GetSkin()->Rig;
+	const int32_t base = rig.FindJoint("Base"), top = rig.FindJoint("Top");
+	REQUIRE(base >= 0);
+	REQUIRE(top >= 0);
+
+	std::vector<float> mask;
+	AnimationLayers::BuildMask(rig, {}, mask);
+	CHECK(mask == std::vector<float> { 1.0f, 1.0f });
+	AnimationLayers::BuildMask(rig, { "Top" }, mask);
+	CHECK(mask[static_cast<size_t>(base)] == 0.0f);
+	CHECK(mask[static_cast<size_t>(top)] == 1.0f);
+	AnimationLayers::BuildMask(rig, { "Base" }, mask);
+	CHECK(mask == std::vector<float> { 1.0f, 1.0f });		// Top is under Base
+	AnimationLayers::BuildMask(rig, { "Nope" }, mask);
+	CHECK(mask == std::vector<float> { 0.0f, 0.0f });
+
+	const Ref<AnimationClip> bend = mesh->GetSkin()->FindClip("Bend");
+	const Ref<AnimationClip> wave = mesh->GetSkin()->FindClip("Wave");
+	AnimationPlayer player;
+	player.Play(wave, 0.0f, 1.0f);
+	player.SetTime(0.25f);
+	std::vector<AnimationLayer> layers(1);
+	AnimationLayer& upper = layers[0];
+	upper.Name = "Top only";
+	upper.Mask = { "Top" };
+	upper.Play(bend, 0.0f);
+	upper.RuntimePlayer.SetTime(0.5f);		// Bend is 45 degrees about Z at 0.5 s
+
+	// The base joint keeps Wave's pose; the top joint takes Bend's.
+	std::vector<JointPose> waveOnly = rig.GetRestPose();
+	wave->Sample(0.25f, waveOnly);
+	std::vector<JointPose> pose;
+	REQUIRE(AnimationLayers::ComposePose(rig, player, layers, pose));
+	CHECK(glm::all(glm::epsilonEqual(glm::vec4(pose[static_cast<size_t>(base)].Rotation.x, pose[static_cast<size_t>(base)].Rotation.y,
+		pose[static_cast<size_t>(base)].Rotation.z, pose[static_cast<size_t>(base)].Rotation.w), glm::vec4(waveOnly[static_cast<size_t>(base)].Rotation.x,
+		waveOnly[static_cast<size_t>(base)].Rotation.y, waveOnly[static_cast<size_t>(base)].Rotation.z, waveOnly[static_cast<size_t>(base)].Rotation.w), 1e-5f)));
+	CHECK(TurnDegrees(pose[static_cast<size_t>(top)].Rotation, glm::vec3(0.0f, 0.0f, 1.0f)) == doctest::Approx(45.0f).epsilon(0.001));
+
+	SUBCASE("Weight blends between the pose under the layer and its clip")
+	{
+		upper.Weight = 0.5f;
+		AnimationLayers::ComposePose(rig, player, layers, pose);
+		CHECK(TurnDegrees(pose[static_cast<size_t>(top)].Rotation, glm::vec3(0.0f, 0.0f, 1.0f)) == doctest::Approx(22.5f).epsilon(0.001));
+		upper.Weight = 0.0f;
+		AnimationLayers::ComposePose(rig, player, layers, pose);
+		CHECK(TurnDegrees(pose[static_cast<size_t>(top)].Rotation, glm::vec3(0.0f, 0.0f, 1.0f)) == doctest::Approx(0.0f).scale(1.0f));
+	}
+
+	SUBCASE("An additive layer adds its clip's movement from its first frame")
+	{
+		AnimationPlayer bending;
+		bending.Play(bend, 0.0f, 1.0f);
+		bending.SetTime(0.5f);		// 45 degrees
+		upper.Blend = AnimationLayerBlend::Additive;
+		upper.Mask.clear();
+		AnimationLayers::ComposePose(rig, bending, layers, pose);
+		CHECK(TurnDegrees(pose[static_cast<size_t>(top)].Rotation, glm::vec3(0.0f, 0.0f, 1.0f)) == doctest::Approx(90.0f).epsilon(0.001));
+		upper.Weight = 0.5f;
+		AnimationLayers::ComposePose(rig, bending, layers, pose);
+		CHECK(TurnDegrees(pose[static_cast<size_t>(top)].Rotation, glm::vec3(0.0f, 0.0f, 1.0f)) == doctest::Approx(67.5f).epsilon(0.001));
+	}
+
+	SUBCASE("A layer fades in when played and out when stopped, then lets its clip go")
+	{
+		AnimationLayer fading;
+		fading.Play(bend, 1.0f);
+		CHECK(fading.GetShownWeight() == 0.0f);
+		fading.UpdateFade(0.5f);
+		CHECK(fading.GetShownWeight() == doctest::Approx(0.5f));
+		fading.UpdateFade(1.0f);
+		CHECK(fading.GetShownWeight() == 1.0f);
+		fading.Weight = 0.8f;
+		CHECK(fading.GetShownWeight() == doctest::Approx(0.8f));
+
+		fading.Play(bend, 1.0f);			// The same clip, playing: nothing changes
+		CHECK(fading.GetShownWeight() == doctest::Approx(0.8f));
+		fading.Stop(0.5f);
+		CHECK_FALSE(fading.UpdateFade(0.25f));
+		CHECK(fading.GetShownWeight() == doctest::Approx(0.4f));
+		CHECK(fading.UpdateFade(0.5f));
+		CHECK_FALSE(fading.RuntimePlayer.GetClip());
+		CHECK(fading.GetShownWeight() == 0.0f);
+
+		fading.Play(wave, 0.0f);			// No fade: there at once
+		CHECK(fading.GetShownWeight() == doctest::Approx(0.8f));
+		fading.Stop(0.0f);
+		CHECK_FALSE(fading.RuntimePlayer.GetClip());
+	}
+
+	SUBCASE("Nothing moves the skeleton without a clip anywhere")
+	{
+		AnimationPlayer idle;
+		std::vector<AnimationLayer> none(1);
+		CHECK_FALSE(AnimationLayers::ComposePose(rig, idle, none, pose));
+		CHECK(pose.size() == rig.GetJointCount());
+		CHECK(AnimationLayers::ComposePose(rig, idle, layers, pose));		// A layer alone moves it
+	}
+}
+
+TEST_CASE("An Animator's layers play in the game and the preview, take scripts' clips, send their events, and are saved")
+{
+	const Ref<Mesh> mesh = LoadColumn();
+	const Ref<AnimationClip> bend = mesh->GetSkin()->FindClip("Bend");
+	Scene scene("Layered");
+	Entity column = MakeAnimated(scene, mesh);
+	AnimatorComponent& edited = column.GetComponent<AnimatorComponent>();
+	edited.Clip = "Wave";
+	AnimationLayer layer;
+	layer.Name = "Upper Body";
+	layer.Clip = "Bend";
+	layer.Mask = { "Top" };
+	layer.Loop = false;
+	edited.Layers.push_back(layer);
+
+	SUBCASE("Saved with the scene, and damaged layers are left out")
+	{
+		edited.Layers[0].Blend = AnimationLayerBlend::Additive;
+		edited.Layers[0].Weight = 0.75f;
+		edited.Layers[0].Speed = -2.0f;
+		Json json = SceneSerializer::SerializeToJson(scene);
+		Scene loaded("Loaded");
+		REQUIRE(SceneSerializer::DeserializeFromJson(loaded, json));
+		Entity copy = loaded.FindEntityByName("Column");
+		REQUIRE(copy);
+		const AnimatorComponent& read = copy.GetComponent<AnimatorComponent>();
+		REQUIRE(read.Layers.size() == 1);
+		CHECK(read.Layers[0] == edited.Layers[0]);
+
+		for (Json& entity : json["Entities"])
+		{
+			if (!entity.contains("Animator"))
+				continue;
+			Json& layers = entity["Animator"]["Layers"];
+			layers.push_back({ { "Name", "Upper Body" } });		// Another layer's name
+			layers.push_back({ { "Name", "" } });				// No name
+			layers.push_back(7);
+			layers.push_back({ { "Name", "Wild" }, { "Weight", 9.0 }, { "Speed", -99.0 }, { "Blend", "Sideways" }, { "Mask", Json::array({ "Top", 3, "" }) } });
+		}
+		Scene damaged("Damaged");
+		REQUIRE(SceneSerializer::DeserializeFromJson(damaged, json));
+		Entity damagedColumn = damaged.FindEntityByName("Column");
+		REQUIRE(damagedColumn);
+		const AnimatorComponent& kept = damagedColumn.GetComponent<AnimatorComponent>();
+		REQUIRE(kept.Layers.size() == 2);
+		CHECK(kept.Layers[1].Name == "Wild");
+		CHECK(kept.Layers[1].Weight == 1.0f);
+		CHECK(kept.Layers[1].Speed == -AnimationPlayer::MaxSpeed);
+		CHECK(kept.Layers[1].Blend == AnimationLayerBlend::Override);
+		CHECK(kept.Layers[1].Mask == std::vector<std::string> { "Top" });
+	}
+
+	SUBCASE("In the game: the start clip plays on the layer, its events are sent, and scripts drive it")
+	{
+		bend->SetEvents({ { 1.0f, "halfway" } });
+		std::vector<std::pair<std::string, std::string>> heard;
+		const Scripting::ScriptEventListenerID listener = Scripting::AddScriptEventListener(
+			[&](const std::string& event, const Scripting::ScriptValueList& values, const Scripting::ScriptEventDelivery&)
+			{
+				if (values.size() == 2 && std::holds_alternative<Scripting::ScriptEntity>(values[0].Data)
+					&& std::get<Scripting::ScriptEntity>(values[0].Data).ID == column.GetUUID())
+					heard.emplace_back(event, std::get<std::string>(values[1].Data));
+			});
+
+		scene.OnRuntimeStart();
+		AnimatorComponent& animator = column.GetComponent<AnimatorComponent>();
+		CHECK(animator.RuntimePlayer.GetClip() == mesh->GetSkin()->FindClip("Wave"));
+		CHECK(animator.Layers[0].RuntimePlayer.GetClip() == bend);
+		scene.OnUpdateRuntime(Timestep(0.5f));
+		// The top is bent 45 degrees by the layer, while Wave turns the base.
+		std::vector<JointPose> pose;
+		AnimationLayers::ComposePose(*mesh->GetSkin()->Rig, animator.RuntimePlayer, animator.Layers, pose);
+		CHECK(TurnDegrees(pose[static_cast<size_t>(mesh->GetSkin()->Rig->FindJoint("Top"))].Rotation, glm::vec3(0.0f, 0.0f, 1.0f))
+			== doctest::Approx(45.0f).epsilon(0.001));
+		scene.OnUpdateRuntime(Timestep(0.6f));
+		CHECK(heard == std::vector<std::pair<std::string, std::string>> { { "halfway", "Bend" } });
+		scene.OnUpdateRuntime(Timestep(1.0f));		// Bend (2 s, not looping on the layer) ends
+		REQUIRE(heard.size() == 2);
+		CHECK(heard[1] == std::make_pair(std::string("animation finished"), std::string("Bend")));
+
+		Scripting::SetContextScene(&scene);
+		const Scripting::AnimatorRef ref { Scripting::ScriptEntity(column) };
+		CHECK(Scripting::Detail::AnimatorLayerNames(ref) == std::vector<std::string> { "Upper Body" });
+		Scripting::Detail::AnimatorStopLayer(ref, "Upper Body", 0.5);
+		scene.OnUpdateRuntime(Timestep(0.25f));
+		CHECK(animator.Layers[0].GetShownWeight() == doctest::Approx(0.5f));
+		scene.OnUpdateRuntime(Timestep(0.5f));
+		CHECK_FALSE(animator.Layers[0].RuntimePlayer.GetClip());
+		Scripting::Detail::AnimatorPlay(ref, "Wave", 0.0, "Upper Body");
+		CHECK(animator.Layers[0].RuntimePlayer.GetClip() == mesh->GetSkin()->FindClip("Wave"));
+		Scripting::Detail::AnimatorSetLayerWeight(ref, "Upper Body", 0.25);
+		CHECK(animator.Layers[0].Weight == 0.25f);
+		CHECK_THROWS_AS(Scripting::Detail::AnimatorPlay(ref, "Wave", 0.0, "Legs"), Scripting::ScriptValueError);
+		CHECK_THROWS_AS(Scripting::Detail::AnimatorSetLayerWeight(ref, "Upper Body", 1.5), Scripting::ScriptValueError);
+		CHECK_THROWS_AS(Scripting::Detail::AnimatorStopLayer(ref, "Upper Body", -1.0), Scripting::ScriptValueError);
+		// A bone's place follows the layers too.
+		const glm::vec3 tip = Scripting::Detail::BonePosition(ref, "Top");
+		CHECK(std::isfinite(tip.x));
+		Scripting::SetContextScene(nullptr);
+
+		Scripting::RemoveScriptEventListener(listener);
+		scene.OnRuntimeStop();
+		bend->SetEvents({});
+	}
+
+	SUBCASE("The editor's preview plays layers' start clips and follows a change of one")
+	{
+		edited.RuntimePreview = true;
+		scene.OnUpdateEditor(Timestep(0.25f));
+		CHECK(edited.Layers[0].RuntimePlayer.GetClip() == bend);
+		edited.Layers[0].Clip = "Wave";
+		scene.OnUpdateEditor(Timestep(0.25f));
+		CHECK(edited.Layers[0].RuntimePlayer.GetClip() == mesh->GetSkin()->FindClip("Wave"));
+		CHECK_FALSE(edited.RuntimeSkinMatrices.empty());
+	}
+}
