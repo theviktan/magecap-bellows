@@ -1122,6 +1122,7 @@ say average of 4 and 8     # 6
 
 - A phrase can be used anywhere in the script, even before the line that defines it.
 - Phrases must start with a word, cannot have two slots in a row, and cannot use the block words (`if`, `for`, `end`, ...).
+- A phrase comes before a function of your own named like its first word: with `function say(words)` in a script, `say("hi")` is still the `say` phrase, so your function never runs. (1.9.0) The editor warns about it; give your function another name, like `tell`.
 - The game engine can add its own phrases (for example `move (thing) toward (target) by (amount)`), and they work exactly the same way.
   MageCap Bellows has phrases for its effects, for example `play particles on campfire`, `emit 30 particles from sparks` and
   `paint "Textures/Scorch.png" at hit` (a decal where a raycast hit). (1.9.0) `play animation "Run" on hero` works on a 2D

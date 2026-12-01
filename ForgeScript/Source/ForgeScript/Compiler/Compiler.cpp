@@ -3207,6 +3207,22 @@ namespace ForgeScript {
 				suggestion + "'.");
 		}
 
+		// "function say(words)" in a script: say(...) is the phrase 'say (message)', whose value the brackets
+		// fill, and a phrase comes before a script function of that name, so this one is never called. Not
+		// warned when nothing hides it: a phrase whose next part is a word ('save screenshot' leaves save(...)
+		// a call), a phrase like 'show' that gives way to calls, or a function made inside another (a local
+		// followed by '(' wins over a phrase).
+		void WarnIfPhraseHidesFunction(size_t nameAt, const std::string& name)
+		{
+			if (!m_Options.Warnings || nameAt >= m_Tokens.size() || m_VM.PhraseYieldsToCalls(name))
+				return;
+			const auto found = m_Phrases.GetRoot()->Words.find(name);
+			if (found == m_Phrases.GetRoot()->Words.end() || (!found->second->Slot && found->second->Terminal.empty()))
+				return;
+			Warn(m_Tokens[nameAt], "Your function '" + name + "' is never called: " + name + "(...) is the phrase '" + DescribePhrases(name) +
+				"', which comes before a function of the same name. Rename yours, like 'my_" + name + "'.");
+		}
+
 		void WarnHidesBuiltin(const Token& at, const std::string& name, int callLine)
 		{
 			Warn(at, "Naming a value '" + name + "' hides the built-in function '" + name + "', so " + name +
@@ -3819,6 +3835,8 @@ namespace ForgeScript {
 			WarnIfTakesBuiltinName(nameAt, name, "function");
 
 			bool isLocal = !(m_State->Kind == ScopeKind::Script);
+			if (!isLocal)
+				WarnIfPhraseHidesFunction(nameAt, name);
 			if (!isLocal)
 				NoteScriptName(nameAt, name, true);
 			int slot = -1;
