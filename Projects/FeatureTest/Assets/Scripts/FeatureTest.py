@@ -463,6 +463,9 @@ class FeatureTest(bellows.Script):
                    and raises(lambda: animator.stop_layer("Upper Body"), ValueError), "an Animator without layers")
         self.check(animator.parameters == [] and animator.blend_spaces == [] and raises(lambda: animator.set_parameter("speed", 1.0), ValueError),
                    "an Animator without parameters or blend spaces")
+        self.check(animator.ik_chains == [] and raises(lambda: animator.set_ik_target("Left Hand", bellows.Vec3(0, 1, 0)), ValueError)
+                   and raises(lambda: animator.ik_weight("Left Hand"), ValueError) and raises(lambda: animator.ik_grounded("Left Foot"), ValueError),
+                   "an Animator without IK chains")
         self.check(animator.states == [] and animator.state == "" and raises(lambda: animator.trigger("jump"), ValueError)
                    and raises(lambda: animator.set_flag("grounded", True), ValueError), "an Animator without a state machine")
         agent = entity.add_component(bellows.NavAgent)

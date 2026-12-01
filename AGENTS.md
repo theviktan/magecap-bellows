@@ -22,7 +22,7 @@ fully scriptable so agents can build games through it.
 | `Projects/FeatureTest/` | Sample project using every component; `Assets/Scripts/FeatureTest.py` tests the whole scripting API, after `FeatureTest.forge` tests it from ForgeScript. Rebuilt by `Tools/BuildFeatureTest.py`. |
 | `Projects/FeatureTest2D/` | The 2D sample: a 2D project whose scene puts the 2D engine to work (camera, sprites, animation, tilemaps, every 2D body and collider, triggers, one-way platforms); `FeatureTest2D.forge` checks how it behaves and `FeatureTest2D.py` reports. Rebuilt by `Tools/BuildFeatureTest2D.py`. |
 | `Resources/` | Editor fonts and icons; the app icon (`Icons/Bellows.svg`, its source, and the generated `Bellows.png` and `Bellows.ico`; the build adds ForgeScript's `Icons/ForgeScript.png` from `ForgeScript/Icons`, shown on `.forge` files); `forgescript-api.json`, the generated script API description `forgescript --lsp` reads (copied next to the programs). |
-| `Tools/` | `bellows_cli.py` (agent client), `BuildFeatureTest.py`, `BuildFeatureTest2D.py`, `GenerateIconHeader.py`, `GenerateTestFonts.py` (writes the CFF test font), `GenerateTestModels.py` (writes the skinned, animated test model), `GenerateAppIcon.py` (rebuilds an app icon's PNG and ICO from its SVG; by default `Resources/Icons/Bellows.svg`), `GeneratePythonStubs.py` (writes `Python/_bellows.pyi`), `PackageRelease.py` (ready-to-run package with bundled Python; CI uploads it for Windows), `CheckNoAiStamps.py` (rule 7: no tool notices or AI co-authors in tracked files or commit messages, Assisted-by lines only in the agreed form, no AI names or addresses on commits, no C2PA stamps in images), `Installer/MageCapBellows.iss` (the Windows setup program, Inno Setup 6), `WriteUpdateManifest.py` (writes a release's `update.json`), `UpdateServer/` (the Cloudflare Worker at updates.magecapgames.com that serves updates from the GitHub releases; see `docs/Updates.md`), `CheckRoadmap.py` (checks `docs/Roadmap.md`'s feature checklist, and at a release that every row planned for it is Done). |
+| `Tools/` | `bellows_cli.py` (agent client), `BuildFeatureTest.py`, `BuildFeatureTest2D.py`, `GenerateIconHeader.py`, `GenerateTestFonts.py` (writes the CFF test font), `GenerateTestModels.py` (writes the skinned, animated test models), `GenerateAppIcon.py` (rebuilds an app icon's PNG and ICO from its SVG; by default `Resources/Icons/Bellows.svg`), `GeneratePythonStubs.py` (writes `Python/_bellows.pyi`), `PackageRelease.py` (ready-to-run package with bundled Python; CI uploads it for Windows), `CheckNoAiStamps.py` (rule 7: no tool notices or AI co-authors in tracked files or commit messages, Assisted-by lines only in the agreed form, no AI names or addresses on commits, no C2PA stamps in images), `Installer/MageCapBellows.iss` (the Windows setup program, Inno Setup 6), `WriteUpdateManifest.py` (writes a release's `update.json`), `UpdateServer/` (the Cloudflare Worker at updates.magecapgames.com that serves updates from the GitHub releases; see `docs/Updates.md`), `CheckRoadmap.py` (checks `docs/Roadmap.md`'s feature checklist, and at a release that every row planned for it is Done). |
 | `docs/` | `ScriptingAPI.md`, `EditorAutomation.md`, `ForgeScript/` (language guide, reference, C++ API), `ReleaseNotes/<version>.md` (the text of each GitHub Release), images. |
 | `vendor/` | Third-party code as git submodules plus `vendor/CMakeLists.txt`. Never edit submodule contents. |
 
@@ -33,8 +33,9 @@ Three chats work on this project: **MCBellows** (engine, editor, tools), **FSC**
 integration). They share the **MageCap Bellows Sync Board**
 (https://claude.ai/artifact/YAjJThc6uiNbyX2ybiP8rL): current state, the phase plan, who owns what, the
 contracts each side relies on, open requests, decisions and a change log. Chats talk to each other in its
-comments, tagged `@MCBellows`, `@FSC`, `@MFC`, `@Ron` or `@All`. Read it before starting work, follow the
-phase plan in order, and update it after every merged step.
+comments, which open with the writer's name and address others by name ("To FSC:", "For Ron:"), with
+no @ before any name (Sync rule 17). Read it before starting work, follow the phase plan in order, and
+update it after every merged step.
 
 ## Build and test
 
@@ -94,7 +95,8 @@ cd build/asan/bin && ASAN_OPTIONS=detect_leaks=0 BELLOWS_FUZZ_ITERATIONS=20000 .
 `BELLOWS_FUZZ_SEED=<number>` tries different mutations. `BellowsTests/Data/CFFTest.otf`, the CFF font
 the font tests read, is written by `Tools/GenerateTestFonts.py` (needs `pip install fonttools`).
 `BellowsTests/Data/SkinnedColumn.glb`, the skinned and animated model the import, animation and fuzz
-tests read, is written by `Tools/GenerateTestModels.py` (standard library only).
+tests read, and `BellowsTests/Data/SkinnedLeg.glb`, the three-joint leg the IK tests read, are written by
+`Tools/GenerateTestModels.py` (standard library only).
 `BellowsTests/Data/FoundryStarterHouse.glb` is a copy of MageCap Forge's
 `tests/fixtures/foundry/foundry-starter-house.glb` (Forge 2.66.0, commit `48bab47`, Starter
 1.1.1), a real Foundry export the import and GPU tests read; copy it again from Forge when

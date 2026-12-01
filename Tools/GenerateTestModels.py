@@ -1,4 +1,4 @@
-"""Writes the skinned test model the engine's animation tests read.
+"""Writes the skinned test models the engine's animation tests read.
 
 BellowsTests/Data/SkinnedColumn.glb (and the copy FeatureTest animates, in its Models folder) is a 2 m column standing on the origin, skinned to two joints
 ("Base" at the floor and its child "Top" 1 m up), with three clips:
@@ -8,7 +8,12 @@ BellowsTests/Data/SkinnedColumn.glb (and the copy FeatureTest animates, in its M
   back at 1 s (STEP), and Top grows to 2x at 0.5 s (CUBICSPLINE, flat tangents).
 * "Walk" (1 s, LINEAR): Base moves 2 m along +Z and turns a quarter turn about Y, for root motion.
 
-It is written by hand (no third-party modules) so the file is the same everywhere:
+BellowsTests/Data/SkinnedLeg.glb, for inverse kinematics, is a 2 m leg hanging from "Hip" (2 m up, a root
+joint) through "Knee" (1 m down) to "Ankle" (on the floor), with one clip:
+
+* "Step" (1 s, LINEAR): the thigh swings 30 degrees forward and the knee bends 60 degrees at 0.5 s, and back.
+
+They are written by hand (no third-party modules) so the files are the same everywhere:
     python Tools/GenerateTestModels.py
 """
 
@@ -20,10 +25,11 @@ import struct
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-OUTPUTS = [
+COLUMN_OUTPUTS = [
     ROOT / "BellowsTests" / "Data" / "SkinnedColumn.glb",
     ROOT / "Projects" / "FeatureTest" / "Assets" / "Models" / "SkinnedColumn.glb",
 ]
+LEG_OUTPUTS = [ROOT / "BellowsTests" / "Data" / "SkinnedLeg.glb"]
 
 FLOAT, UNSIGNED_BYTE, UNSIGNED_SHORT = 5126, 5121, 5123
 ARRAY_BUFFER, ELEMENT_ARRAY_BUFFER = 34962, 34963
@@ -97,7 +103,101 @@ def column() -> tuple[list[float], list[float], list[int], list[float], list[int
     return positions, normals, joints, weights, indices
 
 
-def build() -> bytes:
+def tube(heights: list[float], ring_joints: list[tuple[int, int, float]]) -> tuple[list[float], list[float], list[int], list[float], list[int]]:
+    """A square tube 0.15 m wide with a ring at each height, each ring skinned to two joints (the second by its weight)."""
+    positions: list[float] = []
+    normals: list[float] = []
+    joints: list[int] = []
+    weights: list[float] = []
+    corners = [(-0.075, -0.075), (0.075, -0.075), (0.075, 0.075), (-0.075, 0.075)]
+    for y, (first, second, weight) in zip(heights, ring_joints):
+        for x, z in corners:
+            positions += [x, y, z]
+            length = math.hypot(x, z)
+            normals += [x / length, 0.0, z / length]
+            joints += [first, second, 0, 0]
+            weights += [1.0 - weight, weight, 0.0, 0.0]
+    indices: list[int] = []
+    for ring in range(len(heights) - 1):
+        for side in range(4):
+            a = ring * 4 + side
+            b = ring * 4 + (side + 1) % 4
+            indices += [a, b, b + 4, a, b + 4, a + 4]
+    return positions, normals, joints, weights, indices
+
+
+def glb(builder: Builder, document: dict) -> bytes:
+    """Packs a glTF document and its buffer into one binary file."""
+    document["accessors"] = builder.accessors
+    document["bufferViews"] = builder.views
+    document["buffers"] = [{"byteLength": len(builder.data)}]
+    text = json.dumps(document, separators=(",", ":")).encode("utf-8")
+    text += b" " * (-len(text) % 4)
+    binary = bytes(builder.data) + b"\0" * (-len(builder.data) % 4)
+    total = 12 + 8 + len(text) + 8 + len(binary)
+    return (struct.pack("<4sII", b"glTF", 2, total)
+            + struct.pack("<I4s", len(text), b"JSON") + text
+            + struct.pack("<I4s", len(binary), b"BIN\0") + binary)
+
+
+def skinned_mesh(builder: Builder, geometry: tuple[list[float], list[float], list[int], list[float], list[int]]) -> dict:
+    """The mesh's attributes and indices, added to the buffer."""
+    positions, normals, joints, weights, indices = geometry
+    return {
+        "attributes": {
+            "POSITION": builder.floats(positions, "VEC3", ARRAY_BUFFER, bounds=True),
+            "NORMAL": builder.floats(normals, "VEC3", ARRAY_BUFFER),
+            "JOINTS_0": builder.add(bytes(joints), UNSIGNED_BYTE, len(joints) // 4, "VEC4", ARRAY_BUFFER),
+            "WEIGHTS_0": builder.floats(weights, "VEC4", ARRAY_BUFFER),
+        },
+        "indices": builder.add(struct.pack(f"<{len(indices)}H", *indices), UNSIGNED_SHORT, len(indices), "SCALAR", ELEMENT_ARRAY_BUFFER),
+    }
+
+
+def build_leg() -> bytes:
+    builder = Builder()
+    # Rings from the hip down: the thigh follows Hip, the knee blends into Knee, the shin follows Knee,
+    # and the bottom ring is the ankle's.
+    heights = [2.0, 1.75, 1.5, 1.25, 1.1, 1.0, 0.9, 0.75, 0.5, 0.25, 0.05, 0.0]
+    ring_joints = [(0, 1, 0.0), (0, 1, 0.0), (0, 1, 0.0), (0, 1, 0.0), (0, 1, 0.25), (0, 1, 0.5), (0, 1, 0.75),
+                   (0, 1, 1.0), (0, 1, 1.0), (1, 2, 0.0), (1, 2, 0.5), (1, 2, 1.0)]
+    primitive = skinned_mesh(builder, tube(heights, ring_joints))
+
+    # Inverse bind matrices (column-major): Hip 2 m up, Knee 1 m up, Ankle at the floor.
+    def lifted(y: float) -> list[float]:
+        return [1.0, 0, 0, 0, 0, 1.0, 0, 0, 0, 0, 1.0, 0, 0.0, -y, 0.0, 1.0]
+    inverse_binds = builder.floats(lifted(2.0) + lifted(1.0) + lifted(0.0), "MAT4")
+
+    step_times = builder.floats([0.0, 0.5, 1.0], "SCALAR", bounds=True)
+    thigh = builder.floats(quat_about((1, 0, 0), 0) + quat_about((1, 0, 0), -30) + quat_about((1, 0, 0), 0), "VEC4")
+    knee = builder.floats(quat_about((1, 0, 0), 0) + quat_about((1, 0, 0), 60) + quat_about((1, 0, 0), 0), "VEC4")
+
+    document = {
+        "asset": {"version": "2.0", "generator": "MageCap Bellows Tools/GenerateTestModels.py"},
+        "scene": 0,
+        "scenes": [{"nodes": [0, 1]}],
+        "nodes": [
+            {"name": "Leg", "mesh": 0, "skin": 0},
+            {"name": "Hip", "translation": [0.0, 2.0, 0.0], "children": [2]},
+            {"name": "Knee", "translation": [0.0, -1.0, 0.0], "children": [3]},
+            {"name": "Ankle", "translation": [0.0, -1.0, 0.0]},
+        ],
+        "meshes": [{"name": "Leg", "primitives": [primitive]}],
+        "skins": [{"name": "LegRig", "joints": [1, 2, 3], "inverseBindMatrices": inverse_binds, "skeleton": 1}],
+        "animations": [
+            {"name": "Step",
+             "samplers": [
+                 {"input": step_times, "output": thigh, "interpolation": "LINEAR"},
+                 {"input": step_times, "output": knee, "interpolation": "LINEAR"}],
+             "channels": [
+                 {"sampler": 0, "target": {"node": 1, "path": "rotation"}},
+                 {"sampler": 1, "target": {"node": 2, "path": "rotation"}}]},
+        ],
+    }
+    return glb(builder, document)
+
+
+def build_column() -> bytes:
     builder = Builder()
     positions, normals, joints, weights, indices = column()
     position = builder.floats(positions, "VEC3", ARRAY_BUFFER, bounds=True)
@@ -157,25 +257,16 @@ def build() -> bytes:
                  {"sampler": 0, "target": {"node": 1, "path": "translation"}},
                  {"sampler": 1, "target": {"node": 1, "path": "rotation"}}]},
         ],
-        "accessors": builder.accessors,
-        "bufferViews": builder.views,
-        "buffers": [{"byteLength": len(builder.data)}],
     }
-
-    text = json.dumps(document, separators=(",", ":")).encode("utf-8")
-    text += b" " * (-len(text) % 4)
-    binary = bytes(builder.data) + b"\0" * (-len(builder.data) % 4)
-    total = 12 + 8 + len(text) + 8 + len(binary)
-    return (struct.pack("<4sII", b"glTF", 2, total)
-            + struct.pack("<I4s", len(text), b"JSON") + text
-            + struct.pack("<I4s", len(binary), b"BIN\0") + binary)
+    return glb(builder, document)
 
 
 def main() -> None:
-    model = build()
-    for output in OUTPUTS:
-        output.write_bytes(model)
-        print(f"Wrote {output.relative_to(ROOT)} ({len(model)} bytes)")
+    for build, outputs in ((build_column, COLUMN_OUTPUTS), (build_leg, LEG_OUTPUTS)):
+        model = build()
+        for output in outputs:
+            output.write_bytes(model)
+            print(f"Wrote {output.relative_to(ROOT)} ({len(model)} bytes)")
 
 
 if __name__ == "__main__":

@@ -699,6 +699,61 @@ namespace Bellows {
 				JsonRead(*it, "RootMotion", component.RootMotion);
 				JsonRead(*it, "RootBone", component.RootBone);
 				JsonRead(*it, "RootMotionY", component.RootMotionY);
+				JsonRead(*it, "IKLowerHips", component.IKLowerHips);
+				if (auto chains = it->find("IK"); chains != it->end() && chains->is_array())
+				{
+					for (const Json& entry : *chains)
+					{
+						if (component.IK.size() >= IKChain::MaxChains || !entry.is_object())
+						{
+							JsonReadIssues::Report(*it, "IK");
+							continue;
+						}
+						IKChain chain;
+						JsonRead(entry, "Name", chain.Name);
+						JsonRead(entry, "Active", chain.Active);
+						JsonRead(entry, "Bone", chain.Bone);
+						uint64_t target = 0, pole = 0;
+						JsonRead(entry, "Target", target);
+						JsonRead(entry, "Pole", pole);
+						chain.Target = target;
+						chain.Pole = pole;
+						JsonRead(entry, "TargetPosition", chain.TargetPosition);
+						JsonRead(entry, "Weight", chain.Weight);
+						JsonRead(entry, "Ground", chain.Ground);
+						JsonRead(entry, "GroundRange", chain.GroundRange);
+						JsonRead(entry, "AlignToGround", chain.AlignToGround);
+						JsonRead(entry, "MaxAngle", chain.MaxAngle);
+						std::string type = IKTypeToString(chain.Type), forward = IKAxisToString(chain.Forward);
+						JsonRead(entry, "Type", type);
+						JsonRead(entry, "Forward", forward);
+						if (const std::optional<IKType> parsed = IKTypeFromString(type))
+							chain.Type = *parsed;
+						else
+							JsonReadIssues::Report(entry, "Type");
+						if (const std::optional<IKAxis> parsed = IKAxisFromString(forward))
+							chain.Forward = *parsed;
+						else
+							JsonReadIssues::Report(entry, "Forward");
+						if (chain.Name.empty() || chain.Name.size() > IKChain::MaxNameLength || component.FindIK(chain.Name))
+						{
+							JsonReadIssues::Report(*it, "IK");
+							continue;
+						}
+						const glm::vec3& at = chain.TargetPosition;
+						if (!std::isfinite(at.x) || !std::isfinite(at.y) || !std::isfinite(at.z))
+						{
+							JsonReadIssues::Report(entry, "TargetPosition");
+							chain.TargetPosition = glm::vec3(0.0f);
+						}
+						chain.Weight = std::isfinite(chain.Weight) ? std::clamp(chain.Weight, 0.0f, 1.0f) : 1.0f;
+						chain.GroundRange = std::isfinite(chain.GroundRange) ? std::clamp(chain.GroundRange, 0.0f, IKChain::MaxGroundRange) : 0.5f;
+						chain.MaxAngle = std::isfinite(chain.MaxAngle) ? std::clamp(chain.MaxAngle, 0.0f, 180.0f) : 90.0f;
+						component.IK.push_back(std::move(chain));
+					}
+				}
+				else if (chains != it->end())
+					JsonReadIssues::Report(*it, "IK");
 
 				if (auto transitions = it->find("Transitions"); transitions != it->end() && transitions->is_array())
 				{
@@ -1390,6 +1445,19 @@ namespace Bellows {
 				}
 				j["Transitions"] = std::move(transitions);
 			}
+			if (!c->IK.empty() || c->IKLowerHips)
+			{
+				Json chains = Json::array();
+				for (const IKChain& chain : c->IK)
+				{
+					chains.push_back({ { "Name", chain.Name }, { "Type", IKTypeToString(chain.Type) }, { "Active", chain.Active }, { "Bone", chain.Bone },
+						{ "Target", static_cast<uint64_t>(chain.Target) }, { "TargetPosition", { chain.TargetPosition.x, chain.TargetPosition.y, chain.TargetPosition.z } },
+						{ "Weight", chain.Weight }, { "Pole", static_cast<uint64_t>(chain.Pole) }, { "Ground", chain.Ground }, { "GroundRange", chain.GroundRange },
+						{ "AlignToGround", chain.AlignToGround }, { "Forward", IKAxisToString(chain.Forward) }, { "MaxAngle", chain.MaxAngle } });
+				}
+				j["IK"] = std::move(chains);
+				j["IKLowerHips"] = c->IKLowerHips;
+			}
 			if (c->RootMotion || !c->RootBone.empty() || c->RootMotionY)
 			{
 				j["RootMotion"] = c->RootMotion;
@@ -1762,7 +1830,8 @@ namespace Bellows {
 			if (newParent)
 				scene.SetParent(entity, newParent, false);
 		}
-		// A beam aimed at (or a 2D camera following) an entity of the same tree does so under its new ID.
+		// A beam aimed at (or a 2D camera following, or an IK chain reaching for) an entity of the same tree
+		// does so under its new ID.
 		for (const auto& entry : created)
 		{
 			if (BeamComponent* beam = Entity(entry.first).TryGetComponent<BeamComponent>())
@@ -1774,6 +1843,17 @@ namespace Bellows {
 			{
 				if (auto it = remap.find(static_cast<uint64_t>(camera->Follow)); camera->Follow != 0 && it != remap.end())
 					camera->Follow = it->second;
+			}
+			if (AnimatorComponent* animator = Entity(entry.first).TryGetComponent<AnimatorComponent>())
+			{
+				for (IKChain& chain : animator->IK)
+				{
+					for (UUID* reference : { &chain.Target, &chain.Pole })
+					{
+						if (auto it = remap.find(static_cast<uint64_t>(*reference)); *reference != 0 && it != remap.end())
+							*reference = it->second;
+					}
+				}
 			}
 		}
 		// The tree's top entity keeps its group when the scene has it (a prefab placed in the scene it was

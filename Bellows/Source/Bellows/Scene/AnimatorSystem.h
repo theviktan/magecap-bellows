@@ -36,6 +36,12 @@ namespace Bellows::AnimatorSystem {
 	// with RootMotionY), so the model plays in place while the entity moves.
 	void StripRootMotion(const AnimatorComponent& animator, const Skeleton& skeleton, std::vector<JointPose>& pose);
 
+	// Where the skeleton's model space sits in the entity's: the skinned parts' transform (a model turned
+	// to face forward), or none.
+	glm::mat4 SkinnedPartTransform(const Mesh& mesh);
+	// Whether any of the Animator's IK chains is on with some weight.
+	bool HasActiveIK(const AnimatorComponent& animator);
+
 	// The speed and looping the Animator's own player plays at: its state's, or its own.
 	float GetPlaySpeed(const AnimatorComponent& animator);
 	bool GetPlayLoop(const AnimatorComponent& animator);

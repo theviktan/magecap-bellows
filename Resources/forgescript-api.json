@@ -2468,6 +2468,81 @@
 					"doc": "Sets how much of a layer's clip shows, from 0 to 1: 0.5 is halfway between the pose under it and the clip"
 				},
 				{
+					"name": "ik_chains",
+					"kind": "property",
+					"type": "list[str]",
+					"readonly": true,
+					"doc": "The IK chains' names, in the order they apply"
+				},
+				{
+					"name": "set_ik_target",
+					"kind": "method",
+					"params": [
+						{
+							"name": "chain",
+							"type": "str"
+						},
+						{
+							"name": "target",
+							"type": "Value"
+						}
+					],
+					"returns": "None",
+					"doc": "Points an IK chain at an entity (it follows it) or a Vec3 point in the world; nothing lets go of the entity and keeps the last point"
+				},
+				{
+					"name": "ik_target",
+					"kind": "method",
+					"params": [
+						{
+							"name": "chain",
+							"type": "str"
+						}
+					],
+					"returns": "Value",
+					"doc": "An IK chain's target: its entity, or the point in the world it reaches for"
+				},
+				{
+					"name": "ik_weight",
+					"kind": "method",
+					"params": [
+						{
+							"name": "chain",
+							"type": "str"
+						}
+					],
+					"returns": "float",
+					"doc": "How much of an IK chain's solved pose shows, from 0 to 1"
+				},
+				{
+					"name": "set_ik_weight",
+					"kind": "method",
+					"params": [
+						{
+							"name": "chain",
+							"type": "str"
+						},
+						{
+							"name": "weight",
+							"type": "float"
+						}
+					],
+					"returns": "None",
+					"doc": "Sets how much of an IK chain's solved pose shows: 0 is the clip's pose, 1 the target reached; change it over time to ease in"
+				},
+				{
+					"name": "ik_grounded",
+					"kind": "method",
+					"params": [
+						{
+							"name": "chain",
+							"type": "str"
+						}
+					],
+					"returns": "bool",
+					"doc": "Whether a foot placement chain found ground under its foot this frame"
+				},
+				{
 					"name": "events",
 					"kind": "method",
 					"params": [

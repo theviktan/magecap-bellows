@@ -331,7 +331,13 @@ with a skeleton), one at a time. Clips run in game time, so `set_paused(True)` h
 | `layer_weight(layer)`, `set_layer_weight(layer, weight)` | How much of a layer's clip shows, 0 to 1 (0.5 is halfway between the pose under it and the clip). Other values raise `ValueError`. |
 | `events(clip="")` | A clip's events as `[time, name]` pairs in time order (`""` for the clip playing). See [Animation events](#animation-events). An unknown clip raises `ValueError`. |
 | `stop()`, `pause()`, `resume()` | `stop` holds the current pose; `pause` and `resume` hold it and let it go on. |
-| `bone_position(bone)`, `bone_rotation(bone)` | A bone's world position and rotation (degrees, like `rotation`) this frame, to put something in a hand. |
+| `bone_position(bone)`, `bone_rotation(bone)` | A bone's world position and rotation (degrees, like `rotation`) where it's drawn this frame (layers, root motion and IK included), to put something in a hand. |
+| `ik_chains` | Read-only: the [IK chains](#inverse-kinematics-ik)' names, in the order they apply. |
+| `set_ik_target(chain, target)`, `ik_target(chain)` | Points a chain at an entity (it follows it) or a `Vec3` point in the world; `None` lets go of the entity and keeps the last point. `ik_target` gives the entity, or the point. An entity in another scene, or any other value, raises `ValueError`. |
+| `ik_weight(chain)`, `set_ik_weight(chain, weight)` | How much of the solved pose shows, 0 to 1: 0 is the clip's pose, 1 the target reached. Change it over time to ease a reach in and out. Other values raise `ValueError`. |
+| `ik_grounded(chain)` | Whether a foot placement chain found ground under its foot this frame. |
+
+An unknown chain's name raises `ValueError` listing the Animator's chains.
 
 When a clip that doesn't loop reaches its end (or its start, played backward), every script gets
 **`animation finished`** with the entity and the clip's name: `on_event(self, name, entity, clip)`,
@@ -394,6 +400,39 @@ where the character really is.
 * It follows the Animator's own clip, blend space or state (layers on top don't move the entity), and
   works with speed, playing backward and looping. The editor's Preview plays in place without moving
   the entity.
+
+#### Inverse kinematics (IK)
+IK bends the pose the clips and layers made so a bone reaches something in the world. An Animator's
+**IK** chains (in its Inspector card, **Add IK Chain**) apply in order, each on the pose the ones before
+it left:
+
+* **Two Bone:** a limb reaches. Pick its **End Bone** (a hand or a foot): it goes to the target, its
+  parent (the elbow or knee) bends, and its grandparent (the shoulder or hip) swings. The bones keep
+  their lengths; out of reach, the limb straightens toward the target. The hand or foot keeps the turn
+  the clip gives it. A **Pole** entity picks the way the elbow or knee points; without one it bends
+  the way the clip bends it (a straight limb bends toward the way the model faces, as knees do).
+* **Look At:** one bone (a head, an eye, a turret) turns so its **Forward Axis** points at the target,
+  at most **Max Angle** degrees from where the clip points it.
+* **Foot Placement** (Two Bone): in the game, the target is the ground under the foot, found by a
+  raycast down from the clip's foot, at most **Ground Range** above or below it. The foot keeps the
+  height the clip lifts it to, so steps still lift, and **Align To Ground** tilts it to the slope.
+  No ground in range, the foot stays where the clip has it. With **Lower Hips** on, the hips (the
+  skeleton's first root bone) come down as far as the lowest foot needs to reach a step down.
+* A chain's **Target** is an entity, or, with none, **Target Position** in the world. **Weight**
+  blends between the clip's pose (0) and the target reached (1).
+* The Preview shows IK with its targets in the editor; foot placement needs the physics of a running
+  game.
+
+```python
+class Reach(bellows.Script):
+    def on_update(self, dt: float) -> None:
+        animator = self.entity.get_component(bellows.Animator)
+        door = bellows.find_entity("Door Handle")
+        animator.set_ik_target("Right Hand", door)
+        near = (door.position - self.entity.position).length() < 1.5
+        weight = animator.ik_weight("Right Hand")
+        animator.set_ik_weight("Right Hand", min(1.0, weight + dt * 4) if near else max(0.0, weight - dt * 4))
+```
 
 #### Blend spaces
 A blend space blends clips by one or two **parameters**: walk to run by `speed`, or forward, backward and
