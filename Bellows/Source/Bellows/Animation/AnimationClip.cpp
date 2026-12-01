@@ -84,4 +84,72 @@ namespace Bellows {
 		}
 	}
 
+	void AnimationClip::SetEvents(std::vector<AnimationEvent> events)
+	{
+		m_Events.clear();
+		for (AnimationEvent& event : events)
+		{
+			if (m_Events.size() >= AnimationEvent::MaxEvents)
+				break;
+			const size_t first = event.Name.find_first_not_of(" \t\r\n");
+			if (first == std::string::npos)
+				continue;
+			event.Name = event.Name.substr(first, event.Name.find_last_not_of(" \t\r\n") - first + 1);
+			if (event.Name.size() > AnimationEvent::MaxNameLength)
+				event.Name.resize(AnimationEvent::MaxNameLength);
+			event.Time = std::isfinite(event.Time) ? std::clamp(event.Time, 0.0f, m_Duration) : 0.0f;
+			m_Events.push_back(std::move(event));
+		}
+		std::stable_sort(m_Events.begin(), m_Events.end(), [](const AnimationEvent& a, const AnimationEvent& b) { return a.Time < b.Time; });
+	}
+
+	void AnimationClip::CollectEvents(float from, float to, bool forward, bool wrapped, bool includeFrom, std::vector<const AnimationEvent*>& out) const
+	{
+		// Forward, an event fires once its time is reached: from < time <= to (from <= time when the clip
+		// has just started at 'from'). Backward, the same the other way.
+		auto between = [&](float low, float high, bool lowOpen, bool highOpen)
+		{
+			if (forward)
+			{
+				for (const AnimationEvent& event : m_Events)
+				{
+					if ((lowOpen ? event.Time > low : event.Time >= low) && (highOpen ? event.Time < high : event.Time <= high))
+						out.push_back(&event);
+				}
+			}
+			else
+			{
+				for (auto event = m_Events.rbegin(); event != m_Events.rend(); ++event)
+				{
+					if ((lowOpen ? event->Time > low : event->Time >= low) && (highOpen ? event->Time < high : event->Time <= high))
+						out.push_back(&*event);
+				}
+			}
+		};
+		if (m_Events.empty())
+			return;
+		if (forward)
+		{
+			if (!wrapped)
+				between(from, to, !includeFrom, false);
+			else
+			{
+				// To the end, then round from the start, where the clip begins again. A whole circle in
+				// one step comes back to 'from', which it meets once.
+				between(from, m_Duration, !includeFrom, false);
+				between(0.0f, to, false, includeFrom && to >= from);
+			}
+		}
+		else
+		{
+			if (!wrapped)
+				between(to, from, false, !includeFrom);
+			else
+			{
+				between(0.0f, from, false, !includeFrom);
+				between(to, m_Duration, includeFrom && to <= from, false);
+			}
+		}
+	}
+
 }

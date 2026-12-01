@@ -1212,9 +1212,17 @@ namespace Bellows {
 
 	void Scene::UpdateAnimators(float seconds)
 	{
-		// Clips that reached their end, told to scripts once every Animator has moved (a handler may
-		// add or remove Animators).
-		std::vector<std::pair<UUID, std::string>> finished;
+		// The clips' events played past and the clips that reached their end, told to scripts in that
+		// order once every Animator has moved (a handler may add or remove Animators). Each is
+		// (entity, event name, clip).
+		struct Told
+		{
+			UUID Entity;
+			std::string Event;
+			std::string Clip;
+		};
+		std::vector<Told> told;
+		std::vector<const AnimationEvent*> events;
 		auto animators = m_Registry.view<AnimatorComponent, MeshRendererComponent>(entt::exclude<InactiveComponent>);
 		for (entt::entity handle : animators)
 		{
@@ -1241,26 +1249,37 @@ namespace Bellows {
 			if (newMesh || clipChanged)
 				StartAnimator(Entity(handle, this), animator, mesh, newMesh);
 
-			if (animator.RuntimePlayer.Update(seconds, animator.Speed, animator.Loop) && m_IsRunning)
-				finished.emplace_back(m_Registry.get<IDComponent>(handle).ID, animator.RuntimePlayer.GetClip()->GetName());
+			// The editor's preview plays without scripts, so it collects nothing.
+			events.clear();
+			const bool finished = animator.RuntimePlayer.Update(seconds, animator.Speed, animator.Loop, m_IsRunning ? &events : nullptr);
+			if (m_IsRunning && (finished || !events.empty()))
+			{
+				const UUID id = m_Registry.get<IDComponent>(handle).ID;
+				const std::string& clip = animator.RuntimePlayer.GetClip()->GetName();
+				for (const AnimationEvent* event : events)
+					told.push_back({ id, event->Name, clip });
+				if (finished)
+					told.push_back({ id, "animation finished", clip });
+			}
 			if (!animator.RuntimePlayer.ComputeSkinMatrices(*skin->Rig, animator.RuntimeSkinMatrices))
 				animator.RuntimeSkinMatrices.clear();
 		}
 
-		for (const auto& [id, clip] : finished)
+		for (const Told& item : told)
 		{
 			Scripting::ScriptEntity entity;
 			entity.SceneID = m_SceneID;
-			entity.ID = id;
-			Scripting::EmitScriptEvent("animation finished", { entity, clip });
+			entity.ID = item.Entity;
+			Scripting::EmitScriptEvent(item.Event, { entity, item.Clip });
 		}
 	}
 
 	void Scene::UpdateSpriteAnimators(float seconds)
 	{
-		// Clips that reached their end, told to scripts once every animator has moved (a handler may
-		// add or remove animators).
-		std::vector<std::pair<UUID, std::string>> finished;
+		// The frames' events and the clips that reached their end, told to scripts in that order once
+		// every animator has moved (a handler may add or remove animators). Each is (entity, event, clip).
+		std::vector<std::tuple<UUID, std::string, std::string>> told;
+		std::vector<int> shown;
 		auto animators = m_Registry.view<SpriteAnimatorComponent>(entt::exclude<InactiveComponent>);
 		for (entt::entity handle : animators)
 		{
@@ -1322,21 +1341,29 @@ namespace Bellows {
 				continue;
 
 			const SpriteClip& clip = clips[animator.RuntimeClip];
-			if (SpriteAnimation::Advance(clip, animator.RuntimeState, seconds, animator.Speed))
+			shown.clear();
+			const bool finished = SpriteAnimation::Advance(clip, animator.RuntimeState, seconds, animator.Speed, m_IsRunning ? &shown : nullptr);
+			if (m_IsRunning)
 			{
-				if (m_IsRunning)
-					finished.emplace_back(m_Registry.get<IDComponent>(handle).ID, clip.Name);
-				else
-					SpriteAnimation::Start(clip, animator.RuntimeState, animator.Speed < 0.0f ? -1 : 0, animator.Speed);	// The preview goes round
+				const UUID id = m_Registry.get<IDComponent>(handle).ID;
+				for (const int frame : shown)
+				{
+					if (!clip.Frames[static_cast<size_t>(frame)].Event.empty())
+						told.emplace_back(id, clip.Frames[static_cast<size_t>(frame)].Event, clip.Name);
+				}
+				if (finished)
+					told.emplace_back(id, "animation finished", clip.Name);
 			}
+			else if (finished)
+				SpriteAnimation::Start(clip, animator.RuntimeState, animator.Speed < 0.0f ? -1 : 0, animator.Speed);	// The preview goes round
 		}
 
-		for (const auto& [id, clip] : finished)
+		for (const auto& [id, event, clip] : told)
 		{
 			Scripting::ScriptEntity entity;
 			entity.SceneID = m_SceneID;
 			entity.ID = id;
-			Scripting::EmitScriptEvent("animation finished", { entity, clip });
+			Scripting::EmitScriptEvent(event, { entity, clip });
 		}
 	}
 

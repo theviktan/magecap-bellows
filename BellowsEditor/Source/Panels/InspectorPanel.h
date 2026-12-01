@@ -35,6 +35,7 @@ namespace Bellows {
 		void DrawScriptComponent(Entity entity, ScriptComponent& component);
 		void DrawMeshRenderer(Entity entity, MeshRendererComponent& component);
 		void DrawAnimator(Entity entity, AnimatorComponent& component);
+		void DrawClipEvents(const std::string& meshPath, AnimatorComponent& component, const Ref<AnimationClip>& clip);
 		void DrawSpriteAnimator(Entity entity, SpriteAnimatorComponent& component);
 		bool DrawMaterialEditor(const Ref<Material>& material, const std::string& assetPath);
 		// A tileset's image, tile size, margin, spacing and filter, and its tiles to click solid or not.
@@ -76,6 +77,11 @@ namespace Bellows {
 		TileSetEditor m_TileSetEditor;
 		SpriteRegionEditor m_SpriteRegionEditor;
 		bool m_ShowSpriteRegion = false;	// The Sprite Renderer's region picker is open
+
+		// A clip's events while one is being typed or dragged; saved when the edit ends.
+		std::vector<AnimationEvent> m_ClipEventsDraft;
+		std::string m_ClipEventsKey;		// "<model>|<clip>" the draft is of
+		bool m_ClipEventsEditing = false;
 	};
 
 }

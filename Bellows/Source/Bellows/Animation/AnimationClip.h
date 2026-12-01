@@ -34,6 +34,19 @@ namespace Bellows {
 		std::vector<glm::vec4> Values;		// One per time (three for CubicSpline)
 	};
 
+	// A moment of a clip that scripts hear about as it plays past: "footstep" at 0.25 seconds, or the
+	// frame a hit lands. Kept in the model's import settings, so it belongs to the clip wherever it plays.
+	struct AnimationEvent
+	{
+		float Time = 0.0f;		// Seconds into the clip
+		std::string Name;		// The script event sent; 1 to 64 characters
+
+		static constexpr size_t MaxNameLength = 64;
+		static constexpr size_t MaxEvents = 256;	// A clip's
+
+		bool operator==(const AnimationEvent&) const = default;
+	};
+
 	// A named animation of a skeleton ("Walk"), as imported from a model.
 	class AnimationClip
 	{
@@ -50,9 +63,20 @@ namespace Bellows {
 		// Sets the animated parts of 'pose' to the clip at 'time' (held to 0 to the duration). Joints and
 		// parts the clip doesn't animate keep the values they had.
 		void Sample(float time, std::vector<JointPose>& pose) const;
+
+		// The clip's events in time order. SetEvents keeps the usable ones: each name trimmed and cut to
+		// MaxNameLength, empty names dropped, times held to the clip, at most MaxEvents.
+		const std::vector<AnimationEvent>& GetEvents() const { return m_Events; }
+		void SetEvents(std::vector<AnimationEvent> events);
+		// The events played past going from 'from' to 'to' seconds, in the order met: forward when 'to'
+		// is later, backward when it's earlier. 'wrapped' means a looping clip went round its end once
+		// (from 'from' to the end, then from the start to 'to'; backward, the other way). An event exactly
+		// at 'from' was already met, unless 'includeFrom' (the clip has just started there).
+		void CollectEvents(float from, float to, bool forward, bool wrapped, bool includeFrom, std::vector<const AnimationEvent*>& out) const;
 	private:
 		std::string m_Name;
 		std::vector<AnimationTrack> m_Tracks;
+		std::vector<AnimationEvent> m_Events;
 		float m_Duration = 0.0f;
 	};
 

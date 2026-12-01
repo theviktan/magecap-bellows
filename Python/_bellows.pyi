@@ -164,6 +164,8 @@ class Animator:
         """The model's bone (joint) names, parents first"""
     def play(self, clip: str, fade: float = 0.2) -> None:
         """Plays a clip, fading from the current pose over 'fade' seconds (0 cuts). Asking for the clip that's already playing changes nothing (and resumes it if paused), so it's safe every frame for a looping clip; set time to 0 to restart it. A clip that doesn't loop and has ended starts over, sending 'animation finished' again at its end"""
+    def events(self, clip: str = '') -> typing.Any:
+        """A clip's events as [time, name] pairs in time order ("" for the clip playing). Each is sent to scripts as an event of its name, with the entity and the clip, when the clip plays past its time; they are set in the Animator's Inspector"""
     def stop(self) -> None:
         """Stops the clip and holds the current pose"""
     def pause(self) -> None: ...
@@ -1797,6 +1799,8 @@ class SpriteAnimator:
     @property
     def clips(self) -> list[str]:
         """The set's clip names, in its order"""
+    def events(self, clip: str = '') -> typing.Any:
+        """A clip's frame events as [frame, name] pairs, frames counted from 0 ("" for the clip on show). Each is sent to scripts as an event of its name, with the entity and the clip, when its frame starts to show; they are set in the Sprite Frames editor"""
     def play(self, clip: str) -> None:
         """Plays a clip from its first frame (its last when speed is negative). Asking for the clip that's already playing changes nothing (and resumes it if paused), so it's safe every frame; one that ended or was stopped starts over. Only while the game is playing"""
     def stop(self) -> None:

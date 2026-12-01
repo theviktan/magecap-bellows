@@ -20,7 +20,8 @@ can drive end to end.
 * **Skeletal animation**: rigged, animated glTF models play their clips (walk, run, wave) through
   an **Animator** component, skinned on the GPU, with crossfades between clips and shadows that
   follow the pose. Scripts play clips (`play animation "Run" on hero`) and can find where a bone is. Pick the clip, speed and looping in the Inspector, and **Preview** it in the
-  viewport with a time slider to look at any moment.
+  viewport with a time slider to look at any moment. **Animation events** (`footstep`, `hit`) mark
+  moments of a clip, or frames of a sprite's, and scripts hear them as they play.
 * **Navigation** (Recast/Detour): bake a navmesh from the scene's static colliders in **Scene
   Settings**, and **Nav Agent** characters walk it, steering around walls and each other
   (`walk guard to gate.position`, then `when destination reached`). Scripts can also find paths

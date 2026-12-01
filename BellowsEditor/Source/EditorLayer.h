@@ -155,6 +155,10 @@ namespace Bellows {
 		// Writes a model's '.bimport' with this front and reloads it everywhere it is placed. False when
 		// the path isn't a model file or the settings can't be written.
 		bool SetModelFront(const std::string& meshPath, ModelFront front);
+		// Saves a clip's events in the model's '.bimport' and gives them to the loaded clip at once (the
+		// model isn't reloaded, so a clip playing goes on). False for a model that isn't the project's,
+		// or settings that can't be saved.
+		bool SetClipEvents(const std::string& meshPath, const std::string& clip, std::vector<AnimationEvent> events);
 		// Placed models load their mesh again (all of them when meshPath is empty), after import settings change.
 		void ReloadPlacedMeshes(const std::string& meshPath = {});
 		Entity InstantiatePrefab(const std::string& prefabPath, const glm::vec3& position);

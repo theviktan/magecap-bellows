@@ -4,6 +4,7 @@
 
 #include "Bellows/Animation/AnimationPlayer.h"
 #include "Bellows/Asset/MeshImporter.h"
+#include "Bellows/Core/FileSystem.h"
 #include "Bellows/Renderer/Mesh.h"
 #include "Bellows/Scene/Components.h"
 #include "Bellows/Scene/Entity.h"
@@ -14,7 +15,10 @@
 #include <glm/gtc/quaternion.hpp>
 
 #include <cmath>
+#include <filesystem>
 #include <limits>
+#include <string>
+#include <utility>
 #include <vector>
 
 using namespace Bellows;
@@ -396,4 +400,194 @@ TEST_CASE("A script asking about bones before an Animator's first update doesn't
 	CHECK(component.RuntimePlayer.GetClip() == mesh->GetSkin()->FindClip("Bend"));
 	CHECK(BendDegrees(component.RuntimeSkinMatrices) == doctest::Approx(45.0f).epsilon(0.001));
 	scene.OnRuntimeStop();
+}
+
+TEST_CASE("A clip's events are kept tidy, and an AnimationPlayer reports each one it plays past: forward, backward and round a loop")
+{
+	const Ref<Mesh> mesh = LoadColumn();
+	// Its own copy of Bend (2 s), so the shared mesh's clip keeps no events.
+	const Ref<AnimationClip> bend = CreateRef<AnimationClip>(*mesh->GetSkin()->FindClip("Bend"));
+	bend->SetEvents({ { 1.5f, "late" }, { 0.0f, "begin" }, { 0.5f, "  step  " }, { 9.0f, "end" }, { 1.0f, "   " },
+		{ std::numeric_limits<float>::quiet_NaN(), "odd" }, { 1.0f, std::string(100, 'n') } });
+	const std::vector<AnimationEvent>& events = bend->GetEvents();
+	REQUIRE(events.size() == 6);	// The empty name is dropped
+	CHECK(events[0] == AnimationEvent { 0.0f, "begin" });
+	CHECK(events[1] == AnimationEvent { 0.0f, "odd" });		// No usable time: the start
+	CHECK(events[2] == AnimationEvent { 0.5f, "step" });
+	CHECK(events[3].Name.size() == AnimationEvent::MaxNameLength);
+	CHECK(events[4] == AnimationEvent { 1.5f, "late" });
+	CHECK(events[5] == AnimationEvent { 2.0f, "end" });		// Held to the clip's end
+	bend->SetEvents({ { 0.0f, "begin" }, { 0.5f, "step" }, { 1.5f, "late" }, { 2.0f, "end" } });
+
+	std::vector<const AnimationEvent*> heard;
+	const auto names = [&]()
+	{
+		std::vector<std::string> list;
+		for (const AnimationEvent* event : heard)
+			list.push_back(event->Name);
+		heard.clear();
+		return list;
+	};
+	using Names = std::vector<std::string>;
+
+	AnimationPlayer player;
+	player.Play(bend, 0.0f, 1.0f);
+	player.Update(0.25f, 1.0f, true, &heard);
+	CHECK(names() == Names { "begin" });		// An event at the very start is heard as the clip starts
+	player.Update(0.25f, 1.0f, true, &heard);
+	CHECK(names() == Names { "step" });			// Reached exactly
+	player.Update(0.5f, 1.0f, true, &heard);
+	CHECK(names().empty());						// Not heard twice
+	player.Update(1.25f, 1.0f, true, &heard);	// 1.0 to 2.25: past the end, round to 0.25
+	CHECK(names() == Names { "late", "end", "begin" });
+	CHECK(player.GetTime() == doctest::Approx(0.25f));
+	player.Update(5.0f, 1.0f, true, &heard);	// Round more than once: each once, in the order met
+	CHECK(names() == Names { "step", "late", "end", "begin" });
+
+	SUBCASE("Backward, in the other order")
+	{
+		AnimationPlayer back;
+		back.Play(bend, 0.0f, -1.0f);			// Starts at the end
+		back.Update(0.25f, -1.0f, true, &heard);
+		CHECK(names() == Names { "end" });
+		back.Update(1.5f, -1.0f, true, &heard);	// 1.75 to 0.25
+		CHECK(names() == Names { "late", "step" });
+		back.Update(0.5f, -1.0f, true, &heard);	// Round: 0.25 to 0, then from the end to 1.75
+		CHECK(names() == Names { "begin", "end" });
+	}
+
+	SUBCASE("A clip that doesn't loop hears its last event and stops; a paused or still one hears nothing")
+	{
+		AnimationPlayer once;
+		once.Play(bend, 0.0f, 1.0f);
+		once.Update(0.1f, 1.0f, false, &heard);
+		names();
+		CHECK(once.Update(5.0f, 1.0f, false, &heard));
+		CHECK(names() == Names { "step", "late", "end" });
+		CHECK_FALSE(once.Update(1.0f, 1.0f, false, &heard));
+		CHECK(names().empty());
+
+		player.Pause();
+		player.Update(1.0f, 1.0f, true, &heard);
+		CHECK(names().empty());
+		player.Resume();
+		player.Update(1.0f, 0.0f, true, &heard);
+		CHECK(names().empty());
+	}
+
+	SUBCASE("Put at a time, an event right there is heard next, even after a still update; a whole circle from there hears it once")
+	{
+		player.SetTime(1.5f);
+		player.Update(0.0f, 1.0f, true, &heard);
+		player.Update(1.0f, 0.0f, true, &heard);
+		CHECK(names().empty());
+		player.Update(0.1f, 1.0f, true, &heard);
+		CHECK(names() == Names { "late" });
+
+		player.SetTime(0.0f);
+		player.Update(2.0f, 1.0f, true, &heard);
+		CHECK(names() == Names { "begin", "step", "late", "end" });
+		AnimationPlayer back;
+		back.Play(bend, 0.0f, -1.0f);
+		back.Update(2.0f, -1.0f, true, &heard);
+		CHECK(names() == Names { "end", "late", "step", "begin" });
+	}
+}
+
+TEST_CASE("An Animator sends its clip's events to scripts while the game runs, before 'animation finished', and not in the editor's preview")
+{
+	const Ref<Mesh> mesh = LoadColumn();
+	const Ref<AnimationClip> bend = mesh->GetSkin()->FindClip("Bend");
+	bend->SetEvents({ { 0.5f, "footstep" }, { 2.0f, "landed" } });
+	Scene scene("Animated");
+	Entity column = MakeAnimated(scene, mesh);
+
+	std::vector<std::pair<std::string, std::string>> heard;
+	const Scripting::ScriptEventListenerID listener = Scripting::AddScriptEventListener(
+		[&](const std::string& event, const Scripting::ScriptValueList& values, const Scripting::ScriptEventDelivery&)
+		{
+			if (values.size() == 2 && std::holds_alternative<Scripting::ScriptEntity>(values[0].Data)
+				&& std::get<Scripting::ScriptEntity>(values[0].Data).ID == column.GetUUID())
+				heard.emplace_back(event, std::get<std::string>(values[1].Data));
+		});
+	using Heard = std::vector<std::pair<std::string, std::string>>;
+
+	column.GetComponent<AnimatorComponent>().RuntimePreview = true;
+	scene.OnUpdateEditor(Timestep(1.0f));
+	scene.OnUpdateEditor(Timestep(1.0f));
+	CHECK(heard.empty());
+	column.GetComponent<AnimatorComponent>().RuntimePreview = false;
+
+	scene.OnRuntimeStart();
+	column.GetComponent<AnimatorComponent>().Loop = false;
+	scene.OnUpdateRuntime(Timestep(0.4f));
+	CHECK(heard.empty());
+	scene.OnUpdateRuntime(Timestep(0.2f));
+	CHECK(heard == Heard { { "footstep", "Bend" } });
+	scene.OnUpdateRuntime(Timestep(2.0f));
+	CHECK(heard == Heard { { "footstep", "Bend" }, { "landed", "Bend" }, { "animation finished", "Bend" } });
+
+	// Listed for scripts as [time, name] pairs: the clip playing, or one by name.
+	const Scripting::AnimatorRef animator { Scripting::ScriptEntity(column) };
+	const Scripting::ScriptValueList pairs = std::get<Scripting::ScriptValueList>(Scripting::Detail::AnimatorEvents(animator, "").Data);
+	REQUIRE(pairs.size() == 2);
+	const Scripting::ScriptValueList& first = std::get<Scripting::ScriptValueList>(pairs[0].Data);
+	CHECK(std::get<double>(first[0].Data) == doctest::Approx(0.5));
+	CHECK(std::get<std::string>(first[1].Data) == "footstep");
+	CHECK(std::get<Scripting::ScriptValueList>(Scripting::Detail::AnimatorEvents(animator, "Wave").Data).empty());
+	CHECK_THROWS_AS(Scripting::Detail::AnimatorEvents(animator, "Nope"), Scripting::ScriptValueError);
+
+	Scripting::RemoveScriptEventListener(listener);
+	scene.OnRuntimeStop();
+	bend->SetEvents({});
+}
+
+TEST_CASE("A model's clip events are saved in its import settings and given to its clips when it's imported")
+{
+	const std::filesystem::path folder = BellowsTests::GetTestOutputDirectory() / "ClipEvents";
+	std::filesystem::remove_all(folder);
+	std::filesystem::create_directories(folder);
+	const std::filesystem::path model = folder / "Column.glb";
+	std::filesystem::copy_file(BellowsTests::GetSourceDirectory() / "BellowsTests" / "Data" / "SkinnedColumn.glb", model);
+
+	MeshImportSettings settings;
+	settings.Clips["Bend"].Events = { { 0.5f, "footstep" }, { 1.0f, "turn" } };
+	settings.Clips["Gone"].Events = { { 0.1f, "kept" } };	// A clip the model doesn't have is kept, unused
+	settings.Clips["Bend"].Events.push_back({ 1.2474227f, "scrubbed" });
+	settings.Clips["Wave"];									// One with none writes nothing
+	REQUIRE(settings.Save(model));
+	// Times are written as the digits a float holds, not the long tail of the double it widens to.
+	const std::string text = FileSystem::ReadTextFile(MeshImportSettings::GetFilePath(model)).value_or("");
+	CHECK(text.find("1.247423") != std::string::npos);
+	CHECK(text.find("0.1,") != std::string::npos);
+	CHECK(text.find("0.100000") == std::string::npos);
+	std::optional<MeshImportSettings> read = MeshImportSettings::Load(model);
+	REQUIRE(read);
+	REQUIRE(read->Clips.at("Bend").Events.size() == 3);
+	CHECK(read->Clips.at("Bend").Events[2].Time == doctest::Approx(1.2474227f).epsilon(1e-6));
+	settings.Clips["Bend"].Events.pop_back();
+	read->Clips.at("Bend").Events.pop_back();
+	CHECK(read->Clips.at("Bend") == settings.Clips.at("Bend"));
+	CHECK(read->Clips.at("Gone") == settings.Clips.at("Gone"));
+	CHECK_FALSE(read->Clips.contains("Wave"));
+
+	const Ref<Mesh> mesh = MeshImporter::ImportGLTF(model, *read);
+	REQUIRE(mesh);
+	REQUIRE(mesh->GetSkin());
+	CHECK(mesh->GetSkin()->FindClip("Bend")->GetEvents() == settings.Clips.at("Bend").Events);
+	CHECK(mesh->GetSkin()->FindClip("Wave")->GetEvents().empty());
+
+	// Damaged entries are skipped, and the rest read.
+	REQUIRE(FileSystem::WriteTextFile(MeshImportSettings::GetFilePath(model), R"({ "FrontFaces": "-Z", "Clips": { "Bend": { "Events": [
+		{ "Time": 0.25, "Name": "ok" }, { "Time": "soon", "Name": "bad time" }, { "Name": "" }, 7, { "Time": 1 } ] }, "Wave": 3, "": {} } })"));
+	const std::optional<MeshImportSettings> damaged = MeshImportSettings::Load(model);
+	REQUIRE(damaged);
+	CHECK(damaged->Front == ModelFront::NegativeZ);
+	REQUIRE(damaged->Clips.contains("Bend"));
+	const std::vector<AnimationEvent>& kept = damaged->Clips.at("Bend").Events;
+	REQUIRE(kept.size() == 2);
+	CHECK(kept[0] == AnimationEvent { 0.25f, "ok" });
+	CHECK(kept[1].Name == "bad time");	// A time that isn't a number keeps the start
+	CHECK(kept[1].Time == 0.0f);
+	CHECK(damaged->Clips.size() == 1);
 }

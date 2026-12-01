@@ -453,6 +453,7 @@ class FeatureTest(bellows.Script):
         # The test entity's sphere has no skeleton: nothing to play, and no clips or bones.
         self.check(animator.clips == [] and animator.bones == [] and animator.clip == "" and not animator.playing, "an Animator without a skeleton")
         self.check(raises(lambda: animator.play("Run"), ValueError), "an Animator without a skeleton can't play")
+        self.check(raises(lambda: animator.events(), ValueError), "an Animator without a skeleton has no clip events")
         agent = entity.add_component(bellows.NavAgent)
         self.check(close(agent.speed, 3.5) and close(agent.acceleration, 8.0) and close(agent.radius, 0.4) and close(agent.height, 1.8)
                    and close(agent.base_offset, 0.0) and close(agent.stopping_distance, 0.1) and close(agent.turn_speed, 720.0) and agent.avoid_others,
@@ -656,6 +657,8 @@ class FeatureTest(bellows.Script):
         self.check(raises(lambda: setattr(sprite_animator, "frames", "Textures/Coin.png"), ValueError)
                    and raises(lambda: setattr(sprite_animator, "speed", 11.0), ValueError) and raises(lambda: setattr(sprite_animator, "speed", float("nan")), ValueError)
                    and raises(lambda: setattr(sprite_animator, "start_frame", -1), ValueError), "SpriteAnimator limits")
+        self.check(sprite_animator.events() == [] and raises(lambda: sprite_animator.events("Run"), ValueError),
+                   "SpriteAnimator events: none shown, and an unknown clip is refused")
         entity.remove_component("SpriteAnimator")
         animated = bellows.create_entity("Animated Only")
         animated.add_component(bellows.SpriteAnimator)

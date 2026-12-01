@@ -1,11 +1,15 @@
 #pragma once
 
+#include "Bellows/Animation/AnimationClip.h"
 #include "Bellows/Core/Base.h"
 #include "Bellows/Renderer/Mesh.h"
 
 #include <filesystem>
+#include <map>
 #include <optional>
+#include <string>
 #include <string_view>
+#include <vector>
 
 namespace Bellows {
 
@@ -20,10 +24,21 @@ namespace Bellows {
 	const char* ModelFrontToString(ModelFront front);	// "-Z" or "+Z"
 	std::optional<ModelFront> ModelFrontFromString(std::string_view text);
 
+	// What a model's settings add to one of its clips.
+	struct ClipImportSettings
+	{
+		std::vector<AnimationEvent> Events;
+
+		bool operator==(const ClipImportSettings&) const = default;
+	};
+
 	// A model's import settings, kept beside it in '<model file>.bimport' (JSON).
 	struct MeshImportSettings
 	{
 		ModelFront Front = ModelFront::NegativeZ;
+		std::map<std::string, ClipImportSettings> Clips;	// By clip name; a clip the model doesn't have is kept, unused
+
+		static constexpr size_t MaxClips = 1024;
 
 		static std::filesystem::path GetFilePath(const std::filesystem::path& modelPath);
 		// The model's settings file, or nothing when it has none; a damaged file is logged and ignored.

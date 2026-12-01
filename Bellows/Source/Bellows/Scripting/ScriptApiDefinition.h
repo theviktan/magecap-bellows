@@ -825,6 +825,32 @@ namespace Bellows::Scripting {
 			animator.RuntimeState.Frame = frame;
 			animator.RuntimeState.FrameTime = animator.Speed < 0.0f ? clip->GetFrameSeconds(frame) : 0.0f;
 			animator.RuntimeState.Ended = false;
+			animator.RuntimeState.Shown = false;	// Its event is sent as it shows
+		}
+
+		// A clip's frame events as [frame, name] pairs in frame order; "" means the clip on show.
+		inline ScriptValue SpriteAnimatorEvents(const SpriteAnimatorRef& r, const std::string& name)
+		{
+			SpriteAnimatorComponent& animator = r.Get();
+			const SpriteClip* clip = SpriteAnimatorClip(animator);
+			if (!name.empty())
+			{
+				const SpriteFrames* frames = SpriteAnimatorFrames(animator);
+				const int index = frames ? frames->FindClip(name) : -1;
+				if (index < 0)
+					throw ScriptValueError("'" + r.GetEntity().GetName() + "' has no sprite animation '" + name + "'; it has: " + ListNames(SpriteAnimatorClips(r)));
+				clip = &frames->GetClips()[static_cast<size_t>(index)];
+			}
+			ScriptValueList events;
+			if (clip)
+			{
+				for (size_t frame = 0; frame < clip->Frames.size(); frame++)
+				{
+					if (!clip->Frames[frame].Event.empty())
+						events.push_back(ScriptValueList { static_cast<double>(frame), clip->Frames[frame].Event });
+				}
+			}
+			return ScriptValue(std::move(events));
 		}
 
 		inline void AnimatorPlay(const AnimatorRef& r, const std::string& name, double fade)
@@ -841,6 +867,22 @@ namespace Bellows::Scripting {
 				throw ScriptValueError("'" + r.GetEntity().GetName() + "' has no animation '" + name + "'; it has: " + ListNames(AnimatorClips(r)));
 			AnimatorComponent& animator = r.Get();
 			animator.RuntimePlayer.Play(clip, static_cast<float>(fade), animator.Speed);
+		}
+
+		// A clip's events as [time, name] pairs in time order; "" means the clip playing (or held).
+		inline ScriptValue AnimatorEvents(const AnimatorRef& r, const std::string& name)
+		{
+			const MeshSkin& skin = RequireSkin(r);
+			Ref<AnimationClip> clip = name.empty() ? r.Get().RuntimePlayer.GetClip() : skin.FindClip(name);
+			if (!clip && !name.empty())
+				throw ScriptValueError("'" + r.GetEntity().GetName() + "' has no animation '" + name + "'; it has: " + ListNames(AnimatorClips(r)));
+			ScriptValueList events;
+			if (clip)
+			{
+				for (const AnimationEvent& event : clip->GetEvents())
+					events.push_back(ScriptValueList { static_cast<double>(event.Time), event.Name });
+			}
+			return ScriptValue(std::move(events));
 		}
 
 		// A joint's transform in the world this frame.
@@ -1614,6 +1656,10 @@ namespace Bellows::Scripting {
 			"Plays a clip, fading from the current pose over 'fade' seconds (0 cuts). Asking for the clip that's already playing changes "
 			"nothing (and resumes it if paused), so it's safe every frame for a looping clip; set time to 0 to restart it. A clip that "
 			"doesn't loop and has ended starts over, sending 'animation finished' again at its end", Arg("clip"), Arg("fade", 0.2));
+		animator.Method("events", [](const AnimatorRef& r, const std::string& clip) { return Detail::AnimatorEvents(r, clip); },
+			"A clip's events as [time, name] pairs in time order (\"\" for the clip playing). Each is sent to scripts as an event of "
+			"its name, with the entity and the clip, when the clip plays past its time; they are set in the Animator's Inspector",
+			Arg("clip", std::string()));
 		animator.Method("stop", [](const AnimatorRef& r) { r.Get().RuntimePlayer.Stop(); }, "Stops the clip and holds the current pose");
 		animator.Method("pause", [](const AnimatorRef& r) { r.Get().RuntimePlayer.Pause(); }, "");
 		animator.Method("resume", [](const AnimatorRef& r) { r.Get().RuntimePlayer.Resume(); }, "");
@@ -2221,6 +2267,10 @@ namespace Bellows::Scripting {
 		spriteAnimator.ReadOnly("length", [](const SpriteAnimatorRef& r) { const SpriteClip* clip = Detail::SpriteAnimatorClip(r.Get()); return clip ? clip->GetSeconds() : 0.0f; },
 			"The clip's length in seconds at speed 1 (0 for none)");
 		spriteAnimator.ReadOnly("clips", [](const SpriteAnimatorRef& r) { return Detail::SpriteAnimatorClips(r); }, "The set's clip names, in its order");
+		spriteAnimator.Method("events", [](const SpriteAnimatorRef& r, const std::string& clip) { return Detail::SpriteAnimatorEvents(r, clip); },
+			"A clip's frame events as [frame, name] pairs, frames counted from 0 (\"\" for the clip on show). Each is sent to scripts "
+			"as an event of its name, with the entity and the clip, when its frame starts to show; they are set in the Sprite Frames editor",
+			Arg("clip", std::string()));
 		spriteAnimator.Method("play", [](const SpriteAnimatorRef& r, const std::string& clip) { Detail::SpriteAnimatorPlay(r, clip); },
 			"Plays a clip from its first frame (its last when speed is negative). Asking for the clip that's already playing changes "
 			"nothing (and resumes it if paused), so it's safe every frame; one that ended or was stopped starts over. Only while the "

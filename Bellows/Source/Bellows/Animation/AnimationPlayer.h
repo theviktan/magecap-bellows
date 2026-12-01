@@ -29,8 +29,9 @@ namespace Bellows {
 		void Reset();
 
 		// Moves the clip on by 'seconds' times 'speed'. A looping clip wraps around; one that doesn't stops
-		// at its end (its start, played backward) and gives back true that once.
-		bool Update(float seconds, float speed, bool loop);
+		// at its end (its start, played backward) and gives back true that once. The clip's events it
+		// plays past are added to 'outEvents', in the order met (each at most once a call).
+		bool Update(float seconds, float speed, bool loop, std::vector<const AnimationEvent*>* outEvents = nullptr);
 
 		// The pose as skin matrices for the shader; false (and nothing written) without a clip, when
 		// the mesh is drawn in its rest pose.
@@ -54,6 +55,7 @@ namespace Bellows {
 		float m_Time = 0.0f;
 		bool m_Playing = false;
 		bool m_Paused = false;
+		bool m_AtStart = false;		// Just started (or put at a time): an event right there is still to come
 
 		// The pose being faded from: a clip held at a time, or the rest pose when null.
 		Ref<AnimationClip> m_FromClip;
