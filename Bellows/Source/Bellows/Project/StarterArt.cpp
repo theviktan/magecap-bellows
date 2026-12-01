@@ -467,4 +467,377 @@ namespace Bellows::StarterArt {
 		return image;
 	}
 
+	namespace {
+
+		// The props' colors, by the character that stands for each in their drawings.
+		const std::pair<char, glm::u8vec4> c_PropColors[] = {
+			{ 'o', { 40, 30, 60, 255 } },		// Outline
+			{ 'W', { 240, 255, 255, 255 } },	// Gem: shine, light, middle, dark
+			{ 'w', { 150, 230, 250, 255 } },
+			{ 'b', { 70, 170, 230, 255 } },
+			{ 'd', { 40, 110, 190, 255 } },
+			{ 'g', { 255, 214, 72, 255 } },		// Gold, its shade and its shine
+			{ 'G', { 196, 140, 32, 255 } },
+			{ 'y', { 255, 244, 170, 255 } },
+			{ 'k', { 90, 60, 20, 255 } },		// A keyhole
+			{ 'L', { 186, 128, 70, 255 } },		// Wood: light, middle, dark
+			{ 'p', { 150, 98, 52, 255 } },
+			{ 'P', { 112, 70, 36, 255 } },
+			{ 'i', { 70, 72, 84, 255 } },		// Iron and its shine
+			{ 'I', { 130, 134, 146, 255 } },
+			{ 'r', { 226, 58, 70, 255 } },		// Heart: red, dark, shine
+			{ 'R', { 160, 30, 48, 255 } },
+			{ 'h', { 255, 170, 170, 255 } },
+			{ 'c', { 255, 230, 120, 255 } },	// Coins
+		};
+
+		// Paints one cell of character-drawn pixel art in the props' colors ('.' and other characters stay clear).
+		void PaintRows(Image& image, int left, int top, const char* const* rows, int height)
+		{
+			for (int y = 0; y < height; y++)
+			{
+				for (int x = 0; rows[y][x] != '\0'; x++)
+				{
+					for (const auto& [key, color] : c_PropColors)
+					{
+						if (rows[y][x] == key)
+							SetPixel(image, left + x, top + y, color);
+					}
+				}
+			}
+		}
+
+		constexpr const char* c_Gem[16] = {
+			"................",
+			"................",
+			"................",
+			".....oooooo.....",
+			"....oWwwbbbo....",
+			"...oWwwwbbbdo...",
+			"..oooooooooooo..",
+			"..owwwwbbbbddo..",
+			"...owwwbbbddo...",
+			"....owwbbbdo....",
+			".....owbbdo.....",
+			"......owdo......",
+			".......oo.......",
+			"................",
+			"................",
+			"................",
+		};
+
+		constexpr const char* c_Key[16] = {
+			"................",
+			"................",
+			"................",
+			"................",
+			"..oooo..........",
+			".ogyygo.........",
+			"oggoogooooooooo.",
+			"ogo..ogggggggggo",
+			"oggoogoGGGoGoGGo",
+			".ogGGo.oooGo.oo.",
+			"..oooo....oo....",
+			"................",
+			"................",
+			"................",
+			"................",
+			"................",
+		};
+
+		constexpr const char* c_Gate[16] = {
+			"oooooooooooooooo",
+			"oLpLpLpooLpLpLpo",
+			"oLpLpLpooLpLpLpo",
+			"oIiIiIiIiIiIiIio",
+			"oLpLpLpooLpLpLpo",
+			"oLpLpLpooLpLpLpo",
+			"oLpLpLoggoLpLpLo",
+			"oLpLpLogkgoLpLpo",
+			"oLpLpLoggoLpLpLo",
+			"oLpLpLpokoLpLpLo",
+			"oLpLpLpooLpLpLpo",
+			"oIiIiIiIiIiIiIio",
+			"oLpLpLpooLpLpLpo",
+			"oLpLpLpooLpLpLpo",
+			"oPPPPPPooPPPPPPo",
+			"oooooooooooooooo",
+		};
+
+		constexpr const char* c_ChestClosed[16] = {
+			"................",
+			"................",
+			"................",
+			"..oooooooooooo..",
+			".oLLLLLLLLLLLLo.",
+			".oLppppppppppLo.",
+			".oGGGGGGGGGGGGo.",
+			".oPPPPPoogPPPPo.",
+			".oooooooggooooo.",
+			".oLppppokgpppLo.",
+			".oLppppoggpppLo.",
+			".oLpppppoopppLo.",
+			".oGGGGGGGGGGGGo.",
+			".oPPPPPPPPPPPPo.",
+			"..oooooooooooo..",
+			"................",
+		};
+
+		constexpr const char* c_ChestOpen[16] = {
+			"..oooooooooooo..",
+			".oLLLLLLLLLLLLo.",
+			".oLppppppppppLo.",
+			".oGGGGGGGGGGGGo.",
+			".oPPPPPPPPPPPPo.",
+			".oooooooooooooo.",
+			".oycgcgycgycgco.",
+			".ogcygcgygcygco.",
+			".oooooooooooooo.",
+			".oLppppppppppLo.",
+			".oLppppppppppLo.",
+			".oLppppppppppLo.",
+			".oGGGGGGGGGGGGo.",
+			".oPPPPPPPPPPPPo.",
+			"..oooooooooooo..",
+			"................",
+		};
+
+		constexpr const char* c_Heart[16] = {
+			"................",
+			"................",
+			"..oooo....oooo..",
+			".orrrro..orrrro.",
+			"orhhrrroorrrrrRo",
+			"orhrrrrrrrrrrrRo",
+			"orrrrrrrrrrrrrRo",
+			"orrrrrrrrrrrrRRo",
+			".orrrrrrrrrrRRo.",
+			"..orrrrrrrrRRo..",
+			"...orrrrrrRRo...",
+			"....orrrrRRo....",
+			".....orrRRo.....",
+			"......oRRo......",
+			".......oo.......",
+			"................",
+		};
+
+	}
+
+	Image MakeTopDownTiles()
+	{
+		Image image = BlankImage(64, 96);
+		auto grain = [](int x, int y) { return static_cast<int>(((static_cast<uint32_t>(x) * 73856093u) ^ (static_cast<uint32_t>(y) * 19349663u)) >> 7) & 3; };
+		const glm::ivec3 grass(92, 166, 70), path(196, 164, 112), stone(132, 134, 146), water(66, 132, 208), sand(222, 202, 142);
+		const glm::ivec3 leaf(46, 120, 58), bush(70, 150, 64), boulder(146, 146, 156);
+		// Grass with a little noise and the odd lighter and darker pixel, under everything that stands on it.
+		auto grassAt = [&](int x, int y)
+		{
+			return Opaque(grass, grain(x, y) * 5 - 6 + ((x * 7 + y * 13) % 23 == 0 ? 8 : 0) - ((x * 11 + y * 5) % 29 == 0 ? 10 : 0));
+		};
+		// Whether a pixel is inside an ellipse centered on (cx, cy) with half-widths (rx, ry).
+		auto inside = [](float x, float y, float cx, float cy, float rx, float ry)
+		{
+			const float dx = (x - cx) / rx, dy = (y - cy) / ry;
+			return dx * dx + dy * dy <= 1.0f;
+		};
+		for (int y = 0; y < 96; y++)
+		{
+			for (int x = 0; x < 64; x++)
+			{
+				const int tile = x / 16 + (y / 16) * 4, lx = x % 16, ly = y % 16, n = grain(x, y);
+				const float fx = static_cast<float>(lx), fy = static_cast<float>(ly);
+				glm::u8vec4 color = grassAt(x, y);
+				switch (tile)
+				{
+					case TuftFloor:
+						// Three little tufts, each a raised middle blade between two.
+						for (const glm::ivec2 tuft : { glm::ivec2(3, 4), glm::ivec2(11, 9), glm::ivec2(6, 13) })
+						{
+							if ((ly >= tuft.y && ly <= tuft.y + 1 && (lx == tuft.x || lx == tuft.x + 2)) || (lx == tuft.x + 1 && ly >= tuft.y - 1 && ly <= tuft.y + 1))
+								color = Opaque(grass, ly == tuft.y - 1 ? 22 : 12);
+						}
+						break;
+					case FlowerFloor:
+					{
+						// Three flowers: four petals around a middle.
+						const struct { glm::ivec2 At; glm::u8vec4 Petal, Middle; } flowers[] = {
+							{ { 4, 4 }, { 250, 240, 250, 255 }, { 250, 200, 60, 255 } },
+							{ { 11, 7 }, { 250, 220, 80, 255 }, { 255, 250, 240, 255 } },
+							{ { 6, 12 }, { 240, 120, 170, 255 }, { 255, 250, 240, 255 } },
+						};
+						for (const auto& flower : flowers)
+						{
+							const int distance = std::abs(lx - flower.At.x) + std::abs(ly - flower.At.y);
+							if (distance == 1)
+								color = flower.Petal;
+							else if (distance == 0)
+								color = flower.Middle;
+						}
+						break;
+					}
+					case PathFloor:
+						color = Opaque(path, n * 5 - 6 + ((lx * 5 + ly * 3) % 13 == 0 ? -26 : 0) + ((lx * 3 + ly * 7) % 17 == 0 ? 14 : 0));
+						break;
+					case WallTile:
+					{
+						// Blocks a tile wide and half a tile tall, every other row shifted half a block, lit from the top-left.
+						const int offset = (ly / 8 % 2) * 8;
+						const bool gap = ly % 8 == 7 || (lx + offset) % 16 == 15;
+						const bool lit = ly % 8 == 0 || (lx + offset) % 16 == 0;
+						color = gap ? Opaque(stone, -60) : Opaque(stone, (lit ? 18 : 0) + n * 4);
+						break;
+					}
+					case TreeTile:
+					{
+						// A round canopy with a dark rim, a lit patch at its top-left and its shadow on the grass.
+						const bool canopy = inside(fx, fy, 7.5f, 7.0f, 7.2f, 7.2f);
+						if (!canopy && inside(fx, fy, 8.5f, 8.5f, 7.2f, 7.2f))
+							color = Opaque(grass, -40);
+						if (canopy)
+						{
+							const bool rim = !inside(fx, fy, 7.5f, 7.0f, 6.1f, 6.1f);
+							const bool lit = inside(fx, fy, 5.0f, 4.5f, 2.45f, 2.45f);
+							const bool clump = (lx / 3 + ly / 3) % 2 == 0 && n > 1;
+							color = rim ? Opaque(leaf, -34) : Opaque(leaf, lit ? 30 : (clump ? 10 : 0));
+						}
+						break;
+					}
+					case BushTile:
+					{
+						const bool round = inside(fx, fy, 7.5f, 9.5f, 5.5f, 5.5f);
+						if (!round && inside(fx, fy, 7.5f, 10.7f, 5.5f, 5.5f))
+							color = Opaque(grass, -35);
+						if (round)
+						{
+							const bool rim = !inside(fx, fy, 7.5f, 9.5f, 4.4f, 4.4f);
+							color = rim ? Opaque(bush, -40) : Opaque(bush, fx < 6.5f && fy < 8.5f ? 22 : 0);
+							const bool berry = (lx == 6 && ly == 8) || (lx == 9 && ly == 10) || (lx == 5 && ly == 11) || (lx == 10 && ly == 7);
+							if (!rim && berry)
+								color = { 210, 50, 70, 255 };
+						}
+						break;
+					}
+					case BoulderTile:
+					{
+						const bool round = inside(fx, fy, 7.5f, 10.0f, 6.0f, 4.6f);
+						if (!round && inside(fx, fy, 7.5f, 11.0f, 6.0f, 4.6f))
+							color = Opaque(grass, -35);
+						if (round)
+						{
+							const float dx = (fx - 7.5f) / 6.0f, dy = (fy - 10.0f) / 4.6f;
+							const bool rim = dx * dx + dy * dy > 0.72f;
+							color = rim ? Opaque(boulder, -60) : Opaque(boulder, dx < -0.2f && dy < -0.2f ? 30 : (dy > 0.35f ? -14 : n * 4));
+						}
+						break;
+					}
+					default:
+					{
+						if (tile < WaterTerrainTiles || tile >= WaterTerrainTiles + 16)
+							break;
+						// Water: a shore of sand, then a darker wet band and pale shallows, on the sides that don't
+						// join more water, with the outer corners rounded off onto the grass.
+						const int joins = tile - WaterTerrainTiles;
+						const bool openN = !(joins & 1), openE = !(joins & 2), openS = !(joins & 4), openW = !(joins & 8);
+						int edge = 99;
+						if (openN) edge = std::min(edge, ly);
+						if (openS) edge = std::min(edge, 15 - ly);
+						if (openW) edge = std::min(edge, lx);
+						if (openE) edge = std::min(edge, 15 - lx);
+						const bool corner = (openN && openW && lx + ly < 2) || (openN && openE && 15 - lx + ly < 2)
+							|| (openS && openW && lx + 15 - ly < 2) || (openS && openE && 30 - lx - ly < 2);
+						if (corner)
+							break;
+						if (edge == 0)
+							color = Opaque(sand, n * 4 - 4);
+						else if (edge == 1)
+							color = Opaque(sand, -30);
+						else if (edge == 2)
+							color = Opaque(water, 46);
+						else
+						{
+							const bool wave = ly % 5 == 0 && (lx + (ly / 5) * 5) % 8 <= 2;
+							color = Opaque(water, wave ? 28 : n * 3);
+						}
+						break;
+					}
+				}
+				SetPixel(image, x, y, color);
+			}
+		}
+		return image;
+	}
+
+	TileSet MakeTopDownTileSet(const std::string& texturePath)
+	{
+		TileSet tiles;
+		tiles.SetTexturePath(texturePath);
+		for (int tile : { WallTile, TreeTile, BushTile, BoulderTile })
+			tiles.SetCollision(tile, TileCollision::Solid);
+		TileTerrain waterTerrain;
+		waterTerrain.Name = "Water";
+		waterTerrain.Mode = TerrainMode::Sides;
+		waterTerrain.Color = { 0.26f, 0.52f, 0.82f };
+		tiles.AddTerrain(waterTerrain);
+		for (int joins = 0; joins < 16; joins++)
+		{
+			const uint8_t bits = static_cast<uint8_t>(((joins & 1) ? TerrainBits::N : 0) | ((joins & 2) ? TerrainBits::E : 0)
+				| ((joins & 4) ? TerrainBits::S : 0) | ((joins & 8) ? TerrainBits::W : 0));
+			tiles.SetTerrainBits(WaterTerrainTiles + joins, { 0, bits });
+			tiles.SetCollision(WaterTerrainTiles + joins, TileCollision::Solid);
+		}
+		return tiles;
+	}
+
+	Image MakeGemSheet()
+	{
+		Image image = BlankImage(32, 16);
+		PaintRows(image, 0, 0, c_Gem, 16);
+		PaintRows(image, 16, 0, c_Gem, 16);
+		// The glint: a brighter face and a four-pointed sparkle above its top-right.
+		for (const glm::ivec2 pixel : { glm::ivec2(22, 4), glm::ivec2(19, 7), glm::ivec2(26, 1), glm::ivec2(25, 2), glm::ivec2(26, 2), glm::ivec2(27, 2), glm::ivec2(26, 3) })
+			SetPixel(image, pixel.x, pixel.y, { 240, 255, 255, 255 });
+		return image;
+	}
+
+	Image MakeKey()
+	{
+		Image image = BlankImage(16, 16);
+		PaintRows(image, 0, 0, c_Key, 16);
+		return image;
+	}
+
+	Image MakeGate()
+	{
+		Image image = BlankImage(16, 16);
+		PaintRows(image, 0, 0, c_Gate, 16);
+		return image;
+	}
+
+	Image MakeChestSheet()
+	{
+		Image image = BlankImage(32, 16);
+		PaintRows(image, 0, 0, c_ChestClosed, 16);
+		PaintRows(image, 16, 0, c_ChestOpen, 16);
+		return image;
+	}
+
+	Image MakeHeart()
+	{
+		Image image = BlankImage(16, 16);
+		PaintRows(image, 0, 0, c_Heart, 16);
+		return image;
+	}
+
+	Image ScaleUp(const Image& image, int factor)
+	{
+		factor = std::max(factor, 1);
+		Image scaled = BlankImage(static_cast<int>(image.Width) * factor, static_cast<int>(image.Height) * factor);
+		for (uint32_t y = 0; y < scaled.Height; y++)
+		{
+			for (uint32_t x = 0; x < scaled.Width; x++)
+				SetPixel(scaled, static_cast<int>(x), static_cast<int>(y), image.GetPixel(x / static_cast<uint32_t>(factor), y / static_cast<uint32_t>(factor)));
+		}
+		return scaled;
+	}
+
 }

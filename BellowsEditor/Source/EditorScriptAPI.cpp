@@ -82,14 +82,14 @@ namespace Bellows {
 					throw py::value_error("dimension must be \"3D\" or \"2D\", not '" + dimension + "'");
 				const std::optional<ProjectTemplate> chosen = ProjectTemplateFromString(templateName);
 				if (!chosen)
-					throw py::value_error("template must be \"Starter\", \"Empty\" or \"Platformer\", not '" + templateName + "'");
+					throw py::value_error("template must be \"Starter\", \"Empty\", \"Platformer\" or \"TopDown\", not '" + templateName + "'");
 				if (empty && *chosen != ProjectTemplate::Starter && *chosen != ProjectTemplate::Empty)
 					throw py::value_error("empty=True starts with an empty scene, so it can't go with the " + std::string(ProjectTemplateToString(*chosen)) + " template");
 				if (!ProjectTemplateFits(*chosen, *kind))
 					throw py::value_error("the " + std::string(ProjectTemplateToString(*chosen)) + " template makes a 2D game, not a " + dimension + " one");
 				return Editor().NewProject(directory, name, empty ? ProjectTemplate::Empty : *chosen, *kind);
 			}, py::arg("directory"), py::arg("name"), py::arg("dimension") = "3D", py::arg("empty") = false, py::arg("template") = "Starter",
-				"Creates a project in 'directory' from a template and opens it: \"Starter\" (a 3D or 2D starter scene), \"Empty\", or the 2D \"Platformer\" game");
+				"Creates a project in 'directory' from a template and opens it: \"Starter\" (a 3D or 2D starter scene), \"Empty\", or the 2D games \"Platformer\" and \"TopDown\"");
 			m.def("project_dimension", [] { return Editor().GetProject() ? std::string(ProjectDimensionToString(Editor().GetProject()->GetConfig().Dimension)) : std::string(); },
 				"\"3D\" or \"2D\": the kind of game the open project makes ('' when none)");
 			m.def("open_project", [](const std::string& path) { return Editor().OpenProject(path); },

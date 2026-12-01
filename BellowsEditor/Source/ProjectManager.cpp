@@ -634,6 +634,8 @@ namespace Bellows {
 		{
 			templates.push_back({ ICON_FLAG "  Platformer", "A level of coins, slimes and spikes to run and jump through, in ForgeScript.",
 				ProjectTemplate::Platformer });
+			templates.push_back({ ICON_MAP "  Top-Down", "A map seen from above: gems, slimes, a key, a locked gate and treasure.",
+				ProjectTemplate::TopDown });
 		}
 		// Two cards a row.
 		const float cardWidth = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f;

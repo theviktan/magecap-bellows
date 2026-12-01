@@ -29,10 +29,11 @@ namespace Bellows {
 		Starter = 0,	// A small scene for the kind of game, ready to play
 		Empty,			// An empty start scene
 		Platformer,		// 2D: a side-on level to run and jump through, with coins, enemies and a goal flag
+		TopDown,		// 2D: a map seen from above, with gems, slimes, a key, a locked gate and treasure
 	};
-	// "Starter", "Empty", "Platformer".
+	// "Starter", "Empty", "Platformer", "TopDown".
 	const char* ProjectTemplateToString(ProjectTemplate kind);
-	// Letter case and spaces don't count ("platformer").
+	// Letter case, spaces, hyphens and underscores don't count ("platformer", "top-down").
 	std::optional<ProjectTemplate> ProjectTemplateFromString(std::string_view text);
 	// Whether a template makes that kind of game: the game templates are for one kind only.
 	bool ProjectTemplateFits(ProjectTemplate kind, ProjectDimension dimension);

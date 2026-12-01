@@ -38,6 +38,7 @@ namespace Bellows {
 			case ProjectTemplate::Starter:		return "Starter";
 			case ProjectTemplate::Empty:		return "Empty";
 			case ProjectTemplate::Platformer:	return "Platformer";
+			case ProjectTemplate::TopDown:		return "TopDown";
 		}
 		return "Starter";
 	}
@@ -47,10 +48,10 @@ namespace Bellows {
 		std::string wanted;
 		for (const char c : text)
 		{
-			if (c != ' ')
+			if (c != ' ' && c != '-' && c != '_')
 				wanted += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
 		}
-		for (const ProjectTemplate kind : { ProjectTemplate::Starter, ProjectTemplate::Empty, ProjectTemplate::Platformer })
+		for (const ProjectTemplate kind : { ProjectTemplate::Starter, ProjectTemplate::Empty, ProjectTemplate::Platformer, ProjectTemplate::TopDown })
 		{
 			std::string name = ProjectTemplateToString(kind);
 			for (char& c : name)
@@ -63,7 +64,8 @@ namespace Bellows {
 
 	bool ProjectTemplateFits(ProjectTemplate kind, ProjectDimension dimension)
 	{
-		return kind != ProjectTemplate::Platformer || dimension == ProjectDimension::TwoD;
+		const bool only2D = kind == ProjectTemplate::Platformer || kind == ProjectTemplate::TopDown;
+		return !only2D || dimension == ProjectDimension::TwoD;
 	}
 
 	void Project::SetActive(const Ref<Project>& project)

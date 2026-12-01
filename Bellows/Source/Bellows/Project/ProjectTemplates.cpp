@@ -9,6 +9,7 @@
 
 #include <glm/glm.hpp>
 
+#include <string>
 #include <vector>
 
 namespace Bellows::ProjectTemplates {
@@ -130,6 +131,73 @@ namespace Bellows::ProjectTemplates {
 
 	}
 
+	namespace Parts {
+
+		bool WriteText(const std::filesystem::path& assets, const std::string& path, std::string_view text)
+		{
+			if (FileSystem::WriteTextFile(assets / path, std::string(text)))
+				return true;
+			BW_CORE_WARN("Could not write the new project's '{}'", path);
+			return false;
+		}
+
+		bool WriteImage(const std::filesystem::path& assets, const std::string& path, const Image& image)
+		{
+			if (image.SavePNG(assets / path))
+				return true;
+			BW_CORE_WARN("Could not write the new project's '{}'", path);
+			return false;
+		}
+
+		SpriteRendererComponent& AddSprite(Entity entity, const std::string& texture, glm::vec4 region, glm::vec2 pivot, int order)
+		{
+			SpriteRendererComponent& sprite = entity.AddComponent<SpriteRendererComponent>();
+			sprite.TexturePath = texture;
+			sprite.Region = region;
+			sprite.Pivot = pivot;
+			sprite.PixelsPerUnit = 16.0f;
+			sprite.Filter = TextureFilter::Nearest;
+			sprite.OrderInLayer = order;
+			return sprite;
+		}
+
+		RigidBody2DComponent& AddBody(Entity entity, RigidBodyType type, bool trigger)
+		{
+			RigidBody2DComponent& body = entity.AddComponent<RigidBody2DComponent>();
+			body.Type = type;
+			body.IsTrigger = trigger;
+			return body;
+		}
+
+		Entity AddRect(Scene& scene, Entity canvas, const std::string& name, glm::vec2 anchor, glm::vec2 pivot, glm::vec2 size,
+			glm::vec2 offset)
+		{
+			Entity entity = scene.CreateChildEntity(canvas, name);
+			UIRectComponent& rect = entity.AddComponent<UIRectComponent>();
+			rect.AnchorMin = anchor;
+			rect.AnchorMax = anchor;
+			rect.Pivot = pivot;
+			rect.OffsetMin = offset - pivot * size;
+			rect.OffsetMax = rect.OffsetMin + size;
+			rect.Interactable = false;
+			return entity;
+		}
+
+		Entity AddLabel(Scene& scene, Entity canvas, const std::string& name, const std::string& text, float size,
+			glm::vec2 anchor, glm::vec2 pivot, glm::vec2 boxSize, glm::vec2 offset, TextAlignment alignment)
+		{
+			Entity label = AddRect(scene, canvas, name, anchor, pivot, boxSize, offset);
+			TextComponent& textComponent = label.AddComponent<TextComponent>();
+			textComponent.Text = text;
+			textComponent.Size = size;
+			textComponent.Alignment = alignment;
+			textComponent.OutlineWidth = 0.08f;
+			textComponent.OutlineColor = { 0.08f, 0.06f, 0.12f, 1.0f };
+			return label;
+		}
+
+	}
+
 	bool WriteStartScene(ProjectTemplate kind, ProjectDimension dimension, const std::filesystem::path& startScene,
 		const std::filesystem::path& assets)
 	{
@@ -144,6 +212,8 @@ namespace Bellows::ProjectTemplates {
 			}
 			case ProjectTemplate::Platformer:
 				return WritePlatformer(startScene, assets);
+			case ProjectTemplate::TopDown:
+				return WriteTopDown(startScene, assets);
 		}
 		return false;
 	}

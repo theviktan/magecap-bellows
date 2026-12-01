@@ -1,7 +1,6 @@
 #include "bwpch.h"
 #include "Bellows/Project/ProjectTemplates.h"
 
-#include "Bellows/Core/FileSystem.h"
 #include "Bellows/Project/StarterArt.h"
 #include "Bellows/Scene/Entity.h"
 #include "Bellows/Scene/SceneSerializer.h"
@@ -286,65 +285,6 @@ when level complete
 end
 )forge";
 
-		// Writes a text or image asset; a failure only costs that asset, so it's a warning.
-		bool WriteAsset(const std::filesystem::path& assets, const std::string& path, std::string_view text)
-		{
-			if (FileSystem::WriteTextFile(assets / path, std::string(text)))
-				return true;
-			BW_CORE_WARN("Could not write the Platformer template's '{}'", path);
-			return false;
-		}
-
-		bool WriteImage(const std::filesystem::path& assets, const std::string& path, const Image& image)
-		{
-			if (image.SavePNG(assets / path))
-				return true;
-			BW_CORE_WARN("Could not write the Platformer template's '{}'", path);
-			return false;
-		}
-
-		// A pixel-art sprite at 16 pixels per unit showing 'region' of 'texture' (all of it when its size is 0).
-		SpriteRendererComponent& AddSprite(Entity entity, const std::string& texture, glm::vec4 region, glm::vec2 pivot, int order)
-		{
-			SpriteRendererComponent& sprite = entity.AddComponent<SpriteRendererComponent>();
-			sprite.TexturePath = texture;
-			sprite.Region = region;
-			sprite.Pivot = pivot;
-			sprite.PixelsPerUnit = 16.0f;
-			sprite.Filter = TextureFilter::Nearest;
-			sprite.OrderInLayer = order;
-			return sprite;
-		}
-
-		RigidBody2DComponent& AddBody(Entity entity, RigidBodyType type, bool trigger)
-		{
-			RigidBody2DComponent& body = entity.AddComponent<RigidBody2DComponent>();
-			body.Type = type;
-			body.IsTrigger = trigger;
-			return body;
-		}
-
-		// Screen text in the HUD canvas: white with a dark outline, so it reads over the sky and the ground.
-		Entity AddLabel(Scene& scene, Entity canvas, const std::string& name, const std::string& text, float size,
-			glm::vec2 anchor, glm::vec2 pivot, glm::vec2 boxSize, glm::vec2 offset, TextAlignment alignment)
-		{
-			Entity label = scene.CreateChildEntity(canvas, name);
-			UIRectComponent& rect = label.AddComponent<UIRectComponent>();
-			rect.AnchorMin = anchor;
-			rect.AnchorMax = anchor;
-			rect.Pivot = pivot;
-			rect.OffsetMin = offset - pivot * boxSize;
-			rect.OffsetMax = rect.OffsetMin + boxSize;
-			rect.Interactable = false;
-			TextComponent& textComponent = label.AddComponent<TextComponent>();
-			textComponent.Text = text;
-			textComponent.Size = size;
-			textComponent.Alignment = alignment;
-			textComponent.OutlineWidth = 0.08f;
-			textComponent.OutlineColor = { 0.08f, 0.06f, 0.12f, 1.0f };
-			return label;
-		}
-
 	}
 
 	// A side-on level to run and jump through: the starter's tiles, coins to pick up, slimes to squash,
@@ -360,25 +300,25 @@ end
 		const std::string spikesTexture = "Textures/Spikes.png", skyTexture = "Textures/Sky.png";
 
 		const TileSet tiles = StarterArt::MakeTileSet(tilesTexture);
-		WriteImage(assets, tilesTexture, StarterArt::MakeTiles());
-		WriteAsset(assets, tileSetPath, tiles.ToJson().dump(1, '\t'));
-		WriteImage(assets, playerTexture, StarterArt::MakePlayerSheet());
-		WriteAsset(assets, playerFrames, StarterArt::MakePlayerFrames(playerTexture, true).ToJson().dump(1, '\t'));
-		WriteImage(assets, coinTexture, StarterArt::MakeCoinSheet());
-		WriteAsset(assets, coinFrames, StarterArt::MakeClip("Spin", coinTexture, { 16, 16 }, 8.0f, { 0, 1, 2, 3 }).ToJson().dump(1, '\t'));
-		WriteImage(assets, slimeTexture, StarterArt::MakeSlimeSheet());
-		WriteAsset(assets, slimeFrames, StarterArt::MakeClip("Creep", slimeTexture, { 16, 16 }, 4.0f, { 0, 1 }).ToJson().dump(1, '\t'));
-		WriteImage(assets, flagTexture, StarterArt::MakeFlagSheet());
-		WriteAsset(assets, flagFrames, StarterArt::MakeClip("Wave", flagTexture, { 16, 32 }, 4.0f, { 0, 1 }).ToJson().dump(1, '\t'));
-		WriteImage(assets, spikesTexture, StarterArt::MakeSpikes());
-		WriteImage(assets, skyTexture, StarterArt::MakeSky());
+		Parts::WriteImage(assets, tilesTexture, StarterArt::MakeTiles());
+		Parts::WriteText(assets, tileSetPath, tiles.ToJson().dump(1, '\t'));
+		Parts::WriteImage(assets, playerTexture, StarterArt::MakePlayerSheet());
+		Parts::WriteText(assets, playerFrames, StarterArt::MakePlayerFrames(playerTexture, true).ToJson().dump(1, '\t'));
+		Parts::WriteImage(assets, coinTexture, StarterArt::MakeCoinSheet());
+		Parts::WriteText(assets, coinFrames, StarterArt::MakeClip("Spin", coinTexture, { 16, 16 }, 8.0f, { 0, 1, 2, 3 }).ToJson().dump(1, '\t'));
+		Parts::WriteImage(assets, slimeTexture, StarterArt::MakeSlimeSheet());
+		Parts::WriteText(assets, slimeFrames, StarterArt::MakeClip("Creep", slimeTexture, { 16, 16 }, 4.0f, { 0, 1 }).ToJson().dump(1, '\t'));
+		Parts::WriteImage(assets, flagTexture, StarterArt::MakeFlagSheet());
+		Parts::WriteText(assets, flagFrames, StarterArt::MakeClip("Wave", flagTexture, { 16, 32 }, 4.0f, { 0, 1 }).ToJson().dump(1, '\t'));
+		Parts::WriteImage(assets, spikesTexture, StarterArt::MakeSpikes());
+		Parts::WriteImage(assets, skyTexture, StarterArt::MakeSky());
 		const std::string playerScript = "Scripts/Player.forge", slimeScript = "Scripts/Slime.forge", coinScript = "Scripts/Coin.forge";
 		const std::string goalScript = "Scripts/Goal.forge", gameScript = "Scripts/Game.forge";
-		WriteAsset(assets, playerScript, c_PlayerScript);
-		WriteAsset(assets, slimeScript, c_SlimeScript);
-		WriteAsset(assets, coinScript, c_CoinScript);
-		WriteAsset(assets, goalScript, c_GoalScript);
-		WriteAsset(assets, gameScript, c_GameScript);
+		Parts::WriteText(assets, playerScript, c_PlayerScript);
+		Parts::WriteText(assets, slimeScript, c_SlimeScript);
+		Parts::WriteText(assets, coinScript, c_CoinScript);
+		Parts::WriteText(assets, goalScript, c_GoalScript);
+		Parts::WriteText(assets, gameScript, c_GameScript);
 
 		Scene scene(startScene.stem().string());
 		const UUID coinsGroup = scene.CreateGroup("Coins").ID;
@@ -424,16 +364,16 @@ end
 		{
 			Entity wall = scene.CreateEntity(name);
 			wall.GetTransform().Translation = { x, static_cast<float>(c_LevelHeight), 0.0f };
-			AddBody(wall, RigidBodyType::Static, false);
+			Parts::AddBody(wall, RigidBodyType::Static, false);
 			wall.AddComponent<BoxCollider2DComponent>().HalfExtents = { 0.5f, static_cast<float>(c_LevelHeight) * 2.0f };
 		}
 
 		Entity player = scene.CreateEntity("Player");
 		player.GetComponent<TagComponent>().Tags.push_back("player");
 		player.GetTransform().Translation = { playerStart, 0.0f };
-		AddSprite(player, playerTexture, { 0.0f, 0.0f, 16.0f, 16.0f }, { 0.5f, 0.0f }, 3);
+		Parts::AddSprite(player, playerTexture, { 0.0f, 0.0f, 16.0f, 16.0f }, { 0.5f, 0.0f }, 3);
 		player.AddComponent<SpriteAnimatorComponent>().FramesPath = playerFrames;	// Idle, its first clip, plays
-		RigidBody2DComponent& playerBody = AddBody(player, RigidBodyType::Dynamic, false);
+		RigidBody2DComponent& playerBody = Parts::AddBody(player, RigidBodyType::Dynamic, false);
 		playerBody.FixedRotation = true;
 		playerBody.GravityScale = 3.0f;
 		playerBody.Friction = 0.0f;		// It would stick to walls it runs into
@@ -453,9 +393,9 @@ end
 				Entity coin = scene.CreateEntity("Coin " + std::to_string(++coins));
 				coin.GetComponent<TagComponent>().Tags.push_back("coin");
 				coin.GetTransform().Translation = { foot.x, foot.y + 0.5f, 0.0f };
-				AddSprite(coin, coinTexture, { 0.0f, 0.0f, 16.0f, 16.0f }, { 0.5f, 0.5f }, 1);
+				Parts::AddSprite(coin, coinTexture, { 0.0f, 0.0f, 16.0f, 16.0f }, { 0.5f, 0.5f }, 1);
 				coin.AddComponent<SpriteAnimatorComponent>().FramesPath = coinFrames;
-				AddBody(coin, RigidBodyType::Static, true);
+				Parts::AddBody(coin, RigidBodyType::Static, true);
 				coin.AddComponent<CircleCollider2DComponent>().Radius = 0.35f;
 				coin.AddComponent<ScriptComponent>().ScriptPath = coinScript;
 				scene.SetEntityGroup(coin, coinsGroup);
@@ -465,9 +405,9 @@ end
 				Entity slime = scene.CreateEntity("Slime " + std::to_string(++slimes));
 				slime.GetComponent<TagComponent>().Tags.push_back("enemy");
 				slime.GetTransform().Translation = { foot, 0.0f };
-				AddSprite(slime, slimeTexture, { 0.0f, 0.0f, 16.0f, 16.0f }, { 0.5f, 0.0f }, 2);
+				Parts::AddSprite(slime, slimeTexture, { 0.0f, 0.0f, 16.0f, 16.0f }, { 0.5f, 0.0f }, 2);
 				slime.AddComponent<SpriteAnimatorComponent>().FramesPath = slimeFrames;
-				RigidBody2DComponent& body = AddBody(slime, RigidBodyType::Dynamic, false);
+				RigidBody2DComponent& body = Parts::AddBody(slime, RigidBodyType::Dynamic, false);
 				body.FixedRotation = true;
 				body.GravityScale = 3.0f;
 				body.Friction = 0.0f;
@@ -482,8 +422,8 @@ end
 				Entity spike = scene.CreateEntity("Spikes " + std::to_string(++spikes));
 				spike.GetComponent<TagComponent>().Tags.push_back("hazard");
 				spike.GetTransform().Translation = { foot, 0.0f };
-				AddSprite(spike, spikesTexture, glm::vec4(0.0f), { 0.5f, 0.0f }, 1);
-				AddBody(spike, RigidBodyType::Static, true);
+				Parts::AddSprite(spike, spikesTexture, glm::vec4(0.0f), { 0.5f, 0.0f }, 1);
+				Parts::AddBody(spike, RigidBodyType::Static, true);
 				BoxCollider2DComponent& collider = spike.AddComponent<BoxCollider2DComponent>();
 				collider.HalfExtents = { 0.45f, 0.2f };
 				collider.Offset = { 0.0f, 0.2f };
@@ -494,10 +434,10 @@ end
 				// The pole stands in the middle of its tile: it's 4 pixels in from the image's left.
 				Entity goal = scene.CreateEntity("Goal");
 				goal.GetTransform().Translation = { foot, 0.0f };
-				AddSprite(goal, flagTexture, { 0.0f, 0.0f, 16.0f, 32.0f }, { 4.0f / 16.0f, 0.0f }, 1);
+				Parts::AddSprite(goal, flagTexture, { 0.0f, 0.0f, 16.0f, 32.0f }, { 4.0f / 16.0f, 0.0f }, 1);
 				goal.AddComponent<SpriteAnimatorComponent>().FramesPath = flagFrames;
 				// Its trigger reaches high above it, like a finish line, so jumping over the flag still counts.
-				AddBody(goal, RigidBodyType::Static, true);
+				Parts::AddBody(goal, RigidBodyType::Static, true);
 				BoxCollider2DComponent& collider = goal.AddComponent<BoxCollider2DComponent>();
 				collider.HalfExtents = { 0.5f, 5.0f };
 				collider.Offset = { 0.25f, 5.0f };
@@ -529,12 +469,12 @@ end
 		Entity hud = scene.CreateEntity("HUD");
 		hud.AddComponent<UICanvasComponent>();
 		hud.AddComponent<ScriptComponent>().ScriptPath = gameScript;
-		AddLabel(scene, hud, "Coins", "Coins: 0", 44.0f, { 0.0f, 0.0f }, { 0.0f, 0.0f }, { 520.0f, 64.0f }, { 40.0f, 28.0f }, TextAlignment::Left);
+		Parts::AddLabel(scene, hud, "Coins", "Coins: 0", 44.0f, { 0.0f, 0.0f }, { 0.0f, 0.0f }, { 520.0f, 64.0f }, { 40.0f, 28.0f }, TextAlignment::Left);
 		// Hidden until the level is done.
-		Entity message = AddLabel(scene, hud, "Message", "Level complete!", 60.0f, { 0.5f, 0.42f }, { 0.5f, 0.5f }, { 1400.0f, 260.0f },
+		Entity message = Parts::AddLabel(scene, hud, "Message", "Level complete!", 60.0f, { 0.5f, 0.42f }, { 0.5f, 0.5f }, { 1400.0f, 260.0f },
 			glm::vec2(0.0f), TextAlignment::Center);
 		message.GetComponent<UIRectComponent>().Visible = false;
-		AddLabel(scene, hud, "Hint", "Left and right to run, Space to jump (hold it to go higher), Down and Space to drop through a plank",
+		Parts::AddLabel(scene, hud, "Hint", "Left and right to run, Space to jump (hold it to go higher), Down and Space to drop through a plank",
 			30.0f, { 0.5f, 1.0f }, { 0.5f, 1.0f }, { 1800.0f, 50.0f }, { 0.0f, -28.0f }, TextAlignment::Center);
 
 		return SceneSerializer::Serialize(scene, startScene);

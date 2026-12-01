@@ -27,21 +27,21 @@ using namespace Bellows;
 
 namespace {
 
-	// The Platformer template's level, played at a fixed 60 frames a second with keys held down as a
+	// A game template's start scene, played at a fixed 60 frames a second with keys held down as a
 	// player would, counting every script error.
-	struct PlatformerGame
+	struct TemplateGame
 	{
 		Ref<Project> Game;
 		Ref<Bellows::Scene> Play = CreateRef<Bellows::Scene>();
 		std::vector<std::string> Errors;
 		Scripting::ScriptEventListenerID Listener = 0;
 
-		explicit PlatformerGame(const char* folder)
+		explicit TemplateGame(const char* folder, ProjectTemplate kind = ProjectTemplate::Platformer)
 		{
 			REQUIRE(ScriptEngine::IsInitialized());
 			const std::filesystem::path directory = BellowsTests::GetTestOutputDirectory() / "Projects" / folder;
 			std::filesystem::remove_all(directory);
-			Game = Project::Create(directory, "Hop", ProjectDimension::TwoD, ProjectTemplate::Platformer);
+			Game = Project::Create(directory, "Hop", ProjectDimension::TwoD, kind);
 			REQUIRE(Game);
 			Game->ApplyInputSettings();
 			Input::SetEnabled(true);
@@ -57,7 +57,7 @@ namespace {
 			ScriptEngine::SetContextScene(Play.get());
 		}
 
-		~PlatformerGame()
+		~TemplateGame()
 		{
 			Scripting::RemoveScriptEventListener(Listener);
 			Play->OnRuntimeStop();
@@ -92,6 +92,8 @@ namespace {
 		glm::vec3 PlayerAt() { return Find("Player").GetTransform().Translation; }
 		std::string Text(const char* name) { return Find(name).GetComponent<TextComponent>().Text; }
 
+		bool Shows(const char* name) { return Find(name).GetComponent<UIRectComponent>().Visible; }
+
 		void Teleport(Entity entity, glm::vec2 position)
 		{
 			entity.GetTransform().Translation = glm::vec3(position, 0.0f);
@@ -113,6 +115,11 @@ TEST_CASE("Project templates have names, and the game templates make one kind of
 	CHECK(ProjectTemplateFits(ProjectTemplate::Empty, ProjectDimension::TwoD));
 	CHECK(ProjectTemplateFits(ProjectTemplate::Platformer, ProjectDimension::TwoD));
 	CHECK_FALSE(ProjectTemplateFits(ProjectTemplate::Platformer, ProjectDimension::ThreeD));
+	CHECK(ProjectTemplateFromString("top-down") == ProjectTemplate::TopDown);
+	CHECK(ProjectTemplateFromString("Top_Down") == ProjectTemplate::TopDown);
+	CHECK(std::string(ProjectTemplateToString(ProjectTemplate::TopDown)) == "TopDown");
+	CHECK(ProjectTemplateFits(ProjectTemplate::TopDown, ProjectDimension::TwoD));
+	CHECK_FALSE(ProjectTemplateFits(ProjectTemplate::TopDown, ProjectDimension::ThreeD));
 
 	// A 3D Platformer is refused before anything is written.
 	const std::filesystem::path directory = BellowsTests::GetTestOutputDirectory() / "Projects" / "Platformer3D";
@@ -196,7 +203,7 @@ TEST_CASE("The Platformer template's level, tiles and scripts are all there, and
 
 TEST_CASE("The Platformer plays: run and pick up coins, jump and land, squash a slime, start again on spikes, and finish")
 {
-	PlatformerGame game("PlatformerPlay");
+	TemplateGame game("PlatformerPlay");
 	const float slimeStart = game.Find("Slime 3").GetTransform().Translation.x;
 	game.Wait(0.5f);
 	const glm::vec3 start = game.PlayerAt();
@@ -268,7 +275,7 @@ TEST_CASE("The Platformer plays: run and pick up coins, jump and land, squash a 
 
 TEST_CASE("The Platformer's player drops through a plank with Down and Space")
 {
-	PlatformerGame game("PlatformerDrop");
+	TemplateGame game("PlatformerDrop");
 	// The lowest plank of the climb is at x 41 to 43, its top at y = 6.
 	game.Teleport(game.Find("Player"), { 42.5f, 7.0f });
 	game.Wait(0.6f);
@@ -284,7 +291,7 @@ TEST_CASE("The Platformer's level can be finished from the start by running righ
 	// A simple player: it runs right and jumps, holding Space for a full jump, at the places a player would
 	// (just before each pit, step and the stone pillar) and when a slime is just ahead. Before a jump it
 	// waits while a slime is where it would land.
-	PlatformerGame game("PlatformerRun");
+	TemplateGame game("PlatformerRun");
 	const std::vector<float> jumpAt = { 15.0f, 29.0f, 34.3f, 52.5f, 60.0f, 70.3f, 77.5f, 81.5f };
 	size_t nextJump = 0;
 	int jumpFrames = 0;
@@ -328,6 +335,167 @@ TEST_CASE("The Platformer's level can be finished from the start by running righ
 	CHECK(game.Find("Message").GetComponent<UIRectComponent>().Visible);
 	CHECK_FALSE(startedAgain);
 	CHECK(nextJump == jumpAt.size());
+	for (const std::string& error : game.Errors)
+		MESSAGE(error);
+	CHECK(game.Errors.empty());
+}
+
+TEST_CASE("The Top-Down template's map, tiles and scripts are all there, and the scripts have no mistakes or warnings")
+{
+	const std::filesystem::path directory = BellowsTests::GetTestOutputDirectory() / "Projects" / "TopDownFiles";
+	std::filesystem::remove_all(directory);
+	Ref<Project> project = Project::Create(directory, "Quest", ProjectDimension::TwoD, ProjectTemplate::TopDown);
+	REQUIRE(project);
+	const std::filesystem::path assets = project->GetAssetDirectory();
+	for (const char* file : { "Textures/TopDownTiles.png", "Textures/Player.png", "Textures/Slime.png", "Textures/Gem.png", "Textures/Chest.png",
+		"Textures/Key.png", "Textures/Gate.png", "Textures/HeartIcon.png", "Textures/KeyIcon.png", "Tiles/TopDown.btileset",
+		"Sprites/Player.bspriteframes", "Sprites/Slime.bspriteframes", "Sprites/Gem.bspriteframes", "Sprites/Chest.bspriteframes" })
+	{
+		CAPTURE(file);
+		CHECK(FileSystem::Exists(assets / file));
+	}
+	SetForgeScriptCheckSetup(SetUpEngineForgeScriptCheck);
+	for (const char* script : { "Player", "Slime", "Gem", "Key", "Gate", "Chest", "Game" })
+	{
+		CAPTURE(script);
+		const std::filesystem::path path = assets / "Scripts" / (std::string(script) + ".forge");
+		const std::optional<std::string> source = FileSystem::ReadTextFile(path);
+		REQUIRE(source);
+		const std::vector<ScriptDiagnostic> found = CheckScript(ScriptLanguage::ForgeScript, *source, path.filename().string());
+		for (const ScriptDiagnostic& diagnostic : found)
+			MESSAGE(diagnostic.Line << ": " << diagnostic.Message);
+		CHECK(found.empty());
+	}
+	SetForgeScriptCheckSetup(nullptr);
+
+	// The walls, trees, bushes, rocks and every water tile are solid; grass, flowers and paths aren't.
+	const std::optional<std::string> tileSetText = FileSystem::ReadTextFile(assets / "Tiles" / "TopDown.btileset");
+	REQUIRE(tileSetText);
+	const Ref<TileSet> tiles = TileSet::FromJson(ParseJson(*tileSetText));
+	REQUIRE(tiles);
+	for (int tile = 0; tile < 24; tile++)
+	{
+		CAPTURE(tile);
+		CHECK((tiles->GetCollision(tile) == TileCollision::Solid) == (tile >= 4));
+	}
+
+	Scene scene;
+	REQUIRE(SceneSerializer::Deserialize(scene, assets / project->GetConfig().StartScene));
+	CHECK(scene.GetSettings().Gravity == glm::vec3(0.0f));
+	CHECK(EntityTags::FindTagged(scene, "gem").size() == 10);
+	CHECK(EntityTags::FindTagged(scene, "enemy").size() == 5);
+	for (const char* name : { "Key", "Gate", "Chest", "Heart 1", "Heart 2", "Heart 3", "Key Icon", "Message", "Hint", "Gems" })
+	{
+		CAPTURE(name);
+		CHECK(scene.FindEntityByName(name));
+	}
+	CHECK_FALSE(scene.FindEntityByName("Key Icon").GetComponent<UIRectComponent>().Visible);
+	Project::SetActive(nullptr);
+}
+
+TEST_CASE("The Top-Down game plays: walk and pick up a gem, lose hearts to slimes, and the game ends")
+{
+	TemplateGame game("TopDownHurt", ProjectTemplate::TopDown);
+	game.Wait(0.3f);
+	const glm::vec3 start = game.PlayerAt();
+	CHECK(game.Text("Gems") == "Gems: 0 / 10");
+	CHECK(game.Shows("Heart 3"));
+
+	// A gem lies on the grass ten tiles to the right of the start.
+	game.Hold({ KeyCode::Right }, 2.2f);
+	CHECK(game.PlayerAt().x > start.x + 9.0f);
+	CHECK(game.PlayerAt().y == doctest::Approx(start.y).epsilon(0.02));
+	CHECK(game.Text("Gems") == "Gems: 1 / 10");
+
+	// Walking up and diagonally goes the same speed every way.
+	const glm::vec3 before = game.PlayerAt();
+	game.Hold({ KeyCode::Up }, 0.4f);
+	const float straight = game.PlayerAt().y - before.y;
+	CHECK(straight > 1.5f);
+
+	// The slimes wander and stay inside the walls.
+	game.Wait(6.0f);
+	for (Entity slime : EntityTags::FindTagged(*game.Play, "enemy"))
+	{
+		const glm::vec3 at = slime.GetTransform().Translation;
+		CHECK(at.x > 1.0f);
+		CHECK(at.x < 39.0f);
+		CHECK(at.y > 0.9f);
+		CHECK(at.y < 27.0f);
+	}
+
+	// A slime's touch costs a heart (one at a time: the player can't be hurt again for a moment), and
+	// losing the last ends the game.
+	auto touchSlime = [&game]
+	{
+		Entity slime = game.Find("Slime 1");
+		REQUIRE(slime);
+		const glm::vec3 slimeAt = slime.GetTransform().Translation;
+		game.Teleport(game.Find("Player"), { slimeAt.x - 0.9f, slimeAt.y });
+		game.Hold({ KeyCode::Right }, 0.3f);
+	};
+	touchSlime();
+	CHECK_FALSE(game.Shows("Heart 3"));
+	CHECK(game.Shows("Heart 2"));
+	CHECK_FALSE(game.Shows("Message"));
+	for (int tries = 0; tries < 6 && !game.Shows("Message"); tries++)
+	{
+		game.Wait(1.6f);
+		touchSlime();
+	}
+	CHECK_FALSE(game.Shows("Heart 1"));
+	CHECK(game.Shows("Message"));
+	CHECK(game.Text("Message").starts_with("The slimes got you!"));
+	const glm::vec3 stopped = game.PlayerAt();
+	game.Hold({ KeyCode::Left }, 0.5f);
+	CHECK(game.PlayerAt().x == doctest::Approx(stopped.x).epsilon(0.01));
+
+	for (const std::string& error : game.Errors)
+		MESSAGE(error);
+	CHECK(game.Errors.empty());
+}
+
+TEST_CASE("The Top-Down game is won: the gate stays locked without the key, the key opens it, and the chest wins")
+{
+	TemplateGame game("TopDownWin", ProjectTemplate::TopDown);
+	// Without the slimes, which would chase and knock the player about.
+	for (Entity slime : EntityTags::FindTagged(*game.Play, "enemy"))
+		game.Play->DestroyEntity(slime);
+	game.Wait(0.3f);
+	CHECK(EntityTags::FindTagged(*game.Play, "enemy").empty());
+	Entity gate = game.Find("Gate");
+	REQUIRE(gate);
+	const glm::vec2 gateAt = gate.GetTransform().Translation;
+
+	game.Teleport(game.Find("Player"), gateAt + glm::vec2(0.0f, -1.6f));
+	game.Hold({ KeyCode::Up }, 0.6f);
+	CHECK(game.Find("Gate"));
+	CHECK(game.Shows("Message"));
+	CHECK(game.Text("Message") == "The gate is locked. Find the key!");
+	game.Wait(2.2f);
+	CHECK_FALSE(game.Shows("Message"));
+
+	Entity key = game.Find("Key");
+	REQUIRE(key);
+	game.Teleport(game.Find("Player"), glm::vec2(key.GetTransform().Translation) + glm::vec2(-1.0f, -0.4f));
+	game.Hold({ KeyCode::Right }, 0.4f);
+	CHECK_FALSE(game.Find("Key"));
+	CHECK(game.Shows("Key Icon"));
+	CHECK(game.Text("Message").starts_with("You found the key!"));
+
+	game.Teleport(game.Find("Player"), gateAt + glm::vec2(0.0f, -1.6f));
+	game.Hold({ KeyCode::Up }, 0.6f);
+	CHECK_FALSE(game.Find("Gate"));
+	CHECK_FALSE(game.Shows("Key Icon"));
+
+	// Through the gate and up to the chest.
+	Entity chest = game.Find("Chest");
+	REQUIRE(chest);
+	game.Hold({ KeyCode::Up }, 3.0f);
+	CHECK(game.Shows("Message"));
+	CHECK(game.Text("Message").starts_with("You found the treasure!\n0 of 10 gems"));
+	CHECK(chest.GetComponent<SpriteAnimatorComponent>().RuntimeClip == 1);
+
 	for (const std::string& error : game.Errors)
 		MESSAGE(error);
 	CHECK(game.Errors.empty());

@@ -152,3 +152,5 @@
 #define ICON_CROP                        "\xee\x82\xab"	// U+E0AB
 #define ICON_BRICK_WALL                  "\xee\x96\x81"	// U+E581
 #define ICON_GRID_2X2                    "\xee\x93\xbf"	// U+E4FF
+#define ICON_MAP                         "\xee\x84\x90"	// U+E110
+#define ICON_BLOCKS                      "\xee\x93\xba"	// U+E4FA
