@@ -1407,6 +1407,8 @@ namespace Bellows {
 
 		// Each chain on the pose the ones before it left.
 		const glm::vec3 upModel = modelDirection(up);
+		// The entity's forward in the skeleton's space: +Z for a model that was turned at import.
+		const glm::vec3 frontModel = modelDirection(glm::mat3(GetWorldTransform(entity)) * glm::vec3(0.0f, 0.0f, -1.0f));
 		for (size_t i = 0; i < animator.IK.size(); i++)
 		{
 			const IKChain& chain = animator.IK[i];
@@ -1433,7 +1435,7 @@ namespace Bellows {
 				std::optional<glm::vec3> pole;
 				if (Entity poleEntity = chain.Pole ? TryGetEntityByUUID(chain.Pole) : Entity())
 					pole = modelPoint(glm::vec3(GetWorldTransform(poleEntity)[3]));
-				InverseKinematics::SolveTwoBone(skeleton, pose, static_cast<uint32_t>(joint), target, pole ? &*pole : nullptr, weight);
+				InverseKinematics::SolveTwoBone(skeleton, pose, static_cast<uint32_t>(joint), target, pole ? &*pole : nullptr, weight, chain.Bend, frontModel);
 				if (chain.Ground && chain.AlignToGround)
 					InverseKinematics::TiltJoint(skeleton, pose, static_cast<uint32_t>(joint), upModel, footholds[i]->Normal, weight);
 			}

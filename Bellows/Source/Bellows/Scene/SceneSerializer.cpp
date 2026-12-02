@@ -754,9 +754,10 @@ namespace Bellows {
 						JsonRead(entry, "GroundRange", chain.GroundRange);
 						JsonRead(entry, "AlignToGround", chain.AlignToGround);
 						JsonRead(entry, "MaxAngle", chain.MaxAngle);
-						std::string type = IKTypeToString(chain.Type), forward = IKAxisToString(chain.Forward);
+						std::string type = IKTypeToString(chain.Type), forward = IKAxisToString(chain.Forward), bend = IKBendToString(chain.Bend);
 						JsonRead(entry, "Type", type);
 						JsonRead(entry, "Forward", forward);
+						JsonRead(entry, "Bend", bend);
 						if (const std::optional<IKType> parsed = IKTypeFromString(type))
 							chain.Type = *parsed;
 						else
@@ -765,6 +766,10 @@ namespace Bellows {
 							chain.Forward = *parsed;
 						else
 							JsonReadIssues::Report(entry, "Forward");
+						if (const std::optional<IKBend> parsed = IKBendFromString(bend))
+							chain.Bend = *parsed;
+						else
+							JsonReadIssues::Report(entry, "Bend");
 						if (chain.Name.empty() || chain.Name.size() > IKChain::MaxNameLength || component.FindIK(chain.Name))
 						{
 							JsonReadIssues::Report(*it, "IK");
@@ -1491,7 +1496,7 @@ namespace Bellows {
 				{
 					chains.push_back({ { "Name", chain.Name }, { "Type", IKTypeToString(chain.Type) }, { "Active", chain.Active }, { "Bone", chain.Bone },
 						{ "Target", static_cast<uint64_t>(chain.Target) }, { "TargetPosition", { chain.TargetPosition.x, chain.TargetPosition.y, chain.TargetPosition.z } },
-						{ "Weight", chain.Weight }, { "Pole", static_cast<uint64_t>(chain.Pole) }, { "Ground", chain.Ground }, { "GroundRange", chain.GroundRange },
+						{ "Weight", chain.Weight }, { "Pole", static_cast<uint64_t>(chain.Pole) }, { "Bend", IKBendToString(chain.Bend) }, { "Ground", chain.Ground }, { "GroundRange", chain.GroundRange },
 						{ "AlignToGround", chain.AlignToGround }, { "Forward", IKAxisToString(chain.Forward) }, { "MaxAngle", chain.MaxAngle } });
 				}
 				j["IK"] = std::move(chains);

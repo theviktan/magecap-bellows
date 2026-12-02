@@ -886,6 +886,15 @@ namespace Bellows::Scripting {
 			return *chain;
 		}
 
+		// Which way a two-bone chain's knee or elbow bends without a pole, by the name scenes save it under.
+		inline void AnimatorSetIKBend(const AnimatorRef& r, const std::string& name, const std::string& bend)
+		{
+			const std::optional<IKBend> parsed = IKBendFromString(bend);
+			if (!parsed)
+				throw ScriptValueError("An IK chain's bend is \"AsAnimated\", \"Forward\" or \"Backward\", not '" + bend + "'");
+			RequireIK(r, name).Bend = *parsed;
+		}
+
 		// An IK chain's target: an entity (in the same scene), a point in the world, or nothing (the
 		// point it had stays).
 		inline void AnimatorSetIKTarget(const AnimatorRef& r, const std::string& name, const ScriptValue& target)
@@ -1275,7 +1284,12 @@ namespace Bellows::Scripting {
 		material.Property("emissive_intensity", [](const ScriptMaterial& m) { return m.Instance->GetProperties().EmissiveIntensity; },
 			[](const ScriptMaterial& m, float v) { m.Instance->EditProperties().EmissiveIntensity = std::max(v, 0.0f); }, "");
 		material.Property("alpha_mode", [](const ScriptMaterial& m) { return std::string(AlphaModeToString(m.Instance->GetProperties().Mode)); },
-			[](const ScriptMaterial& m, const std::string& v) { m.Instance->EditProperties().Mode = AlphaModeFromString(v); }, "");
+			[](const ScriptMaterial& m, const std::string& v)
+			{
+				if (v != "Opaque" && v != "Mask" && v != "Blend")
+					throw ScriptValueError("A material's alpha_mode is \"Opaque\", \"Mask\" or \"Blend\", not '" + v + "'");
+				m.Instance->EditProperties().Mode = AlphaModeFromString(v);
+			}, "\"Opaque\", \"Mask\" (see-through where alpha is under alpha_cutoff) or \"Blend\" (see-through by alpha)");
 		material.Property("double_sided", [](const ScriptMaterial& m) { return m.Instance->GetProperties().DoubleSided; },
 			[](const ScriptMaterial& m, bool v) { m.Instance->EditProperties().DoubleSided = v; }, "");
 		material.Property("unlit", [](const ScriptMaterial& m) { return m.Instance->GetProperties().Unlit; },
@@ -1553,7 +1567,12 @@ namespace Bellows::Scripting {
 
 		auto camera = api.template Class<CameraRef>("Camera", "");
 		camera.Property("projection", [](const CameraRef& r) { return std::string(r.Get().Projection == ProjectionType::Orthographic ? "Orthographic" : "Perspective"); },
-			[](const CameraRef& r, const std::string& v) { r.Get().Projection = v == "Orthographic" ? ProjectionType::Orthographic : ProjectionType::Perspective; }, "");
+			[](const CameraRef& r, const std::string& v)
+			{
+				if (v != "Perspective" && v != "Orthographic")
+					throw ScriptValueError("A camera's projection is \"Perspective\" or \"Orthographic\", not '" + v + "'");
+				r.Get().Projection = v == "Orthographic" ? ProjectionType::Orthographic : ProjectionType::Perspective;
+			}, "\"Perspective\" or \"Orthographic\"");
 		camera.Property("fov", [](const CameraRef& r) { return glm::degrees(r.Get().FieldOfView); },
 			[](const CameraRef& r, float v) { r.Get().FieldOfView = glm::radians(std::clamp(v, 1.0f, 179.0f)); }, "Vertical field of view in degrees");
 		camera.Property("orthographic_size", [](const CameraRef& r) { return r.Get().OrthographicSize; }, [](const CameraRef& r, float v) { r.Get().OrthographicSize = std::max(v, 0.001f); }, "");
@@ -1586,7 +1605,12 @@ namespace Bellows::Scripting {
 
 		auto rigidBody = api.template Class<RigidBodyRef>("RigidBody", "Physics body. Needs a collider component on the same entity.");
 		rigidBody.Property("type", [](const RigidBodyRef& r) { return std::string(RigidBodyTypeToString(r.Get().Type)); },
-			[](const RigidBodyRef& r, const std::string& v) { r.Get().Type = RigidBodyTypeFromString(v); }, "'Static', 'Dynamic' or 'Kinematic' (set before play)");
+			[](const RigidBodyRef& r, const std::string& v)
+			{
+				if (v != "Static" && v != "Dynamic" && v != "Kinematic")
+					throw ScriptValueError("A RigidBody's type is \"Static\", \"Dynamic\" or \"Kinematic\", not '" + v + "'");
+				r.Get().Type = RigidBodyTypeFromString(v);
+			}, "\"Static\" (never moves), \"Dynamic\" (moved by physics) or \"Kinematic\" (moved by scripts, pushes dynamic bodies); set before play");
 		rigidBody.Property("mass", [](const RigidBodyRef& r) { return r.Get().Mass; }, [](const RigidBodyRef& r, float v) { r.Get().Mass = std::max(v, 0.001f); }, "");
 		rigidBody.Property("friction", [](const RigidBodyRef& r) { return r.Get().Friction; }, [](const RigidBodyRef& r, float v) { r.Get().Friction = v; ApplyBodySettings(r.GetEntity()); }, "");
 		rigidBody.Property("restitution", [](const RigidBodyRef& r) { return r.Get().Restitution; }, [](const RigidBodyRef& r, float v) { r.Get().Restitution = v; ApplyBodySettings(r.GetEntity()); }, "");
@@ -1929,6 +1953,12 @@ namespace Bellows::Scripting {
 				Detail::RequireIK(r, chain).Weight = static_cast<float>(weight);
 			}, "Sets how much of an IK chain's solved pose shows: 0 is the clip's pose, 1 the target reached; change it over time to ease in",
 			Arg("chain"), Arg("weight"));
+		animator.Method("ik_bend", [](const AnimatorRef& r, const std::string& chain) { return std::string(IKBendToString(Detail::RequireIK(r, chain).Bend)); },
+			"Which way a two-bone chain's knee or elbow bends without a pole: \"AsAnimated\", \"Forward\" or \"Backward\"", Arg("chain"));
+		animator.Method("set_ik_bend", [](const AnimatorRef& r, const std::string& chain, const std::string& bend)
+			{ Detail::AnimatorSetIKBend(r, chain, bend); }, "Sets which way a two-bone chain's knee or elbow bends without a pole: \"AsAnimated\" (the way the clip bends it), "
+			"\"Forward\" (pushed toward the character's front, for knees) or \"Backward\" (for elbows); a clear bend in the clip still shows",
+			Arg("chain"), Arg("bend"));
 		animator.Method("ik_grounded", [](const AnimatorRef& r, const std::string& chain) { return Detail::RequireIK(r, chain).RuntimeGrounded; },
 			"Whether a foot placement chain found ground under its foot this frame", Arg("chain"));
 		animator.Method("events", [](const AnimatorRef& r, const std::string& clip) { return Detail::AnimatorEvents(r, clip); },

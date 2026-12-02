@@ -2919,7 +2919,19 @@ namespace Bellows {
 							UI::PropertyVec3("Target Position", chain.TargetPosition, 0.0f, 0.05f, "With no Target entity: the point in the world it reaches or looks at");
 					}
 					if (chain.Type == IKType::TwoBone)
-						UI::PropertyEntity("Pole", chain.Pole, *entity.GetScene(), entity, "The entity the elbow or knee bends toward; none: the way it bends in the clip");
+					{
+						UI::PropertyEntity("Pole", chain.Pole, *entity.GetScene(), entity, "The entity the elbow or knee bends toward; none: as Bend says");
+						if (!chain.Pole)
+						{
+							int bend = static_cast<int>(chain.Bend);
+							static const char* const s_Bends[] = { "As Animated", "Forward", "Backward" };
+							if (UI::PropertyCombo("Bend", bend, s_Bends, 3, "Which way the knee or elbow bends as the target comes closer.\n"
+								"As Animated: the way the clip bends it.\n"
+								"Forward: pushed toward the character's front, for knees (a leg the clip holds nearly straight, or bowed, still\n"
+								"bends forward onto a step). Backward: pushed toward its back, for elbows. A clear bend in the clip still shows."))
+								chain.Bend = static_cast<IKBend>(bend);
+						}
+					}
 					else
 					{
 						int forward = static_cast<int>(chain.Forward);
