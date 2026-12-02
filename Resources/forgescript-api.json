@@ -1940,6 +1940,113 @@
 			]
 		},
 		{
+			"name": "CharacterController",
+			"doc": "A capsule that walks through the world without tipping over: set velocity to walk (and up to jump); physics adds gravity, slides it along walls, steps it up stairs up to step_height and slopes up to max_slope, and carries it on what it stands on. It pushes dynamic bodies, triggers notice it and raycasts hit it. It never turns: the entity's rotation is the script's",
+			"members": [
+				{
+					"name": "radius",
+					"kind": "property",
+					"type": "float",
+					"doc": "Meters; height grows to twice the radius if it's less"
+				},
+				{
+					"name": "height",
+					"kind": "property",
+					"type": "float",
+					"doc": "Meters, of the whole capsule; at least twice the radius"
+				},
+				{
+					"name": "offset",
+					"kind": "property",
+					"type": "Vec3",
+					"doc": "The capsule's middle from the entity's origin; (0, 0.9, 0) puts a 1.8 m capsule's feet at the origin"
+				},
+				{
+					"name": "max_slope",
+					"kind": "property",
+					"type": "float",
+					"doc": "Degrees: steeper ground can't be walked up, and it slides down"
+				},
+				{
+					"name": "step_height",
+					"kind": "property",
+					"type": "float",
+					"doc": "Meters it steps up onto (stairs, curbs) and down from without leaving the ground"
+				},
+				{
+					"name": "gravity_scale",
+					"kind": "property",
+					"type": "float",
+					"doc": "How strongly the scene's gravity pulls it"
+				},
+				{
+					"name": "mass",
+					"kind": "property",
+					"type": "float",
+					"doc": "Kilograms: how hard it presses on what it stands on"
+				},
+				{
+					"name": "push_strength",
+					"kind": "property",
+					"type": "float",
+					"doc": "Newtons it pushes dynamic bodies with; 0 pushes nothing"
+				},
+				{
+					"name": "velocity",
+					"kind": "property",
+					"type": "Vec3",
+					"doc": "Meters a second it walks (x and z) and rises (y), not counting what it stands on. Gravity adds to y in the air; on the ground and against a ceiling, y goes back to 0"
+				},
+				{
+					"name": "jump",
+					"kind": "method",
+					"params": [
+						{
+							"name": "speed",
+							"type": "float"
+						}
+					],
+					"returns": "bool",
+					"doc": "Sets velocity's y to 'speed' when it's on the ground, and says whether it did"
+				},
+				{
+					"name": "actual_velocity",
+					"kind": "property",
+					"type": "Vec3",
+					"readonly": true,
+					"doc": "How fast it really moved in the last physics step, walls, steps and what it stands on included"
+				},
+				{
+					"name": "grounded",
+					"kind": "property",
+					"type": "bool",
+					"readonly": true,
+					"doc": "On ground it can walk on (play mode)"
+				},
+				{
+					"name": "on_steep_slope",
+					"kind": "property",
+					"type": "bool",
+					"readonly": true,
+					"doc": "On ground steeper than max_slope, sliding down (play mode)"
+				},
+				{
+					"name": "ground_normal",
+					"kind": "property",
+					"type": "Vec3",
+					"readonly": true,
+					"doc": "The way the ground under it faces; straight up in the air"
+				},
+				{
+					"name": "ground_entity",
+					"kind": "property",
+					"type": "Entity | None",
+					"readonly": true,
+					"doc": "The entity it stands on, or None"
+				}
+			]
+		},
+		{
 			"name": "Ragdoll",
 			"doc": "Physics moves a rigged model's skeleton: each part is a body joined to the one above it, other bones following. Needs a skinned MeshRenderer and an Animator. Turned on (active, in the game) it starts from the pose shown, moving as it was; turned off it blends back to the animation over blend_time. The entity itself stays where it is",
 			"members": [

@@ -1300,7 +1300,10 @@ namespace Bellows {
 		// A dynamic body takes its velocity even from a still frame, so it stops when the clip does.
 		const RigidBodyComponent* body = entity.TryGetComponent<RigidBodyComponent>();
 		const bool moveByVelocity = body && body->Type == RigidBodyType::Dynamic && m_PhysicsWorld && m_PhysicsWorld->HasBody(entity);
-		if (!moveByVelocity && moved == glm::vec3(0.0f) && delta.Yaw == 0.0f)
+		// A character controller walks by its velocity too, so walls and steps still stop it.
+		CharacterControllerComponent* character = m_PhysicsWorld && m_PhysicsWorld->HasCharacter(entity)
+			? entity.TryGetComponent<CharacterControllerComponent>() : nullptr;
+		if (!moveByVelocity && !character && moved == glm::vec3(0.0f) && delta.Yaw == 0.0f)
 			return;
 
 		// The skeleton is in the model's own space; the skinned parts' transform (a model turned to face
@@ -1310,6 +1313,22 @@ namespace Bellows {
 		const glm::mat4 model = world * turn;
 		const glm::mat4 movedModel = model * glm::translate(glm::mat4(1.0f), moved) * glm::rotate(glm::mat4(1.0f), delta.Yaw, glm::vec3(0.0f, 1.0f, 0.0f));
 		const glm::mat4 movedWorld = movedModel * glm::inverse(turn);
+
+		if (character)
+		{
+			if (seconds <= 0.0f)
+				return;
+			const glm::vec3 step = glm::vec3(movedWorld[3]) - glm::vec3(world[3]);
+			character->RuntimeVelocity.x = step.x / seconds;
+			character->RuntimeVelocity.z = step.z / seconds;
+			if (animator.RootMotionY)
+				character->RuntimeVelocity.y = step.y / seconds;
+			// The turn is placed: a character's rotation is the entity's own.
+			glm::mat4 turned = movedWorld;
+			turned[3] = world[3];
+			SetWorldTransform(entity, turned);
+			return;
+		}
 
 		// A dynamic body is moved by its velocity, so it still collides and falls; anything else is placed.
 		if (moveByVelocity)
@@ -2264,7 +2283,8 @@ namespace Bellows {
 	void Scene::TeleportSimulatedBody(Entity entity, bool kinematicToo)
 	{
 		const auto* body3D = entity.TryGetComponent<RigidBodyComponent>();
-		if (m_PhysicsWorld && m_PhysicsWorld->HasBody(entity) && (kinematicToo || !body3D || body3D->Type != RigidBodyType::Kinematic))
+		const bool character = m_PhysicsWorld && m_PhysicsWorld->HasCharacter(entity);
+		if (m_PhysicsWorld && (character || (m_PhysicsWorld->HasBody(entity) && (kinematicToo || !body3D || body3D->Type != RigidBodyType::Kinematic))))
 			m_PhysicsWorld->TeleportToEntity(entity);
 		const auto* body2D = entity.TryGetComponent<RigidBody2DComponent>();
 		if (m_Physics2DWorld && m_Physics2DWorld->HasBody(entity) && (kinematicToo || !body2D || body2D->Type != RigidBodyType::Kinematic))

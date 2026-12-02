@@ -1290,7 +1290,7 @@ label.text, label.size, label.alignment = "Score: 0", 32.0, "right"
 
 ```python
 class Door(bellows.Script):
-    def on_start(self):
+    def on_create(self):
         self.hinge = self.entity.get_component(bellows.Joint)
 
     def open(self):
@@ -1324,6 +1324,63 @@ class Enemy(bellows.Script):
         ragdoll = self.entity.get_component(bellows.Ragdoll)
         ragdoll.active = True
         ragdoll.add_impulse(push, "Spine")
+```
+
+* `CharacterController` is a capsule that walks through the world without tipping over: a player or
+  an NPC. Scripts set where it goes; physics does the rest each step: gravity pulls it down, walls
+  stop it and it slides along them, it steps up stairs and curbs and walks up slopes, keeps to the
+  ground walking down them, and rides what it stands on (a moving platform, a lift). It pushes
+  dynamic bodies, triggers notice it (`on_trigger_enter`, `when entered by`), and raycasts hit it.
+  The capsule stands upright whatever the entity's rotation, which stays the script's to turn.
+  A RigidBody on the same entity is ignored.
+  * `velocity` (meters a second, during play): how fast and which way it walks (x and z) and rises
+    (y), not counting what it stands on. In the air gravity adds to y; on the ground and against a
+    ceiling, y goes back to 0. A script sets x and z each frame from its input and keeps y.
+  * `jump(speed)` sets y to `speed` when it's on the ground and returns `True`; in the air it
+    returns `False` and changes nothing.
+  * During play: `grounded` (on ground it can walk on), `on_steep_slope` (on ground steeper than
+    `max_slope`, sliding down), `ground_normal`, `ground_entity` (what it stands on, or `None`) and
+    `actual_velocity` (how it really moved in the last physics step: 0 against a wall).
+  * `radius` and `height` (meters; the height is the whole capsule's, at least twice the radius),
+    `offset` (the capsule's middle from the entity's origin; `(0, 0.9, 0)` puts a 1.8 m capsule's
+    feet at the origin, as most character models are made), `max_slope` (degrees, 0 to 89),
+    `step_height` (meters), `gravity_scale`, `mass` (kilograms: how hard it presses on what it stands
+    on) and `push_strength` (newtons it pushes dynamic bodies with; 0 pushes nothing). They're sized
+    by the entity's scale, and a change during play takes effect at the next physics step.
+  * It sends `on_collision_enter` and `on_collision_exit` (`when ... collides with`) once when it
+    starts and stops touching something: a wall, the ground it lands on, a crate.
+  * Setting the entity's position puts it there at once. With root motion on its Animator, the
+    clip's movement sets `velocity`, so walls and steps still stop it.
+
+```python
+class Player(bellows.Script):
+    speed: float = 4.0
+
+    def on_create(self):
+        self.controller = self.entity.get_component(bellows.CharacterController)
+
+    def on_update(self, dt):
+        across = float(bellows.is_action_down("move_right")) - float(bellows.is_action_down("move_left"))
+        ahead = float(bellows.is_action_down("move_back")) - float(bellows.is_action_down("move_forward"))
+        falling = self.controller.velocity.y
+        self.controller.velocity = Vec3(across * self.speed, falling, ahead * self.speed)
+        if bellows.is_action_pressed("jump"):
+            self.controller.jump(5.0)
+```
+
+```forge
+set speed to 4
+
+when update with delta
+	set controller to self.get_component("CharacterController")
+	set across to 0
+	if is_action_down("move_left") then take speed from across end
+	if is_action_down("move_right") then add speed to across end
+	set controller.velocity to vector(across, controller.velocity.y, 0)
+	if is_action_pressed("jump") then
+		controller.jump(5)
+	end
+end
 ```
 
 ### 2D physics

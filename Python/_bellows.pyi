@@ -540,6 +540,72 @@ class CapsuleCollider2D:
     def offset(self, value: Vec3 | typing.Sequence[float]) -> None: ...
 
 
+class CharacterController:
+    """A capsule that walks through the world without tipping over: set velocity to walk (and up to jump); physics adds gravity, slides it along walls, steps it up stairs up to step_height and slopes up to max_slope, and carries it on what it stands on. It pushes dynamic bodies, triggers notice it and raycasts hit it. It never turns: the entity's rotation is the script's"""
+    @property
+    def radius(self) -> float:
+        """Meters; height grows to twice the radius if it's less"""
+    @radius.setter
+    def radius(self, value: float) -> None: ...
+    @property
+    def height(self) -> float:
+        """Meters, of the whole capsule; at least twice the radius"""
+    @height.setter
+    def height(self, value: float) -> None: ...
+    @property
+    def offset(self) -> Vec3:
+        """The capsule's middle from the entity's origin; (0, 0.9, 0) puts a 1.8 m capsule's feet at the origin"""
+    @offset.setter
+    def offset(self, value: Vec3 | typing.Sequence[float]) -> None: ...
+    @property
+    def max_slope(self) -> float:
+        """Degrees: steeper ground can't be walked up, and it slides down"""
+    @max_slope.setter
+    def max_slope(self, value: float) -> None: ...
+    @property
+    def step_height(self) -> float:
+        """Meters it steps up onto (stairs, curbs) and down from without leaving the ground"""
+    @step_height.setter
+    def step_height(self, value: float) -> None: ...
+    @property
+    def gravity_scale(self) -> float:
+        """How strongly the scene's gravity pulls it"""
+    @gravity_scale.setter
+    def gravity_scale(self, value: float) -> None: ...
+    @property
+    def mass(self) -> float:
+        """Kilograms: how hard it presses on what it stands on"""
+    @mass.setter
+    def mass(self, value: float) -> None: ...
+    @property
+    def push_strength(self) -> float:
+        """Newtons it pushes dynamic bodies with; 0 pushes nothing"""
+    @push_strength.setter
+    def push_strength(self, value: float) -> None: ...
+    @property
+    def velocity(self) -> Vec3:
+        """Meters a second it walks (x and z) and rises (y), not counting what it stands on. Gravity adds to y in the air; on the ground and against a ceiling, y goes back to 0"""
+    @velocity.setter
+    def velocity(self, value: Vec3 | typing.Sequence[float]) -> None: ...
+    def jump(self, speed: float) -> bool:
+        """Sets velocity's y to 'speed' when it's on the ground, and says whether it did"""
+    @property
+    def actual_velocity(self) -> Vec3:
+        """How fast it really moved in the last physics step, walls, steps and what it stands on included"""
+    @property
+    def grounded(self) -> bool:
+        """On ground it can walk on (play mode)"""
+    @property
+    def on_steep_slope(self) -> bool:
+        """On ground steeper than max_slope, sliding down (play mode)"""
+    @property
+    def ground_normal(self) -> Vec3:
+        """The way the ground under it faces; straight up in the air"""
+    @property
+    def ground_entity(self) -> Entity | None:
+        """The entity it stands on, or None"""
+
+
 class CircleCollider2D:
     """A 2D circle collider; changes take effect when its body is made"""
     @property
@@ -891,6 +957,8 @@ class Entity:
     @typing.overload
     def get_component(self, component: typing.Literal['Ragdoll']) -> Ragdoll | None: ...
     @typing.overload
+    def get_component(self, component: typing.Literal['CharacterController']) -> CharacterController | None: ...
+    @typing.overload
     def get_component(self, component: typing.Literal['RigidBody2D']) -> RigidBody2D | None: ...
     @typing.overload
     def get_component(self, component: typing.Literal['BoxCollider2D']) -> BoxCollider2D | None: ...
@@ -984,6 +1052,8 @@ class Entity:
     def add_component(self, component: typing.Literal['Joint']) -> Joint: ...
     @typing.overload
     def add_component(self, component: typing.Literal['Ragdoll']) -> Ragdoll: ...
+    @typing.overload
+    def add_component(self, component: typing.Literal['CharacterController']) -> CharacterController: ...
     @typing.overload
     def add_component(self, component: typing.Literal['RigidBody2D']) -> RigidBody2D: ...
     @typing.overload

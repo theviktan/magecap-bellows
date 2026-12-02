@@ -551,6 +551,32 @@ namespace Bellows {
 				keep(component.BreakTorque, defaults.BreakTorque, 0.0f, JointComponent::MaxForce);
 			}
 
+			if (auto it = json.find("CharacterController"); it != json.end())
+			{
+				auto& component = entity.AddOrReplaceComponent<CharacterControllerComponent>();
+				JsonRead(*it, "Radius", component.Radius);
+				JsonRead(*it, "Height", component.Height);
+				JsonRead(*it, "Offset", component.Offset);
+				JsonRead(*it, "MaxSlope", component.MaxSlope);
+				JsonRead(*it, "StepHeight", component.StepHeight);
+				JsonRead(*it, "GravityScale", component.GravityScale);
+				JsonRead(*it, "Mass", component.Mass);
+				JsonRead(*it, "PushStrength", component.PushStrength);
+				// A damaged file keeps numbers in range.
+				const CharacterControllerComponent defaults;
+				const auto keep = [](float& value, float fallback, float low, float high) { value = std::isfinite(value) ? std::clamp(value, low, high) : fallback; };
+				keep(component.Radius, defaults.Radius, 0.01f, 100.0f);
+				keep(component.Height, defaults.Height, 0.02f, 1000.0f);
+				component.Height = std::max(component.Height, 2.0f * component.Radius);
+				if (!std::isfinite(component.Offset.x) || !std::isfinite(component.Offset.y) || !std::isfinite(component.Offset.z))
+					component.Offset = defaults.Offset;
+				keep(component.MaxSlope, defaults.MaxSlope, 0.0f, 89.0f);
+				keep(component.StepHeight, defaults.StepHeight, 0.0f, 10.0f);
+				keep(component.GravityScale, defaults.GravityScale, -100.0f, 100.0f);
+				keep(component.Mass, defaults.Mass, 0.1f, 1.0e5f);
+				keep(component.PushStrength, defaults.PushStrength, 0.0f, 1.0e6f);
+			}
+
 			if (auto it = json.find("Ragdoll"); it != json.end())
 			{
 				auto& component = entity.AddOrReplaceComponent<RagdollComponent>();
@@ -1509,6 +1535,19 @@ namespace Bellows {
 		{
 			Json& j = json["MeshCollider"];
 			j["UseMeshRenderer"] = c->UseMeshRenderer;
+		}
+
+		if (const auto* c = entity.TryGetComponent<CharacterControllerComponent>())
+		{
+			Json& j = json["CharacterController"];
+			j["Radius"] = c->Radius;
+			j["Height"] = c->Height;
+			j["Offset"] = c->Offset;
+			j["MaxSlope"] = c->MaxSlope;
+			j["StepHeight"] = c->StepHeight;
+			j["GravityScale"] = c->GravityScale;
+			j["Mass"] = c->Mass;
+			j["PushStrength"] = c->PushStrength;
 		}
 
 		if (const auto* c = entity.TryGetComponent<JointComponent>())
