@@ -401,9 +401,9 @@ namespace Bellows {
 				std::vector<int> owner(joints.size(), -1);
 				for (size_t j = 0; j < joints.size(); j++)
 				{
-					for (int32_t at = static_cast<int32_t>(j); at >= 0 && owner[j] < 0; at = joints[static_cast<size_t>(at)].Parent)
+					for (int32_t up = static_cast<int32_t>(j); up >= 0 && owner[j] < 0; up = joints[static_cast<size_t>(up)].Parent)
 					{
-						auto it = std::find(partJoints.begin(), partJoints.end(), at);
+						auto it = std::find(partJoints.begin(), partJoints.end(), up);
 						if (it != partJoints.end())
 							owner[j] = static_cast<int>(it - partJoints.begin());
 					}
