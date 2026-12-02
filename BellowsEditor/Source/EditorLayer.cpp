@@ -13,6 +13,7 @@
 #include "Panels/ProfilerPanel.h"
 #include "Panels/StatisticsPanel.h"
 #include "Panels/StateMachinePanel.h"
+#include "Panels/TimelinePanel.h"
 #include "Panels/TilePalettePanel.h"
 #include "ProjectManager.h"
 #include "View2D.h"
@@ -125,6 +126,7 @@ namespace Bellows {
 		m_DebuggerPanel = CreateScope<DebuggerPanel>(*this);
 		m_TilePalettePanel = CreateScope<TilePalettePanel>(*this);
 		m_StateMachinePanel = CreateScope<StateMachinePanel>(*this);
+		m_TimelinePanel = CreateScope<TimelinePanel>(*this);
 		// Linear: the UI draws texture values as they are, so decoding sRGB here would darken the icons.
 		const std::filesystem::path iconFolder = Platform::GetExecutableDirectory() / "Resources" / "Icons";
 		if (FileSystem::Exists(iconFolder / "Bellows.png"))
@@ -208,6 +210,7 @@ namespace Bellows {
 		m_DebuggerPanel.reset();
 		m_TilePalettePanel.reset();
 		m_StateMachinePanel.reset();
+		m_TimelinePanel.reset();
 		m_Logo.reset();
 		m_ForgeScriptIcon.reset();
 		m_RuntimeScene.reset();
@@ -307,6 +310,7 @@ namespace Bellows {
 	{
 		if (m_SceneState != SceneState::Edit)
 			Stop();
+		m_TimelinePanel->EndPreview(false);
 
 		m_EditorScene = CreateRef<Scene>(name);
 		Entity camera = m_EditorScene->CreateEntity("Main Camera");
@@ -336,6 +340,7 @@ namespace Bellows {
 	{
 		if (m_SceneState != SceneState::Edit)
 			Stop();
+		m_TimelinePanel->EndPreview(false);
 
 		const std::string assetPath = ToAssetPath(path);
 		Ref<Scene> scene = CreateRef<Scene>();
@@ -396,6 +401,8 @@ namespace Bellows {
 	{
 		if (!m_EditorScene || !m_Project)
 			return false;
+		// A timeline's previewed pose isn't saved.
+		m_TimelinePanel->EndPreview();
 
 		std::string assetPath = ToAssetPath(path);
 		if (std::filesystem::path(assetPath).extension() != ".bscene")
@@ -516,6 +523,7 @@ namespace Bellows {
 	{
 		if (m_SceneState != SceneState::Edit)
 			return;
+		m_TimelinePanel->EndPreview(false);
 		UndoHistory::Snapshot current { m_CurrentSnapshot, m_Selection, {} };
 		if (m_UndoHistory.Undo(current))
 			LoadSnapshot(current);
@@ -525,6 +533,7 @@ namespace Bellows {
 	{
 		if (m_SceneState != SceneState::Edit)
 			return;
+		m_TimelinePanel->EndPreview(false);
 		UndoHistory::Snapshot current { m_CurrentSnapshot, m_Selection, {} };
 		if (m_UndoHistory.Redo(current))
 			LoadSnapshot(current);
@@ -538,6 +547,8 @@ namespace Bellows {
 	{
 		if (!m_EditorScene || m_SceneState != SceneState::Edit)
 			return;
+		// The game starts from the scene as it is, not as a timeline's preview shows it.
+		m_TimelinePanel->EndPreview();
 		CommitChange("Edit");
 		// Scripts load from disk, so the game runs what is in the Script Editor.
 		m_ScriptEditorPanel->SaveAll();
@@ -568,6 +579,7 @@ namespace Bellows {
 
 	bool EditorLayer::PlayInGameWindow(bool startScene, bool headless, uint64_t frames)
 	{
+		m_TimelinePanel->EndPreview();
 		if (!m_Project || !m_EditorScene)
 			return false;
 		// One game at a time.
@@ -1960,10 +1972,21 @@ namespace Bellows {
 		}
 		if (ctrl && ImGui::IsKeyPressed(ImGuiKey_N, false))
 			NewScene();
-		if (ctrl && ImGui::IsKeyPressed(ImGuiKey_Z, false))
-			shift ? Redo() : Undo();
-		if (ctrl && ImGui::IsKeyPressed(ImGuiKey_Y, false))
-			Redo();
+		// The Timeline panel undoes its own edits (the timeline file's) while it has the keyboard.
+		if (m_ShowTimeline && m_TimelinePanel->IsFocused())
+		{
+			if (ctrl && ImGui::IsKeyPressed(ImGuiKey_Z, false))
+				shift ? m_TimelinePanel->Redo() : m_TimelinePanel->Undo();
+			if (ctrl && ImGui::IsKeyPressed(ImGuiKey_Y, false))
+				m_TimelinePanel->Redo();
+		}
+		else
+		{
+			if (ctrl && ImGui::IsKeyPressed(ImGuiKey_Z, false))
+				shift ? Redo() : Undo();
+			if (ctrl && ImGui::IsKeyPressed(ImGuiKey_Y, false))
+				Redo();
+		}
 		if (ctrl && ImGui::IsKeyPressed(ImGuiKey_P, false))
 			TogglePlay();
 
@@ -2120,6 +2143,28 @@ namespace Bellows {
 			}
 			m_StateMachinePanel->OnImGuiRender(&m_ShowStateMachine);
 		}
+		if (m_ShowTimeline)
+		{
+			// A layout saved before the panel existed has no place for it: it joins the Content panel's tabs.
+			if (!ImGui::FindWindowByName(TimelinePanel::WindowName))
+			{
+				if (const ImGuiWindow* content = ImGui::FindWindowByName("Content"); content && content->DockId != 0)
+					ImGui::SetNextWindowDockID(content->DockId, ImGuiCond_FirstUseEver);
+			}
+			m_TimelinePanel->OnImGuiRender(&m_ShowTimeline);
+			// Brought to the front of its dock once it exists (the first frame it may not be docked yet). A dock
+			// shows the tab of the window that has focus, so this waits until the viewport's own focus (the
+			// Animation workspace shows it too) has been given, or that would take the focus back.
+			if (m_FocusTimeline && !m_FocusViewport)
+			{
+				if (m_TimelinePanel->IsVisible())
+					m_FocusTimeline = false;
+				else
+					ImGui::SetWindowFocus(TimelinePanel::WindowName);
+			}
+		}
+		else
+			m_TimelinePanel->EndPreview();
 		DrawViewport();
 		m_ScriptEditorPanel->OnImGuiRender();
 		DrawDialogs();
@@ -2129,7 +2174,7 @@ namespace Bellows {
 		HandleShortcuts();
 
 		// Any finished widget interaction (drag, text edit, checkbox, gizmo) becomes one undo step.
-		const bool editing = ImGui::IsAnyItemActive() || ImGuizmo::IsUsing();
+		const bool editing = (ImGui::IsAnyItemActive() && !m_TimelinePanel->HasActiveItem()) || ImGuizmo::IsUsing();
 		if (m_WasEditingWidget && !editing)
 			CommitChange("Edit");
 		m_WasEditingWidget = editing;
@@ -2143,11 +2188,18 @@ namespace Bellows {
 			m_ScriptEditorPanel->Focus();
 		else
 			m_FocusViewport = true;
+		if (workspace == Workspace::Animation)
+		{
+			m_ShowTimeline = true;
+			m_FocusTimeline = true;
+		}
 	}
 
 	Workspace EditorLayer::GetWorkspace() const
 	{
-		return m_ScriptEditorPanel->IsVisible() && !m_ViewportVisible ? Workspace::Script : Workspace::Scene;
+		if (m_ScriptEditorPanel->IsVisible() && !m_ViewportVisible)
+			return Workspace::Script;
+		return m_ShowTimeline && m_TimelinePanel->IsVisible() ? Workspace::Animation : Workspace::Scene;
 	}
 
 	void EditorLayer::BuildDefaultLayout(unsigned int dockspaceID)
@@ -2169,6 +2221,7 @@ namespace Bellows {
 		ImGui::DockBuilderDockWindow("Console", bottom);
 		ImGui::DockBuilderDockWindow(DebuggerPanel::WindowName, bottom);
 		ImGui::DockBuilderDockWindow(TilePalettePanel::WindowName, bottom);
+		ImGui::DockBuilderDockWindow(TimelinePanel::WindowName, bottom);
 		ImGui::DockBuilderDockWindow("Viewport", center);
 		ImGui::DockBuilderDockWindow(ScriptEditorPanel::WindowName, center);
 		ImGui::DockBuilderFinish(dockspaceID);
@@ -2316,6 +2369,7 @@ namespace Bellows {
 			ImGui::MenuItem(ICON_ACTIVITY "  Statistics", nullptr, &m_ShowStatistics);
 			ImGui::MenuItem(ICON_GAUGE "  Profiler", nullptr, &m_ShowProfiler);
 			ImGui::MenuItem(ICON_WORKFLOW "  State Machine", nullptr, &m_ShowStateMachine);
+			ImGui::MenuItem(ICON_CHART_GANTT "  Timeline", nullptr, &m_ShowTimeline);
 			ImGui::MenuItem(ICON_PAINTBRUSH "  Tile Palette", nullptr, &m_ShowTilePalette);
 			ImGui::Separator();
 			if (ImGui::MenuItem(ICON_LAYOUT_GRID "  Reset Layout"))
@@ -2644,6 +2698,8 @@ namespace Bellows {
 			SetWorkspace(Workspace::Scene);
 		if (button(ICON_CODE, "##RailScript", "Script: the Script Editor for ForgeScript and Python", workspace == Workspace::Script))
 			SetWorkspace(Workspace::Script);
+		if (button(ICON_CHART_GANTT, "##RailAnimation", "Animation: the viewport and the Timeline, to keyframe the selected entity's timeline", workspace == Workspace::Animation))
+			SetWorkspace(Workspace::Animation);
 		if (button(ICON_GAUGE, "##RailProfiler", "Profiler: where each frame's time goes (show or hide)", m_ShowProfiler))
 			m_ShowProfiler = !m_ShowProfiler;
 		EditorPanelVisibility& panels = m_Settings.Panels;
@@ -2777,6 +2833,7 @@ namespace Bellows {
 		command("Export Game...", "", true, [this] { ShowExportDialog(); });
 		command("Scene Workspace", "", true, [this] { SetWorkspace(Workspace::Scene); });
 		command("Script Workspace", "", true, [this] { SetWorkspace(Workspace::Script); });
+		command("Animation Workspace", "", true, [this] { SetWorkspace(Workspace::Animation); });
 
 		// Switches show their state in their name, so the one listed is the one that happens.
 		const auto toggle = [&](const char* what, bool& value)
@@ -2803,6 +2860,7 @@ namespace Bellows {
 		toggle("Profiler", m_ShowProfiler);
 		toggle("Tile Palette", m_ShowTilePalette);
 		toggle("State Machine", m_ShowStateMachine);
+		toggle("Timeline", m_ShowTimeline);
 		command("Reset Layout", "View", true, [this]
 		{
 			m_Settings.Panels = EditorPanelVisibility();

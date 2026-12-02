@@ -734,6 +734,15 @@ namespace Bellows {
 			CreateTileSet("", "NewTileSet");
 		if (ImGui::MenuItem(ICON_FILM "  Sprite Frames"))
 			CreateSpriteFrames("", "NewSpriteFrames");
+		if (ImGui::MenuItem(ICON_CHART_GANTT "  Timeline"))
+		{
+			const std::filesystem::path path = MakeUniquePath("NewTimeline", ".btimeline");
+			const std::string assetPath = AssetManager::GetAssetPath(path);
+			AssetManager::SaveTimeline(CreateRef<Timeline>(), assetPath);
+			m_SelectedAsset = assetPath;
+			m_Editor.ClearSelection();
+			m_LastRefreshTime = -1.0;
+		}
 		if (ImGui::MenuItem(ICON_CLAPPERBOARD "  Scene"))
 		{
 			const std::filesystem::path path = MakeUniquePath("NewScene", ".bscene");

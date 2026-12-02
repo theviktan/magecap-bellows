@@ -6,6 +6,7 @@
 #include "Bellows/Animation/InverseKinematics.h"
 #include "Bellows/Animation/Ragdoll.h"
 #include "Bellows/Animation/Retargeting.h"
+#include "Bellows/Animation/Timeline.h"
 #include "Bellows/Core/UUID.h"
 #include "Bellows/Renderer/Environment.h"
 #include "Bellows/Renderer/Material.h"
@@ -364,6 +365,32 @@ namespace Bellows {
 		bool RuntimePreview = false;				// The editor plays it while the game isn't running
 		Ref<Texture2D> RuntimeTexture;				// The shown frame's image
 		std::string RuntimeTexturePath;
+	};
+
+	struct TweenProperty;		// Scene/Tweens.h
+
+	// Plays a keyframed animation (.btimeline) on its entity and the entities under it: each track names
+	// its entity by a path of child names from this one. In the game only; the editor's Animation
+	// workspace previews it.
+	struct TimelineComponent
+	{
+		static constexpr float MaxSpeed = 10.0f;
+
+		std::string TimelinePath;
+		bool PlayOnStart = true;	// Off: it waits, at its start, for a script to play it
+		float Speed = 1.0f;			// Times as fast, 0 to 10
+
+		// Runtime state (not serialized)
+		Ref<Timeline> RuntimeTimeline;
+		std::string LoadedTimelinePath;
+		float RuntimeTime = 0.0f;			// Seconds into the timeline
+		bool RuntimePlaying = false;
+		bool RuntimeStarted = false;		// The game's start has played it (when PlayOnStart) or not
+		bool RuntimeFromKeyTime = false;	// Keys at RuntimeTime itself fire on the next step (it started or jumped there)
+		bool RuntimeApplyOnce = false;		// Its values go out on the next step even when it isn't playing (it jumped)
+		uint64_t RuntimeVersion = 0;		// RuntimeTimeline's version the caches below were made for
+		std::vector<const TweenProperty*> RuntimeProperties;	// Each track's property, or null
+		std::vector<uint8_t> RuntimeWarned;	// Each track whose problem was logged, so it's logged once
 	};
 
 	struct TileMapDrawCache;	// Scene/TileMapSystem.h
@@ -1222,7 +1249,7 @@ namespace Bellows {
 	};
 
 	using AllComponents = ComponentGroup<TransformComponent, RelationshipComponent, MeshRendererComponent, AnimatorComponent, NavAgentComponent, CameraComponent, Camera2DComponent,
-		SpriteRendererComponent, SpriteAnimatorComponent, TileMapComponent, DirectionalLightComponent, PointLightComponent, SpotLightComponent, SkyLightComponent,
+		SpriteRendererComponent, SpriteAnimatorComponent, TimelineComponent, TileMapComponent, DirectionalLightComponent, PointLightComponent, SpotLightComponent, SkyLightComponent,
 		RigidBodyComponent, BoxColliderComponent, SphereColliderComponent, CapsuleColliderComponent, MeshColliderComponent, JointComponent, RagdollComponent,
 		RigidBody2DComponent, BoxCollider2DComponent, CircleCollider2DComponent, CapsuleCollider2DComponent,
 		ScriptComponent, AudioSourceComponent, AudioListenerComponent, TextComponent, ParticleEmitterComponent, TrailComponent, BeamComponent, EffectShapeComponent, DecalComponent,

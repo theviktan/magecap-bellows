@@ -14,6 +14,7 @@
 
 #include "TestUtilities.h"
 
+#include "Bellows/Animation/Timeline.h"
 #include "Bellows/Asset/AssetManager.h"
 #include "Bellows/Asset/MeshImporter.h"
 #include "Bellows/Core/Buffer.h"
@@ -967,6 +968,62 @@ TEST_CASE("Fuzz: damaged sprite frames are read or refused, never crash, and wha
 				if (const std::optional<glm::ivec4> rect = clip.Grid.GetCellRect(frame.Cell, { 200, 100 }, 1 << 20))
 					CHECK((rect->x >= 0 && rect->y >= 0 && rect->x + rect->z <= 200 && rect->y + rect->w <= 100));
 			}
+		}
+	});
+	AssetManager::SetAssetDirectory({});
+}
+
+TEST_CASE("Fuzz: damaged timelines are read or refused, never crash, and what's read samples in range")
+{
+	Timeline timeline;
+	timeline.SetLength(4.0f);
+	timeline.SetLooping(true);
+	TimelineTrack door;
+	door.Target = "Door/Panel";
+	door.Property = "position";
+	door.Keys = { { 0.0f, { 0.0f, 1.0f, 0.0f, 0.0f } }, { 1.5f, { 2.0f, 1.0f, 0.0f, 0.0f }, "in out" }, { 3.0f, { 2.0f, 3.0f, 0.0f, 0.0f }, "hold" } };
+	timeline.AddTrack(door);
+	TimelineTrack events;
+	events.Type = TimelineTrackType::Event;
+	events.Keys = { { 0.5f, {}, "", "open" }, { 2.0f, {}, "", "slam" } };
+	timeline.AddTrack(events);
+	TimelineTrack clips;
+	clips.Type = TimelineTrackType::Clip;
+	clips.Target = "Guard";
+	clips.Keys = { { 1.0f, {}, "", "Walk", 0.3f } };
+	timeline.AddTrack(clips);
+	const Json json = timeline.ToJson();
+
+	const std::filesystem::path folder = GetFuzzDirectory("Timeline");
+	AssetManager::SetAssetDirectory(folder);
+	RunFuzzer(0x71E5u, 600, 1, [&](Mutator& mutator, size_t)
+	{
+		const std::string text = mutator.MutateJson(json);
+		WriteInput(folder / "Input.btimeline", text.data(), text.size());
+		const Ref<Timeline> read = AssetManager::LoadTimelineFile(folder / "Input.btimeline");
+		if (!read)
+			return;
+		CHECK((read->GetLength() >= Timeline::MinLength && read->GetLength() <= Timeline::MaxLength));
+		CHECK(read->GetTracks().size() <= Timeline::MaxTracks);
+		std::vector<size_t> passed;
+		for (const TimelineTrack& track : read->GetTracks())
+		{
+			CHECK(track.Keys.size() <= TimelineTrack::MaxKeys);
+			CHECK(track.Target.size() <= TimelineTrack::MaxPathLength);
+			for (size_t key = 0; key < track.Keys.size(); key++)
+			{
+				CHECK((track.Keys[key].Time >= 0.0f && track.Keys[key].Time <= read->GetLength()));
+				CHECK((key == 0 || track.Keys[key - 1].Time <= track.Keys[key].Time));
+			}
+			// Whatever was read samples to ordinary numbers anywhere, and passes each key once over the whole.
+			for (float at : { -1.0f, 0.0f, 0.7f, read->GetLength(), 1e30f })
+			{
+				const glm::vec4 value = Timeline::Sample(track, at);
+				CHECK((std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z) && std::isfinite(value.w)));
+			}
+			passed.clear();
+			Timeline::KeysPassed(track, 0.0f, read->GetLength(), true, passed);
+			CHECK(passed.size() == track.Keys.size());
 		}
 	});
 	AssetManager::SetAssetDirectory({});

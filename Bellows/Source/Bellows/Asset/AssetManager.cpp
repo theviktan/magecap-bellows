@@ -22,6 +22,7 @@ namespace Bellows {
 			std::unordered_map<std::string, Ref<const UITheme>> Themes;
 			std::unordered_map<std::string, Ref<TileSet>> TileSets;
 			std::unordered_map<std::string, Ref<SpriteFrames>> SpriteFrameSets;
+			std::unordered_map<std::string, Ref<Timeline>> Timelines;
 			std::unordered_set<std::string> ReportedMissing;
 			ModelFront DefaultModelFront = ModelFront::NegativeZ;
 		};
@@ -65,6 +66,7 @@ namespace Bellows {
 			case AssetType::Theme:			return "Theme";
 			case AssetType::TileSet:		return "TileSet";
 			case AssetType::SpriteFrames:	return "SpriteFrames";
+			case AssetType::Timeline:		return "Timeline";
 		}
 		return "None";
 	}
@@ -125,6 +127,7 @@ namespace Bellows {
 		if (extension == ".btheme") return AssetType::Theme;
 		if (extension == ".btileset") return AssetType::TileSet;
 		if (extension == ".bspriteframes") return AssetType::SpriteFrames;
+		if (extension == ".btimeline") return AssetType::Timeline;
 		return AssetType::None;
 	}
 
@@ -568,11 +571,76 @@ namespace Bellows {
 		return frames;
 	}
 
+	Ref<Timeline> AssetManager::GetTimeline(const std::string& assetPath)
+	{
+		if (assetPath.empty())
+			return nullptr;
+
+		AssetCache& cache = GetCache();
+		auto it = cache.Timelines.find(assetPath);
+		if (it != cache.Timelines.end())
+			return it->second;
+
+		Ref<Timeline> timeline = LoadTimelineFile(GetAbsolutePath(assetPath));
+		if (!timeline)
+		{
+			ReportMissing(assetPath, "Timeline");
+			return nullptr;
+		}
+		cache.Timelines[assetPath] = timeline;
+		return timeline;
+	}
+
+	Ref<Timeline> AssetManager::FindLoadedTimeline(const std::string& assetPath)
+	{
+		const AssetCache& cache = GetCache();
+		auto it = cache.Timelines.find(assetPath);
+		return it != cache.Timelines.end() ? it->second : nullptr;
+	}
+
+	bool AssetManager::SaveTimeline(const Ref<Timeline>& timeline, const std::string& assetPath)
+	{
+		if (!timeline || assetPath.empty() || IsBuiltinPath(assetPath))
+			return false;
+		if (!FileSystem::WriteTextFile(GetAbsolutePath(assetPath), timeline->ToJson().dump(1, '\t')))
+		{
+			BW_CORE_ERROR("Failed to save timeline '{}'", assetPath);
+			return false;
+		}
+		GetCache().Timelines[assetPath] = timeline;
+		GetCache().ReportedMissing.erase(assetPath);
+		return true;
+	}
+
+	Ref<Timeline> AssetManager::LoadTimelineFile(const std::filesystem::path& absolutePath)
+	{
+		const std::optional<std::string> text = FileSystem::ReadTextFile(absolutePath);
+		if (!text)
+			return nullptr;
+		const Json json = ParseJson(*text);
+		if (json.is_discarded() || !json.is_object())
+		{
+			BW_CORE_ERROR("Timeline file '{}' is not valid JSON", absolutePath.string());
+			return nullptr;
+		}
+		JsonReadIssues issues;
+		Ref<Timeline> timeline = Timeline::FromJson(json);
+		if (!issues.IsEmpty())
+		{
+			std::string keys;
+			for (const JsonReadIssues::Issue& issue : issues.GetIssues())
+				keys += (keys.empty() ? "" : ", ") + issue.Key;
+			BW_CORE_WARN("Timeline '{}': unusable values for {}; they keep their defaults or are left out", absolutePath.filename().string(), keys);
+		}
+		return timeline;
+	}
+
 	void AssetManager::Invalidate(const std::string& assetPath)
 	{
 		AssetCache& cache = GetCache();
 		cache.TileSets.erase(assetPath);
 		cache.SpriteFrameSets.erase(assetPath);
+		cache.Timelines.erase(assetPath);
 		cache.Fonts.erase(assetPath);
 		cache.Themes.erase(assetPath);
 		cache.Meshes.erase(assetPath);
@@ -594,6 +662,7 @@ namespace Bellows {
 		cache.Themes.clear();
 		cache.TileSets.clear();
 		cache.SpriteFrameSets.clear();
+		cache.Timelines.clear();
 		cache.ReportedMissing.clear();
 	}
 

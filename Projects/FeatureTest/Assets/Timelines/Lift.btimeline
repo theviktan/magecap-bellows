@@ -1,0 +1,24 @@
+{
+	"Length": 2.0,
+	"Loop": false,
+	"Tracks": [
+		{
+			"Type": "Property",
+			"Target": "Car",
+			"Property": "local_position",
+			"Keys": [
+				{ "Time": 0.0, "Value": [0.0, 0.0, 0.0] },
+				{ "Time": 1.0, "Value": [0.0, 3.0, 0.0], "Ease": "in out" },
+				{ "Time": 2.0, "Value": [0.0, 3.0, 0.0] }
+			]
+		},
+		{
+			"Type": "Event",
+			"Target": "",
+			"Keys": [
+				{ "Time": 0.0, "Event": "lift leaving" },
+				{ "Time": 1.0, "Event": "lift arrived" }
+			]
+		}
+	]
+}

@@ -648,6 +648,39 @@ function test_animation()
 	play animation "Wave" on dancer
 end
 
+# Timelines/Lift.btimeline raises a Lift's Car 3 m in its first second and sends 'lift leaving' and 'lift arrived'.
+function test_timeline()
+	set lift to create_entity("Forge Lift")
+	set lift.position to vector(-30, 0, 30)
+	set car to create_entity("Car")
+	set car.parent to lift
+	set car.local_position to vector(0, 0, 0)
+	set player to lift.add_component("Timeline")
+	set player.play_on_start to false
+	set player.timeline to "Timelines/Lift.btimeline"
+	check(player.length is 2 and not player.loop and not player.playing, "a Timeline component's timeline ({player.length} s)")
+	check(fails(function() set player.timeline to "Models/Lantern.glb" end), "a Timeline only plays .btimeline files")
+	player.play()
+	wait_for(function() return not player.playing end, 3)
+	check(close(car.local_position, vector(0, 3, 0)), "the timeline lifts the car 3 m ({car.local_position})")
+	check(events.contains("lift leaving Forge Lift") and events.contains("lift arrived Forge Lift"), "when lift arrived with who, path")
+	wait 1 frame
+	check(events.contains("timeline finished Forge Lift"), "when timeline finished with who, path")
+	lift.destroy()
+end
+
+when lift leaving with who, path
+	if who.valid and who.name is "Forge Lift" and path is "Timelines/Lift.btimeline" then add "lift leaving {who.name}" to events end
+end
+
+when lift arrived with who, path
+	if who.valid and who.name is "Forge Lift" then add "lift arrived {who.name}" to events end
+end
+
+when timeline finished with who, path
+	if who.valid and who.name is "Forge Lift" then add "timeline finished {who.name}" to events end
+end
+
 when animation finished with who, clip
 	if who.valid and (who.name is "Dancer" or who.name is "Coin") then add "animation finished {clip}" to events end
 end
@@ -681,6 +714,7 @@ function run_tests()
 		test_events()
 		test_tweens()
 		test_animation()
+		test_timeline()
 		test_navigation()
 		test_field_changed()
 	catch problem

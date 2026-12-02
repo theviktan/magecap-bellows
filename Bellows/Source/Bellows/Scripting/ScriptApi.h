@@ -269,6 +269,7 @@ namespace Bellows::Scripting {
 	using ScriptRef = ComponentRef<ScriptComponent>;
 	using AudioSourceRef = ComponentRef<AudioSourceComponent>;
 	using AnimatorRef = ComponentRef<AnimatorComponent>;
+	using TimelineRef = ComponentRef<TimelineComponent>;
 	using NavAgentRef = ComponentRef<NavAgentComponent>;
 	using AudioListenerRef = ComponentRef<AudioListenerComponent>;
 	using TextRef = ComponentRef<TextComponent>;
@@ -292,7 +293,7 @@ namespace Bellows::Scripting {
 	using ComponentHandle = std::variant<TransformRef, MeshRendererRef, CameraRef, Camera2DRef, SpriteRendererRef, SpriteAnimatorRef, TileMapRef, DirectionalLightRef, PointLightRef,
 		SpotLightRef, SkyLightRef, RigidBodyRef, BoxColliderRef, SphereColliderRef, CapsuleColliderRef, MeshColliderRef, JointRef, RagdollRef,
 		RigidBody2DRef, BoxCollider2DRef, CircleCollider2DRef, CapsuleCollider2DRef,
-		ScriptRef, AudioSourceRef, AnimatorRef, NavAgentRef, AudioListenerRef, TextRef, ParticleEmitterRef, TrailRef, BeamRef, EffectShapeRef, DecalRef, UICanvasRef, UIRectRef, UIImageRef, UILayoutRef, UIScrollRef,
+		ScriptRef, AudioSourceRef, AnimatorRef, TimelineRef, NavAgentRef, AudioListenerRef, TextRef, ParticleEmitterRef, TrailRef, BeamRef, EffectShapeRef, DecalRef, UICanvasRef, UIRectRef, UIImageRef, UILayoutRef, UIScrollRef,
 		UIButtonRef, UIToggleRef, UISliderRef, UIDropdownRef, UITextInputRef>;
 
 	// A handle to a tween (what tween and tween_by return). It keeps the entity and property it was

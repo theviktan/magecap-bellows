@@ -809,6 +809,29 @@ namespace Bellows {
 		DrawComponent<MeshRendererComponent>(m_Editor, entity, ICON_BOX, "Mesh Renderer", [&](MeshRendererComponent& c) { DrawMeshRenderer(entity, c); });
 		DrawComponent<AnimatorComponent>(m_Editor, entity, ICON_PERSON_STANDING, "Animator", [&](AnimatorComponent& c) { DrawAnimator(entity, c); });
 
+		DrawComponent<TimelineComponent>(m_Editor, entity, ICON_CHART_GANTT, "Timeline", [&](TimelineComponent& c)
+		{
+			const Ref<Timeline> timeline = c.TimelinePath.empty() ? nullptr : AssetManager::GetTimeline(c.TimelinePath);
+			if (UI::BeginPropertyGrid("Timeline"))
+			{
+				UI::PropertyAsset("Timeline", c.TimelinePath, AssetType::Timeline,
+					"The keyframed animation (.btimeline) it plays on this entity and the entities under it. Make one with the Content panel's + > Timeline");
+				UI::Property("Play On Start", c.PlayOnStart, "Off: it waits at its start until a script plays it");
+				UI::Property("Speed", c.Speed, 0.01f, 0.0f, TimelineComponent::MaxSpeed, "%.2fx", "Times as fast, 0 to 10");
+				if (timeline)
+				{
+					const std::string summary = fmt::format("{:.2f} s, {} track{}{}", timeline->GetLength(), timeline->GetTracks().size(),
+						timeline->GetTracks().size() == 1 ? "" : "s", timeline->IsLooping() ? ", loops" : "");
+					UI::PropertyText("Length", summary.c_str());
+				}
+				UI::EndPropertyGrid();
+			}
+			if (timeline && ImGui::Button(ICON_CHART_GANTT "  Edit Timeline", ImVec2(-1.0f, 0.0f)))
+				m_Editor.SetWorkspace(Workspace::Animation);
+			if (ImGui::IsItemHovered())
+				UI::Tooltip("Opens the Animation workspace: its tracks and keys, previewed on the scene");
+		});
+
 		DrawComponent<NavAgentComponent>(m_Editor, entity, ICON_FOOTPRINTS, "Nav Agent", [&](NavAgentComponent& c)
 		{
 			if (UI::BeginPropertyGrid("NavAgent"))
@@ -3685,6 +3708,7 @@ namespace Bellows {
 			UI::SectionHeader("Rendering");
 		entry.operator()<MeshRendererComponent>(ICON_BOX, "Mesh Renderer", "Rendering");
 		entry.operator()<AnimatorComponent>(ICON_PERSON_STANDING, "Animator", "Rendering");
+		entry.operator()<TimelineComponent>(ICON_CHART_GANTT, "Timeline", "Rendering");
 		entry.operator()<CameraComponent>(ICON_CAMERA, "Camera", "Rendering");
 		entry.operator()<Camera2DComponent>(ICON_SCAN, "Camera 2D", "Rendering");
 		entry.operator()<SpriteRendererComponent>(ICON_IMAGE, "Sprite Renderer", "Rendering");

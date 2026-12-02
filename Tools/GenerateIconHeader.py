@@ -14,7 +14,7 @@ CODEPOINTS = ROOT / "Resources" / "Fonts" / "Lucide" / "codepoints.json"
 OUTPUT = ROOT / "BellowsEditor" / "Source" / "IconsLucide.h"
 
 ICONS = [
-    "play", "pause", "square", "step-forward", "box", "boxes", "folder", "folder-open", "folder-plus", "file", "file-code",
+    "chart-gantt", "diamond-plus", "diamond-minus", "skip-back", "skip-forward", "play", "pause", "square", "step-forward", "box", "boxes", "folder", "folder-open", "folder-plus", "file", "file-code",
     "file-plus", "image", "sun", "lightbulb", "camera", "plus", "minus", "trash-2", "copy", "search", "settings",
     "eye", "eye-off", "move", "rotate-3d", "scale-3d", "globe", "layers", "terminal", "save", "undo-2", "redo-2",
     "chevron-right", "chevron-down", "chevron-left", "x", "circle", "music", "volume-2", "atom", "code", "cuboid",

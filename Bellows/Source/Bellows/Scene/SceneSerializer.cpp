@@ -364,6 +364,15 @@ namespace Bellows {
 					? std::clamp(component.Speed, -SpriteAnimatorComponent::MaxSpeed, SpriteAnimatorComponent::MaxSpeed) : 1.0f;
 			}
 
+			if (auto it = json.find("Timeline"); it != json.end())
+			{
+				auto& component = entity.AddOrReplaceComponent<TimelineComponent>();
+				JsonRead(*it, "Timeline", component.TimelinePath);
+				JsonRead(*it, "PlayOnStart", component.PlayOnStart);
+				JsonRead(*it, "Speed", component.Speed);
+				component.Speed = std::isfinite(component.Speed) ? std::clamp(component.Speed, 0.0f, TimelineComponent::MaxSpeed) : 1.0f;
+			}
+
 			if (auto it = json.find("TileMap"); it != json.end())
 			{
 				auto& component = entity.AddOrReplaceComponent<TileMapComponent>();
@@ -1391,6 +1400,14 @@ namespace Bellows {
 			j["Frames"] = c->FramesPath;
 			j["Clip"] = c->Clip;
 			j["StartFrame"] = c->StartFrame;
+			j["PlayOnStart"] = c->PlayOnStart;
+			j["Speed"] = c->Speed;
+		}
+
+		if (const auto* c = entity.TryGetComponent<TimelineComponent>())
+		{
+			Json& j = json["Timeline"];
+			j["Timeline"] = c->TimelinePath;
 			j["PlayOnStart"] = c->PlayOnStart;
 			j["Speed"] = c->Speed;
 		}

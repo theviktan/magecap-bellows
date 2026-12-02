@@ -125,6 +125,7 @@ class FeatureTest(bellows.Script):
         yield from self.test_gameplay_scripts()
         yield from self.test_tweens()
         yield from self.test_animation()
+        yield from self.test_timeline()
 
     def test_forgescript(self):
         """FeatureTest.forge tests the API from ForgeScript first; it reports by renaming its entity."""
@@ -515,6 +516,22 @@ class FeatureTest(bellows.Script):
                    "an Animator without IK chains")
         self.check(animator.states == [] and animator.state == "" and raises(lambda: animator.trigger("jump"), ValueError)
                    and raises(lambda: animator.set_flag("grounded", True), ValueError), "an Animator without a state machine")
+        timeline = entity.add_component(bellows.Timeline)
+        self.check(timeline.timeline == "" and timeline.play_on_start and close(timeline.speed, 1.0) and not timeline.playing
+                   and close(timeline.time, 0.0) and close(timeline.length, 0.0) and not timeline.loop, "Timeline defaults")
+        timeline.timeline, timeline.play_on_start, timeline.speed = "Timelines/Lift.btimeline", False, 2.5
+        self.check(timeline.timeline == "Timelines/Lift.btimeline" and not timeline.play_on_start and close(timeline.speed, 2.5)
+                   and close(timeline.length, 2.0) and not timeline.loop, "Timeline properties, and its timeline's length")
+        self.check(raises(lambda: setattr(timeline, "timeline", "Models/Lantern.glb"), ValueError) and raises(lambda: setattr(timeline, "speed", -1.0), ValueError)
+                   and raises(lambda: setattr(timeline, "speed", 11.0), ValueError) and raises(lambda: setattr(timeline, "time", 3.0), ValueError)
+                   and raises(lambda: setattr(timeline, "time", float("nan")), ValueError) and timeline.timeline == "Timelines/Lift.btimeline",
+                   "Timeline rejects bad values")
+        timeline.time = 1.5
+        self.check(close(timeline.time, 1.5) and not timeline.playing, "a Timeline's time jumps")
+        timeline.stop()
+        self.check(close(timeline.time, 0.0), "stop goes back to the start")
+        timeline.timeline = ""
+        self.check(raises(timeline.play, ValueError), "a Timeline with nothing to play refuses play")
         agent = entity.add_component(bellows.NavAgent)
         self.check(close(agent.speed, 3.5) and close(agent.acceleration, 8.0) and close(agent.radius, 0.4) and close(agent.height, 1.8)
                    and close(agent.base_offset, 0.0) and close(agent.stopping_distance, 0.1) and close(agent.turn_speed, 720.0) and agent.avoid_others,
@@ -878,7 +895,7 @@ class FeatureTest(bellows.Script):
         self.check(script.path == "Scripts/Spinner.py" and script.class_name == "Spinner" and script.run_while_paused, "ScriptComponent properties")
 
         expected = ["Transform", "MeshRenderer", "Camera", "Camera2D", "SpriteRenderer", "TileMap", "PointLight", "SpotLight", "RigidBody", "BoxCollider", "SphereCollider",
-                    "CapsuleCollider", "MeshCollider", "Joint", "Ragdoll", "Script", "AudioSource", "Animator", "NavAgent", "AudioListener", "Text", "ParticleEmitter", "Trail", "Beam", "EffectShape", "Decal", "UICanvas", "UIRect", "UIImage",
+                    "CapsuleCollider", "MeshCollider", "Joint", "Ragdoll", "Script", "AudioSource", "Animator", "Timeline", "NavAgent", "AudioListener", "Text", "ParticleEmitter", "Trail", "Beam", "EffectShape", "Decal", "UICanvas", "UIRect", "UIImage",
                     "UILayout", "UIScroll", "UIButton", "UIToggle", "UISlider", "UIDropdown", "UITextInput"]
         self.check(entity.components == expected, f"components list ({entity.components})")
         for name in expected[1:]:
@@ -1585,6 +1602,35 @@ class FeatureTest(bellows.Script):
                    "'animation finished' reaches on_event once, with the entity and the clip")
         animator.loop = True
         animator.play("Wave", 0.5)
+
+    def test_timeline(self):
+        """Timelines/Lift.btimeline (2 s, once) raises a Lift's Car 3 m above the lift (its local_position)
+        in its first second, easing in and out, and sends 'lift leaving' at its start and 'lift arrived' at 1 s."""
+        lift = bellows.create_entity("Timeline Test Lift")
+        lift.position = Vec3(30.0, 0.0, 30.0)
+        car = bellows.create_entity("Car")
+        car.parent = lift
+        car.local_position = Vec3(0.0, 0.0, 0.0)
+        timeline = lift.add_component(bellows.Timeline)
+        timeline.timeline, timeline.play_on_start = "Timelines/Lift.btimeline", False
+        self.events.clear()
+        yield from self.wait_frames(3)
+        self.check(not timeline.playing and close(car.local_position, (0.0, 0.0, 0.0)), "a Timeline that doesn't play on start waits")
+        timeline.play()
+        self.check(timeline.playing, "play starts it")
+        yield from self.wait_seconds(0.5)
+        self.check(0.5 < car.local_position.y < 2.5, f"halfway up the lift's track ({car.local_position.y:.2f} m)")
+        yield from self.wait_until(lambda: not timeline.playing, 3.0)
+        yield from self.wait_frames(1)
+        self.check(close(car.local_position, (0.0, 3.0, 0.0)) and close(timeline.time, 2.0), "at its end the car is 3 m up")
+        heard = [(name, values) for name, values in self.events if name.startswith("lift") or name == "timeline finished"]
+        self.check(heard == [("lift leaving", (lift, "Timelines/Lift.btimeline")), ("lift arrived", (lift, "Timelines/Lift.btimeline")),
+                             ("timeline finished", (lift, "Timelines/Lift.btimeline"))],
+                   f"its events and 'timeline finished' reach on_event in order ({heard})")
+        timeline.time = 0.5
+        yield
+        self.check(car.local_position.y < 3.0 and not timeline.playing, "setting time shows that moment, still")
+        lift.destroy()
 
     def test_sprite_animation(self):
         """The Coin plays Sprites/Coin.bspriteframes: "Spin" (4 frames at 8 fps, looping) and "Flash" (3 frames at

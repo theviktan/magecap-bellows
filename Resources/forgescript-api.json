@@ -2350,6 +2350,78 @@
 			]
 		},
 		{
+			"name": "Timeline",
+			"doc": "Plays a keyframed animation (.btimeline) on its entity and the entities under it: properties moving between keys, events sent to scripts and clips played on Animators, each track naming its entity by child names from this one. Each event key is sent under its own name with the entity and the timeline; a timeline that doesn't loop sends 'timeline finished' at its end",
+			"members": [
+				{
+					"name": "timeline",
+					"kind": "property",
+					"type": "str",
+					"doc": "The timeline it plays (a .btimeline asset path); changing it stops the one playing and goes to the new one's start"
+				},
+				{
+					"name": "play_on_start",
+					"kind": "property",
+					"type": "bool",
+					"doc": "Off: it waits at its start until a script plays it"
+				},
+				{
+					"name": "speed",
+					"kind": "property",
+					"type": "float",
+					"doc": "Times as fast, from 0 to 10"
+				},
+				{
+					"name": "time",
+					"kind": "property",
+					"type": "float",
+					"doc": "Seconds into the timeline. Setting it jumps there: its values show from the next frame, and keys at that very time are passed when it plays on"
+				},
+				{
+					"name": "length",
+					"kind": "property",
+					"type": "float",
+					"readonly": true,
+					"doc": "Its timeline's length in seconds (0 for none)"
+				},
+				{
+					"name": "loop",
+					"kind": "property",
+					"type": "bool",
+					"readonly": true,
+					"doc": "Whether its timeline starts over at its end (set in the timeline itself)"
+				},
+				{
+					"name": "playing",
+					"kind": "property",
+					"type": "bool",
+					"readonly": true,
+					"doc": "Whether it's moving now"
+				},
+				{
+					"name": "play",
+					"kind": "method",
+					"params": [],
+					"returns": "None",
+					"doc": "Plays from where it is: from the start when it was stopped or has reached its end. Only while the game is playing"
+				},
+				{
+					"name": "pause",
+					"kind": "method",
+					"params": [],
+					"returns": "None",
+					"doc": "Holds it where it is; play goes on from there"
+				},
+				{
+					"name": "stop",
+					"kind": "method",
+					"params": [],
+					"returns": "None",
+					"doc": "Stops it and goes back to its start for the next play; what it set stays as it is"
+				}
+			]
+		},
+		{
 			"name": "NavAgent",
 			"doc": "Walks the entity over the scene's navmesh, steering around walls and other agents. It moves the transform, so the entity has no rigid body or a kinematic one",
 			"members": [

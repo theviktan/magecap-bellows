@@ -19,6 +19,7 @@
 #include "Bellows/Scene/SceneSerializer.h"
 #include "Bellows/Scene/SpriteSystem.h"
 #include "Bellows/Scene/TileMapSystem.h"
+#include "Bellows/Scene/TimelineSystem.h"
 #include "Bellows/Scene/Tweens.h"
 #include "Bellows/Scripting/ScriptApi.h"
 #include "Bellows/Scripting/ScriptEngine.h"
@@ -908,6 +909,8 @@ namespace Bellows {
 		{
 			BW_PROFILE_SCOPE("Animation");
 			m_CameraShake.Update(deltaTime);
+			// Timelines first: the clips their keys play start this frame.
+			UpdateTimelines(deltaTime);
 			UpdateAnimators(deltaTime);
 			UpdateSpriteAnimators(deltaTime);
 		}
@@ -1844,6 +1847,165 @@ namespace Bellows {
 			return false;
 		}
 		return true;
+	}
+
+	void Scene::UpdateTimelines(float seconds)
+	{
+		// The events keys passed and the timelines that reached their end, sent to scripts once every
+		// timeline has moved (a handler may add or remove timelines). Each is (entity, event, timeline).
+		std::vector<std::tuple<UUID, std::string, std::string>> told;
+		std::vector<size_t> passed;
+		struct Span
+		{
+			float From = 0.0f, To = 0.0f;
+			bool FromIncluded = false;
+		};
+		std::vector<Span> spans;
+		auto timelines = m_Registry.view<TimelineComponent>(entt::exclude<InactiveComponent>);
+		for (entt::entity handle : timelines)
+		{
+			Entity entity(handle, this);
+			TimelineComponent& player = timelines.get<TimelineComponent>(handle);
+			TimelineSystem::Refresh(player);
+			if (!player.RuntimeTimeline || !m_IsRunning)
+				continue;
+			const Timeline& timeline = *player.RuntimeTimeline;
+			if (!player.RuntimeStarted)
+			{
+				player.RuntimeStarted = true;
+				if (player.PlayOnStart)
+					TimelineSystem::Play(player);
+			}
+			if (!player.RuntimePlaying && !player.RuntimeApplyOnce)
+				continue;
+
+			// The stretches of the timeline this step passes: up to the end, and on from the start when it loops.
+			spans.clear();
+			bool finished = false;
+			const float length = timeline.GetLength();
+			if (player.RuntimePlaying)
+			{
+				const float from = player.RuntimeTime;
+				const float to = from + std::max(seconds, 0.0f) * std::clamp(player.Speed, 0.0f, TimelineComponent::MaxSpeed);
+				if (to < length)
+				{
+					spans.push_back({ from, to, player.RuntimeFromKeyTime });
+					player.RuntimeTime = to;
+				}
+				else if (!timeline.IsLooping())
+				{
+					spans.push_back({ from, length, player.RuntimeFromKeyTime });
+					player.RuntimeTime = length;
+					player.RuntimePlaying = false;
+					finished = true;
+				}
+				else
+				{
+					spans.push_back({ from, length, player.RuntimeFromKeyTime });
+					float rest = to - length;
+					// A step longer than the whole timeline (a hitch, a short loop) passes it whole at most twice more.
+					for (int lap = 0; lap < 2 && rest >= length; lap++)
+					{
+						spans.push_back({ 0.0f, length, true });
+						rest -= length;
+					}
+					rest = std::fmod(rest, length);
+					spans.push_back({ 0.0f, rest, true });
+					player.RuntimeTime = rest;
+				}
+				player.RuntimeFromKeyTime = false;
+			}
+			player.RuntimeApplyOnce = false;
+
+			const std::vector<TimelineTrack>& tracks = timeline.GetTracks();
+			const auto warnOnce = [&](size_t track, const std::string& message)
+			{
+				if (track < player.RuntimeWarned.size() && !player.RuntimeWarned[track])
+				{
+					player.RuntimeWarned[track] = 1;
+					BW_CORE_WARN("Timeline '{}' on '{}', track {}: {}", player.TimelinePath, entity.GetName(), track + 1, message);
+				}
+			};
+			for (size_t index = 0; index < tracks.size(); index++)
+			{
+				const TimelineTrack& track = tracks[index];
+				if (track.Muted)
+					continue;
+				Entity target = TimelineSystem::FindTarget(entity, track.Target);
+				if (!target)
+				{
+					warnOnce(index, "no entity '" + track.Target + "' under it");
+					continue;
+				}
+				switch (track.Type)
+				{
+					case TimelineTrackType::Property:
+					{
+						const TweenProperty* property = index < player.RuntimeProperties.size() ? player.RuntimeProperties[index] : nullptr;
+						if (!property)
+						{
+							warnOnce(index, "no property '" + track.Property + "' to animate");
+							break;
+						}
+						if (track.Keys.empty())
+							break;
+						try
+						{
+							property->Set(target, Timeline::Sample(track, player.RuntimeTime));
+						}
+						catch (const std::exception& error)
+						{
+							warnOnce(index, "'" + target.GetName() + "' can't take '" + track.Property + "': " + error.what());
+						}
+						break;
+					}
+					case TimelineTrackType::Event:
+						for (const Span& span : spans)
+						{
+							passed.clear();
+							Timeline::KeysPassed(track, span.From, span.To, span.FromIncluded, passed);
+							for (size_t key : passed)
+							{
+								const std::string& name = track.Keys[key].Text;
+								if (name.empty() || Scripting::IsEngineEventName(name))
+									warnOnce(index, "an event can't be named '" + name + "' (empty, or one of the engine's own events)");
+								else
+									told.emplace_back(entity.GetUUID(), name, player.TimelinePath);
+							}
+						}
+						break;
+					case TimelineTrackType::Clip:
+					{
+						AnimatorComponent* animator = target.TryGetComponent<AnimatorComponent>();
+						const MeshRendererComponent* renderer = target.TryGetComponent<MeshRendererComponent>();
+						const MeshSkin* skin = renderer && renderer->RuntimeMesh ? renderer->RuntimeMesh->GetSkin() : nullptr;
+						for (const Span& span : spans)
+						{
+							passed.clear();
+							Timeline::KeysPassed(track, span.From, span.To, span.FromIncluded, passed);
+							for (size_t key : passed)
+							{
+								if (!animator || !skin)
+									warnOnce(index, "'" + target.GetName() + "' needs an Animator and a rigged model to play clips");
+								else if (!AnimatorSystem::PlayNamed(*animator, *skin, track.Keys[key].Text, track.Keys[key].Fade))
+									warnOnce(index, "'" + target.GetName() + "' has no clip, blend space or state '" + track.Keys[key].Text + "'");
+							}
+						}
+						break;
+					}
+				}
+			}
+			if (finished)
+				told.emplace_back(entity.GetUUID(), "timeline finished", player.TimelinePath);
+		}
+
+		for (const auto& [uuid, name, path] : told)
+		{
+			Scripting::ScriptEntity source;
+			source.SceneID = m_SceneID;
+			source.ID = uuid;
+			Scripting::EmitScriptEvent(name, { source, path });
+		}
 	}
 
 	void Scene::UpdateSpriteAnimators(float seconds)
