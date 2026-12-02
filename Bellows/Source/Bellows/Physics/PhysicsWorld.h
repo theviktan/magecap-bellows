@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Bellows/Animation/Ragdoll.h"
 #include "Bellows/Core/Base.h"
 #include "Bellows/Core/UUID.h"
 
@@ -34,6 +35,43 @@ namespace Bellows {
 		glm::vec3 Point { 0.0f };
 		glm::vec3 Normal { 0.0f };
 		float Distance = 0.0f;
+	};
+
+	// One body of a ragdoll, and how it joins the part above it; all in the world.
+	struct RagdollPart
+	{
+		glm::vec3 Center { 0.0f };
+		glm::quat Rotation { 1.0f, 0.0f, 0.0f, 0.0f };	// A capsule runs along its local Y
+		float Radius = 0.1f;
+		float HalfHeight = 0.0f;			// Of a capsule's straight part; 0: a sphere
+		float Mass = 1.0f;
+		int Parent = -1;					// The part it joins; -1: none
+		RagdollJoint Joint = RagdollJoint::Ball;
+		glm::vec3 Anchor { 0.0f };			// Where it joins its parent
+		// Ball: the twist axis and a direction square to it, as the parent holds them at rest and as this
+		// part has them now; the part may swing SwingLimit degrees from the parent's and twist TwistLimit.
+		glm::vec3 RestTwistAxis { 0.0f, 1.0f, 0.0f }, RestPlaneAxis { 1.0f, 0.0f, 0.0f };
+		glm::vec3 TwistAxis { 0.0f, 1.0f, 0.0f }, PlaneAxis { 1.0f, 0.0f, 0.0f };
+		// Hinges: the axis, the parent's direction and this part's, both square to the axis; the angle
+		// between them is how far it's bent, MinAngle to MaxAngle.
+		glm::vec3 HingeAxis { 1.0f, 0.0f, 0.0f }, ParentNormal { 0.0f, 1.0f, 0.0f }, Normal { 0.0f, 1.0f, 0.0f };
+		float SwingLimit = 45.0f, TwistLimit = 20.0f, MinAngle = -5.0f, MaxAngle = 140.0f;
+		glm::vec3 Velocity { 0.0f };
+		glm::vec3 AngularVelocity { 0.0f };
+	};
+
+	struct RagdollMaterial
+	{
+		float Friction = 0.6f;
+		float LinearDamping = 0.05f;
+		float AngularDamping = 0.4f;
+		bool CollideWithOwnBody = false;
+	};
+
+	struct RagdollPose
+	{
+		glm::vec3 Position { 0.0f };
+		glm::quat Rotation { 1.0f, 0.0f, 0.0f, 0.0f };
 	};
 
 	// Rigid-body simulation for one running scene, backed by Jolt Physics.
@@ -100,6 +138,18 @@ namespace Bellows {
 		float GetJointPosition(Entity entity) const;
 		uint32_t GetJointCount() const;
 
+		// Ragdolls: bodies with no entity of their own, joined part to part, that belong to an entity.
+		// They collide with the world but not with the parts they join (nor the entity's own body, unless
+		// asked), raycasts report the entity, and they send no collision events.
+		bool CreateRagdoll(Entity entity, const std::vector<RagdollPart>& parts, const RagdollMaterial& material);
+		void DestroyRagdoll(Entity entity);
+		bool HasRagdoll(Entity entity) const;
+		std::vector<UUID> GetRagdollOwners() const;
+		// Where the parts are shown: between their last two steps when interpolating.
+		bool GetRagdollPoses(Entity entity, std::vector<RagdollPose>& outPoses) const;
+		// Pushes one part, or with 'part' -1 every part by its mass (the whole body).
+		void AddRagdollImpulse(Entity entity, int part, const glm::vec3& impulse);
+
 		uint32_t GetBodyCount() const;
 
 		// Jolt global state (allocator, factory, type registry); reference counted.
@@ -118,6 +168,7 @@ namespace Bellows {
 		Scope<JoltState> m_Jolt;
 		Scene& m_Scene;
 		std::vector<ContactEvent> m_ContactEvents;
+		float m_InterpolationAlpha = 1.0f;		// How far between its last two steps a ragdoll is shown
 	};
 
 }

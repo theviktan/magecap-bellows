@@ -32,6 +32,7 @@
 #include "Bellows/Physics/PhysicsWorld.h"
 #include "Bellows/Renderer/RenderDevice.h"
 #include "Bellows/Renderer/Renderer.h"
+#include "Bellows/Scene/AnimatorSystem.h"
 #include "Bellows/Scene/SceneSerializer.h"
 #include "Bellows/Scene/TileMapSystem.h"
 #include "Bellows/Scene/SpriteSystem.h"
@@ -1402,12 +1403,42 @@ namespace Bellows {
 				renderer.SubmitLine(anchor, glm::vec3(scene->GetWorldTransform(connected)[3]), jointLinkColor);
 		};
 
+		// A ragdoll's parts on the pose shown (the rest pose when nothing animates the model).
+		const glm::vec4 ragdollColor = Rgba(IM_COL32(190, 130, 250, 220));
+		auto drawRagdoll = [&](Entity entity)
+		{
+			const RagdollComponent& ragdoll = entity.GetComponent<RagdollComponent>();
+			const auto* meshRenderer = entity.TryGetComponent<MeshRendererComponent>();
+			const MeshSkin* skin = meshRenderer && meshRenderer->RuntimeMesh ? meshRenderer->RuntimeMesh->GetSkin() : nullptr;
+			if (!skin)
+				return;
+			std::vector<glm::mat4> model;
+			const auto* animator = entity.TryGetComponent<AnimatorComponent>();
+			if (animator && animator->RuntimeModelMatrices.size() == skin->Rig->GetJointCount())
+				model = animator->RuntimeModelMatrices;
+			else
+				skin->Rig->ComputeModelMatrices(skin->Rig->GetRestPose(), model);
+			const glm::mat4 world = scene->GetWorldTransform(entity) * AnimatorSystem::SkinnedPartTransform(*meshRenderer->RuntimeMesh);
+			for (const RagdollBone& bone : ragdoll.Bones)
+			{
+				if (skin->Rig->FindJoint(bone.Bone) < 0)
+					continue;
+				const RagdollShape shape = Ragdoll::ComputeShape(*skin->Rig, model, world, bone);
+				if (shape.HalfHeight > 0.0f)
+					renderer.SubmitWireCapsule(glm::translate(glm::mat4(1.0f), shape.Center) * glm::mat4_cast(shape.Rotation), shape.Radius, shape.HalfHeight, ragdollColor);
+				else
+					renderer.SubmitWireSphere(shape.Center, shape.Radius, ragdollColor);
+			}
+		};
+
 		if (m_ShowColliders)
 		{
 			for (Entity entity : scene->GetAllEntities())
 			{
 				if (entity.HasComponent<JointComponent>())
 					drawJoint(entity);
+				if (entity.HasComponent<RagdollComponent>())
+					drawRagdoll(entity);
 				if (entity.HasComponent<BoxColliderComponent>() || entity.HasComponent<SphereColliderComponent>() || entity.HasComponent<CapsuleColliderComponent>()
 					|| entity.HasComponent<BoxCollider2DComponent>() || entity.HasComponent<CircleCollider2DComponent>() || entity.HasComponent<CapsuleCollider2DComponent>())
 					drawColliders(entity);

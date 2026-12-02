@@ -23,6 +23,7 @@
 #include "Bellows/Math/Easing.h"
 #include "Bellows/Math/Math.h"
 #include "Bellows/Navigation/NavAgents.h"
+#include "Bellows/Renderer/Renderer.h"
 #include "Bellows/Scene/EntityTags.h"
 #include "Bellows/Scene/AnimatorSystem.h"
 #include "Bellows/Scene/BeamSystem.h"
@@ -886,6 +887,57 @@ namespace Bellows::Scripting {
 			return *chain;
 		}
 
+		// A ragdoll set up for its entity's skeleton; returns how many parts it has.
+		inline double RagdollCreateFromSkeleton(const RagdollRef& r)
+		{
+			Entity entity = r.GetEntity();
+			RagdollComponent& ragdoll = r.Get();
+			MeshRendererComponent* renderer = entity.TryGetComponent<MeshRendererComponent>();
+			// A model given this frame loads now, so a script can set the mesh and make the ragdoll in one go.
+			if (renderer && renderer->LoadedMeshPath != renderer->MeshPath && Renderer::IsInitialized())
+			{
+				renderer->RuntimeMesh = AssetManager::GetMesh(renderer->MeshPath);
+				renderer->LoadedMeshPath = renderer->MeshPath;
+			}
+			const MeshSkin* skin = renderer && renderer->RuntimeMesh ? renderer->RuntimeMesh->GetSkin() : nullptr;
+			if (!skin)
+				throw ScriptValueError("'" + entity.GetName() + "' has no skinned mesh: a Ragdoll moves a rigged model's skeleton");
+			ragdoll.Bones = Ragdoll::CreateFromSkeleton(*skin->Rig, renderer->RuntimeMesh.get());
+			return static_cast<double>(ragdoll.Bones.size());
+		}
+
+		// Pushes a ragdoll (newton-seconds): one part by its bone's name, or the whole body. Given as it's
+		// turned on, the push waits for its bodies.
+		inline void RagdollAddImpulse(const RagdollRef& r, const glm::vec3& impulse, const std::string& bone)
+		{
+			RagdollComponent& ragdoll = r.Get();
+			if (!std::isfinite(impulse.x) || !std::isfinite(impulse.y) || !std::isfinite(impulse.z))
+				throw ScriptValueError("A ragdoll's impulse must be finite numbers");
+			if (!ragdoll.Active)
+				throw ScriptValueError("'" + r.GetEntity().GetName() + "' isn't a ragdoll now: set active first");
+			int part = -1;
+			if (!bone.empty())
+			{
+				for (size_t i = 0; i < ragdoll.Bones.size() && part < 0; i++)
+				{
+					if (ragdoll.Bones[i].Bone == bone)
+						part = static_cast<int>(i);
+				}
+				if (part < 0)
+				{
+					std::vector<std::string> names;
+					for (const RagdollBone& each : ragdoll.Bones)
+						names.push_back(each.Bone);
+					throw ScriptValueError("'" + r.GetEntity().GetName() + "' has no ragdoll part on bone '" + bone + "'; its parts are: " + ListNames(names));
+				}
+			}
+			Entity entity = r.GetEntity();
+			if (ragdoll.RuntimeRagdoll && GetPhysics(entity))
+				GetPhysics(entity)->AddRagdollImpulse(entity, part, impulse);
+			else
+				ragdoll.RuntimeImpulses.push_back({ part, impulse });
+		}
+
 		// Which way a two-bone chain's knee or elbow bends without a pole, by the name scenes save it under.
 		inline void AnimatorSetIKBend(const AnimatorRef& r, const std::string& name, const std::string& bend)
 		{
@@ -1111,6 +1163,11 @@ namespace Bellows::Scripting {
 			AnimatorComponent& animator = r.Get();
 			std::vector<JointPose> pose;
 			std::vector<glm::mat4> model;
+			// A ragdoll's pose is physics', as last drawn: scripts run before the ragdolls update in a frame, so
+			// the animator's own matrices hold the animation's pose then.
+			if (const RagdollComponent* ragdoll = entity.TryGetComponent<RagdollComponent>(); ragdoll && (ragdoll->RuntimeRagdoll || ragdoll->RuntimeBlend > 0.0f)
+				&& ragdoll->RuntimeLastModel.size() == skin.Rig->GetJointCount())
+				return entity.GetScene()->GetWorldTransform(entity) * turn * ragdoll->RuntimeLastModel[static_cast<size_t>(joint)];
 			if (!entity.GetScene()->ComposeAnimatorPose(entity, animator, mesh, *skin.Rig, pose))
 				pose = skin.Rig->GetRestPose();
 			skin.Rig->ComputeModelMatrices(pose, model);
@@ -1729,6 +1786,42 @@ namespace Bellows::Scripting {
 			"Hinge: degrees it has turned from where it started (play mode)");
 		joint.ReadOnly("position", [](const JointRef& r) { Entity e = r.GetEntity(); r.Get(); return GetPhysics(e) ? GetPhysics(e)->GetJointPosition(e) : 0.0f; },
 			"Slider: meters it has slid from where it started (play mode)");
+
+		auto ragdoll = api.template Class<RagdollRef>("Ragdoll",
+			"Physics moves a rigged model's skeleton: each part is a body joined to the one above it, other bones following. Needs a "
+			"skinned MeshRenderer and an Animator. Turned on (active, in the game) it starts from the pose shown, moving as it was; "
+			"turned off it blends back to the animation over blend_time. The entity itself stays where it is");
+		ragdoll.Property("active", [](const RagdollRef& r) { return r.Get().Active; }, [](const RagdollRef& r, bool v) { r.Get().Active = v; },
+			"Physics moves the skeleton (in the game); off blends back to the animation");
+		ragdoll.ReadOnly("is_ragdoll", [](const RagdollRef& r) { return r.Get().RuntimeRagdoll; }, "Whether its bodies are in the physics world now");
+		const auto ragdollNumber = [&](const char* name, float RagdollComponent::*field, float low, float high, const char* doc)
+		{
+			ragdoll.Property(name, [field](const RagdollRef& r) { return r.Get().*field; },
+				[field, low, high, name](const RagdollRef& r, float v)
+				{
+					if (!std::isfinite(v) || v < low || v > high)
+						throw ScriptValueError(fmt::format("A Ragdoll's {} is from {} to {}, not {}", name, low, high, v));
+					r.Get().*field = v;
+				}, doc);
+		};
+		ragdollNumber("mass", &RagdollComponent::Mass, 0.1f, 100000.0f, "Kilograms, shared by the parts (when it's next made)");
+		ragdollNumber("blend_time", &RagdollComponent::BlendTime, 0.0f, 10.0f, "Seconds back to the animation when it's turned off");
+		ragdollNumber("friction", &RagdollComponent::Friction, 0.0f, 10.0f, "The parts' friction (when it's next made)");
+		ragdollNumber("linear_damping", &RagdollComponent::LinearDamping, 0.0f, 100.0f, "How fast the parts' movement dies down (when it's next made)");
+		ragdollNumber("angular_damping", &RagdollComponent::AngularDamping, 0.0f, 100.0f, "How fast the parts' turning dies down (when it's next made)");
+		ragdoll.Property("bodies_collide", [](const RagdollRef& r) { return r.Get().BodiesCollide; }, [](const RagdollRef& r, bool v) { r.Get().BodiesCollide = v; },
+			"Whether the parts collide with the entity's own RigidBody (when it's next made)");
+		ragdoll.ReadOnly("parts", [](const RagdollRef& r)
+			{
+				ScriptValueList names;
+				for (const RagdollBone& bone : r.Get().Bones)
+					names.push_back(bone.Bone);
+				return ScriptValue(std::move(names));
+			}, "The bones that have a body, in order");
+		ragdoll.Method("create_from_skeleton", [](const RagdollRef& r) { return Detail::RagdollCreateFromSkeleton(r); },
+			"Sets the parts up for the model's skeleton (a humanoid by its bones' names, or its longest bones) and returns how many there are");
+		ragdoll.Method("add_impulse", [](const RagdollRef& r, const glm::vec3& impulse, const std::string& bone) { Detail::RagdollAddImpulse(r, impulse, bone); },
+			"Pushes it (newton-seconds): the part on 'bone', or with none the whole body", Arg("impulse"), Arg("bone", std::string()));
 
 		auto rigidBody2D = api.template Class<RigidBody2DRef>("RigidBody2D",
 			"2D physics body (Box2D): moves its entity on X and Y and turns it around Z. Needs a 2D collider on the same entity; "

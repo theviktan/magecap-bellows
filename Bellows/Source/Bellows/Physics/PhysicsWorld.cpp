@@ -316,6 +316,18 @@ namespace Bellows {
 		JPH::Ref<JoinedPairFilter> PairFilter = new JoinedPairFilter();
 		std::unordered_map<UUID, uint32_t> SubGroups;
 		uint32_t NextSubGroup = 0;
+
+		// Ragdolls, by the entity they belong to.
+		struct RagdollRecord
+		{
+			std::vector<JPH::BodyID> Bodies;
+			std::vector<JPH::Ref<JPH::TwoBodyConstraint>> Constraints;
+			std::vector<uint64_t> NoCollidePairs;
+			std::vector<Pose> Previous;		// Each part before the last step and after it
+			std::vector<Pose> Current;
+		};
+		std::unordered_map<UUID, RagdollRecord> Ragdolls;
+		std::unordered_set<uint32_t> RagdollBodies;	// Their bodies, which send no collision events
 	};
 
 	void PhysicsWorld::InitializeGlobals()
@@ -359,6 +371,12 @@ namespace Bellows {
 
 	PhysicsWorld::~PhysicsWorld()
 	{
+		std::vector<UUID> ragdolls = GetRagdollOwners();
+		for (UUID owner : ragdolls)
+		{
+			if (Entity entity = m_Scene.TryGetEntityByUUID(owner))
+				DestroyRagdoll(entity);
+		}
 		// Constraints go before the bodies they hold.
 		for (auto& [owner, record] : m_Jolt->Joints)
 			m_Jolt->System.RemoveConstraint(record.Constraint);
@@ -573,6 +591,7 @@ namespace Bellows {
 
 	void PhysicsWorld::DestroyBody(Entity entity)
 	{
+		DestroyRagdoll(entity);
 		auto it = m_Jolt->Bodies.find(entity.GetUUID());
 		if (it == m_Jolt->Bodies.end())
 			return;
@@ -672,10 +691,26 @@ namespace Bellows {
 				interpolation.Previous = interpolation.Current;
 		}
 
-		// Translate body pairs into entity events.
+		// Where each ragdoll's parts were before this step and are now.
+		for (auto& [owner, ragdoll] : m_Jolt->Ragdolls)
+		{
+			ragdoll.Previous = ragdoll.Current;
+			for (size_t part = 0; part < ragdoll.Bodies.size(); part++)
+			{
+				JPH::RVec3 position;
+				JPH::Quat rotation;
+				bodies.GetPositionAndRotation(ragdoll.Bodies[part], position, rotation);
+				ragdoll.Current[part] = { glm::vec3(position.GetX(), position.GetY(), position.GetZ()), FromJolt(rotation) };
+			}
+		}
+
+		// Translate body pairs into entity events. A ragdoll's parts send none: its entity would hear one
+		// for every part that touched something.
 		m_ContactEvents.clear();
 		for (const ContactListener::PairEvent& pairEvent : m_Jolt->Contacts.TakeEvents())
 		{
+			if (m_Jolt->RagdollBodies.contains(pairEvent.BodyA.GetIndexAndSequenceNumber()) || m_Jolt->RagdollBodies.contains(pairEvent.BodyB.GetIndexAndSequenceNumber()))
+				continue;
 			ContactEvent event;
 			if (pairEvent.IsTrigger)
 				event.Type = pairEvent.Begin ? ContactEventType::TriggerEnter : ContactEventType::TriggerExit;
@@ -1163,6 +1198,196 @@ namespace Bellows {
 		return static_cast<uint32_t>(m_Jolt->Joints.size());
 	}
 
+	bool PhysicsWorld::CreateRagdoll(Entity entity, const std::vector<RagdollPart>& parts, const RagdollMaterial& material)
+	{
+		if (!entity || parts.empty() || parts.size() > RagdollBone::MaxBones)
+			return false;
+		DestroyRagdoll(entity);
+		const UUID uuid = entity.GetUUID();
+		JPH::BodyInterface& bodies = m_Jolt->System.GetBodyInterface();
+		JoltState::RagdollRecord record;
+		std::vector<uint32_t> subGroups;
+
+		for (const RagdollPart& part : parts)
+		{
+			const float radius = std::max(part.Radius, 0.001f);
+			JPH::ShapeSettings::ShapeResult result = part.HalfHeight > 0.0f
+				? JPH::CapsuleShapeSettings(std::max(part.HalfHeight, 0.001f), radius).Create()
+				: JPH::SphereShapeSettings(radius).Create();
+			if (result.HasError())
+			{
+				BW_CORE_ERROR("Physics: a ragdoll part of '{}' has no shape: {}", entity.GetName(), result.GetError().c_str());
+				break;
+			}
+			JPH::BodyCreationSettings settings(result.Get(), JPH::RVec3(part.Center.x, part.Center.y, part.Center.z), ToJolt(glm::normalize(part.Rotation)),
+				JPH::EMotionType::Dynamic, Layers::Moving);
+			settings.mFriction = material.Friction;
+			settings.mLinearDamping = material.LinearDamping;
+			settings.mAngularDamping = material.AngularDamping;
+			settings.mUserData = static_cast<uint64_t>(uuid);
+			settings.mOverrideMassProperties = JPH::EOverrideMassProperties::CalculateInertia;
+			settings.mMassPropertiesOverride.mMass = std::max(part.Mass, 0.01f);
+			settings.mLinearVelocity = ToJolt(part.Velocity);
+			settings.mAngularVelocity = ToJolt(part.AngularVelocity);
+			// Limbs are thin and can move fast: a sweep keeps them out of thin floors.
+			settings.mMotionQuality = JPH::EMotionQuality::LinearCast;
+			subGroups.push_back(m_Jolt->NextSubGroup++);
+			settings.mCollisionGroup = JPH::CollisionGroup(m_Jolt->PairFilter, 0, subGroups.back());
+			const JPH::BodyID id = bodies.CreateAndAddBody(settings, JPH::EActivation::Activate);
+			if (id.IsInvalid())
+			{
+				BW_CORE_ERROR("Physics: body limit reached; the ragdoll of '{}' was not made", entity.GetName());
+				break;
+			}
+			record.Bodies.push_back(id);
+			m_Jolt->RagdollBodies.insert(id.GetIndexAndSequenceNumber());
+		}
+		m_Jolt->Ragdolls[uuid] = std::move(record);
+		JoltState::RagdollRecord& made = m_Jolt->Ragdolls[uuid];
+		if (made.Bodies.size() != parts.size())
+		{
+			DestroyRagdoll(entity);
+			return false;
+		}
+
+		const auto keepApart = [&](uint32_t a, uint32_t b)
+		{
+			made.NoCollidePairs.push_back(JoinedPairFilter::Key(a, b));
+			m_Jolt->PairFilter->Add(made.NoCollidePairs.back());
+		};
+		auto ownBody = m_Jolt->SubGroups.find(uuid);
+		const bool hasOwnBody = m_Jolt->Bodies.contains(uuid) && ownBody != m_Jolt->SubGroups.end();
+		for (size_t i = 0; i < parts.size(); i++)
+		{
+			const RagdollPart& part = parts[i];
+			if (hasOwnBody && !material.CollideWithOwnBody)
+				keepApart(subGroups[i], ownBody->second);
+			if (part.Parent < 0 || static_cast<size_t>(part.Parent) >= parts.size() || static_cast<size_t>(part.Parent) == i)
+				continue;
+			const size_t parent = static_cast<size_t>(part.Parent);
+			keepApart(subGroups[i], subGroups[parent]);
+
+			// The parent is Jolt's body 1, so a hinge's angle is this part's bend.
+			JPH::TwoBodyConstraint* constraint = nullptr;
+			const JPH::RVec3 anchor(part.Anchor.x, part.Anchor.y, part.Anchor.z);
+			if (part.Joint == RagdollJoint::Ball)
+			{
+				JPH::SwingTwistConstraintSettings settings;
+				settings.mPosition1 = settings.mPosition2 = anchor;
+				settings.mTwistAxis1 = ToJolt(part.RestTwistAxis);
+				settings.mPlaneAxis1 = ToJolt(part.RestPlaneAxis);
+				settings.mTwistAxis2 = ToJolt(part.TwistAxis);
+				settings.mPlaneAxis2 = ToJolt(part.PlaneAxis);
+				const float swing = glm::radians(std::clamp(part.SwingLimit, 0.0f, 180.0f));
+				const float twist = glm::radians(std::clamp(part.TwistLimit, 0.0f, 180.0f));
+				settings.mNormalHalfConeAngle = settings.mPlaneHalfConeAngle = swing;
+				settings.mTwistMinAngle = -twist;
+				settings.mTwistMaxAngle = twist;
+				constraint = bodies.CreateConstraint(&settings, made.Bodies[parent], made.Bodies[i]);
+			}
+			else
+			{
+				JPH::HingeConstraintSettings settings;
+				settings.mPoint1 = settings.mPoint2 = anchor;
+				settings.mHingeAxis1 = settings.mHingeAxis2 = ToJolt(part.HingeAxis);
+				settings.mNormalAxis1 = ToJolt(part.ParentNormal);
+				settings.mNormalAxis2 = ToJolt(part.Normal);
+				settings.mLimitsMin = glm::radians(std::clamp(part.MinAngle, -180.0f, 0.0f));
+				settings.mLimitsMax = glm::radians(std::clamp(part.MaxAngle, 0.0f, 180.0f));
+				constraint = bodies.CreateConstraint(&settings, made.Bodies[parent], made.Bodies[i]);
+			}
+			if (!constraint)
+				continue;
+			constraint->SetNumVelocityStepsOverride(c_JointVelocitySteps);
+			constraint->SetNumPositionStepsOverride(c_JointPositionSteps);
+			m_Jolt->System.AddConstraint(constraint);
+			made.Constraints.push_back(constraint);
+		}
+
+		made.Current.resize(made.Bodies.size());
+		for (size_t part = 0; part < made.Bodies.size(); part++)
+			made.Current[part] = { parts[part].Center, glm::normalize(parts[part].Rotation) };
+		made.Previous = made.Current;
+		return true;
+	}
+
+	void PhysicsWorld::DestroyRagdoll(Entity entity)
+	{
+		auto it = entity ? m_Jolt->Ragdolls.find(entity.GetUUID()) : m_Jolt->Ragdolls.end();
+		if (it == m_Jolt->Ragdolls.end())
+			return;
+		for (const JPH::Ref<JPH::TwoBodyConstraint>& constraint : it->second.Constraints)
+			m_Jolt->System.RemoveConstraint(constraint);
+		for (uint64_t pair : it->second.NoCollidePairs)
+			m_Jolt->PairFilter->Remove(pair);
+		JPH::BodyInterface& bodies = m_Jolt->System.GetBodyInterface();
+		for (JPH::BodyID body : it->second.Bodies)
+		{
+			m_Jolt->Contacts.ForgetBody(body);
+			m_Jolt->RagdollBodies.erase(body.GetIndexAndSequenceNumber());
+			bodies.RemoveBody(body);
+			bodies.DestroyBody(body);
+		}
+		m_Jolt->Ragdolls.erase(it);
+	}
+
+	bool PhysicsWorld::HasRagdoll(Entity entity) const
+	{
+		return entity && m_Jolt->Ragdolls.contains(entity.GetUUID());
+	}
+
+	std::vector<UUID> PhysicsWorld::GetRagdollOwners() const
+	{
+		std::vector<UUID> owners;
+		for (const auto& [owner, ragdoll] : m_Jolt->Ragdolls)
+			owners.push_back(owner);
+		return owners;
+	}
+
+	bool PhysicsWorld::GetRagdollPoses(Entity entity, std::vector<RagdollPose>& outPoses) const
+	{
+		auto it = entity ? m_Jolt->Ragdolls.find(entity.GetUUID()) : m_Jolt->Ragdolls.end();
+		if (it == m_Jolt->Ragdolls.end())
+			return false;
+		const JoltState::RagdollRecord& ragdoll = it->second;
+		outPoses.resize(ragdoll.Current.size());
+		for (size_t part = 0; part < ragdoll.Current.size(); part++)
+		{
+			const JoltState::Pose& from = ragdoll.Previous[part];
+			const JoltState::Pose& to = ragdoll.Current[part];
+			outPoses[part].Position = glm::mix(from.Position, to.Position, m_InterpolationAlpha);
+			outPoses[part].Rotation = glm::slerp(from.Rotation, to.Rotation, m_InterpolationAlpha);
+		}
+		return true;
+	}
+
+	void PhysicsWorld::AddRagdollImpulse(Entity entity, int part, const glm::vec3& impulse)
+	{
+		auto it = entity ? m_Jolt->Ragdolls.find(entity.GetUUID()) : m_Jolt->Ragdolls.end();
+		if (it == m_Jolt->Ragdolls.end() || !std::isfinite(impulse.x) || !std::isfinite(impulse.y) || !std::isfinite(impulse.z))
+			return;
+		const std::vector<JPH::BodyID>& parts = it->second.Bodies;
+		JPH::BodyInterface& bodies = m_Jolt->System.GetBodyInterface();
+		if (part >= 0)
+		{
+			if (static_cast<size_t>(part) < parts.size())
+				bodies.AddImpulse(parts[static_cast<size_t>(part)], ToJolt(impulse));
+			return;
+		}
+		// The whole body: each part its share, so it moves together.
+		float total = 0.0f;
+		std::vector<float> masses;
+		for (JPH::BodyID body : parts)
+		{
+			JPH::BodyLockRead lock(m_Jolt->System.GetBodyLockInterface(), body);
+			const float inverse = lock.Succeeded() ? lock.GetBody().GetMotionProperties()->GetInverseMass() : 0.0f;
+			masses.push_back(inverse > 0.0f ? 1.0f / inverse : 0.0f);
+			total += masses.back();
+		}
+		for (size_t i = 0; i < parts.size() && total > 0.0f; i++)
+			bodies.AddImpulse(parts[i], ToJolt(impulse * (masses[i] / total)));
+	}
+
 	uint32_t PhysicsWorld::GetBodyCount() const
 	{
 		return static_cast<uint32_t>(m_Jolt->Bodies.size());
@@ -1258,6 +1483,7 @@ namespace Bellows {
 
 	void PhysicsWorld::RestoreSimulatedPoses()
 	{
+		m_InterpolationAlpha = 1.0f;
 		for (auto it = m_Jolt->Interpolations.begin(); it != m_Jolt->Interpolations.end();)
 		{
 			// A body turned off stays where it was shown; SyncBodies takes it out of the simulation.
@@ -1282,6 +1508,7 @@ namespace Bellows {
 	void PhysicsWorld::InterpolatePoses(float alpha)
 	{
 		alpha = std::isfinite(alpha) ? std::clamp(alpha, 0.0f, 1.0f) : 1.0f;
+		m_InterpolationAlpha = alpha;
 		for (const auto& [uuid, interpolation] : m_Jolt->Interpolations)
 		{
 			if (!interpolation.Moving())

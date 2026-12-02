@@ -542,6 +542,68 @@ namespace Bellows {
 				keep(component.BreakTorque, defaults.BreakTorque, 0.0f, JointComponent::MaxForce);
 			}
 
+			if (auto it = json.find("Ragdoll"); it != json.end())
+			{
+				auto& component = entity.AddOrReplaceComponent<RagdollComponent>();
+				JsonRead(*it, "Active", component.Active);
+				JsonRead(*it, "Mass", component.Mass);
+				JsonRead(*it, "BlendTime", component.BlendTime);
+				JsonRead(*it, "Friction", component.Friction);
+				JsonRead(*it, "LinearDamping", component.LinearDamping);
+				JsonRead(*it, "AngularDamping", component.AngularDamping);
+				JsonRead(*it, "BodiesCollide", component.BodiesCollide);
+				const RagdollComponent defaults;
+				const auto keep = [](float& value, float fallback, float low, float high) { value = std::isfinite(value) ? std::clamp(value, low, high) : fallback; };
+				keep(component.Mass, defaults.Mass, 0.1f, 100000.0f);
+				keep(component.BlendTime, defaults.BlendTime, 0.0f, 10.0f);
+				keep(component.Friction, defaults.Friction, 0.0f, 10.0f);
+				keep(component.LinearDamping, defaults.LinearDamping, 0.0f, 100.0f);
+				keep(component.AngularDamping, defaults.AngularDamping, 0.0f, 100.0f);
+				if (auto bones = it->find("Bones"); bones != it->end() && bones->is_array())
+				{
+					for (const Json& entry : *bones)
+					{
+						if (component.Bones.size() >= RagdollBone::MaxBones)
+						{
+							JsonReadIssues::Report(*it, "Bones");
+							break;
+						}
+						if (!entry.is_object())
+						{
+							JsonReadIssues::Report(*it, "Bones");
+							continue;
+						}
+						RagdollBone bone;
+						std::string joint = RagdollJointToString(bone.Joint);
+						JsonRead(entry, "Bone", bone.Bone);
+						JsonRead(entry, "EndBone", bone.EndBone);
+						JsonRead(entry, "Length", bone.Length);
+						JsonRead(entry, "Radius", bone.Radius);
+						JsonRead(entry, "MassShare", bone.MassShare);
+						JsonRead(entry, "Joint", joint);
+						if (const std::optional<RagdollJoint> parsed = RagdollJointFromString(joint))
+							bone.Joint = *parsed;
+						else
+							JsonReadIssues::Report(entry, "Joint");
+						JsonRead(entry, "SwingLimit", bone.SwingLimit);
+						JsonRead(entry, "TwistLimit", bone.TwistLimit);
+						JsonRead(entry, "MinAngle", bone.MinAngle);
+						JsonRead(entry, "MaxAngle", bone.MaxAngle);
+						const RagdollBone fallback;
+						keep(bone.Radius, fallback.Radius, 0.001f, 1000.0f);
+						keep(bone.Length, fallback.Length, 0.0f, 1000.0f);
+						keep(bone.MassShare, fallback.MassShare, 0.0f, 100000.0f);
+						keep(bone.SwingLimit, fallback.SwingLimit, 0.0f, 180.0f);
+						keep(bone.TwistLimit, fallback.TwistLimit, 0.0f, 180.0f);
+						keep(bone.MinAngle, fallback.MinAngle, -180.0f, 0.0f);
+						keep(bone.MaxAngle, fallback.MaxAngle, 0.0f, 180.0f);
+						component.Bones.push_back(std::move(bone));
+					}
+				}
+				else if (it->contains("Bones"))
+					JsonReadIssues::Report(*it, "Bones");
+			}
+
 			if (auto it = json.find("RigidBody2D"); it != json.end())
 			{
 				auto& component = entity.AddOrReplaceComponent<RigidBody2DComponent>();
@@ -1457,6 +1519,26 @@ namespace Bellows {
 			j["MotorMaxForce"] = c->MotorMaxForce;
 			j["BreakForce"] = c->BreakForce;
 			j["BreakTorque"] = c->BreakTorque;
+		}
+
+		if (const auto* c = entity.TryGetComponent<RagdollComponent>())
+		{
+			Json& j = json["Ragdoll"];
+			j["Active"] = c->Active;
+			j["Mass"] = c->Mass;
+			j["BlendTime"] = c->BlendTime;
+			j["Friction"] = c->Friction;
+			j["LinearDamping"] = c->LinearDamping;
+			j["AngularDamping"] = c->AngularDamping;
+			j["BodiesCollide"] = c->BodiesCollide;
+			Json bones = Json::array();
+			for (const RagdollBone& bone : c->Bones)
+			{
+				bones.push_back({ { "Bone", bone.Bone }, { "EndBone", bone.EndBone }, { "Length", bone.Length }, { "Radius", bone.Radius }, { "MassShare", bone.MassShare },
+					{ "Joint", RagdollJointToString(bone.Joint) }, { "SwingLimit", bone.SwingLimit }, { "TwistLimit", bone.TwistLimit },
+					{ "MinAngle", bone.MinAngle }, { "MaxAngle", bone.MaxAngle } });
+			}
+			j["Bones"] = std::move(bones);
 		}
 
 		if (const auto* c = entity.TryGetComponent<RigidBody2DComponent>())

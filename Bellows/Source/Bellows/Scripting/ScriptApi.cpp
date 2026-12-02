@@ -272,6 +272,7 @@ namespace Bellows::Scripting {
 			MakeComponentInfo<CapsuleColliderComponent>("CapsuleCollider"),
 			MakeComponentInfo<MeshColliderComponent>("MeshCollider"),
 			MakeComponentInfo<JointComponent>("Joint"),
+			MakeComponentInfo<RagdollComponent>("Ragdoll"),
 			MakeComponentInfo<RigidBody2DComponent>("RigidBody2D"),
 			MakeComponentInfo<BoxCollider2DComponent>("BoxCollider2D"),
 			MakeComponentInfo<CircleCollider2DComponent>("CircleCollider2D"),
@@ -336,6 +337,7 @@ namespace Bellows::Scripting {
 		if (type == typeid(CapsuleColliderComponent)) return "CapsuleCollider";
 		if (type == typeid(MeshColliderComponent)) return "MeshCollider";
 		if (type == typeid(JointComponent)) return "Joint";
+		if (type == typeid(RagdollComponent)) return "Ragdoll";
 		if (type == typeid(RigidBody2DComponent)) return "RigidBody2D";
 		if (type == typeid(BoxCollider2DComponent)) return "BoxCollider2D";
 		if (type == typeid(CircleCollider2DComponent)) return "CircleCollider2D";

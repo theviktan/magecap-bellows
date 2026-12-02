@@ -889,6 +889,8 @@ class Entity:
     @typing.overload
     def get_component(self, component: typing.Literal['Joint']) -> Joint | None: ...
     @typing.overload
+    def get_component(self, component: typing.Literal['Ragdoll']) -> Ragdoll | None: ...
+    @typing.overload
     def get_component(self, component: typing.Literal['RigidBody2D']) -> RigidBody2D | None: ...
     @typing.overload
     def get_component(self, component: typing.Literal['BoxCollider2D']) -> BoxCollider2D | None: ...
@@ -978,6 +980,8 @@ class Entity:
     def add_component(self, component: typing.Literal['MeshCollider']) -> MeshCollider: ...
     @typing.overload
     def add_component(self, component: typing.Literal['Joint']) -> Joint: ...
+    @typing.overload
+    def add_component(self, component: typing.Literal['Ragdoll']) -> Ragdoll: ...
     @typing.overload
     def add_component(self, component: typing.Literal['RigidBody2D']) -> RigidBody2D: ...
     @typing.overload
@@ -1703,6 +1707,55 @@ class Quat:
     def inverse(self) -> Quat: ...
     def slerp(self, arg0: Quat, arg1: float) -> Quat: ...
     def __repr__(self) -> str: ...
+
+
+class Ragdoll:
+    """Physics moves a rigged model's skeleton: each part is a body joined to the one above it, other bones following. Needs a skinned MeshRenderer and an Animator. Turned on (active, in the game) it starts from the pose shown, moving as it was; turned off it blends back to the animation over blend_time. The entity itself stays where it is"""
+    @property
+    def active(self) -> bool:
+        """Physics moves the skeleton (in the game); off blends back to the animation"""
+    @active.setter
+    def active(self, value: bool) -> None: ...
+    @property
+    def is_ragdoll(self) -> bool:
+        """Whether its bodies are in the physics world now"""
+    @property
+    def mass(self) -> float:
+        """Kilograms, shared by the parts (when it's next made)"""
+    @mass.setter
+    def mass(self, value: float) -> None: ...
+    @property
+    def blend_time(self) -> float:
+        """Seconds back to the animation when it's turned off"""
+    @blend_time.setter
+    def blend_time(self, value: float) -> None: ...
+    @property
+    def friction(self) -> float:
+        """The parts' friction (when it's next made)"""
+    @friction.setter
+    def friction(self, value: float) -> None: ...
+    @property
+    def linear_damping(self) -> float:
+        """How fast the parts' movement dies down (when it's next made)"""
+    @linear_damping.setter
+    def linear_damping(self, value: float) -> None: ...
+    @property
+    def angular_damping(self) -> float:
+        """How fast the parts' turning dies down (when it's next made)"""
+    @angular_damping.setter
+    def angular_damping(self, value: float) -> None: ...
+    @property
+    def bodies_collide(self) -> bool:
+        """Whether the parts collide with the entity's own RigidBody (when it's next made)"""
+    @bodies_collide.setter
+    def bodies_collide(self, value: bool) -> None: ...
+    @property
+    def parts(self) -> typing.Any:
+        """The bones that have a body, in order"""
+    def create_from_skeleton(self) -> float:
+        """Sets the parts up for the model's skeleton (a humanoid by its bones' names, or its longest bones) and returns how many there are"""
+    def add_impulse(self, impulse: Vec3 | typing.Sequence[float], bone: str = '') -> None:
+        """Pushes it (newton-seconds): the part on 'bone', or with none the whole body"""
 
 
 class RaycastHit:
