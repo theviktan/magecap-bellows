@@ -10,6 +10,12 @@ function(bellows_set_compile_options target)
 		target_compile_definitions(${target} PRIVATE _CRT_SECURE_NO_WARNINGS NOMINMAX WIN32_LEAN_AND_MEAN)
 	else()
 		target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic -Wno-unused-parameter -Wno-missing-field-initializers)
+		# A local that hides another local or a parameter is an error on Windows (MSVC's C4456 and C4457
+		# under /W4 /WX); GCC reports it too, so a Linux build catches it before Windows CI does. Clang's
+		# -Wshadow groups differ, so it's left to GCC.
+		if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+			target_compile_options(${target} PRIVATE -Wshadow=local)
+		endif()
 	endif()
 
 	if(BELLOWS_WARNINGS_AS_ERRORS)

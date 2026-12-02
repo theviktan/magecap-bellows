@@ -367,11 +367,11 @@ namespace Bellows {
 			const auto it = json.find(key);
 			if (it == json.end() || !it->is_string())
 				return;
-			const std::string text = it->template get<std::string>();
-			if (const auto parsed = parse(text))
+			const std::string valueText = it->template get<std::string>();
+			if (const auto parsed = parse(valueText))
 				value = *parsed;
 			else
-				BW_CORE_WARN("Material '{}': unknown {} '{}', using the default", material->GetName(), key, text);
+				BW_CORE_WARN("Material '{}': unknown {} '{}', using the default", material->GetName(), key, valueText);
 		};
 		readName("TextureFilter", TextureFilterFromString, properties.Filter);
 		readName("WrapU", TextureWrapFromString, properties.WrapU);
