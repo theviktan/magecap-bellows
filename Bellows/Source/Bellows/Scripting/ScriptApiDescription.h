@@ -17,7 +17,14 @@ namespace Bellows::Scripting {
 	//                  "members": [ { "name", "kind": "property" | "method" | "static",
 	//                                 "type"? (properties), "readonly"? (properties),
 	//                                 "params"? and "returns"? (methods and statics), "doc" } ] } ],
-	//     "phrases": [] }
+	//     "phrases": [ { "pattern", "doc", "returns", "yields_to_calls"? } ],
+	//     "events": [ { "name", "values": [ { "name", "type" } ], "doc" } ],
+	//     "event_files": [ { "extension", "names", "values", "doc" } ] }
+	//
+	// "events" are the ones the engine sends itself (GetEngineEvents). "event_files" says where a
+	// project names its animation events: in each file with that extension, "names" is a path through
+	// its JSON ("Clips/*/Events/*/Name", "*" taking every member or item) to each event's name, and
+	// "values" are what such an event sends.
 	//
 	// Type names follow Python's stub (_bellows.pyi): float, int, bool, str, Vec3, Entity,
 	// list[str], "Entity | None". A parameter with "default" may be left out (null means None).

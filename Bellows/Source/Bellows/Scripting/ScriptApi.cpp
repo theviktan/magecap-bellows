@@ -557,16 +557,71 @@ namespace Bellows::Scripting {
 
 	}
 
+	const std::vector<EngineEvent>& GetEngineEvents()
+	{
+		static const std::vector<EngineEvent> s_Events = {
+			{ "script error", { { "message", "str" }, { "file", "str" }, { "line", "int" }, { "stack", "list[str]" }, { "language", "str" }, { "name", "str" } },
+				"Sent to every script when a script raises an error: the message, the script's file and line, the calls that led there, \"python\" or \"forgescript\", and a Python error's class" },
+			{ "scene loaded", { { "name", "str" }, { "path", "str" } },
+				"Sent to every script after load_scene has loaded a scene: the new scene's name and asset path" },
+			{ "tween finished", { { "entity", "Entity" }, { "property", "str" }, { "id", "int" } },
+				"Sent to every script when a tween reaches its end" },
+			{ "animation finished", { { "entity", "Entity" }, { "clip", "str" } },
+				"Sent to every script when a clip that doesn't loop reaches its end, a model's or a sprite's" },
+			{ "animation state changed", { { "entity", "Entity" }, { "state", "str" }, { "previous", "str" } },
+				"Sent to every script when an Animator's state machine takes a transition: the state it entered, and the one it left" },
+			{ "timeline finished", { { "entity", "Entity" }, { "timeline", "str" } },
+				"Sent to every script when a timeline that doesn't loop reaches its end: the entity playing it, and the timeline's asset path" },
+			{ "field changed", { { "entity", "Entity" }, { "field", "str" }, { "now", "Value" }, { "before", "Value" } },
+				"Sent to every script when an entity script's Inspector field gets a different value during play" },
+			{ "destination reached", { { "entity", "Entity" }, { "reached", "bool" } },
+				"Sent to every script when a NavAgent stops at the end of its path: reached is false when it couldn't get there" },
+			{ "game quitting", {},
+				"Sent to every script once, just before a normal quit, so it can still save" },
+			{ "created", {},
+				"Sent to an entity's script once, after every script in the scene has been created" },
+			{ "update", { { "delta", "float" } },
+				"Sent to an entity's script every frame, with the seconds since the last frame" },
+			{ "physics update", { { "delta", "float" } },
+				"Sent to an entity's script every physics step (60 a second by default), with the step's seconds: use it for forces" },
+			{ "destroyed", {},
+				"Sent to an entity's script when its entity is destroyed or play stops" },
+			{ "reloaded", {},
+				"Sent to an entity's script after its file was saved during play and its new code took over" },
+			{ "collided", { { "other", "Entity" } },
+				"Sent to an entity's script when its entity starts touching another body" },
+			{ "collision ends", { { "other", "Entity" } },
+				"Sent to an entity's script when its entity stops touching another body" },
+			{ "entered", { { "other", "Entity" } },
+				"Sent to an entity's script when something enters its trigger, or its entity enters a trigger" },
+			{ "exited", { { "other", "Entity" } },
+				"Sent to an entity's script when something leaves its trigger, or its entity leaves a trigger" },
+			{ "clicked", { { "widget", "Entity" } },
+				"Sent to the scripts of a button and the entities above it when the button is clicked" },
+			{ "changed", { { "value", "bool | float | str" }, { "widget", "Entity" } },
+				"Sent up from a toggle (yes/no), a slider or dropdown (a number) or a text box (its text) when its value changes" },
+			{ "submitted", { { "text", "str" }, { "widget", "Entity" } },
+				"Sent up from a text box when the player presses Enter" },
+			{ "focused", { { "widget", "Entity" } },
+				"Sent up from a widget when keyboard or gamepad focus moves to it" },
+			{ "unfocused", { { "widget", "Entity" } },
+				"Sent up from a widget when keyboard or gamepad focus moves away from it" },
+			{ "cancelled", { { "widget", "Entity" } },
+				"Sent up from a focused widget (or a modal canvas) when the player presses Esc or the gamepad's B" },
+		};
+		return s_Events;
+	}
+
 	bool IsEngineEventName(std::string_view name)
 	{
-		static constexpr std::string_view c_Names[] = {
-			"script error", "scene loaded", "tween finished", "animation finished", "animation state changed", "timeline finished", "field changed",
-			"destination reached", "game quitting",
-			"created", "update", "physics update", "destroyed", "reloaded", "collided", "collision ends", "entered", "exited",
-			"clicked", "changed", "submitted", "focused", "unfocused", "cancelled" };
 		std::string lower(name);
 		std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-		return std::find(std::begin(c_Names), std::end(c_Names), lower) != std::end(c_Names);
+		for (const EngineEvent& event : GetEngineEvents())
+		{
+			if (lower == event.Name)
+				return true;
+		}
+		return false;
 	}
 
 	void EmitScriptEvent(const std::string& name, const ScriptValueList& values, ScriptEventListenerID skip)

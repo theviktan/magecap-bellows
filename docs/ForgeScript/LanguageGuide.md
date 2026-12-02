@@ -1470,6 +1470,21 @@ trigger door opend      # the editor warns: Nothing listens for 'door opend'. ..
 - It's a warning only, and it never guesses: a script that isn't saved yet, or a project too big to read through, gets none.
 - An event that another part of your game will listen for later is fine to leave: the warning goes away once the `when` is written.
 
+The same works the other way in a MageCap Bellows project, because the editor knows every event the engine sends (from the project's `forgescript-api.json`) and every animation event named in the project's model clips, sprite frames and timelines:
+
+```forge
+when animation finsihed with who, clip      # the editor warns: Nothing sends 'animation finsihed', so this 'when' never runs ... Did you mean 'animation finished'?
+	say "{clip} is done"
+end
+
+when animation finished with who, clip, extra      # the editor warns: 'animation finished' sends 2 values (entity and clip), so 'extra' is always nothing.
+	say "{clip} is done"
+end
+```
+
+- Typing after `when` or `wait for` suggests the engine's events, the project's animation events and the events its scripts `trigger`, each with the values it sends. Hovering an event's name says where it comes from.
+- The "Nothing sends" warning appears only when exactly one known name is close to what you wrote, so an event you'll `trigger` from a script you haven't written yet is left alone. Python scripts count as senders when they have the name in quotes.
+
 A `when` block may trigger events too, but one that keeps triggering itself (or two that trigger each other forever) is stopped after 64 levels, with an error on the `trigger` line of the deepest one:
 
 ```forge

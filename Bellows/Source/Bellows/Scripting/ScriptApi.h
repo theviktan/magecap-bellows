@@ -122,6 +122,22 @@ namespace Bellows::Scripting {
 	// an animation's values instead.
 	bool IsEngineEventName(std::string_view name);
 
+	// Those events, each with the values it sends, in order, and when it's sent: the one list
+	// IsEngineEventName reads and forgescript-api.json describes, so editors can suggest event names and
+	// catch a misspelled one. Types use the API description's names ("Entity", "str", "float", "Value").
+	struct EngineEventValue
+	{
+		const char* Name;
+		const char* Type;
+	};
+	struct EngineEvent
+	{
+		const char* Name;
+		std::vector<EngineEventValue> Values;
+		const char* Doc;
+	};
+	const std::vector<EngineEvent>& GetEngineEvents();
+
 	void EmitScriptEvent(const std::string& name, const ScriptValueList& values, ScriptEventListenerID skip = 0);
 	// Delivers an event raised by 'source' (a UI widget's clicked, changed, ...) to the scripts on
 	// 'source', then to those on its parent, and so on up to the root, so one script on a menu hears

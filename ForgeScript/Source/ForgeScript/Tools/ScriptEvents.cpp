@@ -47,17 +47,42 @@ namespace ForgeScript {
 		{
 			const Token& token = tokens[i];
 			size_t last = 0;
-			if (token.Type == TokenType::When && i + 1 < tokens.size() && tokens[i + 1].Type != TokenType::My)
+			const bool isWhen = token.Type == TokenType::When && i + 1 < tokens.size() && tokens[i + 1].Type != TokenType::My;
+			const bool isWait = token.Type == TokenType::Wait && i + 1 < tokens.size() && tokens[i + 1].Type == TokenType::For;
+			if (isWhen || isWait)
 			{
-				const std::string name = EventNameAt(tokens, AfterEntityName(tokens, i + 1), last);
-				if (!name.empty())
-					events.Listened.insert(name);
-			}
-			else if (token.Type == TokenType::Wait && i + 1 < tokens.size() && tokens[i + 1].Type == TokenType::For)
-			{
-				const std::string name = EventNameAt(tokens, AfterEntityName(tokens, i + 2), last);
-				if (!name.empty())
-					events.Listened.insert(name);
+				const size_t start = AfterEntityName(tokens, isWhen ? i + 1 : i + 2);
+				const std::string name = EventNameAt(tokens, start, last);
+				if (name.empty())
+					continue;
+				events.Listened.insert(name);
+				const Token& first = tokens[start];
+				const Token& end = tokens[last];
+				if (first.Line != end.Line)
+					continue;
+				EventListener listener;
+				listener.Name = name;
+				listener.Line = first.Line;
+				listener.Column = first.Column;
+				listener.EndColumn = end.Column + static_cast<int>(end.Lexeme.size());
+				listener.Quoted = first.Type == TokenType::String;
+				listener.IsWait = isWait;
+				// The value names, as the compiler reads them: after 'with' or 'by', separated by commas or
+				// 'and', on the same line.
+				size_t j = last + 1;
+				if (j < tokens.size() && (tokens[j].Type == TokenType::With || tokens[j].Type == TokenType::By) && tokens[j].Line == first.Line)
+				{
+					for (j++; j < tokens.size() && tokens[j].Line == first.Line && tokens[j].IsWord(); j++)
+					{
+						listener.ValueNames.push_back(std::string(tokens[j].Lexeme));
+						listener.ValueColumns.push_back(tokens[j].Column);
+						if (j + 1 < tokens.size() && (tokens[j + 1].Type == TokenType::Comma || tokens[j + 1].Type == TokenType::And))
+							j++;
+						else
+							break;
+					}
+				}
+				events.Listeners.push_back(std::move(listener));
 			}
 			else if (token.Type == TokenType::Trigger && i + 1 < tokens.size())
 			{

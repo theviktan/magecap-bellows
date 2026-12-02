@@ -303,7 +303,30 @@ namespace Bellows::Scripting {
 						entry["yields_to_calls"] = true;
 					phrases.push_back(std::move(entry));
 				}
-				return Json { { "version", 1 }, { "functions", std::move(functions) }, { "types", std::move(types) }, { "phrases", std::move(phrases) } };
+				// The events the engine sends, so tools can suggest them and catch a misspelled one.
+				Json events = Json::array();
+				for (const EngineEvent& event : GetEngineEvents())
+				{
+					Json values = Json::array();
+					for (const EngineEventValue& value : event.Values)
+						values.push_back(Json { { "name", value.Name }, { "type", value.Type } });
+					events.push_back(Json { { "name", event.Name }, { "values", std::move(values) }, { "doc", event.Doc } });
+				}
+				// Animation events are named in a project's files, not here: where to find those names.
+				// Each path walks the file's JSON, "*" taking every member of an object or item of a list.
+				// The import settings' Clips are MeshImporter's, the sprite frames' are SpriteFrames', the
+				// timeline's Tracks are Timeline's (only an event track's keys have an "Event").
+				const Json clipValues = Json::array({ Json { { "name", "entity" }, { "type", "Entity" } }, Json { { "name", "clip" }, { "type", "str" } } });
+				Json eventFiles = Json::array({
+					Json { { "extension", ".bimport" }, { "names", "Clips/*/Events/*/Name" },
+						{ "doc", "an event on a model's clip, in its import settings" }, { "values", clipValues } },
+					Json { { "extension", ".bspriteframes" }, { "names", "Clips/*/Frames/*/Event" },
+						{ "doc", "an event on a frame of a sprite's clip" }, { "values", clipValues } },
+					Json { { "extension", ".btimeline" }, { "names", "Tracks/*/Keys/*/Event" },
+						{ "doc", "a key on a timeline's event track" },
+						{ "values", Json::array({ Json { { "name", "entity" }, { "type", "Entity" } }, Json { { "name", "timeline" }, { "type", "str" } } }) } } });
+				return Json { { "version", 1 }, { "functions", std::move(functions) }, { "types", std::move(types) }, { "phrases", std::move(phrases) },
+					{ "events", std::move(events) }, { "event_files", std::move(eventFiles) } };
 			}
 
 		private:

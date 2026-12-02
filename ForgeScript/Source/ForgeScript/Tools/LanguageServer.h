@@ -118,6 +118,42 @@ namespace ForgeScript {
 			bool YieldsToCalls = false; // see VM::RegisterPhrase
 		};
 
+		// A value an event sends, in order: 'animation finished' sends entity, then clip.
+		struct ApiEventValue
+		{
+			std::string Name;
+			std::string Type;
+		};
+
+		// An event the engine sends itself ('collided', 'animation finished').
+		struct ApiEvent
+		{
+			std::string Name;
+			std::vector<ApiEventValue> Values;
+			std::string Doc;
+		};
+
+		// Where a project names events the engine sends for it (animation events): in each file with this
+		// extension, the strings at the end of this path through its JSON ("*" takes every member or item).
+		struct ApiEventFile
+		{
+			std::string Extension;
+			std::vector<std::string> Steps;
+			std::vector<ApiEventValue> Values;
+			std::string Doc;
+		};
+
+		// What a script's game knows about events, gathered by GatherEvents.
+		struct KnownEvents
+		{
+			std::set<std::string> Listened;     // 'when' and 'wait for' names in the scripts that can hear
+			std::set<std::string> Triggered;    // 'trigger' names in those scripts
+			std::set<std::string> PythonTexts;  // quoted text in Python scripts (on_event may compare any)
+			// The project's animation events, each with the file kind that names it (first found).
+			std::map<std::string, const ApiEventFile*> Animation;
+			bool InProject = false;             // a project's assets were read, animation events included
+		};
+
 	private:
 		Json Initialize(const Json& params);
 		Json Completion(const Json& params);
@@ -151,9 +187,27 @@ namespace ForgeScript {
 		// 'trigger door opend' where no script that can hear it has 'when door opend' or 'wait for door
 		// opend' (Roadmap 3.0 item 6). In a project that is every script in its asset folder, Python ones
 		// included; elsewhere, this script and the ones it uses. None when that can't all be read.
+		// In a project, with the engine's events known, also 'when animation finshed' that nothing sends
+		// but one known event is close to, and 'when collided with other, extra' naming more values than
+		// the event sends.
 		std::vector<CompileError> FindEventWarnings(const std::filesystem::path& path, const std::string& text) const;
-		// The events a script file listens for, read again only when its time or size changes.
-		const std::set<std::string>* ListenedInFile(const std::filesystem::path& path, bool python) const;
+		// The events of the scripts that can hear 'self' (whose text is 'text'), and in a project its
+		// animation events. False when they can't all be read (then nothing should be judged on them).
+		bool GatherEvents(const std::filesystem::path& self, const std::string& text, KnownEvents& outEvents) const;
+		// What a file holds, read again only when its time or size changes: a script's listened and
+		// triggered events, a Python script's quoted text (in both), or an event file's names (Triggered).
+		struct ScannedFile
+		{
+			std::filesystem::file_time_type Time;
+			uintmax_t Size = 0;
+			std::set<std::string> Listened;
+			std::set<std::string> Triggered;
+		};
+		const ScannedFile* ScanFile(const std::filesystem::path& path, const ApiEventFile* eventFile, bool python) const;
+		const ApiEvent* FindApiEvent(std::string_view name) const;
+		// The event named at a 'when' or 'wait for' at this line and byte column, and what's known about it,
+		// as hover text, with the name's byte columns in 'outStart' and 'outEnd'; empty when there's no event there.
+		std::string EventHover(const Document& document, int line, size_t character, size_t& outStart, size_t& outEnd) const;
 		// Why renaming a script-level name could break another script of the game, or "".
 		std::string CheckNoOtherScriptNeeds(const Document& document, const std::string& oldName) const;
 
@@ -178,15 +232,11 @@ namespace ForgeScript {
 		std::vector<ApiFunction> m_ApiFunctions;
 		std::vector<ApiType> m_ApiTypes;
 		std::vector<ApiPhrase> m_ApiPhrases;
-		// FindEventWarnings' memory of each script file's listened events. The server answers one
-		// request at a time, so the checks that fill it never overlap.
-		struct ListenedFile
-		{
-			std::filesystem::file_time_type Time;
-			uintmax_t Size = 0;
-			std::set<std::string> Names;
-		};
-		mutable std::map<std::string, ListenedFile> m_ListenedFiles;
+		std::vector<ApiEvent> m_ApiEvents;
+		std::vector<ApiEventFile> m_ApiEventFiles;
+		// GatherEvents' memory of each file it read. The server answers one request at a time, so the
+		// checks that fill it never overlap.
+		mutable std::map<std::string, ScannedFile> m_ScannedFiles;
 		std::string m_ApiError;
 		bool m_Initialized = false;
 		bool m_Strict = false; // initializationOptions.strict: warnings are sent as mistakes

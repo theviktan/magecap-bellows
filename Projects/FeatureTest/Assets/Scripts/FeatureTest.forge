@@ -46,6 +46,16 @@ function fails(action)
 	return false
 end
 
+# The error calling 'action' raises, or "" when it doesn't fail: to check an error came from the engine.
+function problem_of(action)
+	try
+		action()
+	catch problem
+		return problem
+	end
+	return ""
+end
+
 # Waits until 'condition' is true, or until 'seconds' have passed.
 function wait_for(condition, seconds)
 	set deadline to time() + seconds
@@ -617,6 +627,41 @@ when "ForgeScript Test Runner" is field changed with who, field, now, before
 	if field is "label" then add "only mine: {field}" to events end
 end
 
+# The Animator's newer parts and the Joint, reached from ForgeScript (FeatureTest.py checks them from
+# Python). The entity has no skeleton, so the calls that need a layer, parameter, state machine or IK
+# chain fail, and each must fail with the engine's own message, which shows ForgeScript got there:
+# 'trigger' (a ForgeScript word) works as a method's name, and 'layer:' names a value.
+function test_animator_api()
+	set thing to create_entity("Forge Animator")
+	set animator to thing.add_component("Animator")
+	check(not animator.root_motion and animator.root_bone is "", "Animator root motion defaults (ForgeScript)")
+	set animator.root_motion to true
+	set animator.root_bone to "Hips"
+	check(animator.root_motion and animator.root_bone is "Hips", "Animator root motion properties (ForgeScript)")
+	set animator.clip_sources to ["Models/Animations.glb"]
+	check(animator.clip_sources is ["Models/Animations.glb"] and animator.clips is [], "Animator clip_sources (ForgeScript)")
+	set animator.clip_sources to []
+	check(animator.layers is [] and problem_of(function() animator.set_layer_weight("Upper Body", 0.5) end).contains("has no animation layer 'Upper Body'"),
+		"Animator.set_layer_weight reaches the engine")
+	check(animator.parameters is [] and problem_of(function() animator.set_parameter("speed", 1) end).contains("has no animation parameter 'speed'"),
+		"Animator.set_parameter reaches the engine")
+	check(problem_of(function() animator.trigger("jump") end).contains("has no animation parameter 'jump'"), "Animator.trigger reaches the engine")
+	check(problem_of(function() animator.set_flag("grounded", true) end).contains("has no animation parameter 'grounded'"), "Animator.set_flag reaches the engine")
+	check(animator.ik_chains is [] and problem_of(function() animator.set_ik_target("Left Hand", vector(0, 1, 0)) end).contains("has no IK chain 'Left Hand'"),
+		"Animator.set_ik_target reaches the engine")
+	check(animator.state is "" and animator.states is [], "an Animator without a state machine (ForgeScript)")
+	# The Dancer has a skeleton but no layers, so 'layer:' gets as far as looking for the layer.
+	set dancing to find_entity("Dancer").get_component("Animator")
+	check(problem_of(function() dancing.play("Wave", 0.2, layer: "Upper Body") end).contains("has no animation layer 'Upper Body'"),
+		"Animator.play(..., layer:) reaches the engine")
+	set joint to thing.add_component("Joint")
+	check(joint.type is "Hinge" and joint.connected_entity is nothing and not joint.broken, "Joint defaults (ForgeScript)")
+	set joint.type to "Slider"
+	check(joint.type is "Slider", "Joint type (ForgeScript)")
+	check(problem_of(function() set joint.type to "Wobbly" end).contains("not 'Wobbly'"), "a Joint refuses an unknown type (ForgeScript)")
+	thing.destroy()
+end
+
 # The Dancer plays SkinnedColumn.glb's clips, "Bend" and "Wave" (it also has "Walk").
 function test_animation()
 	set dancer to find_entity("Dancer")
@@ -714,6 +759,7 @@ function run_tests()
 		test_events()
 		test_tweens()
 		test_animation()
+		test_animator_api()
 		test_timeline()
 		test_navigation()
 		test_field_changed()

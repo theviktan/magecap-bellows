@@ -1693,3 +1693,151 @@ TEST_CASE("CheckersWarnAboutValueNamesFromTheApiDescription")
 	CHECK_EQ(warnings[1].Line, 3);
 	CHECK_EQ(warnings[1].Message, std::string("'Material' has no value called 'roughnes'. Did you mean 'roughness'?"));
 }
+
+namespace {
+
+	// An engine API that sends three events and names animation events in two kinds of file, as
+	// forgescript-api.json does.
+	const char* c_EventsApi = R"({ "version": 1, "functions": [], "types": [], "phrases": [],
+		"events": [
+			{ "name": "collided", "values": [ { "name": "other", "type": "Entity" } ], "doc": "Sent when the entity starts touching another body" },
+			{ "name": "animation finished", "values": [ { "name": "entity", "type": "Entity" }, { "name": "clip", "type": "str" } ], "doc": "Sent when a clip ends" },
+			{ "name": "created", "values": [], "doc": "Sent once, when the scene starts" } ],
+		"event_files": [
+			{ "extension": ".bimport", "names": "Clips/*/Events/*/Name", "values": [ { "name": "entity", "type": "Entity" }, { "name": "clip", "type": "str" } ],
+			  "doc": "an event on a model's clip" },
+			{ "extension": ".bspriteframes", "names": "Clips/*/Frames/*/Event", "values": [ { "name": "entity", "type": "Entity" }, { "name": "clip", "type": "str" } ],
+			  "doc": "an event on a sprite's frame" },
+			{ "extension": ".forge", "names": "x", "values": [], "doc": "not usable: scripts are read as scripts" } ] })";
+
+	// A project whose scripts, models and sprites send and hear events.
+	void WriteEventsProject(const TempFolder& folder)
+	{
+		folder.Write("api.json", c_EventsApi);
+		folder.Write("Game.bproject", "{ \"Name\": \"Game\" }");
+		folder.Write("Assets/Models/hero.glb.bimport", R"({ "Front": "-Z", "Clips": { "Walk": { "Events": [ { "Time": 0.25, "Name": "footstep" } ] } } })");
+		folder.Write("Assets/Sprites/gem.bspriteframes", R"({ "Clips": [ { "Name": "Spin", "Frames": [ { "Cell": 0 }, { "Cell": 1, "Event": "sparkle" } ] } ] })");
+		folder.Write("Assets/Sprites/broken.bspriteframes", "{ not json");
+		folder.Write("Assets/Scripts/door.forge", "trigger door opened with 1, 2, 3\n");
+		folder.Write("Assets/Scripts/boss.py", "bellows.emit('boss died')\n");
+	}
+
+}
+
+TEST_CASE("WarnsWhenAWhenNamesAnEventNothingSends")
+{
+	TempFolder folder("sent-events");
+	WriteEventsProject(folder);
+	const std::filesystem::path main = folder.Path / "Assets/Scripts/main.forge";
+	const std::string text =
+		"when colided with other\nend\n"                            // 1: the engine's 'collided', misspelled
+		"when sparkel with who, clip\nend\n"                        // 3: the sprite's 'sparkle'
+		"when footstep with who, clip\nend\n"                       // 5: the model's event: fine
+		"when door opend\nend\n"                                    // 7: a script's 'door opened'
+		"when door opened with a, b, c\nend\n"                      // 9: scripts may send any values
+		"when boss died\nend\n"                                     // 11: Python sends it
+		"when my own quiet thing\nend\n"                            // 13: no close name: maybe sent some other way
+		"when animation finished with who, clip, extra, more\nend\n" // 15: two names too many
+		"when created with x\nend\n"                                // 17: sends no values
+		"when \"Start\" is collided with other\nend\n"              // 19: the entity form is fine
+		"when \"colided\"\nend\n"                                   // 21: quoted, so the fix is quoted
+		"wait for animation finshed\n"                              // 23
+		"when Collided with other\nend\n";                          // 24: letters must match exactly
+	folder.Write("Assets/Scripts/main.forge", text);
+
+	const LanguageServer server(LanguageServer::Options { folder.Path / "api.json" });
+	const std::vector<CompileError> found = server.FindWarningsIn(main, text);
+	REQUIRE_EQ(found.size(), static_cast<size_t>(8));
+	CHECK_EQ(found[0].Line, 1);
+	CHECK_EQ(found[0].Column, 6);
+	CHECK_EQ(found[0].Message, std::string("Nothing sends 'colided', so this 'when' never runs: it isn't one of the engine's events, "
+		"an animation event in this project or a 'trigger' in its scripts. Did you mean 'collided'?"));
+	CHECK_EQ(found[0].FixTitle, std::string("Change to 'collided'"));
+	CHECK_EQ(found[0].FixColumn, 6);
+	CHECK_EQ(found[0].FixEndColumn, 13);
+	CHECK_EQ(found[0].FixText, std::string("collided"));
+	CHECK_EQ(found[1].Line, 3);
+	CHECK_CONTAINS(found[1].Message, "Did you mean 'sparkle'?");
+	CHECK_EQ(found[2].Line, 7);
+	CHECK_CONTAINS(found[2].Message, "Did you mean 'door opened'?");
+	CHECK_EQ(found[3].Line, 15);
+	CHECK_EQ(found[3].Column, 41);
+	CHECK_EQ(found[3].Message, std::string("'animation finished' sends 2 values (entity and clip), so 'extra' and the names after it are always nothing."));
+	CHECK_EQ(found[4].Line, 17);
+	CHECK_EQ(found[4].Message, std::string("'created' sends no values, so 'x' is always nothing."));
+	CHECK_EQ(found[5].Line, 21);
+	CHECK_EQ(found[5].FixText, std::string("\"collided\""));
+	CHECK_EQ(found[6].Line, 23);
+	CHECK_CONTAINS(found[6].Message, "so this 'wait for' waits forever");
+	CHECK_CONTAINS(found[6].Message, "Did you mean 'animation finished'?");
+	CHECK_EQ(found[7].Line, 24);
+	CHECK_CONTAINS(found[7].Message, "Did you mean 'collided'?");
+
+	// An animation event's values are judged too.
+	const std::string extra = "when footstep with who, clip, extra\nend\n";
+	const std::vector<CompileError> animation = server.FindWarningsIn(main, extra);
+	REQUIRE_EQ(animation.size(), static_cast<size_t>(1));
+	CHECK_EQ(animation[0].Message, std::string("The animation event 'footstep' sends 2 values (entity and clip), so 'extra' is always nothing."));
+
+	// Without the engine's events, or outside a project, nothing can be sure what's sent: no warning.
+	const LanguageServer withoutApi(LanguageServer::Options {});
+	CHECK(withoutApi.FindWarningsIn(main, "when colided with other\nend\n").empty());
+	TempFolder loose("loose-events");
+	loose.Write("main.forge", "when colided with other\nend\n");
+	CHECK(server.FindWarningsIn(loose.Path / "main.forge", "when colided with other\nend\n").empty());
+}
+
+TEST_CASE("CompletionOffersEventNamesAfterWhen")
+{
+	TempFolder folder("complete-events");
+	WriteEventsProject(folder);
+	Session session(folder.Path / "api.json");
+	const std::string uri = LanguageServer::PathToUri(folder.Path / "Assets/Scripts/main.forge");
+	session.Open(uri, "when animation fi\nwhen \"Start\" is \nwait for \nwhen door opened with \nwhen my health \nset x to 1\n");
+
+	const Json items = session.At("textDocument/completion", uri, 0, 17);
+	const std::vector<std::string> labels = Labels(items);
+	for (const char* name : { "collided", "animation finished", "created", "footstep", "sparkle", "door opened" })
+		CHECK(Has(labels, name));
+	// A name of several words replaces everything written after 'when'.
+	for (const Json& item : items.AsArray())
+	{
+		if (item.GetString("label") != "animation finished")
+			continue;
+		CHECK_EQ(item.GetString("detail"), std::string("engine event with entity, clip"));
+		const Json& edit = item.Get("textEdit");
+		CHECK_EQ(edit.GetString("newText"), std::string("animation finished"));
+		CHECK_EQ(edit.Get("range").Get("start").Get("character").AsNumber(), 5.0);
+		CHECK_EQ(edit.Get("range").Get("end").Get("character").AsNumber(), 17.0);
+	}
+	CHECK(Has(Labels(session.At("textDocument/completion", uri, 1, 16)), "collided"));
+	CHECK(Has(Labels(session.At("textDocument/completion", uri, 2, 9)), "footstep"));
+	// Past 'with', in a field handler, and elsewhere, the usual completion.
+	CHECK_FALSE(Has(Labels(session.At("textDocument/completion", uri, 3, 22)), "collided"));
+	CHECK_FALSE(Has(Labels(session.At("textDocument/completion", uri, 4, 15)), "collided"));
+	CHECK_FALSE(Has(Labels(session.At("textDocument/completion", uri, 5, 9)), "collided"));
+}
+
+TEST_CASE("HoverOnAnEventShowsWhatSendsIt")
+{
+	TempFolder folder("hover-events");
+	WriteEventsProject(folder);
+	Session session(folder.Path / "api.json");
+	const std::string uri = LanguageServer::PathToUri(folder.Path / "Assets/Scripts/main.forge");
+	session.Open(uri, "when animation finished with who, clip\nend\nwhen sparkle\nend\nwhen door opened\nend\nwhen nobody sends this\nend\n");
+
+	const std::string engine = HoverText(session.At("textDocument/hover", uri, 0, 8));
+	CHECK_CONTAINS(engine, "when animation finished with entity, clip");
+	CHECK_CONTAINS(engine, "An engine event. Sent when a clip ends.");
+	CHECK_CONTAINS(HoverText(session.At("textDocument/hover", uri, 2, 6)), "An animation event: sent for an event on a sprite's frame (.bspriteframes).");
+	CHECK_CONTAINS(HoverText(session.At("textDocument/hover", uri, 4, 6)), "An event the game's scripts send with 'trigger door opened'.");
+	// An event nothing is known to send gets the usual hover for its words (none here).
+	CHECK(HoverText(session.At("textDocument/hover", uri, 6, 6)).find("event") == std::string::npos);
+
+	// The hover covers the event's whole name, on an indented line too.
+	session.Open(uri, "function f()\n\twait for animation finished\nend\n");
+	const Json waited = session.At("textDocument/hover", uri, 1, 22);
+	CHECK_CONTAINS(HoverText(waited), "wait for animation finished with entity, clip");
+	CHECK(RangeValue(waited, "start", "character") == 10);
+	CHECK(RangeValue(waited, "end", "character") == 28);
+}

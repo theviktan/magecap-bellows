@@ -149,6 +149,7 @@ namespace ForgeScript {
 		constexpr int c_CompletionProperty = 10;
 		constexpr int c_CompletionKeyword = 14;
 		constexpr int c_CompletionConstant = 21;
+		constexpr int c_CompletionEvent = 23;
 		// LSP SymbolKind values for the outline.
 		constexpr int c_SymbolClass = 5;
 		constexpr int c_SymbolMethod = 6;
@@ -249,6 +250,134 @@ namespace ForgeScript {
 			Json position;
 			position.Set("line", line).Set("character", character);
 			return position;
+		}
+
+
+		// The strings at the end of 'steps' through 'node' ("*" takes every member or item), at most
+		// c_MaxEventNames of them, so a huge file can't fill the editor's memory.
+		constexpr size_t c_MaxEventNames = 10'000;
+
+		void CollectEventNames(const Json& node, const std::vector<std::string>& steps, size_t step, std::set<std::string>& outNames)
+		{
+			if (outNames.size() >= c_MaxEventNames)
+				return;
+			if (step == steps.size())
+			{
+				if (node.IsString() && !node.AsString().empty())
+					outNames.insert(node.AsString());
+				return;
+			}
+			if (steps[step] == "*")
+			{
+				for (const Json& item : node.AsArray())
+					CollectEventNames(item, steps, step + 1, outNames);
+				if (node.IsObject())
+				{
+					for (const auto& [key, member] : node.AsObject())
+						CollectEventNames(member, steps, step + 1, outNames);
+				}
+				return;
+			}
+			if (const Json* member = node.IsObject() ? node.Find(steps[step]) : nullptr)
+				CollectEventNames(*member, steps, step + 1, outNames);
+		}
+
+		// The fix for an event name: the name itself when it reads back as the same words ('with', 'by',
+		// 'then' and 'do' would end it early), otherwise in quotes.
+		std::string EventNameFix(const std::string& name, bool quoted)
+		{
+			bool words = !quoted;
+			Lexer lexer(name);
+			for (const Token& token : lexer.Tokenize())
+			{
+				if (token.Type != TokenType::Eof && token.Type != TokenType::Newline && (!token.IsWord() || token.Type == TokenType::With || token.Type == TokenType::By ||
+					token.Type == TokenType::Then || token.Type == TokenType::Do))
+					words = false;
+			}
+			if (words)
+				return name;
+			std::string text = "\"";
+			for (const char c : name)
+			{
+				if (c == '"' || c == '\\')
+					text += '\\';
+				text += c;
+			}
+			return text + "\"";
+		}
+
+		// A name is suggested only when it is the one close name, as for "isn't set anywhere".
+		std::string OnlyCloseName(const std::string& name, const std::vector<std::string_view>& candidates)
+		{
+			const std::string closest = ClosestName(name, candidates);
+			if (closest.empty())
+				return closest;
+			std::vector<std::string_view> others;
+			for (std::string_view candidate : candidates)
+			{
+				if (candidate != closest)
+					others.push_back(candidate);
+			}
+			return ClosestName(name, others).empty() ? closest : std::string();
+		}
+
+		std::string ValueList(const std::vector<std::string>& names)
+		{
+			std::string list;
+			for (size_t i = 0; i < names.size(); i++)
+				list += (i == 0 ? "" : i + 1 == names.size() ? " and " : ", ") + names[i];
+			return list;
+		}
+
+		// Where an event's name starts on a 'when' or 'wait for' line ("when animation fin|" gives the
+		// 'a'), when the cursor at 'offset' is in it: after the keyword (and an entity's name, as in
+		// when "Start" is ...) and before 'with'. npos anywhere else.
+		size_t EventNameStart(std::string_view line, size_t offset)
+		{
+			const std::string_view before = line.substr(0, std::min(offset, line.size()));
+			size_t i = before.find_first_not_of(" \t");
+			auto skipWord = [&before, &i](std::string_view word)
+			{
+				if (i == std::string_view::npos || before.substr(i, word.size()) != word || i + word.size() >= before.size() ||
+					(before[i + word.size()] != ' ' && before[i + word.size()] != '\t'))
+					return false;
+				i = before.find_first_not_of(" \t", i + word.size());
+				return true;
+			};
+			if (!skipWord("when") && !(skipWord("wait") && skipWord("for")))
+				return std::string_view::npos;
+			if (i == std::string_view::npos)
+				return before.size();
+			if (before[i] == '"')
+			{
+				const size_t close = before.find('"', i + 1);
+				if (close == std::string_view::npos)
+					return std::string_view::npos;
+				i = before.find_first_not_of(" \t", close + 1);
+				if (!skipWord("is"))
+					return std::string_view::npos;
+				if (i == std::string_view::npos)
+					return before.size();
+			}
+			// Words only, and not a field handler ('when my health changes') or past 'with' or 'by'.
+			const std::string_view rest = before.substr(i);
+			for (const char c : rest)
+			{
+				if (!std::isalnum(static_cast<unsigned char>(c)) && c != '_' && c != ' ' && c != '\t' && static_cast<unsigned char>(c) < 0x80)
+					return std::string_view::npos;
+			}
+			size_t wordStart = 0;
+			while (wordStart < rest.size())
+			{
+				const size_t wordEnd = std::min(rest.find_first_of(" \t", wordStart), rest.size());
+				const std::string_view word = rest.substr(wordStart, wordEnd - wordStart);
+				const bool complete = wordEnd < rest.size();
+				if ((wordStart == 0 && word == "my") || (complete && (word == "with" || word == "by" || word == "then" || word == "do")))
+					return std::string_view::npos;
+				const size_t next = rest.find_first_not_of(" \t", wordEnd);
+				wordStart = next == std::string_view::npos ? rest.size() : next;
+			}
+			return i;
 		}
 
 		// A range from 1-based lexer line and byte column, 'length' bytes long, inside 'text'.
@@ -942,6 +1071,51 @@ namespace ForgeScript {
 			if (!entry.Pattern.empty())
 				m_ApiPhrases.push_back(std::move(entry));
 		}
+		auto readValues = [](const Json& values)
+		{
+			std::vector<ApiEventValue> result;
+			for (const Json& value : values.AsArray())
+				result.push_back({ value.GetString("name"), value.GetString("type") });
+			return result;
+		};
+		for (const Json& event : api.Get("events").AsArray())
+		{
+			ApiEvent entry;
+			entry.Name = event.GetString("name");
+			entry.Values = readValues(event.Get("values"));
+			entry.Doc = event.GetString("doc");
+			if (!entry.Name.empty())
+				m_ApiEvents.push_back(std::move(entry));
+		}
+		for (const Json& eventFile : api.Get("event_files").AsArray())
+		{
+			ApiEventFile entry;
+			entry.Extension = eventFile.GetString("extension");
+			const std::string& names = eventFile.GetString("names");
+			for (size_t start = 0; start <= names.size();)
+			{
+				const size_t end = std::min(names.find('/', start), names.size());
+				entry.Steps.push_back(names.substr(start, end - start));
+				start = end + 1;
+			}
+			entry.Values = readValues(eventFile.Get("values"));
+			entry.Doc = eventFile.GetString("doc");
+			// An extension that isn't one (".forge" or ".py" would be read twice) or an empty step names nothing.
+			const bool usable = entry.Extension.size() > 1 && entry.Extension[0] == '.' && entry.Extension != ".forge" && entry.Extension != ".py" &&
+				std::none_of(entry.Steps.begin(), entry.Steps.end(), [](const std::string& step) { return step.empty(); });
+			if (usable)
+				m_ApiEventFiles.push_back(std::move(entry));
+		}
+	}
+
+	const LanguageServer::ApiEvent* LanguageServer::FindApiEvent(std::string_view name) const
+	{
+		for (const ApiEvent& event : m_ApiEvents)
+		{
+			if (event.Name == name)
+				return &event;
+		}
+		return nullptr;
 	}
 
 	int LanguageServer::Run(std::istream& in, std::ostream& out)
@@ -1195,7 +1369,7 @@ namespace ForgeScript {
 		return warnings;
 	}
 
-	const std::set<std::string>* LanguageServer::ListenedInFile(const std::filesystem::path& path, bool python) const
+	const LanguageServer::ScannedFile* LanguageServer::ScanFile(const std::filesystem::path& path, const ApiEventFile* eventFile, bool python) const
 	{
 		std::error_code error;
 		const std::filesystem::file_time_type time = std::filesystem::last_write_time(path, error);
@@ -1205,41 +1379,52 @@ namespace ForgeScript {
 		if (error)
 			return nullptr;
 		const std::string key = PathToUtf8(path);
-		auto found = m_ListenedFiles.find(key);
-		if (found != m_ListenedFiles.end() && found->second.Time == time && found->second.Size == size)
-			return &found->second.Names;
+		auto found = m_ScannedFiles.find(key);
+		if (found != m_ScannedFiles.end() && found->second.Time == time && found->second.Size == size)
+			return &found->second;
 		std::string text;
 		if (!ReadTextFile(path, text))
 			return nullptr;
-		ListenedFile& file = m_ListenedFiles[key];
+		ScannedFile& file = m_ScannedFiles[key];
 		file.Time = time;
 		file.Size = size;
-		file.Names = python ? FindPythonTexts(text) : FindScriptEvents(text).Listened;
-		return &file.Names;
+		file.Listened.clear();
+		file.Triggered.clear();
+		if (eventFile)
+		{
+			// A damaged file names no events; the engine reports it when it loads the file.
+			Json json;
+			std::string parseError;
+			if (Json::Parse(text, json, parseError))
+				CollectEventNames(json, eventFile->Steps, 0, file.Triggered);
+		}
+		else if (python)
+		{
+			file.Listened = FindPythonTexts(text);
+			file.Triggered = file.Listened;
+		}
+		else
+		{
+			ScriptEvents events = FindScriptEvents(text);
+			file.Listened = std::move(events.Listened);
+			for (const EventTrigger& trigger : events.Triggers)
+				file.Triggered.insert(trigger.Name);
+		}
+		return &file;
 	}
 
-	std::vector<CompileError> LanguageServer::FindEventWarnings(const std::filesystem::path& path, const std::string& text) const
+	bool LanguageServer::GatherEvents(const std::filesystem::path& self, const std::string& text, KnownEvents& outEvents) const
 	{
 		const ScriptEvents own = FindScriptEvents(text);
-		if (own.Triggers.empty())
-			return {};
-		// A script that isn't a file (an unsaved editor tab, standard input without --name) has no place,
-		// so the scripts that may hear it can't be found: no warning.
-		std::error_code error;
-		if (path.empty())
-			return {};
-		const std::filesystem::path self = std::filesystem::absolute(path, error).lexically_normal();
-		bool isOpen = false;
-		for (const auto& [uri, document] : m_Documents)
-			isOpen = isOpen || (document.Path.is_absolute() && document.Path.lexically_normal() == self);
-		if (error || (!isOpen && !std::filesystem::is_regular_file(self, error)))
-			return {};
-
-		std::set<std::string> listened = own.Listened;
-		// Quoted text in Python scripts: an on_event may compare names with any of it. It counts as
-		// listening, but isn't offered as a 'Did you mean', since most of it isn't event names.
-		std::set<std::string> pythonTexts;
-		auto addAll = [&listened](const std::set<std::string>& names) { listened.insert(names.begin(), names.end()); };
+		outEvents.Listened = own.Listened;
+		for (const EventTrigger& trigger : own.Triggers)
+			outEvents.Triggered.insert(trigger.Name);
+		auto addScriptEvents = [&outEvents](const ScriptEvents& events)
+		{
+			outEvents.Listened.insert(events.Listened.begin(), events.Listened.end());
+			for (const EventTrigger& trigger : events.Triggers)
+				outEvents.Triggered.insert(trigger.Name);
+		};
 		// Open scripts count with the text the user sees; the rest are read from their files.
 		std::set<std::filesystem::path> open;
 		for (const auto& [uri, document] : m_Documents)
@@ -1255,20 +1440,24 @@ namespace ForgeScript {
 			{
 				std::string source;
 				ReadScriptForUse(file, source);
-				addAll(FindScriptEvents(source).Listened);
+				addScriptEvents(FindScriptEvents(source));
 				return true;
 			}
-			const std::set<std::string>* names = ListenedInFile(file, false);
-			if (names)
-				addAll(*names);
-			return names != nullptr;
+			const ScannedFile* scanned = ScanFile(file, nullptr, false);
+			if (!scanned)
+				return false;
+			outEvents.Listened.insert(scanned->Listened.begin(), scanned->Listened.end());
+			outEvents.Triggered.insert(scanned->Triggered.begin(), scanned->Triggered.end());
+			return true;
 		};
 
+		std::error_code error;
 		const std::filesystem::path assets = FindProjectAssetFolder(self);
 		if (!assets.empty())
 		{
-			// A project: every script in it hears every event, Python's on_event included. The limits are
-			// rename's, so a huge folder can't stall the editor; past them there's no warning.
+			// A project: every script in it hears every event, Python's on_event included, and its model
+			// and sprite files name its animation events. The limits are rename's, so a huge folder can't
+			// stall the editor; past them nothing is judged.
 			constexpr size_t c_MaxEntries = 200'000;
 			constexpr uintmax_t c_MaxTotalBytes = 64'000'000;
 			size_t entries = 0;
@@ -1277,111 +1466,185 @@ namespace ForgeScript {
 				!error && it != end; it.increment(error))
 			{
 				if (++entries > c_MaxEntries)
-					return {};
+					return false;
 				std::error_code fileError;
 				const std::filesystem::path extension = it->path().extension();
 				const bool python = extension == ".py";
-				if ((extension != ".forge" && !python) || !it->is_regular_file(fileError))
+				const ApiEventFile* eventFile = nullptr;
+				for (const ApiEventFile& candidate : m_ApiEventFiles)
+				{
+					if (extension == candidate.Extension)
+						eventFile = &candidate;
+				}
+				if ((extension != ".forge" && !python && !eventFile) || !it->is_regular_file(fileError))
 					continue;
 				totalBytes += it->file_size(fileError);
 				if (totalBytes > c_MaxTotalBytes)
-					return {};
+					return false;
 				const std::filesystem::path file = it->path().lexically_normal();
-				if (python)
+				if (python || eventFile)
 				{
-					const std::set<std::string>* texts = ListenedInFile(file, true);
-					if (!texts)
-						return {};
-					pythonTexts.insert(texts->begin(), texts->end());
+					const ScannedFile* scanned = ScanFile(file, eventFile, python);
+					if (!scanned)
+						return false;
+					if (python)
+						outEvents.PythonTexts.insert(scanned->Listened.begin(), scanned->Listened.end());
+					else
+					{
+						for (const std::string& name : scanned->Triggered)
+							outEvents.Animation.emplace(name, eventFile);
+					}
 				}
 				else if (!addScript(file))
-					return {};
+					return false;
 			}
 			if (error)
-				return {};
+				return false;
 			// Open scripts not saved into the folder yet still count.
 			for (const std::filesystem::path& file : open)
 			{
 				if (file.extension() == ".forge" && IsInsideFolder(assets, file))
 					addScript(file);
 			}
-		}
-		else
-		{
-			// Not in a project: 'forgescript' runs this script and the ones it uses, so only they can hear.
-			const std::filesystem::path useFolder = FindUseFolder(self);
-			std::set<std::filesystem::path> seen { self };
-			std::vector<std::string> waiting { text };
-			while (!waiting.empty())
-			{
-				const std::string source = std::move(waiting.back());
-				waiting.pop_back();
-				for (const Symbol& symbol : FindScriptSymbols(source))
-				{
-					if (symbol.SymbolKind != Symbol::Kind::Module)
-						continue;
-					const std::filesystem::path file = ResolveUsePath(useFolder, symbol.File).lexically_normal();
-					if (file.empty() || !seen.insert(file).second)
-						continue;
-					std::string used;
-					if (!ReadScriptForUse(file, used))
-						return {};
-					addAll(FindScriptEvents(used).Listened);
-					waiting.push_back(std::move(used));
-				}
-			}
+			outEvents.InProject = true;
+			return true;
 		}
 
+		// Not in a project: 'forgescript' runs this script and the ones it uses, so only they can hear.
+		const std::filesystem::path useFolder = FindUseFolder(self);
+		std::set<std::filesystem::path> seen { self };
+		std::vector<std::string> waiting { text };
+		while (!waiting.empty())
+		{
+			const std::string source = std::move(waiting.back());
+			waiting.pop_back();
+			for (const Symbol& symbol : FindScriptSymbols(source))
+			{
+				if (symbol.SymbolKind != Symbol::Kind::Module)
+					continue;
+				const std::filesystem::path file = ResolveUsePath(useFolder, symbol.File).lexically_normal();
+				if (file.empty() || !seen.insert(file).second)
+					continue;
+				std::string used;
+				if (!ReadScriptForUse(file, used))
+					return false;
+				addScriptEvents(FindScriptEvents(used));
+				waiting.push_back(std::move(used));
+			}
+		}
+		return true;
+	}
+
+	std::vector<CompileError> LanguageServer::FindEventWarnings(const std::filesystem::path& path, const std::string& text) const
+	{
+		const ScriptEvents own = FindScriptEvents(text);
+		if (own.Triggers.empty() && own.Listeners.empty())
+			return {};
+		// A script that isn't a file (an unsaved editor tab, standard input without --name) has no place,
+		// so the scripts that may hear it can't be found: no warning.
+		std::error_code error;
+		if (path.empty())
+			return {};
+		const std::filesystem::path self = std::filesystem::absolute(path, error).lexically_normal();
+		bool isOpen = false;
+		for (const auto& [uri, document] : m_Documents)
+			isOpen = isOpen || (document.Path.is_absolute() && document.Path.lexically_normal() == self);
+		if (error || (!isOpen && !std::filesystem::is_regular_file(self, error)))
+			return {};
+		KnownEvents events;
+		if (!GatherEvents(self, text, events))
+			return {};
+
 		std::vector<CompileError> warnings;
-		const std::vector<std::string_view> candidates(listened.begin(), listened.end());
+		const std::vector<std::string_view> listenedNames(events.Listened.begin(), events.Listened.end());
 		for (const EventTrigger& trigger : own.Triggers)
 		{
-			if (listened.count(trigger.Name) > 0 || pythonTexts.count(trigger.Name) > 0)
+			if (events.Listened.count(trigger.Name) > 0 || events.PythonTexts.count(trigger.Name) > 0)
 				continue;
 			CompileError warning;
 			warning.File = PathToUtf8(path.filename());
 			warning.Line = trigger.Line;
 			warning.Column = trigger.Column;
-			warning.Message = "Nothing listens for '" + trigger.Name + "'. " + (assets.empty() ?
+			warning.Message = "Nothing listens for '" + trigger.Name + "'. " + (!events.InProject ?
 				std::string("This script and the scripts it uses have no 'when ") + trigger.Name + "' or 'wait for " + trigger.Name + "'." :
 				std::string("No script in this project has 'when ") + trigger.Name + "' or 'wait for " + trigger.Name + "'.");
-			// A name is suggested only when it is the one close name, as for "isn't set anywhere".
-			const std::string closest = ClosestName(trigger.Name, candidates);
-			std::vector<std::string_view> others;
-			for (std::string_view candidate : candidates)
-			{
-				if (candidate != closest)
-					others.push_back(candidate);
-			}
-			if (!closest.empty() && ClosestName(trigger.Name, others).empty())
+			const std::string closest = OnlyCloseName(trigger.Name, listenedNames);
+			if (!closest.empty())
 			{
 				warning.Message += " Did you mean '" + closest + "'?";
-				// Words stay words when the name reads back as the same words ('with', 'by', 'then' and 'do'
-				// would end it early); otherwise it goes in quotes.
-				bool words = !trigger.Quoted;
-				Lexer lexer(closest);
-				for (const Token& token : lexer.Tokenize())
-				{
-					if (token.Type != TokenType::Eof && token.Type != TokenType::Newline && (!token.IsWord() || token.Type == TokenType::With || token.Type == TokenType::By ||
-						token.Type == TokenType::Then || token.Type == TokenType::Do))
-						words = false;
-				}
-				std::string quoted = "\"";
-				for (const char c : closest)
-				{
-					if (c == '"' || c == '\\')
-						quoted += '\\';
-					quoted += c;
-				}
-				quoted += '"';
 				warning.FixTitle = "Change to '" + closest + "'";
 				warning.FixLine = warning.FixEndLine = trigger.Line;
 				warning.FixColumn = trigger.Column;
 				warning.FixEndColumn = trigger.EndColumn;
-				warning.FixText = words ? closest : quoted;
+				warning.FixText = EventNameFix(closest, trigger.Quoted);
 			}
 			warnings.push_back(std::move(warning));
 		}
+
+		// 'when' and 'wait for' are judged only where every event that can reach the script is known: the
+		// engine told its own (forgescript-api.json), and a project's files name its animation events.
+		if (m_ApiEvents.empty() || !events.InProject)
+			return warnings;
+		std::vector<std::string_view> sentNames;
+		for (const ApiEvent& event : m_ApiEvents)
+			sentNames.push_back(event.Name);
+		for (const auto& [name, file] : events.Animation)
+			sentNames.push_back(name);
+		for (const std::string& name : events.Triggered)
+			sentNames.push_back(name);
+		for (const EventListener& listener : own.Listeners)
+		{
+			const ApiEvent* engineEvent = FindApiEvent(listener.Name);
+			const auto animation = events.Animation.find(listener.Name);
+			const bool fromScripts = events.Triggered.count(listener.Name) > 0 || events.PythonTexts.count(listener.Name) > 0;
+			const std::string what = listener.IsWait ? "wait for" : "when";
+			if (!engineEvent && animation == events.Animation.end() && !fromScripts)
+			{
+				// Nothing sends it. Only a close known name makes that a likely typo: an event sent from a
+				// name made while the game runs stays quiet.
+				const std::string closest = OnlyCloseName(listener.Name, sentNames);
+				if (closest.empty())
+					continue;
+				CompileError warning;
+				warning.File = PathToUtf8(path.filename());
+				warning.Line = listener.Line;
+				warning.Column = listener.Column;
+				warning.Message = "Nothing sends '" + listener.Name + "', so this '" + what + (listener.IsWait ? "' waits forever" : "' never runs") +
+					": it isn't one of the engine's events, " +
+					"an animation event in this project or a 'trigger' in its scripts. Did you mean '" + closest + "'?";
+				warning.FixTitle = "Change to '" + closest + "'";
+				warning.FixLine = warning.FixEndLine = listener.Line;
+				warning.FixColumn = listener.Column;
+				warning.FixEndColumn = listener.EndColumn;
+				warning.FixText = EventNameFix(closest, listener.Quoted);
+				warnings.push_back(std::move(warning));
+				continue;
+			}
+			// More value names than the event sends: the extra ones are always nothing. Events scripts
+			// also trigger may carry more, so only the engine's and animation events are judged.
+			if (fromScripts)
+				continue;
+			const std::vector<ApiEventValue>& values = engineEvent ? engineEvent->Values : animation->second->Values;
+			if (listener.ValueNames.size() <= values.size())
+				continue;
+			std::vector<std::string> sent;
+			for (const ApiEventValue& value : values)
+				sent.push_back(value.Name);
+			const std::string& extra = listener.ValueNames[values.size()];
+			CompileError warning;
+			warning.File = PathToUtf8(path.filename());
+			warning.Line = listener.Line;
+			warning.Column = listener.ValueColumns[values.size()];
+			const std::string event = engineEvent ? "'" + listener.Name + "'" : "The animation event '" + listener.Name + "'";
+			warning.Message = event + (sent.empty() ? " sends no values" :
+				" sends " + std::to_string(sent.size()) + (sent.size() == 1 ? " value (" : " values (") + ValueList(sent) + ")") +
+				", so '" + extra + "'" + (listener.ValueNames.size() > values.size() + 1 ? " and the names after it are" : " is") + " always nothing.";
+			warnings.push_back(std::move(warning));
+		}
+		std::stable_sort(warnings.begin(), warnings.end(), [](const CompileError& a, const CompileError& b)
+		{
+			return a.Line != b.Line ? a.Line < b.Line : a.Column < b.Column;
+		});
 		return warnings;
 	}
 
@@ -1675,6 +1938,55 @@ namespace ForgeScript {
 		const std::vector<Symbol> symbols = FindScriptSymbols(document->Text);
 		const std::vector<Symbol> used = UsedSymbols(document->Path, document->Text);
 
+		// After 'when' or 'wait for' (and an entity's name: when "Start" is ...), before 'with', only an
+		// event's name fits: the engine's, the project's animation events, and the ones scripts trigger.
+		// A name can be several words, so each item replaces everything written after the keyword.
+		if (size_t eventStart = EventNameStart(line, offset); eventStart != std::string_view::npos)
+		{
+			KnownEvents events;
+			std::error_code error;
+			const std::filesystem::path self = document->Path.empty() ? std::filesystem::path() : std::filesystem::absolute(document->Path, error).lexically_normal();
+			if (self.empty() || error || !GatherEvents(self, document->Text, events))
+			{
+				events = KnownEvents();
+				const ScriptEvents own = FindScriptEvents(document->Text);
+				for (const EventTrigger& trigger : own.Triggers)
+					events.Triggered.insert(trigger.Name);
+			}
+			Json range;
+			range.Set("start", Position(lineIndex, ToUtf16(line, eventStart))).Set("end", Position(lineIndex, ToUtf16(line, offset)));
+			auto eventItem = [&](const std::string& name, const std::string& detail, const std::string& doc)
+			{
+				if (!seen.insert(name).second)
+					return;
+				Json edit;
+				edit.Set("range", range).Set("newText", EventNameFix(name, false));
+				Json entry;
+				entry.Set("label", name).Set("kind", c_CompletionEvent).Set("detail", detail).Set("filterText", name).Set("textEdit", std::move(edit));
+				if (!doc.empty())
+				{
+					Json markup;
+					markup.Set("kind", "markdown").Set("value", doc);
+					entry.Set("documentation", std::move(markup));
+				}
+				items.Add(std::move(entry));
+			};
+			auto valuesText = [](const std::vector<ApiEventValue>& values)
+			{
+				std::string text;
+				for (const ApiEventValue& value : values)
+					text += (text.empty() ? " with " : ", ") + value.Name;
+				return text;
+			};
+			for (const ApiEvent& event : m_ApiEvents)
+				eventItem(event.Name, "engine event" + valuesText(event.Values), event.Doc);
+			for (const auto& [name, file] : events.Animation)
+				eventItem(name, "animation event" + valuesText(file->Values), "Sent for " + file->Doc + " (" + file->Extension + ").");
+			for (const std::string& name : events.Triggered)
+				eventItem(name, "event a script triggers", "");
+			return items;
+		}
+
 		if (member)
 		{
 			// Members of a 'use ... as alias' script. Its _ names are its own (Roadmap 3.0 item 11), so
@@ -1812,6 +2124,40 @@ namespace ForgeScript {
 		return items;
 	}
 
+	std::string LanguageServer::EventHover(const Document& document, int line, size_t character, size_t& outStart, size_t& outEnd) const
+	{
+		const ScriptEvents own = FindScriptEvents(document.Text);
+		const EventListener* found = nullptr;
+		for (const EventListener& listener : own.Listeners)
+		{
+			if (listener.Line == line + 1 && character + 1 >= static_cast<size_t>(listener.Column) && character + 1 < static_cast<size_t>(listener.EndColumn))
+				found = &listener;
+		}
+		if (!found)
+			return std::string();
+		outStart = static_cast<size_t>(found->Column - 1);
+		outEnd = static_cast<size_t>(found->EndColumn - 1);
+		auto withValues = [&found](const std::vector<ApiEventValue>& values)
+		{
+			std::string text = "```forge\n" + std::string(found->IsWait ? "wait for " : "when ") + found->Name;
+			for (size_t i = 0; i < values.size(); i++)
+				text += (i == 0 ? " with " : ", ") + values[i].Name;
+			return text + "\n```";
+		};
+		if (const ApiEvent* event = FindApiEvent(found->Name))
+			return withValues(event->Values) + "\n\nAn engine event. " + event->Doc + ".";
+		KnownEvents events;
+		std::error_code error;
+		const std::filesystem::path self = document.Path.empty() ? std::filesystem::path() : std::filesystem::absolute(document.Path, error).lexically_normal();
+		if (self.empty() || error || !GatherEvents(self, document.Text, events))
+			return std::string();
+		if (const auto animation = events.Animation.find(found->Name); animation != events.Animation.end())
+			return withValues(animation->second->Values) + "\n\nAn animation event: sent for " + animation->second->Doc + " (" + animation->second->Extension + ").";
+		if (events.Triggered.count(found->Name) > 0)
+			return "```forge\n" + std::string(found->IsWait ? "wait for " : "when ") + found->Name + "\n```\n\nAn event the game's scripts send with 'trigger " + found->Name + "'.";
+		return std::string();
+	}
+
 	Json LanguageServer::Hover(const Json& params)
 	{
 		const Document* document = FindDocument(params.Get("textDocument").GetString("uri"));
@@ -1830,6 +2176,21 @@ namespace ForgeScript {
 			return Json();
 		bool member = false;
 		const std::string receiver = ReceiverBefore(line, wordStart, member);
+
+		// The event's name in a 'when' or 'wait for': what sends it, and the values it carries.
+		size_t eventStart = 0;
+		size_t eventEnd = 0;
+		if (std::string eventText = EventHover(*document, lineIndex, offset, eventStart, eventEnd); !eventText.empty())
+		{
+			Json contents;
+			contents.Set("kind", "markdown").Set("value", std::move(eventText));
+			Json range;
+			range.Set("start", Position(lineIndex, ToUtf16(line, eventStart)));
+			range.Set("end", Position(lineIndex, ToUtf16(line, eventEnd)));
+			Json result;
+			result.Set("contents", std::move(contents)).Set("range", std::move(range));
+			return result;
+		}
 
 		std::vector<std::string> parts;
 		const std::vector<Symbol> symbols = FindScriptSymbols(document->Text);
