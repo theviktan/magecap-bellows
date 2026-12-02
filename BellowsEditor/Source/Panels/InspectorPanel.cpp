@@ -2907,8 +2907,23 @@ namespace Bellows {
 						boneCombo("Bone", chain.Bone, "The bone that turns to point at the target");
 					if (chain.Type == IKType::TwoBone && chain.Ground)
 					{
-						UI::Property("Ground Range", chain.GroundRange, 0.01f, 0.0f, IKChain::MaxGroundRange, "%.2f m",
-							"How far above and below the foot the ground is looked for; no ground within it, the foot keeps the clip's place");
+						UI::Property("Auto Range", chain.AutoGroundRange, "Ground Range is a quarter of this leg's length (thigh and shin), so feet\n"
+							"never lift or drop further than the leg can bend well, on a character of any size. Taller steps\n"
+							"are the character controller's job: it steps the whole body up");
+						if (chain.AutoGroundRange)
+						{
+							const int32_t end = skin.Rig->FindJoint(chain.Bone);
+							const float leg = end >= 0 ? InverseKinematics::LimbLength(*skin.Rig, skin.Rig->GetRestPose(), static_cast<uint32_t>(end)) : 0.0f;
+							const glm::vec3 scale = entity.GetComponent<TransformComponent>().Scale;
+							const float range = IKChain::AutoGroundRangeShare * leg * std::abs(scale.y);
+							const std::string text = leg > 0.0f ? fmt::format("{:.1f} cm (Auto)", range * 100.0f) : std::string("No leg (pick an end bone)");
+							UI::PropertyText("Ground Range", text.c_str());
+							ImGui::SetItemTooltip("A quarter of the leg's length at rest, times the entity's scale");
+						}
+						else
+							UI::Property("Ground Range", chain.GroundRange, 0.01f, 0.0f, IKChain::MaxGroundRange, "%.2f m",
+								"How far above and below the foot the ground is looked for; no ground within it, the foot keeps the clip's place.\n"
+								"More than a quarter of the leg's length bends the leg further than most rigs are made for");
 						UI::Property("Align To Ground", chain.AlignToGround, "The foot tilts to the ground's slope");
 						anyGround = true;
 					}

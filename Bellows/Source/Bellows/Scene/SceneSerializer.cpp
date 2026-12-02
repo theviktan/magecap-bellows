@@ -751,6 +751,7 @@ namespace Bellows {
 						JsonRead(entry, "TargetPosition", chain.TargetPosition);
 						JsonRead(entry, "Weight", chain.Weight);
 						JsonRead(entry, "Ground", chain.Ground);
+						JsonRead(entry, "AutoGroundRange", chain.AutoGroundRange);
 						JsonRead(entry, "GroundRange", chain.GroundRange);
 						JsonRead(entry, "AlignToGround", chain.AlignToGround);
 						JsonRead(entry, "MaxAngle", chain.MaxAngle);
@@ -1496,7 +1497,7 @@ namespace Bellows {
 				{
 					chains.push_back({ { "Name", chain.Name }, { "Type", IKTypeToString(chain.Type) }, { "Active", chain.Active }, { "Bone", chain.Bone },
 						{ "Target", static_cast<uint64_t>(chain.Target) }, { "TargetPosition", { chain.TargetPosition.x, chain.TargetPosition.y, chain.TargetPosition.z } },
-						{ "Weight", chain.Weight }, { "Pole", static_cast<uint64_t>(chain.Pole) }, { "Bend", IKBendToString(chain.Bend) }, { "Ground", chain.Ground }, { "GroundRange", chain.GroundRange },
+						{ "Weight", chain.Weight }, { "Pole", static_cast<uint64_t>(chain.Pole) }, { "Bend", IKBendToString(chain.Bend) }, { "Ground", chain.Ground }, { "AutoGroundRange", chain.AutoGroundRange }, { "GroundRange", chain.GroundRange },
 						{ "AlignToGround", chain.AlignToGround }, { "Forward", IKAxisToString(chain.Forward) }, { "MaxAngle", chain.MaxAngle } });
 				}
 				j["IK"] = std::move(chains);

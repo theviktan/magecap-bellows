@@ -53,6 +53,9 @@ namespace Bellows {
 		static constexpr size_t MaxChains = 16;			// An Animator's
 		static constexpr size_t MaxNameLength = 64;
 		static constexpr float MaxGroundRange = 5.0f;	// Meters
+		// Auto Ground Range: this share of the leg's length (its two bones). A foot lifted or lowered
+		// further than that bends the leg past what most rigs' skin weights were made for.
+		static constexpr float AutoGroundRangeShare = 0.25f;
 
 		std::string Name = "IK";
 		IKType Type = IKType::TwoBone;
@@ -66,7 +69,8 @@ namespace Bellows {
 		UUID Pole = 0;					// The entity the middle joint (elbow, knee) bends toward; 0: as Bend says
 		IKBend Bend = IKBend::AsAnimated;	// Without a pole: the way it bends in the clip, or pushed forward (knees) or backward (elbows)
 		bool Ground = false;			// Foot placement: the target is the ground under the end bone, found by a raycast (in the game)
-		float GroundRange = 0.5f;		// How far above and below the animated foot the ground is looked for
+		bool AutoGroundRange = true;	// Ground Range is AutoGroundRangeShare of the leg's length, so it suits a character of any size
+		float GroundRange = 0.5f;		// Meters, when not Auto: how far above and below the animated foot the ground is looked for
 		bool AlignToGround = true;		// The end bone tilts to the ground's slope
 
 		// LookAt
@@ -84,6 +88,10 @@ namespace Bellows {
 		// Turns a joint by 'turn', a rotation in model space about the joint, keeping its children attached.
 		// 'model' is the pose's model matrices (Skeleton::ComputeModelMatrices).
 		void RotateJoint(const Skeleton& skeleton, std::vector<JointPose>& pose, const std::vector<glm::mat4>& model, uint32_t joint, const glm::quat& turn);
+
+		// The length of the limb that ends at 'end' (its parent's bone plus its grandparent's) in the
+		// pose, in model space; 0 when it has no grandparent.
+		float LimbLength(const Skeleton& skeleton, const std::vector<JointPose>& pose, uint32_t end);
 
 		// Reaches 'end' (a joint with a parent and a grandparent) toward 'target', its parent bending toward
 		// 'pole', or else as 'bend' says: as it bends now, or with a push toward 'front' (Forward) or away

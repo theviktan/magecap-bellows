@@ -454,8 +454,13 @@ it left:
 * **Foot Placement** (Two Bone): in the game, the target is the ground under the foot, found by a
   raycast down from the clip's foot, at most **Ground Range** above or below it. The foot keeps the
   height the clip lifts it to, so steps still lift, and **Align To Ground** tilts it to the slope.
-  No ground in range, the foot stays where the clip has it. With **Lower Hips** on, the hips (the
-  skeleton's first root bone) come down as far as the lowest foot needs to reach a step down.
+  No ground in range, the foot stays where the clip has it; ground above the range lifts the foot
+  only as far as the range. **Auto Range** (on for new chains) makes Ground Range a quarter of the
+  leg's length (thigh and shin, times the entity's scale): 5 cm for a 21 cm goblin leg, 22 cm for
+  a 90 cm human one. Further than that, the leg bends past what most rigs' skin weights were made
+  for and the mesh deforms; taller steps are the character controller's to climb, moving the whole
+  body. With **Lower Hips** on, the hips (the skeleton's first root bone) come down as far as the
+  lowest foot needs to reach a step down, at most the Ground Range.
 * A chain's **Target** is an entity, or, with none, **Target Position** in the world. **Weight**
   blends between the clip's pose (0) and the target reached (1).
 * The Preview shows IK with its targets in the editor; foot placement needs the physics of a running

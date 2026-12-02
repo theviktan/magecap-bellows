@@ -162,6 +162,19 @@ namespace Bellows {
 			pose[joint].Rotation = glm::normalize(glm::inverse(frame) * turn * frame * pose[joint].Rotation);
 		}
 
+		float LimbLength(const Skeleton& skeleton, const std::vector<JointPose>& pose, uint32_t end)
+		{
+			const std::vector<Joint>& joints = skeleton.GetJoints();
+			if (end >= joints.size() || joints[end].Parent < 0 || joints[static_cast<size_t>(joints[end].Parent)].Parent < 0)
+				return 0.0f;
+			const size_t middle = static_cast<size_t>(joints[end].Parent);
+			const size_t root = static_cast<size_t>(joints[middle].Parent);
+			std::vector<glm::mat4> model;
+			skeleton.ComputeModelMatrices(pose, model);
+			const auto place = [&](size_t joint) { return glm::vec3(model[joint][3]); };
+			return glm::distance(place(end), place(middle)) + glm::distance(place(middle), place(root));
+		}
+
 		bool SolveTwoBone(const Skeleton& skeleton, std::vector<JointPose>& pose, uint32_t end, const glm::vec3& target,
 			const glm::vec3* pole, float weight, IKBend bend, const glm::vec3& front)
 		{
