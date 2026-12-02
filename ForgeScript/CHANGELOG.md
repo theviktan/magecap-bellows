@@ -75,6 +75,9 @@ Built by MageCap Games. AI tools assist with development; every change is direct
   `say("hi")` runs the `say` phrase and the function never runs, with no word from the checker. Now:
   "Your function 'say' is never called: say(...) is the phrase 'say (message)', which comes before a
   function of the same name. Rename yours, like 'my_say'." Only a warning: scripts run as before.
+- **Messages name types as people say them:** "an Entity" and "an Orc" (they said "a Entity"), and
+  text with no article: "This is text." and "Text has no property called 'speed'." (they said "a
+  text"). This waited for MageCap Forge 2.73.0, whose Whetstone cards read both wordings.
 - **Faster counting loops and `add`** (speed stage 1; Ron, 7:59 AM CT Dec 1): no change to the
   language, only to the VM's instructions. A `for ... from ... to` loop steps, checks and jumps back
   in one instruction, `add` and `take` into a function's own variable are one instruction, and `set`

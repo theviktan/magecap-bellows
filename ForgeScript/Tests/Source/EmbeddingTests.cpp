@@ -178,9 +178,9 @@ TEST_CASE("NativeTypeErrors")
 		"try\n\tsay enemy.health\ncatch p\n\tsay p\nend\n",
 		"t.forge");
 	CHECK_EQ(h.Output, std::string(
-		"'name' of a Entity can be read but not changed.\n"
+		"'name' of an Entity can be read but not changed.\n"
 		"health must be a number\n"
-		"A Entity has no property called 'speed'.\n"
+		"An Entity has no property called 'speed'.\n"
 		"This Entity no longer exists (it was destroyed).\n"));
 	CHECK(!enemy.Alive);
 }
