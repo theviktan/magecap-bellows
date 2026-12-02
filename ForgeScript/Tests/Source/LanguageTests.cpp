@@ -988,6 +988,23 @@ TEST_CASE("ListWordsKeepOldMeanings")
 	CHECK_CONTAINS(Output("try\n\tsay first of 3\ncatch problem\n\tsay problem\nend\n"), "first");
 }
 
+TEST_CASE("MessagesNameTypesAsSentencesSayThem")
+{
+	// "a number", "an Entity", "text" with no article; a vowel that sounds like "you" or "wun" keeps "a".
+	CHECK_EQ(VM::WithArticle("number"), std::string("a number"));
+	CHECK_EQ(VM::WithArticle("Entity"), std::string("an Entity"));
+	CHECK_EQ(VM::WithArticle("Orc", true), std::string("An Orc"));
+	CHECK_EQ(VM::WithArticle("text"), std::string("text"));
+	CHECK_EQ(VM::WithArticle("text", true), std::string("Text"));
+	CHECK_EQ(VM::WithArticle("Unicorn"), std::string("a Unicorn"));
+	CHECK_EQ(VM::WithArticle("UserProfile"), std::string("a UserProfile"));
+	CHECK_EQ(VM::WithArticle("Item"), std::string("an Item"));
+	// In the messages themselves.
+	CHECK_CONTAINS(Output("kind Orc\n\tset hp to 1\nend\ntry\n\tset orc to new Orc()\n\torc()\ncatch problem\n\tsay problem\nend\n"),
+		"This is an Orc, not a function, so it cannot be called.");
+	CHECK_CONTAINS(Output("try\n\tsay \"hi\".speed\ncatch problem\n\tsay problem\nend\n"), "Text has no property called 'speed'.");
+}
+
 TEST_CASE("NumberWordsKeepOldMeanings")
 {
 	// A script's own 'even' or 'odd', anywhere in reach, keeps 'x is even' a comparison.
@@ -999,7 +1016,7 @@ TEST_CASE("NumberWordsKeepOldMeanings")
 	// A value right after the word means it was a name being worked with, so the old error stays.
 	CHECK_CONTAINS(Output("try\n\tsay 4 is even + 1\ncatch problem\n\tsay problem\nend\n"), "'even' has not been given a value");
 	// 'even' and 'odd' need a number; 'a whole number' is just false.
-	CHECK_CONTAINS(Output("try\n\tsay \"a\" is even\ncatch problem\n\tsay problem\nend\n"), "'is even' needs a number, but this is a text");
+	CHECK_CONTAINS(Output("try\n\tsay \"a\" is even\ncatch problem\n\tsay problem\nend\n"), "'is even' needs a number, but this is text");
 	CHECK_CONTAINS(Output("try\n\tsay nothing is odd\ncatch problem\n\tsay problem\nend\n"), "'is odd' needs a number, but this is nothing");
 	CHECK_EQ(Output("say [] is a whole number\n"), std::string("false\n"));
 }
