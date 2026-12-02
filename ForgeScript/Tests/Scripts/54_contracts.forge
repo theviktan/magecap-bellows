@@ -107,7 +107,7 @@ function make_from_text()
 	end
 	return Odd2
 end
-say problem_of(make_from_text)                  # expect: 'follows' needs a contract (like Damageable), not a text.
+say problem_of(make_from_text)                  # expect: 'follows' needs a contract (like Damageable), not text.
 
 # A contract from a used script, by its alias, is checked when the kind line runs.
 use "shapes" as shapes
