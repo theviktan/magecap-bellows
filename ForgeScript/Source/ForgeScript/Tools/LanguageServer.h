@@ -207,7 +207,7 @@ namespace ForgeScript {
 		const ApiEvent* FindApiEvent(std::string_view name) const;
 		// The event named at a 'when' or 'wait for' at this line and byte column, and what's known about it,
 		// as hover text, with the name's byte columns in 'outStart' and 'outEnd'; empty when there's no event there.
-		std::string EventHover(const Document& document, int line, int character, size_t& outStart, size_t& outEnd) const;
+		std::string EventHover(const Document& document, int line, size_t character, size_t& outStart, size_t& outEnd) const;
 		// Why renaming a script-level name could break another script of the game, or "".
 		std::string CheckNoOtherScriptNeeds(const Document& document, const std::string& oldName) const;
 

@@ -1087,19 +1087,19 @@ namespace ForgeScript {
 			if (!entry.Name.empty())
 				m_ApiEvents.push_back(std::move(entry));
 		}
-		for (const Json& file : api.Get("event_files").AsArray())
+		for (const Json& eventFile : api.Get("event_files").AsArray())
 		{
 			ApiEventFile entry;
-			entry.Extension = file.GetString("extension");
-			const std::string& names = file.GetString("names");
+			entry.Extension = eventFile.GetString("extension");
+			const std::string& names = eventFile.GetString("names");
 			for (size_t start = 0; start <= names.size();)
 			{
 				const size_t end = std::min(names.find('/', start), names.size());
 				entry.Steps.push_back(names.substr(start, end - start));
 				start = end + 1;
 			}
-			entry.Values = readValues(file.Get("values"));
-			entry.Doc = file.GetString("doc");
+			entry.Values = readValues(eventFile.Get("values"));
+			entry.Doc = eventFile.GetString("doc");
 			// An extension that isn't one (".forge" or ".py" would be read twice) or an empty step names nothing.
 			const bool usable = entry.Extension.size() > 1 && entry.Extension[0] == '.' && entry.Extension != ".forge" && entry.Extension != ".py" &&
 				std::none_of(entry.Steps.begin(), entry.Steps.end(), [](const std::string& step) { return step.empty(); });
@@ -2124,13 +2124,13 @@ namespace ForgeScript {
 		return items;
 	}
 
-	std::string LanguageServer::EventHover(const Document& document, int line, int character, size_t& outStart, size_t& outEnd) const
+	std::string LanguageServer::EventHover(const Document& document, int line, size_t character, size_t& outStart, size_t& outEnd) const
 	{
 		const ScriptEvents own = FindScriptEvents(document.Text);
 		const EventListener* found = nullptr;
 		for (const EventListener& listener : own.Listeners)
 		{
-			if (listener.Line == line + 1 && character >= listener.Column - 1 && character < listener.EndColumn - 1)
+			if (listener.Line == line + 1 && character + 1 >= static_cast<size_t>(listener.Column) && character + 1 < static_cast<size_t>(listener.EndColumn))
 				found = &listener;
 		}
 		if (!found)
