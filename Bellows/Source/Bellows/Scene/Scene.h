@@ -29,6 +29,7 @@ namespace Bellows {
 	class Entity;
 	class Mesh;
 	struct AnimatorComponent;
+	struct RagdollComponent;
 	struct InactiveComponent;
 	class SceneNavAgents;
 	class PhysicsWorld;
@@ -316,6 +317,10 @@ namespace Bellows {
 		// those the editor previews do, and the rest go back to their rest pose.
 		void UpdateAnimators(float seconds);
 		void UpdateSpriteAnimators(float seconds);
+		// After physics: ragdolls turned on make their bodies, ragdolls move their skeletons, and ones
+		// turned off blend back to their animation.
+		void UpdateRagdolls(float seconds);
+		bool MakeRagdoll(Entity entity, RagdollComponent& ragdoll, const Skeleton& skeleton, const std::vector<glm::mat4>& model, const glm::mat4& world);
 		// Moves 2D cameras that follow an entity (during play).
 		void UpdateCameras2D(float seconds);
 		// Moves every particle emitter on by 'seconds' (in the editor too, so effects show while editing).

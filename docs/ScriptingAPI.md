@@ -1242,6 +1242,35 @@ class Door(bellows.Script):
         self.hinge.motor, self.hinge.motor_target = "Position", 90.0
 ```
 
+* `Ragdoll` lets physics move a rigged model's skeleton: each part is a body joined to the part
+  above it, and bones without a part move with theirs. It needs a skinned MeshRenderer and an
+  Animator; the entity itself stays where it is.
+  * `create_from_skeleton()` sets the parts up and returns how many there are: 11 for a humanoid
+    found by its bones' names (Godot, Mixamo and Unreal names), or the longest bones of any
+    other skeleton (at most 12). Each part is sized to the skin it moves. A model with no skeleton
+    raises `ValueError`. `parts` lists the bones that have a body. The Inspector edits each part:
+    its end bone (or its length along the bone), radius, share of the mass, and a ball joint's swing
+    and twist limits or a knee or elbow hinge's angles.
+  * `active` (in the game): on, the parts start from the pose shown, moving as the model was; off,
+    the bodies leave the world and the model blends back to its animation over `blend_time` seconds.
+    `is_ragdoll` says whether its bodies are in the world now.
+  * `add_impulse(impulse, bone="")` pushes it (newton-seconds): the part on `bone`, or with none the
+    whole body, shared by mass. It needs `active` on; a push given as it's turned on waits for the
+    bodies. An unknown bone raises `ValueError`, listing the parts.
+  * `mass` (kilograms, shared by the parts' mass shares), `friction`, `linear_damping`,
+    `angular_damping` and `bodies_collide` (whether the parts hit the entity's own RigidBody) apply
+    when it's next turned on.
+  * Its parts send no collision events, and a raycast that hits one reports the entity.
+  * `Animator.bone_position` and `bone_rotation` follow the ragdoll while it's on.
+
+```python
+class Enemy(bellows.Script):
+    def hit(self, push):
+        ragdoll = self.entity.get_component(bellows.Ragdoll)
+        ragdoll.active = True
+        ragdoll.add_impulse(push, "Spine")
+```
+
 ### 2D physics
 2D bodies (Box2D) live in their own world, in the X-Y plane: they move along X and Y and turn
 around Z, and they only touch other 2D bodies. A 2D body keeps its Z, its tilt and its scale, so a

@@ -1175,6 +1175,120 @@ namespace Bellows {
 			UI::TextMuted("Uses the Mesh Renderer's triangles. Static bodies only.");
 		});
 
+		DrawComponent<RagdollComponent>(m_Editor, entity, ICON_PERSON_STANDING, "Ragdoll", [entity](RagdollComponent& c)
+		{
+			Entity owner = entity;
+			const MeshRendererComponent* renderer = owner.TryGetComponent<MeshRendererComponent>();
+			const Ref<Mesh> mesh = renderer ? renderer->RuntimeMesh : nullptr;
+			const MeshSkin* skin = mesh ? mesh->GetSkin() : nullptr;
+			if (!skin || !entity.HasComponent<AnimatorComponent>())
+			{
+				UI::TextMuted("Needs a rigged model in the Mesh Renderer and an Animator.");
+				return;
+			}
+			if (UI::BeginPropertyGrid("Ragdoll"))
+			{
+				UI::Property("Active", c.Active, "In the game, physics moves the skeleton: the model falls from the pose it shows, moving\n"
+					"as it was. Turned off, it blends back to its animation. Scripts turn it on with ragdoll.active = True");
+				UI::Property("Mass", c.Mass, 0.5f, 0.1f, 100000.0f, "%.1f kg", "The whole body's weight, shared by the parts' Mass Share");
+				UI::Property("Blend Time", c.BlendTime, 0.01f, 0.0f, 10.0f, "%.2f s", "How long it takes to blend back to the animation when it's turned off");
+				UI::Property("Friction", c.Friction, 0.01f, 0.0f, 10.0f, "%.2f");
+				UI::Property("Linear Damping", c.LinearDamping, 0.01f, 0.0f, 100.0f, "%.2f", "How fast the parts' movement dies down");
+				UI::Property("Angular Damping", c.AngularDamping, 0.01f, 0.0f, 100.0f, "%.2f", "How fast the parts' turning dies down: more is stiffer, less floppy");
+				UI::Property("Bodies Collide", c.BodiesCollide, "Whether the parts collide with this entity's own Rigid Body (a character's capsule)");
+				UI::EndPropertyGrid();
+			}
+			if (ImGui::Button(ICON_PERSON_STANDING "  Create from Skeleton", ImVec2(-FLT_MIN, 0.0f)))
+				c.Bones = Ragdoll::CreateFromSkeleton(*skin->Rig, mesh.get());
+			ImGui::SetItemTooltip("Sets the parts up for this skeleton: a humanoid's hips, body, head, arms and legs, found by the\n"
+				"bones' names (Godot's, Mixamo's, Blender's and Unreal's), or any other skeleton's longest bones.\n"
+				"Each part's thickness fits the skin it moves. Replaces the parts it has");
+
+			// A bone list: the skeleton's bones, an unknown name kept and marked.
+			const std::vector<Joint>& joints = skin->Rig->GetJoints();
+			const auto boneCombo = [&](const char* label, std::string& bone, bool allowNone, const char* tooltip)
+			{
+				std::vector<std::string> names;
+				if (allowNone)
+					names.push_back("None");
+				for (const Joint& joint : joints)
+					names.push_back(joint.Name);
+				int selected = -1;
+				for (size_t n = allowNone ? 1 : 0; n < names.size(); n++)
+				{
+					if (names[n] == bone && selected < 0)
+						selected = static_cast<int>(n);
+				}
+				if (selected < 0 && bone.empty() && allowNone)
+					selected = 0;
+				if (selected < 0)
+				{
+					selected = static_cast<int>(names.size());
+					names.push_back(bone + " (missing)");
+				}
+				std::vector<const char*> items;
+				for (const std::string& name : names)
+					items.push_back(name.c_str());
+				if (UI::PropertyCombo(label, selected, items.data(), static_cast<int>(items.size()), tooltip)
+					&& static_cast<size_t>(selected) < (allowNone ? joints.size() + 1 : joints.size()))
+					bone = allowNone && selected == 0 ? std::string() : joints[static_cast<size_t>(selected - (allowNone ? 1 : 0))].Name;
+			};
+
+			if (c.Bones.empty())
+				UI::TextMuted("No parts yet: Create from Skeleton sets them up.");
+			size_t remove = c.Bones.size();
+			for (size_t i = 0; i < c.Bones.size(); i++)
+			{
+				RagdollBone& bone = c.Bones[i];
+				ImGui::PushID(static_cast<int>(i));
+				const float right = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x;
+				const bool open = ImGui::TreeNodeEx("##Part", ImGuiTreeNodeFlags_AllowOverlap | ImGuiTreeNodeFlags_SpanAvailWidth, "%s%s",
+					bone.Bone.empty() ? "(no bone)" : bone.Bone.c_str(), bone.Joint == RagdollJoint::Ball ? "" : "  (hinge)");
+				ImGui::SameLine(std::max(right - ImGui::GetFrameHeight(), 0.0f));
+				if (UI::IconButton(ICON_X, "Remove this part"))
+					remove = i;
+				if (open)
+				{
+					if (UI::BeginPropertyGrid("Part"))
+					{
+						boneCombo("Bone", bone.Bone, false, "The bone this body moves");
+						boneCombo("End Bone", bone.EndBone, true, "The body is a capsule from Bone to this bone; None: along Bone, Length long");
+						if (bone.EndBone.empty())
+							UI::Property("Length", bone.Length, 0.01f, 0.0f, 1000.0f, "%.3f", "How far along the bone the body reaches, in the model's units; 0: a sphere");
+						UI::Property("Radius", bone.Radius, 0.005f, 0.001f, 1000.0f, "%.3f", "How thick it is, in the model's units");
+						UI::Property("Mass Share", bone.MassShare, 0.1f, 0.0f, 100000.0f, "%.1f", "Its share of the Mass, against the other parts'");
+						int joint = static_cast<int>(bone.Joint);
+						static const char* const s_Joints[] = { "Ball", "Hinge, bends back (a knee)", "Hinge, bends forward (an elbow)" };
+						if (UI::PropertyCombo("Joint", joint, s_Joints, 3, "How it turns against the part above it"))
+							bone.Joint = static_cast<RagdollJoint>(joint);
+						if (bone.Joint == RagdollJoint::Ball)
+						{
+							UI::Property("Swing Limit", bone.SwingLimit, 1.0f, 0.0f, 180.0f, "%.0f\xc2\xb0", "How far it may lean from how it sits in the rest pose");
+							UI::Property("Twist Limit", bone.TwistLimit, 1.0f, 0.0f, 180.0f, "%.0f\xc2\xb0", "How far it may turn about itself, either way");
+						}
+						else
+						{
+							UI::Property("Min Angle", bone.MinAngle, 1.0f, -180.0f, 0.0f, "%.0f\xc2\xb0", "Bent the wrong way, at most (0: straight)");
+							UI::Property("Max Angle", bone.MaxAngle, 1.0f, 0.0f, 180.0f, "%.0f\xc2\xb0", "Bent, at most");
+						}
+						UI::EndPropertyGrid();
+					}
+					ImGui::TreePop();
+				}
+				ImGui::PopID();
+			}
+			if (remove < c.Bones.size())
+				c.Bones.erase(c.Bones.begin() + static_cast<std::ptrdiff_t>(remove));
+			ImGui::BeginDisabled(c.Bones.size() >= RagdollBone::MaxBones);
+			if (ImGui::Button(ICON_PLUS "  Add Part", ImVec2(-FLT_MIN, 0.0f)))
+			{
+				RagdollBone bone;
+				bone.Bone = joints.empty() ? std::string() : joints.front().Name;
+				c.Bones.push_back(bone);
+			}
+			ImGui::EndDisabled();
+		});
+
 		DrawComponent<JointComponent>(m_Editor, entity, ICON_LINK, "Joint", [entity](JointComponent& c)
 		{
 			if (!UI::BeginPropertyGrid("Joint"))
@@ -3594,6 +3708,7 @@ namespace Bellows {
 		entry.operator()<CapsuleColliderComponent>(ICON_CIRCLE, "Capsule Collider", "Physics");
 		entry.operator()<MeshColliderComponent>(ICON_SHAPES, "Mesh Collider", "Physics");
 		entry.operator()<JointComponent>(ICON_LINK, "Joint", "Physics");
+		entry.operator()<RagdollComponent>(ICON_PERSON_STANDING, "Ragdoll", "Physics");
 		if (m_ComponentFilter.empty())
 			UI::SectionHeader("Physics 2D");
 		entry.operator()<RigidBody2DComponent>(ICON_ATOM, "Rigid Body 2D", "Physics 2D");

@@ -1940,6 +1940,92 @@
 			]
 		},
 		{
+			"name": "Ragdoll",
+			"doc": "Physics moves a rigged model's skeleton: each part is a body joined to the one above it, other bones following. Needs a skinned MeshRenderer and an Animator. Turned on (active, in the game) it starts from the pose shown, moving as it was; turned off it blends back to the animation over blend_time. The entity itself stays where it is",
+			"members": [
+				{
+					"name": "active",
+					"kind": "property",
+					"type": "bool",
+					"doc": "Physics moves the skeleton (in the game); off blends back to the animation"
+				},
+				{
+					"name": "is_ragdoll",
+					"kind": "property",
+					"type": "bool",
+					"readonly": true,
+					"doc": "Whether its bodies are in the physics world now"
+				},
+				{
+					"name": "mass",
+					"kind": "property",
+					"type": "float",
+					"doc": "Kilograms, shared by the parts (when it's next made)"
+				},
+				{
+					"name": "blend_time",
+					"kind": "property",
+					"type": "float",
+					"doc": "Seconds back to the animation when it's turned off"
+				},
+				{
+					"name": "friction",
+					"kind": "property",
+					"type": "float",
+					"doc": "The parts' friction (when it's next made)"
+				},
+				{
+					"name": "linear_damping",
+					"kind": "property",
+					"type": "float",
+					"doc": "How fast the parts' movement dies down (when it's next made)"
+				},
+				{
+					"name": "angular_damping",
+					"kind": "property",
+					"type": "float",
+					"doc": "How fast the parts' turning dies down (when it's next made)"
+				},
+				{
+					"name": "bodies_collide",
+					"kind": "property",
+					"type": "bool",
+					"doc": "Whether the parts collide with the entity's own RigidBody (when it's next made)"
+				},
+				{
+					"name": "parts",
+					"kind": "property",
+					"type": "Value",
+					"readonly": true,
+					"doc": "The bones that have a body, in order"
+				},
+				{
+					"name": "create_from_skeleton",
+					"kind": "method",
+					"params": [],
+					"returns": "float",
+					"doc": "Sets the parts up for the model's skeleton (a humanoid by its bones' names, or its longest bones) and returns how many there are"
+				},
+				{
+					"name": "add_impulse",
+					"kind": "method",
+					"params": [
+						{
+							"name": "impulse",
+							"type": "Vec3"
+						},
+						{
+							"name": "bone",
+							"type": "str",
+							"default": ""
+						}
+					],
+					"returns": "None",
+					"doc": "Pushes it (newton-seconds): the part on 'bone', or with none the whole body"
+				}
+			]
+		},
+		{
 			"name": "RigidBody2D",
 			"doc": "2D physics body (Box2D): moves its entity on X and Y and turns it around Z. Needs a 2D collider on the same entity; 2D and 3D bodies don't touch. Gravity is the scene's gravity on X and Y",
 			"members": [

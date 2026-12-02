@@ -467,6 +467,17 @@ class FeatureTest(bellows.Script):
         self.check(joint.connected_entity is None and joint.angle == 0.0 and joint.position == 0.0, "a Joint joins the world, and reads 0 outside play")
         other.destroy()
 
+        ragdoll = entity.add_component(bellows.Ragdoll)
+        self.check(not ragdoll.active and not ragdoll.is_ragdoll and ragdoll.parts == [] and close(ragdoll.mass, 70.0)
+                   and close(ragdoll.blend_time, 0.3) and not ragdoll.bodies_collide, "Ragdoll defaults")
+        ragdoll.mass, ragdoll.blend_time, ragdoll.friction = 55.0, 0.5, 0.8
+        ragdoll.linear_damping, ragdoll.angular_damping, ragdoll.bodies_collide = 0.1, 0.6, True
+        self.check(close(ragdoll.mass, 55.0) and close(ragdoll.blend_time, 0.5) and close(ragdoll.friction, 0.8) and close(ragdoll.linear_damping, 0.1)
+                   and close(ragdoll.angular_damping, 0.6) and ragdoll.bodies_collide, "Ragdoll mass, blend, friction, damping and collision")
+        self.check(raises(lambda: setattr(ragdoll, "mass", 0.0), ValueError) and raises(lambda: setattr(ragdoll, "blend_time", -1.0), ValueError)
+                   and raises(ragdoll.create_from_skeleton, ValueError) and raises(lambda: ragdoll.add_impulse(Vec3(0.0, 1.0, 0.0)), ValueError)
+                   and close(ragdoll.mass, 55.0), "Ragdoll rejects bad values, a model with no skeleton, and pushes while it's off")
+
         source = entity.add_component(bellows.AudioSource)
         source.clip, source.volume, source.pitch = "Audio/Chime.wav", 0.5, 1.2
         source.loop, source.play_on_start, source.spatial = True, False, True
@@ -867,7 +878,7 @@ class FeatureTest(bellows.Script):
         self.check(script.path == "Scripts/Spinner.py" and script.class_name == "Spinner" and script.run_while_paused, "ScriptComponent properties")
 
         expected = ["Transform", "MeshRenderer", "Camera", "Camera2D", "SpriteRenderer", "TileMap", "PointLight", "SpotLight", "RigidBody", "BoxCollider", "SphereCollider",
-                    "CapsuleCollider", "MeshCollider", "Joint", "Script", "AudioSource", "Animator", "NavAgent", "AudioListener", "Text", "ParticleEmitter", "Trail", "Beam", "EffectShape", "Decal", "UICanvas", "UIRect", "UIImage",
+                    "CapsuleCollider", "MeshCollider", "Joint", "Ragdoll", "Script", "AudioSource", "Animator", "NavAgent", "AudioListener", "Text", "ParticleEmitter", "Trail", "Beam", "EffectShape", "Decal", "UICanvas", "UIRect", "UIImage",
                     "UILayout", "UIScroll", "UIButton", "UIToggle", "UISlider", "UIDropdown", "UITextInput"]
         self.check(entity.components == expected, f"components list ({entity.components})")
         for name in expected[1:]:
@@ -1225,6 +1236,36 @@ class FeatureTest(bellows.Script):
         self.check(close(lamp.position.y, 3.5, 0.05) and not rope.broken, f"a rope holds a lamp 1 m under its hook (y = {lamp.position.y:.3f})")
         door.destroy()
         lamp.destroy()
+
+        # A ragdoll: a 2 m two-bone column on its own floor, pushed over, then blended back to its standing rest pose.
+        floor = bellows.create_entity("Ragdoll Test Floor")
+        floor.position, floor.scale = Vec3(-20.0, -0.5, 20.0), Vec3(6.0, 1.0, 6.0)
+        floor.add_component(bellows.RigidBody).type = "Static"
+        floor.add_component(bellows.BoxCollider)
+        column = bellows.create_entity("Ragdoll Test Column")
+        column.position = Vec3(-20.0, 0.0, 20.0)
+        column.add_component(bellows.MeshRenderer).mesh = "Models/SkinnedColumn.glb"
+        poser = column.add_component(bellows.Animator)
+        ragdoll = column.add_component(bellows.Ragdoll)
+        ragdoll.blend_time = 0.25
+        self.check(ragdoll.create_from_skeleton() == 2 and ragdoll.parts == ["Base", "Top"], f"create_from_skeleton gives the column 2 parts ({ragdoll.parts})")
+        self.check(raises(lambda: ragdoll.add_impulse(Vec3(0.0, 0.0, 40.0), "Top"), ValueError), "a push needs the ragdoll on")
+        standing = poser.bone_position("Top")
+        ragdoll.active = True
+        ragdoll.add_impulse(Vec3(0.0, 0.0, 40.0), "Top")
+        self.check(raises(lambda: ragdoll.add_impulse(Vec3(1.0, 0.0, 0.0), "Hand"), ValueError), "a push on a bone with no part is refused")
+        yield
+        self.check(ragdoll.is_ragdoll, "a ragdoll turned on in the game has bodies")
+        yield from self.wait_seconds(2.5)
+        fallen = poser.bone_position("Top")
+        self.check(fallen.y < 0.5 and fallen.z > standing.z + 0.5, f"pushed, the column falls over onto the floor (Top at {fallen})")
+        ragdoll.active = False
+        yield
+        self.check(not ragdoll.is_ragdoll, "turned off, its bodies leave the world")
+        yield from self.wait_seconds(0.5)
+        self.check(close(poser.bone_position("Top"), standing, 1e-3), f"and it blends back to the animated pose ({poser.bone_position('Top')})")
+        column.destroy()
+        floor.destroy()
 
         # Gravity can be changed at runtime.
         bellows.set_gravity(Vec3(0.0, -20.0, 0.0))

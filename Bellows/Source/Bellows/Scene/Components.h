@@ -4,6 +4,7 @@
 #include "Bellows/Animation/AnimationPlayer.h"
 #include "Bellows/Animation/AnimationStateMachine.h"
 #include "Bellows/Animation/InverseKinematics.h"
+#include "Bellows/Animation/Ragdoll.h"
 #include "Bellows/Animation/Retargeting.h"
 #include "Bellows/Core/UUID.h"
 #include "Bellows/Renderer/Environment.h"
@@ -545,6 +546,33 @@ namespace Bellows {
 
 		// Runtime (not serialized)
 		bool RuntimeBroken = false;			// It broke this play
+	};
+
+	// Physics moves a skinned model's skeleton: each part in Bones is a body (a capsule or a sphere)
+	// joined to the part above it, and bones without a part move with the part above them. Needs a
+	// skinned MeshRenderer and an Animator on the same entity. Turned on in the game (Active), the parts
+	// start from the pose shown, moving as it was; turned off, the model blends back to its animation.
+	// The entity itself stays where it is.
+	struct RagdollComponent
+	{
+		std::vector<RagdollBone> Bones;		// At most RagdollBone::MaxBones
+		bool Active = false;				// Physics moves the skeleton (in the game)
+		float Mass = 70.0f;					// Kilograms, shared by the parts' MassShare
+		float BlendTime = 0.3f;				// Seconds back to the animation when it's turned off
+		float Friction = 0.6f;
+		float LinearDamping = 0.05f;
+		float AngularDamping = 0.4f;
+		bool BodiesCollide = false;			// Whether the parts collide with the entity's own RigidBody
+
+		// Runtime (not serialized)
+		bool RuntimeRagdoll = false;		// Its bodies are in the physics world
+		float RuntimeBlend = 0.0f;			// Seconds of blending back left
+		std::vector<glm::mat4> RuntimeBlendFrom;	// The joints' model matrices when it was turned off
+		std::vector<glm::mat4> RuntimePartOffsets;	// Each part's bone in its body's space
+		std::vector<std::pair<int, glm::vec3>> RuntimeImpulses;	// Pushes given before the bodies were made (part, or -1: all)
+		std::vector<glm::mat4> RuntimeLastModel;	// The pose shown last frame and where, to start parts moving
+		glm::mat4 RuntimeLastWorld { 1.0f };
+		float RuntimeLastSeconds = 0.0f;
 	};
 
 	const char* JointTypeToString(JointType type);
@@ -1195,7 +1223,7 @@ namespace Bellows {
 
 	using AllComponents = ComponentGroup<TransformComponent, RelationshipComponent, MeshRendererComponent, AnimatorComponent, NavAgentComponent, CameraComponent, Camera2DComponent,
 		SpriteRendererComponent, SpriteAnimatorComponent, TileMapComponent, DirectionalLightComponent, PointLightComponent, SpotLightComponent, SkyLightComponent,
-		RigidBodyComponent, BoxColliderComponent, SphereColliderComponent, CapsuleColliderComponent, MeshColliderComponent, JointComponent,
+		RigidBodyComponent, BoxColliderComponent, SphereColliderComponent, CapsuleColliderComponent, MeshColliderComponent, JointComponent, RagdollComponent,
 		RigidBody2DComponent, BoxCollider2DComponent, CircleCollider2DComponent, CapsuleCollider2DComponent,
 		ScriptComponent, AudioSourceComponent, AudioListenerComponent, TextComponent, ParticleEmitterComponent, TrailComponent, BeamComponent, EffectShapeComponent, DecalComponent,
 		UICanvasComponent, UIRectComponent, UIImageComponent, UILayoutComponent, UIScrollComponent,

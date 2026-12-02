@@ -999,6 +999,10 @@ namespace Bellows {
 			m_PhysicsWorld->InterpolatePoses(m_PhysicsAccumulator / fixedTimestep);
 			m_Physics2DWorld->InterpolatePoses(m_PhysicsAccumulator / fixedTimestep);
 		}
+		{
+			BW_PROFILE_SCOPE("Ragdolls");
+			UpdateRagdolls(m_GamePaused ? 0.0f : deltaTime);
+		}
 
 		// Particles and trails after physics, so they leave from where their entity ended up this frame;
 		// 2D cameras too, so they follow where their target is shown.
@@ -1559,7 +1563,11 @@ namespace Bellows {
 				skin->Rig->ComputeSkinMatrices(animator.RuntimeModelMatrices, animator.RuntimeSkinMatrices);
 			}
 			else
+			{
+				// Nothing animates it: the rest pose is drawn, and nothing left over (a ragdoll's last pose) is.
 				animator.RuntimeSkinMatrices.clear();
+				animator.RuntimeModelMatrices.clear();
+			}
 		}
 
 		for (const Told& change : stateChanges)
@@ -1576,6 +1584,266 @@ namespace Bellows {
 			entity.ID = item.Entity;
 			Scripting::EmitScriptEvent(item.Event, { entity, item.Clip });
 		}
+	}
+
+	void Scene::UpdateRagdolls(float seconds)
+	{
+		if (!m_PhysicsWorld)
+			return;
+		// Ragdolls whose entity was turned off, or lost its Ragdoll, leave the physics world.
+		for (UUID owner : m_PhysicsWorld->GetRagdollOwners())
+		{
+			Entity entity = TryGetEntityByUUID(owner);
+			if (entity && (!entity.HasComponent<RagdollComponent>() || !IsActiveInHierarchy(entity)))
+			{
+				m_PhysicsWorld->DestroyRagdoll(entity);
+				if (RagdollComponent* ragdoll = entity.TryGetComponent<RagdollComponent>())
+					ragdoll->RuntimeRagdoll = false;
+			}
+		}
+
+		auto view = m_Registry.view<RagdollComponent, AnimatorComponent, MeshRendererComponent>(entt::exclude<InactiveComponent>);
+		for (entt::entity handle : view)
+		{
+			Entity entity(handle, this);
+			RagdollComponent& ragdoll = view.get<RagdollComponent>(handle);
+			AnimatorComponent& animator = view.get<AnimatorComponent>(handle);
+			const Ref<Mesh>& mesh = view.get<MeshRendererComponent>(handle).RuntimeMesh;
+			const MeshSkin* skin = mesh ? mesh->GetSkin() : nullptr;
+			if (!skin)
+				continue;
+			const Skeleton& skeleton = *skin->Rig;
+			const std::vector<Joint>& joints = skeleton.GetJoints();
+			// The skeleton is in the model's own space; the skinned parts' transform turns it to the entity.
+			const glm::mat4 world = GetWorldTransform(entity) * AnimatorSystem::SkinnedPartTransform(*mesh);
+			const glm::mat4 toModel = glm::inverse(world);
+			// The pose the animation shows: the rest pose when nothing animates the model.
+			std::vector<glm::mat4> animated = animator.RuntimeModelMatrices;
+			if (animated.size() != joints.size())
+				skeleton.ComputeModelMatrices(skeleton.GetRestPose(), animated);
+			const std::vector<int32_t> partJoints = Ragdoll::FindJoints(skeleton, ragdoll.Bones);
+			std::vector<int> partOf(joints.size(), -1);
+			for (size_t part = 0; part < partJoints.size(); part++)
+			{
+				if (partJoints[part] >= 0 && partOf[static_cast<size_t>(partJoints[part])] < 0)
+					partOf[static_cast<size_t>(partJoints[part])] = static_cast<int>(part);
+			}
+			// The pose with the parts' bones where 'bones' (world) has them, the others following their parent as
+			// animated.
+			const auto poseFrom = [&](const std::vector<glm::mat4>& bones)
+			{
+				std::vector<glm::mat4> model = animated;
+				for (size_t j = 0; j < joints.size(); j++)
+				{
+					if (partOf[j] >= 0)
+						model[j] = toModel * bones[static_cast<size_t>(partOf[j])];
+					else if (joints[j].Parent >= 0)
+					{
+						const size_t parent = static_cast<size_t>(joints[j].Parent);
+						model[j] = model[parent] * (glm::inverse(animated[parent]) * animated[j]);
+					}
+				}
+				return model;
+			};
+			const auto partBones = [&](std::vector<glm::mat4>& out)
+			{
+				std::vector<RagdollPose> poses;
+				if (!m_PhysicsWorld->GetRagdollPoses(entity, poses) || poses.size() != ragdoll.RuntimePartOffsets.size())
+					return false;
+				out.resize(poses.size());
+				for (size_t part = 0; part < poses.size(); part++)
+					out[part] = glm::translate(glm::mat4(1.0f), poses[part].Position) * glm::mat4_cast(poses[part].Rotation) * ragdoll.RuntimePartOffsets[part];
+				return true;
+			};
+
+			// A copy of an entity made while it was a ragdoll (duplicated by a script) has no bodies of its own yet.
+			if (ragdoll.RuntimeRagdoll && !m_PhysicsWorld->HasRagdoll(entity))
+				ragdoll.RuntimeRagdoll = false;
+			if (ragdoll.Active && m_IsRunning && !ragdoll.RuntimeRagdoll)
+			{
+				ragdoll.RuntimeRagdoll = MakeRagdoll(entity, ragdoll, skeleton, animated, world);
+				ragdoll.RuntimeBlend = 0.0f;
+			}
+			else if (!ragdoll.Active && ragdoll.RuntimeRagdoll)
+			{
+				std::vector<glm::mat4> bones;
+				ragdoll.RuntimeBlendFrom = partBones(bones) ? poseFrom(bones) : animated;
+				m_PhysicsWorld->DestroyRagdoll(entity);
+				ragdoll.RuntimeRagdoll = false;
+				ragdoll.RuntimeBlend = std::max(ragdoll.BlendTime, 0.0f);
+			}
+			// Pushes a script gave as it turned the ragdoll on, now that its bodies are there.
+			if (ragdoll.RuntimeRagdoll)
+			{
+				for (const auto& [part, impulse] : ragdoll.RuntimeImpulses)
+					m_PhysicsWorld->AddRagdollImpulse(entity, part, impulse);
+			}
+			if (!ragdoll.Active || ragdoll.RuntimeRagdoll)
+				ragdoll.RuntimeImpulses.clear();
+
+			std::vector<glm::mat4> shown;
+			if (ragdoll.RuntimeRagdoll)
+			{
+				std::vector<glm::mat4> bones;
+				if (partBones(bones))
+					shown = poseFrom(bones);
+			}
+			else if (ragdoll.RuntimeBlend > 0.0f && ragdoll.RuntimeBlendFrom.size() == animated.size())
+			{
+				// From where the ragdoll left it to the animation, each joint's place and turn in the model.
+				const float t = ragdoll.BlendTime > 0.0f ? std::clamp(1.0f - ragdoll.RuntimeBlend / ragdoll.BlendTime, 0.0f, 1.0f) : 1.0f;
+				shown.resize(animated.size());
+				for (size_t j = 0; j < animated.size(); j++)
+				{
+					glm::vec3 fromPlace(0.0f), toPlace(0.0f), fromScale(1.0f), toScale(1.0f);
+					glm::quat fromTurn(1.0f, 0.0f, 0.0f, 0.0f), toTurn(1.0f, 0.0f, 0.0f, 0.0f);
+					Math::DecomposeTransform(ragdoll.RuntimeBlendFrom[j], fromPlace, fromTurn, fromScale);
+					Math::DecomposeTransform(animated[j], toPlace, toTurn, toScale);
+					shown[j] = Math::ComposeTransform(glm::mix(fromPlace, toPlace, t), glm::slerp(fromTurn, toTurn, t), glm::mix(fromScale, toScale, t));
+				}
+				ragdoll.RuntimeBlend -= seconds;
+				if (ragdoll.RuntimeBlend <= 0.0f)
+					ragdoll.RuntimeBlendFrom.clear();
+			}
+			if (!shown.empty())
+			{
+				animator.RuntimeModelMatrices = shown;
+				skeleton.ComputeSkinMatrices(animator.RuntimeModelMatrices, animator.RuntimeSkinMatrices);
+			}
+			// What was shown, and where, so a ragdoll turned on next frame starts moving as the model was.
+			ragdoll.RuntimeLastModel = shown.empty() ? animated : shown;
+			ragdoll.RuntimeLastWorld = world;
+			ragdoll.RuntimeLastSeconds = seconds;
+		}
+	}
+
+	bool Scene::MakeRagdoll(Entity entity, RagdollComponent& ragdoll, const Skeleton& skeleton, const std::vector<glm::mat4>& model, const glm::mat4& world)
+	{
+		if (ragdoll.Bones.empty() || ragdoll.Bones.size() > RagdollBone::MaxBones)
+		{
+			BW_CORE_WARN("Ragdoll: '{}' has {} parts; it needs 1 to {} (Create from Skeleton makes them)", entity.GetName(), ragdoll.Bones.size(), RagdollBone::MaxBones);
+			ragdoll.Active = false;
+			return false;
+		}
+		const std::vector<int32_t> partJoints = Ragdoll::FindJoints(skeleton, ragdoll.Bones);
+		for (size_t part = 0; part < partJoints.size(); part++)
+		{
+			if (partJoints[part] < 0)
+			{
+				BW_CORE_WARN("Ragdoll: '{}' has no bone '{}'", entity.GetName(), ragdoll.Bones[part].Bone);
+				ragdoll.Active = false;
+				return false;
+			}
+		}
+		const std::vector<int> parents = Ragdoll::FindParentParts(skeleton, partJoints);
+		std::vector<glm::mat4> rest;
+		skeleton.ComputeModelMatrices(skeleton.GetRestPose(), rest);
+		// The entity's forward in the world: where a model faces, whichever way it was made.
+		glm::vec3 front = glm::mat3(GetWorldTransform(entity)) * glm::vec3(0.0f, 0.0f, -1.0f);
+		front = glm::length(front) > 1e-6f ? glm::normalize(front) : glm::vec3(0.0f, 0.0f, -1.0f);
+		float shares = 0.0f;
+		for (const RagdollBone& bone : ragdoll.Bones)
+			shares += std::max(bone.MassShare, 0.0f);
+		const bool moving = ragdoll.RuntimeLastSeconds > 0.0f && ragdoll.RuntimeLastModel.size() == model.size();
+
+		const auto square = [](const glm::vec3& v, const glm::vec3& axis)
+		{
+			glm::vec3 out = v - glm::dot(v, axis) * axis;
+			if (glm::length(out) < 1e-5f)
+			{
+				const glm::vec3 other = std::abs(axis.x) < 0.9f ? glm::vec3(1.0f, 0.0f, 0.0f) : glm::vec3(0.0f, 0.0f, 1.0f);
+				out = glm::cross(axis, other);
+			}
+			return glm::normalize(out);
+		};
+		std::vector<RagdollShape> shapes;
+		for (const RagdollBone& bone : ragdoll.Bones)
+			shapes.push_back(Ragdoll::ComputeShape(skeleton, model, world, bone));
+
+		std::vector<RagdollPart> parts(ragdoll.Bones.size());
+		ragdoll.RuntimePartOffsets.resize(parts.size());
+		for (size_t i = 0; i < parts.size(); i++)
+		{
+			const RagdollBone& bone = ragdoll.Bones[i];
+			const RagdollShape& shape = shapes[i];
+			RagdollPart& part = parts[i];
+			part.Center = shape.Center;
+			part.Rotation = shape.Rotation;
+			part.Radius = shape.Radius;
+			part.HalfHeight = shape.HalfHeight;
+			part.Mass = std::max(ragdoll.Mass, 0.1f) * (shares > 0.0f ? std::max(bone.MassShare, 0.0f) / shares : 1.0f / static_cast<float>(parts.size()));
+			part.Parent = parents[i];
+			part.Joint = bone.Joint;
+			part.Anchor = shape.Start;
+			part.SwingLimit = bone.SwingLimit;
+			part.TwistLimit = bone.TwistLimit;
+			part.MinAngle = bone.MinAngle;
+			part.MaxAngle = bone.MaxAngle;
+			const size_t joint = static_cast<size_t>(partJoints[i]);
+			const glm::mat4 body = glm::translate(glm::mat4(1.0f), shape.Center) * glm::mat4_cast(shape.Rotation);
+			ragdoll.RuntimePartOffsets[i] = glm::inverse(body) * (world * model[joint]);
+
+			if (part.Parent >= 0)
+			{
+				const size_t parentPart = static_cast<size_t>(part.Parent);
+				const size_t parentJoint = static_cast<size_t>(partJoints[parentPart]);
+				if (bone.Joint == RagdollJoint::Ball)
+				{
+					// Neutral is how the part sits on its parent in the rest pose.
+					const RagdollShape restShape = Ragdoll::ComputeShape(skeleton, rest, glm::mat4(1.0f), bone);
+					const glm::mat3 restToParent = glm::mat3(glm::inverse(rest[parentJoint]));
+					const glm::mat3 parentNow = glm::mat3(world * model[parentJoint]);
+					part.RestTwistAxis = glm::normalize(parentNow * (restToParent * restShape.Direction));
+					part.RestPlaneAxis = square(parentNow * (restToParent * (restShape.Rotation * glm::vec3(1.0f, 0.0f, 0.0f))), part.RestTwistAxis);
+					part.TwistAxis = shape.Direction;
+					part.PlaneAxis = square(shape.Rotation * glm::vec3(1.0f, 0.0f, 0.0f), part.TwistAxis);
+				}
+				else
+				{
+					// A hinge bends the far end backward (a knee) or forward (an elbow), about the axis square to
+					// the parent part and the front; its angle is how far it's bent from straight.
+					const glm::vec3 above = shapes[parentPart].Direction;
+					const glm::vec3 below = shape.Direction;
+					const auto axisFor = [&](const glm::vec3& along)
+					{
+						return bone.Joint == RagdollJoint::HingeBack ? glm::cross(front, along) : glm::cross(along, front);
+					};
+					glm::vec3 axis = axisFor(above);
+					if (glm::length(axis) < 0.2f)
+						axis = axisFor(below);
+					axis = glm::length(axis) > 1e-5f ? glm::normalize(axis) : square(glm::vec3(1.0f, 0.0f, 0.0f), above);
+					part.HingeAxis = axis;
+					part.ParentNormal = square(above, axis);
+					part.Normal = square(below, axis);
+				}
+			}
+
+			// Moving as the model was: how its center and turn changed since the last frame shown.
+			if (moving)
+			{
+				const RagdollShape before = Ragdoll::ComputeShape(skeleton, ragdoll.RuntimeLastModel, ragdoll.RuntimeLastWorld, bone);
+				part.Velocity = (shape.Center - before.Center) / ragdoll.RuntimeLastSeconds;
+				const glm::quat turn = shape.Rotation * glm::inverse(before.Rotation);
+				const float angle = 2.0f * std::acos(std::clamp(std::abs(turn.w), 0.0f, 1.0f));
+				if (angle > 1e-5f)
+				{
+					const glm::vec3 axis = glm::normalize(glm::vec3(turn.x, turn.y, turn.z) * (turn.w < 0.0f ? -1.0f : 1.0f));
+					part.AngularVelocity = axis * (angle / ragdoll.RuntimeLastSeconds);
+				}
+			}
+		}
+
+		RagdollMaterial material;
+		material.Friction = ragdoll.Friction;
+		material.LinearDamping = ragdoll.LinearDamping;
+		material.AngularDamping = ragdoll.AngularDamping;
+		material.CollideWithOwnBody = ragdoll.BodiesCollide;
+		if (!m_PhysicsWorld->CreateRagdoll(entity, parts, material))
+		{
+			ragdoll.Active = false;
+			return false;
+		}
+		return true;
 	}
 
 	void Scene::UpdateSpriteAnimators(float seconds)
