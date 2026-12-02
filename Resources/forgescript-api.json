@@ -5710,5 +5710,317 @@
 			"returns": "Tween",
 			"yields_to_calls": true
 		}
+	],
+	"events": [
+		{
+			"name": "script error",
+			"values": [
+				{
+					"name": "message",
+					"type": "str"
+				},
+				{
+					"name": "file",
+					"type": "str"
+				},
+				{
+					"name": "line",
+					"type": "int"
+				},
+				{
+					"name": "stack",
+					"type": "list[str]"
+				},
+				{
+					"name": "language",
+					"type": "str"
+				},
+				{
+					"name": "name",
+					"type": "str"
+				}
+			],
+			"doc": "Sent to every script when a script raises an error: the message, the script's file and line, the calls that led there, \"python\" or \"forgescript\", and a Python error's class"
+		},
+		{
+			"name": "scene loaded",
+			"values": [
+				{
+					"name": "name",
+					"type": "str"
+				},
+				{
+					"name": "path",
+					"type": "str"
+				}
+			],
+			"doc": "Sent to every script after load_scene has loaded a scene: the new scene's name and asset path"
+		},
+		{
+			"name": "tween finished",
+			"values": [
+				{
+					"name": "entity",
+					"type": "Entity"
+				},
+				{
+					"name": "property",
+					"type": "str"
+				},
+				{
+					"name": "id",
+					"type": "int"
+				}
+			],
+			"doc": "Sent to every script when a tween reaches its end"
+		},
+		{
+			"name": "animation finished",
+			"values": [
+				{
+					"name": "entity",
+					"type": "Entity"
+				},
+				{
+					"name": "clip",
+					"type": "str"
+				}
+			],
+			"doc": "Sent to every script when a clip that doesn't loop reaches its end, a model's or a sprite's"
+		},
+		{
+			"name": "animation state changed",
+			"values": [
+				{
+					"name": "entity",
+					"type": "Entity"
+				},
+				{
+					"name": "state",
+					"type": "str"
+				},
+				{
+					"name": "previous",
+					"type": "str"
+				}
+			],
+			"doc": "Sent to every script when an Animator's state machine takes a transition: the state it entered, and the one it left"
+		},
+		{
+			"name": "field changed",
+			"values": [
+				{
+					"name": "entity",
+					"type": "Entity"
+				},
+				{
+					"name": "field",
+					"type": "str"
+				},
+				{
+					"name": "now",
+					"type": "Value"
+				},
+				{
+					"name": "before",
+					"type": "Value"
+				}
+			],
+			"doc": "Sent to every script when an entity script's Inspector field gets a different value during play"
+		},
+		{
+			"name": "destination reached",
+			"values": [
+				{
+					"name": "entity",
+					"type": "Entity"
+				},
+				{
+					"name": "reached",
+					"type": "bool"
+				}
+			],
+			"doc": "Sent to every script when a NavAgent stops at the end of its path: reached is false when it couldn't get there"
+		},
+		{
+			"name": "game quitting",
+			"values": [],
+			"doc": "Sent to every script once, just before a normal quit, so it can still save"
+		},
+		{
+			"name": "created",
+			"values": [],
+			"doc": "Sent to an entity's script once, after every script in the scene has been created"
+		},
+		{
+			"name": "update",
+			"values": [
+				{
+					"name": "delta",
+					"type": "float"
+				}
+			],
+			"doc": "Sent to an entity's script every frame, with the seconds since the last frame"
+		},
+		{
+			"name": "physics update",
+			"values": [
+				{
+					"name": "delta",
+					"type": "float"
+				}
+			],
+			"doc": "Sent to an entity's script every physics step (60 a second by default), with the step's seconds: use it for forces"
+		},
+		{
+			"name": "destroyed",
+			"values": [],
+			"doc": "Sent to an entity's script when its entity is destroyed or play stops"
+		},
+		{
+			"name": "reloaded",
+			"values": [],
+			"doc": "Sent to an entity's script after its file was saved during play and its new code took over"
+		},
+		{
+			"name": "collided",
+			"values": [
+				{
+					"name": "other",
+					"type": "Entity"
+				}
+			],
+			"doc": "Sent to an entity's script when its entity starts touching another body"
+		},
+		{
+			"name": "collision ends",
+			"values": [
+				{
+					"name": "other",
+					"type": "Entity"
+				}
+			],
+			"doc": "Sent to an entity's script when its entity stops touching another body"
+		},
+		{
+			"name": "entered",
+			"values": [
+				{
+					"name": "other",
+					"type": "Entity"
+				}
+			],
+			"doc": "Sent to an entity's script when something enters its trigger, or its entity enters a trigger"
+		},
+		{
+			"name": "exited",
+			"values": [
+				{
+					"name": "other",
+					"type": "Entity"
+				}
+			],
+			"doc": "Sent to an entity's script when something leaves its trigger, or its entity leaves a trigger"
+		},
+		{
+			"name": "clicked",
+			"values": [
+				{
+					"name": "widget",
+					"type": "Entity"
+				}
+			],
+			"doc": "Sent to the scripts of a button and the entities above it when the button is clicked"
+		},
+		{
+			"name": "changed",
+			"values": [
+				{
+					"name": "value",
+					"type": "bool | float | str"
+				},
+				{
+					"name": "widget",
+					"type": "Entity"
+				}
+			],
+			"doc": "Sent up from a toggle (yes/no), a slider or dropdown (a number) or a text box (its text) when its value changes"
+		},
+		{
+			"name": "submitted",
+			"values": [
+				{
+					"name": "text",
+					"type": "str"
+				},
+				{
+					"name": "widget",
+					"type": "Entity"
+				}
+			],
+			"doc": "Sent up from a text box when the player presses Enter"
+		},
+		{
+			"name": "focused",
+			"values": [
+				{
+					"name": "widget",
+					"type": "Entity"
+				}
+			],
+			"doc": "Sent up from a widget when keyboard or gamepad focus moves to it"
+		},
+		{
+			"name": "unfocused",
+			"values": [
+				{
+					"name": "widget",
+					"type": "Entity"
+				}
+			],
+			"doc": "Sent up from a widget when keyboard or gamepad focus moves away from it"
+		},
+		{
+			"name": "cancelled",
+			"values": [
+				{
+					"name": "widget",
+					"type": "Entity"
+				}
+			],
+			"doc": "Sent up from a focused widget (or a modal canvas) when the player presses Esc or the gamepad's B"
+		}
+	],
+	"event_files": [
+		{
+			"extension": ".bimport",
+			"names": "Clips/*/Events/*/Name",
+			"doc": "an event on a model's clip, in its import settings",
+			"values": [
+				{
+					"name": "entity",
+					"type": "Entity"
+				},
+				{
+					"name": "clip",
+					"type": "str"
+				}
+			]
+		},
+		{
+			"extension": ".bspriteframes",
+			"names": "Clips/*/Frames/*/Event",
+			"doc": "an event on a frame of a sprite's clip",
+			"values": [
+				{
+					"name": "entity",
+					"type": "Entity"
+				},
+				{
+					"name": "clip",
+					"type": "str"
+				}
+			]
+		}
 	]
 }

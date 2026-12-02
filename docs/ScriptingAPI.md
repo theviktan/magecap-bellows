@@ -36,7 +36,8 @@ For code editors and type checkers, `Python/_bellows.pyi` (next to the `bellows`
 every exported game's `Python` folder) describes every function and class with its types and
 documentation. It is generated from the running engine by `Tools/GeneratePythonStubs.py`.
 `forgescript-api.json` (next to the programs) describes the same API for ForgeScript tools such as
-`forgescript --lsp`; `BellowsEditor --write-forgescript-api <file>` writes it.
+`forgescript --lsp`, along with the engine's events and the values each sends, and where a project names its
+own animation events; `BellowsEditor --write-forgescript-api <file>` writes it.
 
 The complete API is exercised by `Projects/FeatureTest/Assets/Scripts/FeatureTest.py`, and from
 ForgeScript by `FeatureTest.forge` next to it; when in doubt, those files show working usage of

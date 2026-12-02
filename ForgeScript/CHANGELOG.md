@@ -86,6 +86,22 @@ Built by MageCap Games. AI tools assist with development; every change is direct
   takes 0.15 s instead of 0.31 s; the new `Benchmarks/loops.forge` runs 53% fewer instructions, and
   the others up to 11% fewer. A loop that never waits runs more rounds before the instruction limit
   stops it, since each round counts fewer instructions.
+- **The editor knows the engine's events** (Waiting on Ron row 89; Ron, 4:02 AM Arizona Dec 2): the
+  engine's Scripting API file (`forgescript-api.json`) now lists its 23 events with the values each
+  sends, and where a project's own animation events are named (a model's clip events in `.bimport`
+  files, a sprite's frame events in `.bspriteframes` files). With it, in a project:
+  - Typing after `when` or `wait for` suggests the engine's events, the project's animation events
+    and the events its scripts `trigger`, each with the values it sends.
+  - Hovering an event's name says what sends it: "An engine event. ..." with `when X with a, b`,
+    "An animation event: sent for ...", or "An event the game's scripts send with 'trigger X'."
+  - A `when` or `wait for` that nothing sends warns: "Nothing sends 'animation finsihed', so this
+    'when' never runs: ... Did you mean 'animation finished'?", with a quick fix. It warns only when
+    there's exactly one close name, so a new event a script will send later is left alone.
+  - Naming more values than an event sends warns: "'animation finished' sends 2 values (entity and
+    clip), so 'extra' is always nothing."
+  Only warnings and suggestions: scripts run as before. Without the API file, or outside a project,
+  the language server stays as it was. The engine's check for event names now reads the same list, so
+  the two can't disagree.
 
 ## 1.8.0 (2026-11-28)
 
