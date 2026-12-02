@@ -97,7 +97,7 @@ Follow the root `AGENTS.md`: review the full diff with the `bellows-code-review`
 
 ## Working with the team (the FSC chat)
 
-ForgeScript is led by the FSC chat, which works with MCBellows (the engine) and MFC (MageCap Forge) on the MageCap Bellows Sync Board; Ron gives the board's link. A new FSC chat reads this file, the root `AGENTS.md`, the board's "Handoff notes" (FSC section) and "ForgeScript Roadmap" tabs, then the current main thread from the last seq it knows.
+ForgeScript is led by the FSC chat, which works with MCBellows (the engine) and MFC (MageCap Forge) on the MageCap Bellows Sync Board; Ron gives the board's link. A new FSC chat reads this file, the root `AGENTS.md`, the board's "ForgeScript history" tab (every decision Ron made for ForgeScript, with his words and dates), its "Handoff notes" (FSC section) and "ForgeScript Roadmap" tabs, then the current main thread from the last seq it knows.
 
 - **Ron approves designs before they're built.** A new language form, or a feature Ron didn't ask for, is posted on the board as a design with a line "For Ron: NEEDS RON'S APPROVAL" and a row in the Waiting on Ron tab. Work with no new syntax (speed, tooling Ron asked for) is built directly.
 - **Tell Ron before changing direction** (Ron, Dec 2, 2026): if a task turns into something else, or the finding is a recommendation against what he asked for, stop and tell him first, and say where the time is going.
