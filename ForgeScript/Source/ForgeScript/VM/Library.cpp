@@ -1825,10 +1825,10 @@ namespace ForgeScript {
 				const char* side = i == 0 ? "width" : "height";
 				if (!c.Arg(i).IsNumber())
 					c.Error(std::string("A grid's ") + side + " is a whole number, like: grid(8, 8). This is " + WhatItIs(c, c.Arg(i)) + ".");
-				const double number = c.Arg(i).AsNumber();
-				if (number != std::floor(number) || number < 1 || number > static_cast<double>(c_MaxGridSide))
-					c.Error(std::string("A grid's ") + side + " is a whole number from 1 to 10,000, like: grid(8, 8). This " + side + " is " + FormatNumber(number) + ".");
-				sides[i] = static_cast<int64_t>(number);
+				const double value = c.Arg(i).AsNumber();
+				if (value != std::floor(value) || value < 1 || value > static_cast<double>(c_MaxGridSide))
+					c.Error(std::string("A grid's ") + side + " is a whole number from 1 to 10,000, like: grid(8, 8). This " + side + " is " + FormatNumber(value) + ".");
+				sides[i] = static_cast<int64_t>(value);
 			}
 			if (sides[0] * sides[1] > c_MaxGridSpots)
 			{
@@ -2677,8 +2677,8 @@ namespace ForgeScript {
 			if (numbers.empty())
 				return Value();
 			double total = 0;
-			for (double number : numbers)
-				total += number;
+			for (double value : numbers)
+				total += value;
 			return Value::FromNumber(total / static_cast<double>(numbers.size()));
 		});
 
