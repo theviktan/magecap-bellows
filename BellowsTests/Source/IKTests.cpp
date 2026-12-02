@@ -351,7 +351,7 @@ TEST_CASE("Foot placement stands a foot on the ground under it, lowering the hip
 	AnimatorComponent& animator = leg.GetComponent<AnimatorComponent>();
 	IKChain& foot = AddChain(leg, "Foot", IKType::TwoBone, "Ankle");
 	foot.Ground = true;
-	foot.GroundRange = 0.5f;
+	REQUIRE(foot.AutoGroundRange);		// 0.5 m: a quarter of the 2 m leg
 
 	const auto run = [&](Entity& running)
 	{
@@ -403,6 +403,47 @@ TEST_CASE("Foot placement stands a foot on the ground under it, lowering the hip
 		scene.OnRuntimeStop();
 	}
 
+	SUBCASE("Auto Ground Range is a quarter of the leg, so a step too tall lifts the foot only that far")
+	{
+		// 0.7 m is more than a third of the leg: the foot goes up the 0.5 m the range allows, no further.
+		MakeGround(scene, { 0.0f, 0.7f, 0.0f });
+		Entity running;
+		run(running);
+		CHECK(DrawnBone(scene, running, c_Ankle).y == doctest::Approx(0.5f).epsilon(0.01));
+		CHECK(running.GetComponent<AnimatorComponent>().IK[0].RuntimeGrounded);
+		scene.OnRuntimeStop();
+
+		// On a narrow step the ray starts inside, nearer its sides than its top: the foot still stays level.
+		scene.FindEntityByName("Ground").GetComponent<BoxColliderComponent>().HalfExtents = { 0.05f, 0.5f, 5.0f };
+		run(running);
+		CHECK(DrawnBone(scene, running, c_Ankle).y == doctest::Approx(0.5f).epsilon(0.01));
+		CHECK(Near(glm::normalize(glm::vec3(running.GetComponent<AnimatorComponent>().RuntimeModelMatrices[c_Ankle][1])), { 0.0f, 1.0f, 0.0f }, 2e-3f));
+		scene.OnRuntimeStop();
+
+		// Set by hand, the range reaches further.
+		animator.IK[0].AutoGroundRange = false;
+		animator.IK[0].GroundRange = 1.0f;
+		run(running);
+		CHECK(Near(DrawnBone(scene, running, c_Ankle), { 0.0f, 0.7f, 0.0f }, 3e-3f));
+		scene.OnRuntimeStop();
+	}
+
+	SUBCASE("Auto Ground Range scales with the entity")
+	{
+		// At half size the leg is 1 m long and the range 0.25 m: a 0.2 m step is reached, a 0.4 m one only 0.25 m up.
+		leg.GetTransform().Scale = glm::vec3(0.5f);
+		Entity step = MakeGround(scene, { 0.0f, 0.2f, 0.0f });
+		Entity running;
+		run(running);
+		CHECK(DrawnBone(scene, running, c_Ankle).y == doctest::Approx(0.2f).epsilon(0.01));
+		scene.OnRuntimeStop();
+
+		step.GetTransform().Translation.y += 0.2f;
+		run(running);
+		CHECK(DrawnBone(scene, running, c_Ankle).y == doctest::Approx(0.25f).epsilon(0.01));
+		scene.OnRuntimeStop();
+	}
+
 	SUBCASE("A step down: the straight leg can't reach until the hips come down")
 	{
 		MakeGround(scene, { 0.0f, -0.3f, 0.0f });
@@ -449,6 +490,7 @@ TEST_CASE("IK chains save, copy with their entities and are reached from scripts
 	chain.TargetPosition = { 1.0f, 2.0f, 3.0f };
 	chain.Weight = 0.75f;
 	chain.Ground = true;
+	chain.AutoGroundRange = false;
 	chain.GroundRange = 1.25f;
 	chain.AlignToGround = false;
 	chain.Bend = IKBend::Forward;
@@ -477,6 +519,7 @@ TEST_CASE("IK chains save, copy with their entities and are reached from scripts
 		CHECK(foot.TargetPosition == glm::vec3(1.0f, 2.0f, 3.0f));
 		CHECK(foot.Weight == 0.75f);
 		CHECK(foot.Ground);
+		CHECK_FALSE(foot.AutoGroundRange);
 		CHECK(foot.GroundRange == 1.25f);
 		CHECK_FALSE(foot.AlignToGround);
 		CHECK(foot.Bend == IKBend::Forward);

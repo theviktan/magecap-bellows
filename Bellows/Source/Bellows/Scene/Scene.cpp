@@ -1379,14 +1379,29 @@ namespace Bellows {
 				continue;
 			const glm::vec3 foot = worldPoint(glm::vec3(model[static_cast<size_t>(joint)][3]));
 			const float height = glm::dot(foot - base, up);
-			const float range = std::clamp(chain.GroundRange, 0.0f, IKChain::MaxGroundRange);
+			float range = chain.GroundRange;
+			if (chain.AutoGroundRange)
+			{
+				// The leg's length in the world (the entity's scale included), from the joints as posed.
+				const std::vector<Joint>& joints = skeleton.GetJoints();
+				const int32_t knee = joints[static_cast<size_t>(joint)].Parent;
+				const int32_t hip = knee >= 0 ? joints[static_cast<size_t>(knee)].Parent : -1;
+				if (hip < 0)
+					continue;
+				const auto place = [&](int32_t j) { return worldPoint(glm::vec3(model[static_cast<size_t>(j)][3])); };
+				range = IKChain::AutoGroundRangeShare * (glm::distance(foot, place(knee)) + glm::distance(place(knee), place(hip)));
+			}
+			range = std::clamp(range, 0.0f, IKChain::MaxGroundRange);
 			const glm::vec3 sole = foot - up * height;
 			RaycastHit hit;
 			if (range <= 0.0f || !m_PhysicsWorld->Raycast(sole + up * range, -up, 2.0f * range, hit, entity.GetUUID()))
 				continue;
 			chain.RuntimeGrounded = true;
 			const glm::vec3 target = hit.Point + up * height;
-			footholds[i] = Foothold { modelPoint(target), modelDirection(hit.Normal) };
+			// A ray that starts inside the ground (ground higher than the range) hits where it starts, and
+			// the normal there is the nearest face's, often a side: the foot stays level instead.
+			const glm::vec3 normal = hit.Distance <= 1e-4f ? up : hit.Normal;
+			footholds[i] = Foothold { modelPoint(target), modelDirection(normal) };
 			hipsDrop = std::max(hipsDrop, std::min(glm::dot(foot - target, up), range));
 		}
 
