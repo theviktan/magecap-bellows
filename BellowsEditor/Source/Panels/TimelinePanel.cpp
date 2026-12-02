@@ -612,8 +612,8 @@ namespace Bellows {
 			{
 				const TweenProperty& property = *each;
 				shown++;
-				const std::string label = property.Name == "position" ? "position (in the world)" : property.Name;
-				if (ImGui::MenuItem(label.c_str()))
+				const std::string itemLabel = property.Name == "position" ? "position (in the world)" : property.Name;
+				if (ImGui::MenuItem(itemLabel.c_str()))
 				{
 					TimelineTrack track;
 					track.Target = path;
