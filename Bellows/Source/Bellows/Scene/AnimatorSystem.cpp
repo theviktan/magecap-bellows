@@ -102,6 +102,24 @@ namespace Bellows::AnimatorSystem {
 		return {};
 	}
 
+	bool PlayNamed(AnimatorComponent& animator, const MeshSkin& skin, std::string_view name, float fade)
+	{
+		if (const int state = animator.FindState(name); state >= 0)
+		{
+			if (state != animator.RuntimeState)
+				EnterState(animator, skin, state, fade);
+			return true;
+		}
+		const AnimationMotion motion = FindMotion(animator, skin, name);
+		if (!motion)
+			return false;
+		// A clip played by name leaves the state machine, until a state is played again.
+		animator.RuntimeState = -1;
+		animator.RuntimePlayer.Play(motion, fade, animator.Speed);
+		UpdateBlendInputs(animator);
+		return true;
+	}
+
 	void ResetParameters(AnimatorComponent& animator, bool keepTriggers)
 	{
 		const bool sameLayout = animator.RuntimeParameters.size() == animator.Parameters.size();

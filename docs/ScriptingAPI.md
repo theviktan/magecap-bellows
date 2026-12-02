@@ -78,6 +78,8 @@ in both languages (Python's `on_event`, ForgeScript's `when <name> with ...`):
 | `scene loaded` | `name`, `path` | After `load_scene` has loaded a scene, to every script, kept ones included: the new scene's name and its asset path. New scripts have had `on_create` by then, so a kept player can find the new level's things. |
 | `tween finished` | `entity`, `property`, `id` | A tween reached its end (see [Tweens](#tweens)). |
 | `animation state changed` | `entity`, `state`, `previous` | An Animator's [state machine](#animation-state-machine) took a transition: the state it entered, and the one it left. |
+| `timeline finished` | `entity`, `timeline` | A timeline that doesn't loop reached its end (see [`Timeline`](#timeline)). |
+| *a timeline event's name* | `entity`, `timeline` | A timeline played past one of its event keys (see [Timelines](#timelines)). |
 | `animation finished` | `entity`, `clip` | A clip that doesn't loop reached its end: a 3D model's (see [`Animator`](#animator)) or a sprite's (see [`SpriteAnimator`](#spriteanimator)). |
 | *an animation event's name* | `entity`, `clip` | A clip played past one of its events: a moment of a 3D model's clip (see [Animation events](#animation-events)) or a frame of a sprite's. The event is sent under the name it was given, like `footstep` or `hit`. |
 | `field changed` | `entity`, `field`, `now`, `before` | An entity script's Inspector field got a different value, after `on_create` (or `when created`), from any script or the Inspector during play: a HUD can show a player's health without checking it every frame. Sent after the script's line has finished, in the same frame. Setting the same value sends nothing. |
@@ -585,6 +587,58 @@ class Hero(bellows.Script):
         animator = self.entity.get_component("Animator")
         animator.play("Run" if bellows.is_action_down("move") else "Idle")
 ```
+
+### `Timeline`
+Plays a keyframed animation (a `.btimeline`, see [Timelines](#timelines)) on its entity and the
+entities under it: a cutscene, a door opening, a camera move, a light show. It plays while the game
+runs; a paused game, or an inactive entity, holds it.
+* `timeline` (a `.btimeline` asset path; anything else raises `ValueError`; changing it stops the one
+  playing and goes to the new one's start), `play_on_start` (off: it waits at its start until a script
+  plays it), `speed` (0 to 10, times as fast).
+* `time` (seconds into the timeline; setting it jumps there, playing or not: its values show from the
+  next frame, and keys at that very time are passed when it plays on; a time past `length` raises
+  `ValueError`), `length` and `loop` (the timeline's own), `playing`.
+* `play()` plays from where it is, or from the start when it was stopped or has reached its end. It
+  raises `ValueError` when there's no timeline to play. Only while the game is playing.
+* `pause()` holds it where it is; `stop()` stops it and goes back to the start for the next `play()`.
+  Neither changes what it set: the door stays open.
+* Each event key is sent to every script under its own name, with the entity playing the timeline and
+  the timeline's path: `when lift arrived with who, timeline`, or Python's `on_event(self, name, who,
+  timeline)`. A timeline that doesn't loop sends `timeline finished` (same values) at its end.
+
+```forgescript
+when lift arrived with who, timeline
+	play_sound("Audio/Ding.wav")
+end
+```
+
+```python
+class Lever(bellows.Script):
+    def pull(self):
+        self.entity.parent.get_component(bellows.Timeline).play()
+```
+
+### Timelines
+A timeline (`.btimeline`) is a length in seconds, whether it loops, and tracks. They're made and
+keyed in the editor's **Animation workspace** (the Timeline panel, for the selected entity's Timeline). Each track names its
+entity by **child names** from the entity that plays it: `""` is that entity itself, `"Door"` its
+child Door, `"Door/Panel"` Door's child Panel. So one timeline plays on every copy of the thing it was
+made for, and a prefab carries its timelines with it. A track is one of:
+* **Property:** keys of a number or vector property, by the name [tweens](#tweens) use
+  (`local_position`, `rotation`, `scale`, `PointLight.intensity`, `UIImage.color`...). `position` is
+  the world position: for an entity under another, `local_position` moves it with its parent. Between two keys the value moves
+  by the first key's ease: straight, any of `ease()`'s styles (`"in out"`, `"back out"`...), or
+  `"hold"`, which keeps the first key's value until the second. Before the first key the track holds
+  its first value; after the last, its last. Angles move as numbers, so keys at 0 and 720 degrees turn
+  twice around. While the timeline plays, it sets the property every frame.
+* **Event:** keys with an event's name, sent to scripts as the timeline passes them. The engine's own
+  event names (`timeline finished`, `collided`, `update` and the rest) can't name one.
+* **Clip:** keys with a clip's name (or a blend space's, or a state's) and a fade, played on the
+  entity's `Animator` as the timeline passes them, as `Animator.play` would.
+
+A looping timeline passes its keys again each time round. However long a frame is, each key is passed
+at most a few times in it. A track whose entity, property or clip isn't there is passed over (with one
+warning in the log), and the rest play on.
 
 ### `NavAgent`
 Walks the entity over the scene's [navmesh](#navigation): it follows its path, slows down to arrive,

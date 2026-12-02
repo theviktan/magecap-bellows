@@ -280,6 +280,7 @@ namespace Bellows::Scripting {
 			MakeComponentInfo<ScriptComponent>("Script"),
 			MakeComponentInfo<AudioSourceComponent>("AudioSource"),
 			MakeComponentInfo<AnimatorComponent>("Animator"),
+			MakeComponentInfo<TimelineComponent>("Timeline"),
 			MakeComponentInfo<NavAgentComponent>("NavAgent"),
 			MakeComponentInfo<AudioListenerComponent>("AudioListener"),
 			MakeComponentInfo<TextComponent>("Text"),
@@ -345,6 +346,7 @@ namespace Bellows::Scripting {
 		if (type == typeid(ScriptComponent)) return "Script";
 		if (type == typeid(AudioSourceComponent)) return "AudioSource";
 		if (type == typeid(AnimatorComponent)) return "Animator";
+		if (type == typeid(TimelineComponent)) return "Timeline";
 		if (type == typeid(NavAgentComponent)) return "NavAgent";
 		if (type == typeid(AudioListenerComponent)) return "AudioListener";
 		if (type == typeid(TextComponent)) return "Text";
@@ -558,7 +560,7 @@ namespace Bellows::Scripting {
 	bool IsEngineEventName(std::string_view name)
 	{
 		static constexpr std::string_view c_Names[] = {
-			"script error", "scene loaded", "tween finished", "animation finished", "animation state changed", "field changed",
+			"script error", "scene loaded", "tween finished", "animation finished", "animation state changed", "timeline finished", "field changed",
 			"destination reached", "game quitting",
 			"created", "update", "physics update", "destroyed", "reloaded", "collided", "collision ends", "entered", "exited",
 			"clicked", "changed", "submitted", "focused", "unfocused", "cancelled" };

@@ -28,7 +28,8 @@ can drive end to end.
   triggers that scripts set. With **root motion**, a clip's own walking moves and turns the entity, so
   feet don't slide. **IK** bends the pose to reach targets: two-bone limbs with poles, look-at, and foot
   placement on uneven ground. **Ragdolls** hand a skeleton to physics, from the pose it's in, and
-  blend back to the animation. **Retargeting** plays another model's clips (an animation pack) on a
+  blend back to the animation. **Timelines**, keyframed in the Animation workspace, move any
+  property, play clips and send events to scripts: doors, lifts, camera moves, cutscenes. **Retargeting** plays another model's clips (an animation pack) on a
   skeleton of different proportions.
 * **Navigation** (Recast/Detour): bake a navmesh from the scene's static colliders in **Scene
   Settings**, and **Nav Agent** characters walk it, steering around walls and each other

@@ -907,6 +907,8 @@ class Entity:
     @typing.overload
     def get_component(self, component: typing.Literal['Animator']) -> Animator | None: ...
     @typing.overload
+    def get_component(self, component: typing.Literal['Timeline']) -> Timeline | None: ...
+    @typing.overload
     def get_component(self, component: typing.Literal['NavAgent']) -> NavAgent | None: ...
     @typing.overload
     def get_component(self, component: typing.Literal['AudioListener']) -> AudioListener | None: ...
@@ -998,6 +1000,8 @@ class Entity:
     def add_component(self, component: typing.Literal['AudioSource']) -> AudioSource: ...
     @typing.overload
     def add_component(self, component: typing.Literal['Animator']) -> Animator: ...
+    @typing.overload
+    def add_component(self, component: typing.Literal['Timeline']) -> Timeline: ...
     @typing.overload
     def add_component(self, component: typing.Literal['NavAgent']) -> NavAgent: ...
     @typing.overload
@@ -2348,6 +2352,45 @@ class TileSet:
     def save(self, path: str) -> None:
         """Writes it to a .btileset file in the project; TileMaps naming that path use it from then on"""
     def __repr__(self) -> str: ...
+
+
+class Timeline:
+    """Plays a keyframed animation (.btimeline) on its entity and the entities under it: properties moving between keys, events sent to scripts and clips played on Animators, each track naming its entity by child names from this one. Each event key is sent under its own name with the entity and the timeline; a timeline that doesn't loop sends 'timeline finished' at its end"""
+    @property
+    def timeline(self) -> str:
+        """The timeline it plays (a .btimeline asset path); changing it stops the one playing and goes to the new one's start"""
+    @timeline.setter
+    def timeline(self, value: str) -> None: ...
+    @property
+    def play_on_start(self) -> bool:
+        """Off: it waits at its start until a script plays it"""
+    @play_on_start.setter
+    def play_on_start(self, value: bool) -> None: ...
+    @property
+    def speed(self) -> float:
+        """Times as fast, from 0 to 10"""
+    @speed.setter
+    def speed(self, value: float) -> None: ...
+    @property
+    def time(self) -> float:
+        """Seconds into the timeline. Setting it jumps there: its values show from the next frame, and keys at that very time are passed when it plays on"""
+    @time.setter
+    def time(self, value: float) -> None: ...
+    @property
+    def length(self) -> float:
+        """Its timeline's length in seconds (0 for none)"""
+    @property
+    def loop(self) -> bool:
+        """Whether its timeline starts over at its end (set in the timeline itself)"""
+    @property
+    def playing(self) -> bool:
+        """Whether it's moving now"""
+    def play(self) -> None:
+        """Plays from where it is: from the start when it was stopped or has reached its end. Only while the game is playing"""
+    def pause(self) -> None:
+        """Holds it where it is; play goes on from there"""
+    def stop(self) -> None:
+        """Stops it and goes back to its start for the next play; what it set stays as it is"""
 
 
 class Trail:

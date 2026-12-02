@@ -31,6 +31,7 @@
 #include "Bellows/Scene/ParticleSystem.h"
 #include "Bellows/Scene/SpriteSystem.h"
 #include "Bellows/Scene/TileMapSystem.h"
+#include "Bellows/Scene/TimelineSystem.h"
 #include "Bellows/Scene/TrailSystem.h"
 #include "Bellows/Scene/Scene.h"
 #include "Bellows/Scene/SceneSerializer.h"
@@ -725,6 +726,45 @@ namespace Bellows::Scripting {
 			return TileMapSystem::PaintTerrain(r.Get().Cells, tileSet, cells, index);
 		}
 
+		inline std::string RequireTimelinePath(const std::string& path)
+		{
+			if (!path.empty() && AssetManager::GetAssetType(path) != AssetType::Timeline)
+				throw ScriptValueError("A Timeline plays a .btimeline file, not '" + path + "'");
+			return path;
+		}
+
+		// The component's timeline, loaded now if its path changed since the last frame (a script may set
+		// the timeline and play it at once), or null.
+		inline const Timeline* LoadedTimeline(TimelineComponent& timeline)
+		{
+			TimelineSystem::Refresh(timeline);
+			return timeline.RuntimeTimeline.get();
+		}
+
+		inline void TimelinePlay(const TimelineRef& r)
+		{
+			TimelineComponent& timeline = r.Get();
+			if (!RequireContextScene().IsRunning())
+				throw ScriptValueError("Timelines play while the game is playing");
+			if (!LoadedTimeline(timeline))
+				throw ScriptValueError("'" + r.GetEntity().GetName() + "' has no timeline to play" + (timeline.TimelinePath.empty() ? "" : ": '" + timeline.TimelinePath + "' couldn't be loaded"));
+			// Played before the game's first update: that update doesn't play it again from the start.
+			timeline.RuntimeStarted = true;
+			TimelineSystem::Play(timeline);
+		}
+
+		inline void TimelineSeek(const TimelineRef& r, float seconds)
+		{
+			TimelineComponent& timeline = r.Get();
+			if (!std::isfinite(seconds))
+				throw ScriptValueError("Timeline.time needs ordinary numbers, not NaN or infinity");
+			const Timeline* loaded = LoadedTimeline(timeline);
+			const float length = loaded ? loaded->GetLength() : 0.0f;
+			if (seconds < 0.0f || seconds > length)
+				throw ScriptValueError(fmt::format("'{}''s timeline is {} seconds long; time can't be {}", r.GetEntity().GetName(), length, seconds));
+			TimelineSystem::Seek(timeline, seconds);
+		}
+
 		inline std::string RequireSpriteFramesPath(const std::string& path)
 		{
 			if (!path.empty() && AssetManager::GetAssetType(path) != AssetType::SpriteFrames)
@@ -1082,15 +1122,8 @@ namespace Bellows::Scripting {
 			const MeshSkin& skin = RequireSkin(r);
 			AnimatorComponent& animator = r.Get();
 			// A state's name moves the state machine there (the state it's in: nothing changes).
-			if (layerName.empty())
-			{
-				if (const int state = animator.FindState(name); state >= 0)
-				{
-					if (state != animator.RuntimeState)
-						AnimatorSystem::EnterState(animator, skin, state, static_cast<float>(fade));
-					return;
-				}
-			}
+			if (layerName.empty() && AnimatorSystem::PlayNamed(animator, skin, name, static_cast<float>(fade)))
+				return;
 			const AnimationMotion motion = AnimatorSystem::FindMotion(animator, skin, name);
 			if (!motion)
 			{
@@ -1102,15 +1135,8 @@ namespace Bellows::Scripting {
 				throw ScriptValueError("'" + r.GetEntity().GetName() + "' has no animation, blend space or state '" + name + "' (a blend space needs at "
 					"least one clip the model has); it has: " + ListNames(names));
 			}
-			if (!layerName.empty())
-			{
-				RequireLayer(r, layerName).Play(motion, static_cast<float>(fade));
-				AnimatorSystem::UpdateBlendInputs(animator);
-				return;
-			}
-			// A clip played by name leaves the state machine, until a script plays a state again.
-			animator.RuntimeState = -1;
-			animator.RuntimePlayer.Play(motion, static_cast<float>(fade), animator.Speed);
+			// Only a layer's clip gets here: PlayNamed played any other the model has.
+			RequireLayer(r, layerName).Play(motion, static_cast<float>(fade));
 			AnimatorSystem::UpdateBlendInputs(animator);
 		}
 
@@ -1977,6 +2003,40 @@ namespace Bellows::Scripting {
 		audioSource.Method("stop", [](const AudioSourceRef& r) { r.Get(); Entity e = r.GetEntity(); if (GetAudio(e)) GetAudio(e)->Stop(e); }, "");
 		audioSource.Method("pause", [](const AudioSourceRef& r) { r.Get(); Entity e = r.GetEntity(); if (GetAudio(e)) GetAudio(e)->Pause(e); }, "");
 		audioSource.ReadOnly("is_playing", [](const AudioSourceRef& r) { r.Get(); Entity e = r.GetEntity(); return GetAudio(e) ? GetAudio(e)->IsPlaying(e) : false; }, "");
+
+		auto timeline = api.template Class<TimelineRef>("Timeline",
+			"Plays a keyframed animation (.btimeline) on its entity and the entities under it: properties moving between keys, "
+			"events sent to scripts and clips played on Animators, each track naming its entity by child names from this one. "
+			"Each event key is sent under its own name with the entity and the timeline; a timeline that doesn't loop sends "
+			"'timeline finished' at its end");
+		timeline.Property("timeline", [](const TimelineRef& r) { return r.Get().TimelinePath; },
+			[](const TimelineRef& r, const std::string& v) { r.Get().TimelinePath = Detail::RequireTimelinePath(v); },
+			"The timeline it plays (a .btimeline asset path); changing it stops the one playing and goes to the new one's start");
+		timeline.Property("play_on_start", [](const TimelineRef& r) { return r.Get().PlayOnStart; },
+			[](const TimelineRef& r, bool v) { r.Get().PlayOnStart = v; }, "Off: it waits at its start until a script plays it");
+		timeline.Property("speed", [](const TimelineRef& r) { return r.Get().Speed; },
+			[](const TimelineRef& r, float v)
+			{
+				if (!std::isfinite(v))
+					throw ScriptValueError("Timeline.speed needs ordinary numbers, not NaN or infinity");
+				if (v < 0.0f || v > TimelineComponent::MaxSpeed)
+					throw ScriptValueError("A Timeline's speed is from 0 to 10");
+				r.Get().Speed = v;
+			}, "Times as fast, from 0 to 10");
+		timeline.Property("time", [](const TimelineRef& r) { return r.Get().RuntimeTime; },
+			[](const TimelineRef& r, float v) { Detail::TimelineSeek(r, v); },
+			"Seconds into the timeline. Setting it jumps there: its values show from the next frame, and keys at that very time "
+			"are passed when it plays on");
+		timeline.ReadOnly("length", [](const TimelineRef& r) { const Timeline* t = Detail::LoadedTimeline(r.Get()); return t ? t->GetLength() : 0.0f; },
+			"Its timeline's length in seconds (0 for none)");
+		timeline.ReadOnly("loop", [](const TimelineRef& r) { const Timeline* t = Detail::LoadedTimeline(r.Get()); return t ? t->IsLooping() : false; },
+			"Whether its timeline starts over at its end (set in the timeline itself)");
+		timeline.ReadOnly("playing", [](const TimelineRef& r) { return r.Get().RuntimePlaying; }, "Whether it's moving now");
+		timeline.Method("play", [](const TimelineRef& r) { Detail::TimelinePlay(r); },
+			"Plays from where it is: from the start when it was stopped or has reached its end. Only while the game is playing");
+		timeline.Method("pause", [](const TimelineRef& r) { TimelineSystem::Pause(r.Get()); }, "Holds it where it is; play goes on from there");
+		timeline.Method("stop", [](const TimelineRef& r) { TimelineSystem::Stop(r.Get()); },
+			"Stops it and goes back to its start for the next play; what it set stays as it is");
 
 		auto navAgent = api.template Class<NavAgentRef>("NavAgent",
 			"Walks the entity over the scene's navmesh, steering around walls and other agents. It moves the transform, so the entity "

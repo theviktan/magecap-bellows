@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Bellows/Core/Base.h"
+#include "Bellows/Animation/Timeline.h"
 #include "Bellows/Asset/MeshImporter.h"
 #include "Bellows/Renderer/Environment.h"
 #include "Bellows/Renderer/Material.h"
@@ -32,6 +33,7 @@ namespace Bellows {
 		Theme,			// .btheme
 		TileSet,		// .btileset
 		SpriteFrames,	// .bspriteframes
+		Timeline,		// .btimeline
 	};
 
 	const char* AssetTypeToString(AssetType type);
@@ -86,6 +88,13 @@ namespace Bellows {
 		static Ref<SpriteFrames> FindLoadedSpriteFrames(const std::string& assetPath);
 		static bool SaveSpriteFrames(const Ref<SpriteFrames>& frames, const std::string& assetPath);
 		static Ref<SpriteFrames> LoadSpriteFramesFile(const std::filesystem::path& absolutePath);
+
+		// Keyframed animations (.btimeline), shared by every Timeline component that names them.
+		static Ref<Timeline> GetTimeline(const std::string& assetPath);
+		// The timeline loaded (or saved) under a path, without reading the file; null when there's none.
+		static Ref<Timeline> FindLoadedTimeline(const std::string& assetPath);
+		static bool SaveTimeline(const Ref<Timeline>& timeline, const std::string& assetPath);
+		static Ref<Timeline> LoadTimelineFile(const std::filesystem::path& absolutePath);
 
 		// Registers an in-memory material under a path (e.g. materials created by scripts at runtime).
 		static void RegisterMaterial(const std::string& assetPath, const Ref<Material>& material);

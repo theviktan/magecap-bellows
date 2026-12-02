@@ -47,6 +47,7 @@ namespace Bellows {
 	class DebuggerPanel;
 	class TilePalettePanel;
 	class StateMachinePanel;
+	class TimelinePanel;
 	class ProjectManager;
 
 	enum class SceneState : uint8_t
@@ -60,7 +61,8 @@ namespace Bellows {
 	enum class Workspace : uint8_t
 	{
 		Scene = 0,	// The 3D viewport
-		Script		// The built-in Script Editor
+		Script,		// The built-in Script Editor
+		Animation	// The viewport and the Timeline panel
 	};
 
 	enum class GizmoMode : uint8_t
@@ -395,6 +397,7 @@ namespace Bellows {
 		Scope<DebuggerPanel> m_DebuggerPanel;
 		Scope<TilePalettePanel> m_TilePalettePanel;
 		Scope<StateMachinePanel> m_StateMachinePanel;
+		Scope<TimelinePanel> m_TimelinePanel;
 		Ref<Texture2D> m_Logo;
 		Ref<Texture2D> m_ForgeScriptIcon;
 		Scope<ProjectManager> m_ProjectManager;
@@ -412,6 +415,8 @@ namespace Bellows {
 		bool m_ShowProfiler = false;
 		bool m_ShowTilePalette = false;
 		bool m_ShowStateMachine = false;
+		bool m_ShowTimeline = false;
+		bool m_FocusTimeline = false;	// The Animation workspace brings the Timeline panel to the front next frame
 		UUID m_TilePaletteShownFor = 0;		// The TileMap the palette last opened itself for
 		TileStroke m_TileStroke;
 		UUID m_TileStrokeEntity = 0;

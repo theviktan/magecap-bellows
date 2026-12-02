@@ -21,6 +21,11 @@ namespace Bellows::AnimatorSystem {
 	// skin, and kept until the space or the skin changes); empty for neither.
 	AnimationMotion FindMotion(AnimatorComponent& animator, const MeshSkin& skin, std::string_view name);
 
+	// Plays a state (by its name: nothing changes when it's the state the Animator is in), else a clip or
+	// blend space by name on the Animator's own player, leaving the state machine, crossfading over 'fade'
+	// seconds. False, changing nothing, for a name the Animator and its model don't have.
+	bool PlayNamed(AnimatorComponent& animator, const MeshSkin& skin, std::string_view name, float fade);
+
 	// The parameters' values back to their start values (as the game starts, and in the editor, where
 	// 'keepTriggers' leaves a trigger set from the Inspector for the preview's transitions to use).
 	void ResetParameters(AnimatorComponent& animator, bool keepTriggers = false);
