@@ -382,8 +382,38 @@ namespace Bellows {
 			}
 		}
 
+		// What an import left out of a rigged model, told once each in the log so rigging mistakes show up
+		// at import rather than as a model that silently doesn't move.
+		struct ImportNotes
+		{
+			std::vector<std::string> MorphedMeshes;		// Meshes with shape keys (morph targets)
+			std::vector<std::string> ExtraInfluences;	// Meshes with a second set of joints and weights
+			std::vector<std::string> OtherSkinMeshes;	// Meshes bound to a skin other than the skeleton's
+			std::vector<std::string> AttachedMeshes;	// Unskinned meshes under a bone, now following it
+			std::vector<std::string> NonJointTargets;	// Nodes animations move that aren't the skeleton's bones
+			bool MorphWeightAnimations = false;
+
+			static void Add(std::vector<std::string>& names, const char* name, const char* fallback)
+			{
+				const std::string text = name && name[0] ? name : fallback;
+				if (std::find(names.begin(), names.end(), text) == names.end())
+					names.push_back(text);
+			}
+		};
+
+		std::string JoinNames(const std::vector<std::string>& names)
+		{
+			constexpr size_t shown = 8;
+			std::string joined;
+			for (size_t i = 0; i < names.size() && i < shown; i++)
+				joined += (i ? ", " : "") + ("'" + names[i] + "'");
+			if (names.size() > shown)
+				joined += " and " + std::to_string(names.size() - shown) + " more";
+			return joined;
+		}
+
 		// The animations that move the skin's joints, as clips with unique names.
-		std::vector<Ref<AnimationClip>> ImportClips(const cgltf_data& data, const ImportedSkin& skin)
+		std::vector<Ref<AnimationClip>> ImportClips(const cgltf_data& data, const ImportedSkin& skin, ImportNotes& notes)
 		{
 			std::vector<Ref<AnimationClip>> clips;
 			for (cgltf_size a = 0; a < data.animations_count && clips.size() < AnimationClip::MaxClips; a++)
@@ -395,8 +425,19 @@ namespace Bellows {
 					const cgltf_animation_channel& channel = animation.channels[c];
 					const cgltf_animation_sampler* sampler = channel.sampler;
 					const auto joint = skin.JointOfNode.find(channel.target_node);
-					if (!sampler || !sampler->input || !sampler->output || joint == skin.JointOfNode.end())
+					if (channel.target_path == cgltf_animation_path_type_weights)
+					{
+						notes.MorphWeightAnimations = true;
 						continue;
+					}
+					if (!sampler || !sampler->input || !sampler->output)
+						continue;
+					if (joint == skin.JointOfNode.end())
+					{
+						if (channel.target_node)
+							ImportNotes::Add(notes.NonJointTargets, channel.target_node->name, "an unnamed node");
+						continue;
+					}
 					AnimationTrack track;
 					track.Joint = joint->second;
 					switch (channel.target_path)
@@ -742,6 +783,12 @@ namespace Bellows {
 				skin = ImportSkin(*data->nodes[i].skin);
 		}
 
+		ImportNotes notes;
+		// The skeleton's rest pose in the file's space, for parts that follow a bone without a skin.
+		std::vector<glm::mat4> restModel;
+		if (skin)
+			skin->Rig->ComputeModelMatrices(skin->Rig->GetRestPose(), restModel);
+
 		auto importNode = [&](const cgltf_node* node)
 		{
 			if (!node->mesh)
@@ -749,6 +796,23 @@ namespace Bellows {
 			glm::mat4 worldTransform(1.0f);
 			cgltf_node_transform_world(node, glm::value_ptr(worldTransform));
 			const bool skinned = skin && node->skin == skin->Source;
+			if (skin && node->skin && !skinned)
+				ImportNotes::Add(notes.OtherSkinMeshes, node->name, "an unnamed mesh");
+
+			// An unskinned part under a bone (a hat on the head, a sword in the hand) follows that bone:
+			// it's skinned to it whole, its vertices moved from where the file puts them into the bone's
+			// bind space.
+			int32_t attachedJoint = -1;
+			if (skin && !node->skin)
+			{
+				for (const cgltf_node* up = node->parent; up && attachedJoint < 0; up = up->parent)
+				{
+					if (const auto found = skin->JointOfNode.find(up); found != skin->JointOfNode.end())
+						attachedJoint = static_cast<int32_t>(found->second);
+				}
+				if (attachedJoint >= 0)
+					ImportNotes::Add(notes.AttachedMeshes, node->name, "an unnamed mesh");
+			}
 
 			for (cgltf_size p = 0; p < node->mesh->primitives_count; p++)
 			{
@@ -756,6 +820,13 @@ namespace Bellows {
 				Submesh submesh;
 				if (!ImportPrimitive(primitive, vertices, indices, submesh))
 					continue;
+				if (primitive.targets_count > 0)
+					ImportNotes::Add(notes.MorphedMeshes, node->name ? node->name : node->mesh->name, "an unnamed mesh");
+				for (cgltf_size a = 0; a < primitive.attributes_count && skinned; a++)
+				{
+					if (primitive.attributes[a].type == cgltf_attribute_type_joints && primitive.attributes[a].index > 0)
+						ImportNotes::Add(notes.ExtraInfluences, node->name ? node->name : node->mesh->name, "an unnamed mesh");
+				}
 				if (skin)
 				{
 					// Weights line up with the vertices: this primitive's come last.
@@ -765,10 +836,29 @@ namespace Bellows {
 					else
 						skinVertices.resize(vertices.size());
 				}
+				if (attachedJoint >= 0)
+				{
+					const size_t joint = static_cast<size_t>(attachedJoint);
+					const glm::mat4 toBind = glm::inverse(restModel[joint] * skin->Rig->GetJoints()[joint].InverseBind) * worldTransform;
+					const glm::mat3 normalMatrix = glm::transpose(glm::inverse(glm::mat3(toBind)));
+					for (size_t v = submesh.BaseVertex; v < vertices.size(); v++)
+					{
+						Vertex& vertex = vertices[v];
+						vertex.Position = glm::vec3(toBind * glm::vec4(vertex.Position, 1.0f));
+						const glm::vec3 normal = normalMatrix * vertex.Normal;
+						vertex.Normal = glm::length(normal) > 1e-12f ? glm::normalize(normal) : glm::vec3(0.0f, 1.0f, 0.0f);
+						const glm::vec3 tangent = glm::mat3(toBind) * glm::vec3(vertex.Tangent);
+						if (glm::length(tangent) > 1e-12f)
+							vertex.Tangent = glm::vec4(glm::normalize(tangent), vertex.Tangent.w * (glm::determinant(glm::mat3(toBind)) < 0.0f ? -1.0f : 1.0f));
+						SkinVertex& skinVertex = skinVertices[v];
+						skinVertex.Joints = glm::u8vec4(static_cast<uint8_t>(attachedJoint), 0, 0, 0);
+						skinVertex.Weights = glm::vec4(1.0f, 0.0f, 0.0f, 0.0f);
+					}
+				}
 				// A skinned primitive is placed by its joints (glTF ignores its node's transform); the skeleton
 				// stays in the file's space, so the model's turn is applied after skinning.
-				submesh.Skinned = skinned;
-				submesh.Transform = skinned ? turn : turn * worldTransform;
+				submesh.Skinned = skinned || attachedJoint >= 0;
+				submesh.Transform = submesh.Skinned ? turn : turn * worldTransform;
 				submesh.MaterialIndex = primitive.material
 					? static_cast<uint32_t>(cgltf_material_index(data, primitive.material)) : defaultMaterialIndex;
 				submesh.Name = node->name ? node->name : (node->mesh->name ? node->mesh->name : "Submesh");
@@ -807,7 +897,7 @@ namespace Bellows {
 			MeshSkin meshSkin;
 			meshSkin.Rig = skin->Rig;
 			meshSkin.Vertices = std::move(skinVertices);
-			meshSkin.Clips = ImportClips(*data, *skin);
+			meshSkin.Clips = ImportClips(*data, *skin, notes);
 			for (const Ref<AnimationClip>& clip : meshSkin.Clips)
 			{
 				if (const auto found = settings.Clips.find(clip->GetName()); found != settings.Clips.end())
@@ -816,6 +906,22 @@ namespace Bellows {
 			BW_CORE_INFO("'{}' is skinned: {} joints, {} animations", path.filename().string(), meshSkin.Rig->GetJointCount(), meshSkin.Clips.size());
 			mesh->SetSkin(std::move(meshSkin));
 		}
+
+		const std::string file = path.filename().string();
+		if (!notes.AttachedMeshes.empty())
+			BW_CORE_INFO("'{}': {} follow the bone they're under (they have no skin of their own)", file, JoinNames(notes.AttachedMeshes));
+		if (!notes.MorphedMeshes.empty() || notes.MorphWeightAnimations)
+			BW_CORE_WARN("'{}' has shape keys (morph targets){}{}, which Bellows doesn't play: drive faces and shapes with bones", file,
+				notes.MorphedMeshes.empty() ? "" : " on ", JoinNames(notes.MorphedMeshes));
+		if (!notes.ExtraInfluences.empty())
+			BW_CORE_WARN("'{}': {} have more than 4 bone influences on some vertices; only the first 4 (JOINTS_0) are used, so limit "
+				"influences to 4 when exporting", file, JoinNames(notes.ExtraInfluences));
+		if (!notes.OtherSkinMeshes.empty())
+			BW_CORE_WARN("'{}': {} are bound to another armature than the skeleton's and won't move; bind every deforming mesh to one armature",
+				file, JoinNames(notes.OtherSkinMeshes));
+		if (!notes.NonJointTargets.empty())
+			BW_CORE_WARN("'{}': animations move {}, which aren't bones of the skeleton; those keys are left out (animate bones only)",
+				file, JoinNames(notes.NonJointTargets));
 		return mesh;
 	}
 

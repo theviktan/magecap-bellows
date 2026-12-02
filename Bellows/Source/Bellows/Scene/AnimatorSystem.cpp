@@ -312,4 +312,16 @@ namespace Bellows::AnimatorSystem {
 		return false;
 	}
 
+	std::optional<LoopSeam> FindLoopSeam(const AnimatorComponent& animator, const AnimationClip& clip, const Skeleton& skeleton)
+	{
+		if (clip.GetDuration() <= 0.0f)
+			return std::nullopt;
+		std::vector<JointPose> first = skeleton.GetRestPose(), last = first;
+		clip.Sample(0.0f, first);
+		clip.Sample(clip.GetDuration(), last);
+		StripRootMotion(animator, skeleton, first);
+		StripRootMotion(animator, skeleton, last);
+		return Bellows::FindLoopSeam(first, last, skeleton);
+	}
+
 }

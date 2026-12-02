@@ -45,6 +45,10 @@ namespace Bellows::AnimatorSystem {
 	// with RootMotionY), so the model plays in place while the entity moves.
 	void StripRootMotion(const AnimatorComponent& animator, const Skeleton& skeleton, std::vector<JointPose>& pose);
 
+	// A looping clip's seam as this Animator plays it: with root motion on, the root bone's travel and
+	// turn are the entity's, so they don't count.
+	std::optional<LoopSeam> FindLoopSeam(const AnimatorComponent& animator, const AnimationClip& clip, const Skeleton& skeleton);
+
 	// Where the skeleton's model space sits in the entity's: the skinned parts' transform (a model turned
 	// to face forward), or none.
 	glm::mat4 SkinnedPartTransform(const Mesh& mesh);

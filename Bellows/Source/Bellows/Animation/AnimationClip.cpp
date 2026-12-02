@@ -168,4 +168,37 @@ namespace Bellows {
 		}
 	}
 
+	std::optional<LoopSeam> FindLoopSeam(const AnimationClip& clip, const Skeleton& skeleton, float degrees, float meters)
+	{
+		if (clip.GetDuration() <= 0.0f)
+			return std::nullopt;
+		std::vector<JointPose> first = skeleton.GetRestPose(), last = first;
+		clip.Sample(0.0f, first);
+		clip.Sample(clip.GetDuration(), last);
+		return FindLoopSeam(first, last, skeleton, degrees, meters);
+	}
+
+	std::optional<LoopSeam> FindLoopSeam(const std::vector<JointPose>& first, const std::vector<JointPose>& last, const Skeleton& skeleton,
+		float degrees, float meters)
+	{
+		if (first.size() != skeleton.GetJointCount() || last.size() != first.size())
+			return std::nullopt;
+		// The worst bone, by how far past its tolerance it is.
+		std::optional<LoopSeam> worst;
+		float worstExcess = 1.0f;
+		for (size_t j = 0; j < first.size(); j++)
+		{
+			const float dot = std::min(1.0f, std::abs(glm::dot(first[j].Rotation, last[j].Rotation)));
+			const float turned = glm::degrees(2.0f * std::acos(dot));
+			const float moved = glm::length(first[j].Translation - last[j].Translation);
+			const float excess = std::max(degrees > 0.0f ? turned / degrees : 0.0f, meters > 0.0f ? moved / meters : 0.0f);
+			if (excess > worstExcess)
+			{
+				worstExcess = excess;
+				worst = LoopSeam { skeleton.GetJoints()[j].Name, turned, moved };
+			}
+		}
+		return worst;
+	}
+
 }

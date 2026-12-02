@@ -2163,6 +2163,21 @@ namespace Bellows {
 			Ref<AnimationClip> clip = c.RuntimePreview ? c.RuntimePlayer.GetClip() : nullptr;
 			if (!clip)
 				clip = c.Clip.empty() ? clips.front() : AnimatorSystem::FindClip(c, *skin, c.Clip);
+			// A clip that loops but doesn't end on the pose it starts with pops once per loop: say which bone.
+			if (clip && AnimatorSystem::GetPlayLoop(c))
+			{
+				if (const std::optional<LoopSeam> seam = AnimatorSystem::FindLoopSeam(c, *clip, *skin->Rig))
+				{
+					const std::string amount = seam->Degrees >= 0.5f ? std::to_string(std::lround(seam->Degrees)) + " degrees"
+						: std::to_string(std::lround(seam->Meters * 100.0f)) + " cm";
+					const std::string text = "Loop seam: \"" + seam->Bone + "\" ends " + amount + " away from where it starts, so it pops "
+						"once per loop. Make the clip's last frame match its first.";
+					ImGui::Spacing();
+					ImGui::PushStyleColor(ImGuiCol_Text, Theme::ToVec4(Theme::Warning));
+					ImGui::TextWrapped(ICON_TRIANGLE_ALERT "  %s", text.c_str());
+					ImGui::PopStyleColor();
+				}
+			}
 			// A clip from another model keeps its events in that model's import settings.
 			if (clip && skin->FindClip(clip->GetName()) != clip)
 			{
