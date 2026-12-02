@@ -5,6 +5,7 @@
 #include <glm/glm.hpp>
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -81,5 +82,21 @@ namespace Bellows {
 		std::vector<AnimationEvent> m_Events;
 		float m_Duration = 0.0f;
 	};
+
+	// Where a looping clip's last moment doesn't meet its first: the bone that differs most, and by how
+	// much. A clip that loops seamlessly ends on the pose it starts with; one that doesn't pops once per
+	// loop.
+	struct LoopSeam
+	{
+		std::string Bone;
+		float Degrees = 0.0f;	// How far it turns between the two
+		float Meters = 0.0f;	// How far it moves, in its parent's space
+	};
+
+	// The clip's loop seam on this skeleton, or none when every bone meets within the tolerances.
+	std::optional<LoopSeam> FindLoopSeam(const AnimationClip& clip, const Skeleton& skeleton, float degrees = 0.5f, float meters = 0.005f);
+	// The same for a clip's first and last poses, already sampled (and adjusted, as root motion does).
+	std::optional<LoopSeam> FindLoopSeam(const std::vector<JointPose>& first, const std::vector<JointPose>& last, const Skeleton& skeleton,
+		float degrees = 0.5f, float meters = 0.005f);
 
 }

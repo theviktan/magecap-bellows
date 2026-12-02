@@ -20,6 +20,12 @@ axes differ from the long leg's Knee) > "rig:Ankle" (on the floor), with one cli
 * "Kick" (1 s, LINEAR): at 0.5 s the thigh swings 45 degrees forward, the knee bends 90 degrees (about
   its own Z, which its rest turn points along the leg's X) and the hips rise 0.1 m; and back.
 
+BellowsTests/Data/SkinnedImportCases.glb is the column again, with the rigging mistakes the importer
+reports, for its notes: "Hat", an unskinned mesh under the Top bone with a shape key; a second set of
+joints and weights on the column; "Blob", a mesh bound to a second skin; and animations that move the
+column's mesh node and the hat's shape key. Its clips: "Bend" (2 s, Top turns 90 degrees about Z and back,
+a clean loop) and "Lean" (1 s, Top turns 30 degrees and stays: a loop seam).
+
 They are written by hand (no third-party modules) so the files are the same everywhere:
     python Tools/GenerateTestModels.py
 """
@@ -38,6 +44,7 @@ COLUMN_OUTPUTS = [
 ]
 LEG_OUTPUTS = [ROOT / "BellowsTests" / "Data" / "SkinnedLeg.glb"]
 SHORT_LEG_OUTPUTS = [ROOT / "BellowsTests" / "Data" / "SkinnedLegShort.glb"]
+CASES_OUTPUTS = [ROOT / "BellowsTests" / "Data" / "SkinnedImportCases.glb"]
 
 FLOAT, UNSIGNED_BYTE, UNSIGNED_SHORT = 5126, 5121, 5123
 ARRAY_BUFFER, ELEMENT_ARRAY_BUFFER = 34962, 34963
@@ -259,6 +266,83 @@ def build_short_leg() -> bytes:
     return glb(builder, document)
 
 
+def build_cases() -> bytes:
+    builder = Builder()
+    positions, normals, joints, weights, indices = column()
+    vertex_count = len(positions) // 3
+    column_primitive = {
+        "attributes": {
+            "POSITION": builder.floats(positions, "VEC3", ARRAY_BUFFER, bounds=True),
+            "NORMAL": builder.floats(normals, "VEC3", ARRAY_BUFFER),
+            "JOINTS_0": builder.add(bytes(joints), UNSIGNED_BYTE, vertex_count, "VEC4", ARRAY_BUFFER),
+            "WEIGHTS_0": builder.floats(weights, "VEC4", ARRAY_BUFFER),
+            "JOINTS_1": builder.add(bytes(4 * vertex_count), UNSIGNED_BYTE, vertex_count, "VEC4", ARRAY_BUFFER),
+            "WEIGHTS_1": builder.floats([0.0] * (4 * vertex_count), "VEC4", ARRAY_BUFFER),
+        },
+        "indices": builder.add(struct.pack(f"<{len(indices)}H", *indices), UNSIGNED_SHORT, len(indices), "SCALAR", ELEMENT_ARRAY_BUFFER),
+    }
+    # The hat: a 0.2 m tube 0.2 m tall, in its node's space (its node sits 1 m above Top, at the column's top).
+    hat_positions, hat_normals, _, _, hat_indices = tube([0.0, 0.2], [(0, 0, 0.0), (0, 0, 0.0)])
+    hat_primitive = {
+        "attributes": {
+            "POSITION": builder.floats(hat_positions, "VEC3", ARRAY_BUFFER, bounds=True),
+            "NORMAL": builder.floats(hat_normals, "VEC3", ARRAY_BUFFER),
+        },
+        "indices": builder.add(struct.pack(f"<{len(hat_indices)}H", *hat_indices), UNSIGNED_SHORT, len(hat_indices), "SCALAR", ELEMENT_ARRAY_BUFFER),
+        "targets": [{"POSITION": builder.floats([0.0] * len(hat_positions), "VEC3", ARRAY_BUFFER, bounds=True)}],
+    }
+    blob_primitive = skinned_mesh(builder, tube([0.0, 0.1], [(0, 0, 0.0), (0, 0, 0.0)]))
+
+    identity = [1.0, 0, 0, 0, 0, 1.0, 0, 0, 0, 0, 1.0, 0, 0, 0, 0, 1.0]
+    top_inverse = identity[:12] + [0.0, -1.0, 0.0, 1.0]
+    inverse_binds = builder.floats(identity + top_inverse, "MAT4")
+    blob_binds = builder.floats(top_inverse, "MAT4")
+
+    bend_times = builder.floats([0.0, 1.0, 2.0], "SCALAR", bounds=True)
+    bend_rotations = builder.floats(quat_about((0, 0, 1), 0) + quat_about((0, 0, 1), 90) + quat_about((0, 0, 1), 0), "VEC4")
+    column_moves = builder.floats([0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0], "VEC3")
+    hat_weights = builder.floats([0.0, 1.0, 0.0], "SCALAR")
+    lean_times = builder.floats([0.0, 1.0], "SCALAR", bounds=True)
+    lean_rotations = builder.floats(quat_about((0, 0, 1), 0) + quat_about((0, 0, 1), 30), "VEC4")
+
+    document = {
+        "asset": {"version": "2.0", "generator": "MageCap Bellows Tools/GenerateTestModels.py"},
+        "scene": 0,
+        "scenes": [{"nodes": [0, 1, 4]}],
+        "nodes": [
+            {"name": "Column", "mesh": 0, "skin": 0},
+            {"name": "Base", "children": [2]},
+            {"name": "Top", "translation": [0.0, 1.0, 0.0], "children": [3]},
+            {"name": "Hat", "mesh": 1, "translation": [0.0, 1.0, 0.0]},
+            {"name": "Blob", "mesh": 2, "skin": 1},
+        ],
+        "meshes": [
+            {"name": "Column", "primitives": [column_primitive]},
+            {"name": "Hat", "primitives": [hat_primitive], "weights": [0.0]},
+            {"name": "Blob", "primitives": [blob_primitive]},
+        ],
+        "skins": [
+            {"name": "ColumnRig", "joints": [1, 2], "inverseBindMatrices": inverse_binds, "skeleton": 1},
+            {"name": "BlobRig", "joints": [2], "inverseBindMatrices": blob_binds},
+        ],
+        "animations": [
+            {"name": "Bend",
+             "samplers": [
+                 {"input": bend_times, "output": bend_rotations, "interpolation": "LINEAR"},
+                 {"input": bend_times, "output": column_moves, "interpolation": "LINEAR"},
+                 {"input": bend_times, "output": hat_weights, "interpolation": "LINEAR"}],
+             "channels": [
+                 {"sampler": 0, "target": {"node": 2, "path": "rotation"}},
+                 {"sampler": 1, "target": {"node": 0, "path": "translation"}},
+                 {"sampler": 2, "target": {"node": 3, "path": "weights"}}]},
+            {"name": "Lean",
+             "samplers": [{"input": lean_times, "output": lean_rotations, "interpolation": "LINEAR"}],
+             "channels": [{"sampler": 0, "target": {"node": 2, "path": "rotation"}}]},
+        ],
+    }
+    return glb(builder, document)
+
+
 def build_column() -> bytes:
     builder = Builder()
     positions, normals, joints, weights, indices = column()
@@ -324,7 +408,8 @@ def build_column() -> bytes:
 
 
 def main() -> None:
-    for build, outputs in ((build_column, COLUMN_OUTPUTS), (build_leg, LEG_OUTPUTS), (build_short_leg, SHORT_LEG_OUTPUTS)):
+    for build, outputs in ((build_column, COLUMN_OUTPUTS), (build_leg, LEG_OUTPUTS), (build_short_leg, SHORT_LEG_OUTPUTS),
+                           (build_cases, CASES_OUTPUTS)):
         model = build()
         for output in outputs:
             output.write_bytes(model)

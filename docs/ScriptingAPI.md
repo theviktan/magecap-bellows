@@ -344,6 +344,22 @@ When a clip that doesn't loop reaches its end (or its start, played backward), e
 **`animation finished`** with the entity and the clip's name: `on_event(self, name, entity, clip)`,
 or ForgeScript's `when animation finished with who, clip` (and `wait for animation finished`).
 
+#### Preparing a rigged model
+A model animates when its meshes are skinned to one skeleton (a glTF skin) with up to 256 bones and 4
+bone influences per vertex. The import log tells you what it couldn't use, one line each:
+
+* **Shape keys (morph targets)** aren't played: drive faces and shapes with bones.
+* **More than 4 bone influences** on a vertex (a second set of joints and weights): only the first 4
+  count. Limit influences to 4 when exporting, so the engine matches your modeling app.
+* **A mesh bound to another armature** doesn't move: bind every deforming mesh to one armature.
+* **Keys on objects that aren't bones** (an animated armature object or mesh object) are left out:
+  animate bones only.
+
+A mesh with no skin of its own that sits under a bone (a hat on the head, a sword in the hand) follows
+that bone, and the log says so. A clip that loops but doesn't end on the pose it starts with pops once
+per loop: the Animator's card names the bone and how far off it is (for example `Loop seam: "Hips"
+ends 3 degrees away from where it starts`), so make the clip's last frame match its first.
+
 #### Animation state machine
 With **states**, an Animator plays its start state when the game starts and moves between states by
 **transitions**, so scripts set parameters (`set_parameter("speed", 3)`, `set_flag("grounded", True)`,
