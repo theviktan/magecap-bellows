@@ -6,6 +6,7 @@
 #include "Bellows/Asset/MeshImporter.h"
 #include "Bellows/Physics/PhysicsWorld.h"
 #include "Bellows/Renderer/Mesh.h"
+#include "Bellows/Scene/AnimatorSystem.h"
 #include "Bellows/Scene/Components.h"
 #include "Bellows/Scene/Entity.h"
 #include "Bellows/Scene/Scene.h"
@@ -141,6 +142,54 @@ TEST_CASE("A two-bone IK chain reaches its target and keeps its bones' lengths")
 		CHECK(std::abs(back[c_Knee].x) < 1e-3f);
 		CHECK(side[c_Knee].x > 0.5f);
 		CHECK(std::abs(side[c_Knee].z) < 1e-3f);
+	}
+
+	SUBCASE("Bend Forward brings a nearly straight, bowed knee forward; a clear bend keeps its way")
+	{
+		// A leg like Gorb's at heel strike: nearly straight, its knee a little out to the side and back.
+		const glm::vec3 aside(3.0f, 1.0f, -0.4f);
+		REQUIRE(InverseKinematics::SolveTwoBone(skeleton, pose, c_Ankle, { 0.0f, 0.03f, 0.0f }, &aside, 1.0f));
+		const glm::vec3 bowed = Places(skeleton, pose)[c_Knee];
+		REQUIRE(bowed.x > 0.05f);
+		REQUIRE(bowed.x < 0.4f);
+		REQUIRE(bowed.z < 0.0f);
+
+		// A step comes up under the foot.
+		const glm::vec3 target(0.0f, 0.6f, 0.0f);
+		std::vector<JointPose> animated = pose, forward = pose, facingMinusZ = pose;
+		REQUIRE(InverseKinematics::SolveTwoBone(skeleton, animated, c_Ankle, target, nullptr, 1.0f));
+		REQUIRE(InverseKinematics::SolveTwoBone(skeleton, forward, c_Ankle, target, nullptr, 1.0f, IKBend::Forward));
+		// A model whose front is -Z (made facing Bellows' forward, not turned at import).
+		REQUIRE(InverseKinematics::SolveTwoBone(skeleton, facingMinusZ, c_Ankle, target, nullptr, 1.0f, IKBend::Forward, { 0.0f, 0.0f, -1.0f }));
+		const std::vector<glm::vec3> asClip = Places(skeleton, animated), ahead = Places(skeleton, forward), other = Places(skeleton, facingMinusZ);
+		CHECK(Near(asClip[c_Ankle], target));
+		CHECK(Near(ahead[c_Ankle], target));
+		CHECK(Near(other[c_Ankle], target));
+		CHECK(asClip[c_Knee].z < 0.0f);						// As the clip bends it: out and back
+		CHECK(ahead[c_Knee].z > 0.5f);						// Forward, keeping some of the outward bow
+		CHECK(ahead[c_Knee].x > 0.0f);
+		CHECK(other[c_Knee].z < -0.5f);						// That model's front
+		CHECK(glm::length(ahead[c_Knee] - ahead[c_Hip]) == doctest::Approx(1.0f));
+
+		std::vector<JointPose> backward = pose;
+		REQUIRE(InverseKinematics::SolveTwoBone(skeleton, backward, c_Ankle, target, nullptr, 1.0f, IKBend::Backward));
+		CHECK(Places(skeleton, backward)[c_Knee].z < -0.5f);
+
+		// A knee the clip bends clearly to the side stays mostly that way: the push only leans it.
+		std::vector<JointPose> bent = skeleton.GetRestPose();
+		const glm::vec3 side(3.0f, 1.0f, 0.0f);
+		REQUIRE(InverseKinematics::SolveTwoBone(skeleton, bent, c_Ankle, target, &side, 1.0f));
+		REQUIRE(InverseKinematics::SolveTwoBone(skeleton, bent, c_Ankle, target, nullptr, 1.0f, IKBend::Forward));
+		// The bend is 0.71 m out (sine of the knee angle for a 1.4 m reach); the 0.2 m push leans it 15.6 degrees.
+		const glm::vec3 leaned = Places(skeleton, bent)[c_Knee];
+		CHECK(leaned.x == doctest::Approx(0.688f).epsilon(0.01));
+		CHECK(leaned.z == doctest::Approx(0.192f).epsilon(0.03));
+
+		// A pole still decides.
+		std::vector<JointPose> poled = pose;
+		const glm::vec3 behind(0.0f, 1.0f, -3.0f);
+		REQUIRE(InverseKinematics::SolveTwoBone(skeleton, poled, c_Ankle, target, &behind, 1.0f, IKBend::Forward));
+		CHECK(Places(skeleton, poled)[c_Knee].z < -0.5f);
 	}
 
 	SUBCASE("Out of reach it straightens toward the target")
@@ -318,8 +367,29 @@ TEST_CASE("Foot placement stands a foot on the ground under it, lowering the hip
 		Entity running;
 		run(running);
 		CHECK(Near(DrawnBone(scene, running, c_Ankle), { 0.0f, 0.3f, 0.0f }, 2e-3f));
-		CHECK(DrawnBone(scene, running, c_Knee).z > 0.1f);
+		// The straight knee bends toward the entity's forward (-Z): the leg is imported as made, facing
+		// -Z in its file, the way Bellows faces.
+		CHECK(DrawnBone(scene, running, c_Knee).z < -0.1f);
 		CHECK(running.GetComponent<AnimatorComponent>().IK[0].RuntimeGrounded);
+		scene.OnRuntimeStop();
+	}
+
+	SUBCASE("A step up, for a model turned at import (Front Faces +Z)")
+	{
+		MeshImportSettings settings;
+		settings.Front = ModelFront::PositiveZ;
+		const Ref<Mesh> turned = MeshImporter::ImportGLTF(BellowsTests::GetSourceDirectory() / "BellowsTests" / "Data" / "SkinnedLeg.glb", settings);
+		REQUIRE(turned);
+		leg.GetComponent<MeshRendererComponent>().RuntimeMesh = turned;
+		MakeGround(scene, { 0.0f, 0.3f, 0.0f });
+		Entity running;
+		run(running);
+		CHECK(Near(DrawnBone(scene, running, c_Ankle), { 0.0f, 0.3f, 0.0f }, 2e-3f));
+		// Its front is +Z in the file, which the turn makes the entity's forward: the knee goes there too.
+		const AnimatorComponent& drawn = running.GetComponent<AnimatorComponent>();
+		REQUIRE(drawn.RuntimeModelMatrices.size() == 3);
+		const glm::vec3 knee = glm::vec3(scene.GetWorldTransform(running) * AnimatorSystem::SkinnedPartTransform(*turned) * drawn.RuntimeModelMatrices[c_Knee][3]);
+		CHECK(knee.z < -0.1f);
 		scene.OnRuntimeStop();
 	}
 
@@ -381,6 +451,7 @@ TEST_CASE("IK chains save, copy with their entities and are reached from scripts
 	chain.Ground = true;
 	chain.GroundRange = 1.25f;
 	chain.AlignToGround = false;
+	chain.Bend = IKBend::Forward;
 	IKChain& look = AddChain(leg, "Look", IKType::LookAt, "Knee");
 	look.Forward = IKAxis::NegativeY;
 	look.MaxAngle = 45.0f;
@@ -408,6 +479,7 @@ TEST_CASE("IK chains save, copy with their entities and are reached from scripts
 		CHECK(foot.Ground);
 		CHECK(foot.GroundRange == 1.25f);
 		CHECK_FALSE(foot.AlignToGround);
+		CHECK(foot.Bend == IKBend::Forward);
 		const IKChain& second = animator.IK[1];
 		CHECK(second.Type == IKType::LookAt);
 		CHECK(second.Forward == IKAxis::NegativeY);
@@ -425,6 +497,7 @@ TEST_CASE("IK chains save, copy with their entities and are reached from scripts
 			chains[0]["Weight"] = 9.0;
 			chains[0]["GroundRange"] = -3.0;
 			chains[0]["MaxAngle"] = 720.0;
+			chains[0]["Bend"] = "Upward";
 			chains[1]["Name"] = "Foot";		// A second chain of that name
 			chains.push_back(7);
 		}
@@ -439,6 +512,7 @@ TEST_CASE("IK chains save, copy with their entities and are reached from scripts
 		CHECK(kept.IK[0].Weight == 1.0f);
 		CHECK(kept.IK[0].GroundRange == 0.0f);
 		CHECK(kept.IK[0].MaxAngle == 180.0f);
+		CHECK(kept.IK[0].Bend == IKBend::AsAnimated);
 	}
 
 	SUBCASE("A copy reaches for the copy of a target in its own tree")
@@ -469,6 +543,10 @@ TEST_CASE("IK chains save, copy with their entities and are reached from scripts
 		CHECK_THROWS_AS(Scripting::Detail::AnimatorSetIKTarget(ref, "Foot", std::string("there")), Scripting::ScriptValueError);
 		CHECK_THROWS_AS(Scripting::Detail::AnimatorSetIKTarget(ref, "Foot", glm::vec3(std::nanf(""), 0.0f, 0.0f)), Scripting::ScriptValueError);
 		CHECK_THROWS_AS(Scripting::Detail::RequireIK(ref, "Hand"), Scripting::ScriptValueError);
+		Scripting::Detail::AnimatorSetIKBend(ref, "Foot", "Backward");
+		CHECK(foot.Bend == IKBend::Backward);
+		CHECK_THROWS_AS(Scripting::Detail::AnimatorSetIKBend(ref, "Foot", "forward"), Scripting::ScriptValueError);
+		CHECK(foot.Bend == IKBend::Backward);
 
 		Scene other;
 		Entity elsewhere = other.CreateEntity("Elsewhere");

@@ -385,6 +385,8 @@ class FeatureTest(bellows.Script):
         camera.near_clip = 0.2
         camera.far_clip = 500.0
         camera.projection = "Orthographic"
+        self.check(raises(lambda: setattr(camera, "projection", "orthographic"), ValueError) and camera.projection == "Orthographic",
+                   "Camera projection rejects a name it doesn't know")
         camera.orthographic_size = 12.0
         camera.primary = False
         self.check(close(camera.fov, 70.0, 1e-3) and close(camera.near_clip, 0.2) and close(camera.far_clip, 500.0), "Camera clip and fov")
@@ -418,6 +420,8 @@ class FeatureTest(bellows.Script):
 
         body = entity.add_component(bellows.RigidBody)
         body.type = "Kinematic"
+        self.check(raises(lambda: setattr(body, "type", "static"), ValueError) and body.type == "Kinematic",
+                   "RigidBody type rejects a name it doesn't know (it used to become Dynamic)")
         body.mass, body.friction, body.restitution = 3.0, 0.4, 0.2
         body.linear_damping, body.angular_damping, body.gravity_scale = 0.1, 0.2, 0.5
         body.is_trigger = False
@@ -470,7 +474,8 @@ class FeatureTest(bellows.Script):
                    and raises(lambda: setattr(animator, "clip_sources", ["Models/A.glb"] * 17), ValueError), "Animator clip_sources limits")
         animator.clip_sources = []
         self.check(animator.ik_chains == [] and raises(lambda: animator.set_ik_target("Left Hand", bellows.Vec3(0, 1, 0)), ValueError)
-                   and raises(lambda: animator.ik_weight("Left Hand"), ValueError) and raises(lambda: animator.ik_grounded("Left Foot"), ValueError),
+                   and raises(lambda: animator.ik_weight("Left Hand"), ValueError) and raises(lambda: animator.ik_grounded("Left Foot"), ValueError)
+                   and raises(lambda: animator.ik_bend("Left Foot"), ValueError) and raises(lambda: animator.set_ik_bend("Left Foot", "Forward"), ValueError),
                    "an Animator without IK chains")
         self.check(animator.states == [] and animator.state == "" and raises(lambda: animator.trigger("jump"), ValueError)
                    and raises(lambda: animator.set_flag("grounded", True), ValueError), "an Animator without a state machine")
@@ -855,6 +860,8 @@ class FeatureTest(bellows.Script):
         material.emissive = Vec3(1.0, 0.2, 0.0)
         material.emissive_intensity = 3.0
         material.alpha_mode = "Mask"
+        self.check(raises(lambda: setattr(material, "alpha_mode", "Transparent"), ValueError) and material.alpha_mode == "Mask",
+                   "Material alpha_mode rejects a name it doesn't know")
         material.double_sided = True
         self.check(material.name == "Renamed" and close(material.color, (0.5, 0.5, 0.5, 1.0)), "Material name and color")
         self.check(close(material.metallic, 1.0) and close(material.roughness, 0.6), "Material metallic and roughness")

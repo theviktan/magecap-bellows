@@ -10,6 +10,9 @@ namespace Bellows {
 		struct NamedType { IKType Type; const char* Name; };
 		constexpr NamedType c_Types[] = { { IKType::TwoBone, "TwoBone" }, { IKType::LookAt, "LookAt" } };
 
+		struct NamedBend { IKBend Bend; const char* Name; };
+		constexpr NamedBend c_Bends[] = { { IKBend::AsAnimated, "AsAnimated" }, { IKBend::Forward, "Forward" }, { IKBend::Backward, "Backward" } };
+
 		struct NamedAxis { IKAxis Axis; const char* Name; glm::vec3 Vector; };
 		const NamedAxis c_Axes[] = {
 			{ IKAxis::PositiveX, "+X", { 1.0f, 0.0f, 0.0f } }, { IKAxis::NegativeX, "-X", { -1.0f, 0.0f, 0.0f } },
@@ -58,19 +61,19 @@ namespace Bellows {
 		}
 
 		// A direction square to 'axis' (unit length): 'hint' with its part along the axis taken off. When
-		// the hint is none or (nearly) lies along the axis, it's the model's front (+Z) instead, the way
+		// the hint is none or (nearly) lies along the axis, it's the model's 'front' instead, the way
 		// knees bend, or +X if the axis is the front itself.
-		glm::vec3 SquareTo(const glm::vec3& axis, const glm::vec3& hint)
+		glm::vec3 SquareTo(const glm::vec3& axis, const glm::vec3& hint, const glm::vec3& front)
 		{
 			const glm::vec3 square = hint - glm::dot(hint, axis) * axis;
 			const float length = glm::length(square);
 			if (length > 1e-3f * glm::length(hint) && length > 1e-12f)
 				return square / length;
-			for (const glm::vec3& fallback : { glm::vec3(0.0f, 0.0f, 1.0f), glm::vec3(1.0f, 0.0f, 0.0f) })
+			for (const glm::vec3& fallback : { front, glm::vec3(1.0f, 0.0f, 0.0f) })
 			{
-				const glm::vec3 front = fallback - glm::dot(fallback, axis) * axis;
-				if (glm::length(front) > 1e-3f)
-					return glm::normalize(front);
+				const glm::vec3 across = fallback - glm::dot(fallback, axis) * axis;
+				if (glm::length(across) > 1e-3f)
+					return glm::normalize(across);
 			}
 			return glm::vec3(0.0f, 1.0f, 0.0f);
 		}
@@ -93,6 +96,26 @@ namespace Bellows {
 		{
 			if (text == named.Name)
 				return named.Type;
+		}
+		return std::nullopt;
+	}
+
+	const char* IKBendToString(IKBend bend)
+	{
+		for (const NamedBend& named : c_Bends)
+		{
+			if (named.Bend == bend)
+				return named.Name;
+		}
+		return "AsAnimated";
+	}
+
+	std::optional<IKBend> IKBendFromString(std::string_view text)
+	{
+		for (const NamedBend& named : c_Bends)
+		{
+			if (text == named.Name)
+				return named.Bend;
 		}
 		return std::nullopt;
 	}
@@ -140,7 +163,7 @@ namespace Bellows {
 		}
 
 		bool SolveTwoBone(const Skeleton& skeleton, std::vector<JointPose>& pose, uint32_t end, const glm::vec3& target,
-			const glm::vec3* pole, float weight)
+			const glm::vec3* pole, float weight, IKBend bend, const glm::vec3& front)
 		{
 			const std::vector<Joint>& joints = skeleton.GetJoints();
 			if (end >= joints.size() || pose.size() != joints.size() || joints[end].Parent < 0)
@@ -168,7 +191,11 @@ namespace Bellows {
 			const float reach = glm::clamp(wanted, std::abs(upper - lower) + 1e-4f, (upper + lower) * 0.9999f);
 
 			// The way the middle joint bends: toward the pole, or the way it's off the limb's line now (a
-			// straight limb has none, and SquareTo takes the model's front).
+			// straight limb has none, and SquareTo takes the model's front). Forward and Backward add a
+			// steady push, so a limb the clip holds nearly straight, or bent a little to the side (bowed
+			// legs), still bends the right way when the target comes closer, while a clear bend, bigger
+			// than the push, keeps its own direction; the two add up, so the bend never jumps.
+			const glm::vec3 modelFront = glm::length(front) > 1e-6f ? glm::normalize(front) : glm::vec3(0.0f, 0.0f, 1.0f);
 			glm::vec3 bendHint = pole ? *pole - a : glm::vec3(0.0f);
 			if (!pole && glm::length(c - a) > 1e-6f)
 			{
@@ -177,12 +204,20 @@ namespace Bellows {
 				if (glm::length(bendHint) < 1e-3f * upper)
 					bendHint = glm::vec3(0.0f);
 			}
-			const glm::vec3 bend = SquareTo(axis, bendHint);
+			if (!pole && bend != IKBend::AsAnimated)
+			{
+				const glm::vec3 way = bend == IKBend::Forward ? modelFront : -modelFront;
+				const glm::vec3 square = way - glm::dot(way, axis) * axis;
+				// A limb pointing (nearly) along the front has no front to bend toward: the clip's way stands.
+				if (glm::length(square) > 0.1f)
+					bendHint += glm::normalize(square) * (0.2f * upper);
+			}
+			const glm::vec3 bendDirection = SquareTo(axis, bendHint, modelFront);
 
 			// The middle joint's place, by the law of cosines at the root.
 			const float cosine = glm::clamp((upper * upper + reach * reach - lower * lower) / (2.0f * upper * reach), -1.0f, 1.0f);
 			const float sine = std::sqrt(std::max(0.0f, 1.0f - cosine * cosine));
-			const glm::vec3 newMiddle = a + axis * (upper * cosine) + bend * (upper * sine);
+			const glm::vec3 newMiddle = a + axis * (upper * cosine) + bendDirection * (upper * sine);
 			const glm::vec3 newEnd = a + axis * reach;
 
 			// The root swings the upper part onto its new line, then the middle joint turns the lower part.

@@ -920,7 +920,7 @@
 					"name": "alpha_mode",
 					"kind": "property",
 					"type": "str",
-					"doc": ""
+					"doc": "\"Opaque\", \"Mask\" (see-through where alpha is under alpha_cutoff) or \"Blend\" (see-through by alpha)"
 				},
 				{
 					"name": "double_sided",
@@ -1422,7 +1422,7 @@
 					"name": "projection",
 					"kind": "property",
 					"type": "str",
-					"doc": ""
+					"doc": "\"Perspective\" or \"Orthographic\""
 				},
 				{
 					"name": "fov",
@@ -1578,7 +1578,7 @@
 					"name": "type",
 					"kind": "property",
 					"type": "str",
-					"doc": "'Static', 'Dynamic' or 'Kinematic' (set before play)"
+					"doc": "\"Static\" (never moves), \"Dynamic\" (moved by physics) or \"Kinematic\" (moved by scripts, pushes dynamic bodies); set before play"
 				},
 				{
 					"name": "mass",
@@ -2535,6 +2535,34 @@
 					],
 					"returns": "None",
 					"doc": "Sets how much of an IK chain's solved pose shows: 0 is the clip's pose, 1 the target reached; change it over time to ease in"
+				},
+				{
+					"name": "ik_bend",
+					"kind": "method",
+					"params": [
+						{
+							"name": "chain",
+							"type": "str"
+						}
+					],
+					"returns": "str",
+					"doc": "Which way a two-bone chain's knee or elbow bends without a pole: \"AsAnimated\", \"Forward\" or \"Backward\""
+				},
+				{
+					"name": "set_ik_bend",
+					"kind": "method",
+					"params": [
+						{
+							"name": "chain",
+							"type": "str"
+						},
+						{
+							"name": "bend",
+							"type": "str"
+						}
+					],
+					"returns": "None",
+					"doc": "Sets which way a two-bone chain's knee or elbow bends without a pole: \"AsAnimated\" (the way the clip bends it), \"Forward\" (pushed toward the character's front, for knees) or \"Backward\" (for elbows); a clear bend in the clip still shows"
 				},
 				{
 					"name": "ik_grounded",

@@ -30,6 +30,17 @@ namespace Bellows {
 		PositiveX = 0, NegativeX, PositiveY, NegativeY, PositiveZ, NegativeZ
 	};
 
+	// Which way a two-bone chain's middle joint (a knee, an elbow) bends when the clip barely bends it.
+	enum class IKBend : uint8_t
+	{
+		AsAnimated = 0,	// The way the clip bends it (a straight limb: the model's front)
+		Forward,		// Toward the model's front, like a knee; a clear bend in the clip still shows
+		Backward		// Away from the model's front, like an elbow
+	};
+
+	const char* IKBendToString(IKBend bend);
+	std::optional<IKBend> IKBendFromString(std::string_view text);
+
 	const char* IKAxisToString(IKAxis axis);
 	std::optional<IKAxis> IKAxisFromString(std::string_view text);
 	glm::vec3 IKAxisVector(IKAxis axis);
@@ -52,7 +63,8 @@ namespace Bellows {
 		float Weight = 1.0f;			// 0 to 1: how much of the solved pose shows
 
 		// TwoBone
-		UUID Pole = 0;					// The entity the middle joint (elbow, knee) bends toward; 0: the way it bends in the clip
+		UUID Pole = 0;					// The entity the middle joint (elbow, knee) bends toward; 0: as Bend says
+		IKBend Bend = IKBend::AsAnimated;	// Without a pole: the way it bends in the clip, or pushed forward (knees) or backward (elbows)
 		bool Ground = false;			// Foot placement: the target is the ground under the end bone, found by a raycast (in the game)
 		float GroundRange = 0.5f;		// How far above and below the animated foot the ground is looked for
 		bool AlignToGround = true;		// The end bone tilts to the ground's slope
@@ -74,12 +86,14 @@ namespace Bellows {
 		void RotateJoint(const Skeleton& skeleton, std::vector<JointPose>& pose, const std::vector<glm::mat4>& model, uint32_t joint, const glm::quat& turn);
 
 		// Reaches 'end' (a joint with a parent and a grandparent) toward 'target', its parent bending toward
-		// 'pole' (or as it bends now; a straight limb bends toward the model's front, its own +Z, the way
-		// glTF models face before import turns them to the entity's forward). Out of reach, the
-		// limb straightens toward the target. The end bone keeps the turn the pose gave it. False when the
-		// joint can't make a chain (no grandparent) or the limb has no length.
+		// 'pole', or else as 'bend' says: as it bends now, or with a push toward 'front' (Forward) or away
+		// from it (Backward) a fifth of the upper part's length strong, so a clear bend in the pose still
+		// shows. 'front' is the model's front in model space (+Z for glTF models, which import turns to
+		// the entity's forward); a straight limb with nothing else to go by bends toward it. Out of reach,
+		// the limb straightens toward the target. The end bone keeps the turn the pose gave it. False when
+		// the joint can't make a chain (no grandparent) or the limb has no length.
 		bool SolveTwoBone(const Skeleton& skeleton, std::vector<JointPose>& pose, uint32_t end, const glm::vec3& target,
-			const glm::vec3* pole, float weight);
+			const glm::vec3* pole, float weight, IKBend bend = IKBend::AsAnimated, const glm::vec3& front = glm::vec3(0.0f, 0.0f, 1.0f));
 
 		// Turns 'joint' so its own 'axis' points at 'target', at most 'maxAngle' radians from where it points now.
 		bool SolveLookAt(const Skeleton& skeleton, std::vector<JointPose>& pose, uint32_t joint, const glm::vec3& axis,

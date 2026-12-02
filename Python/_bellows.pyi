@@ -228,6 +228,10 @@ class Animator:
         """How much of an IK chain's solved pose shows, from 0 to 1"""
     def set_ik_weight(self, chain: str, weight: float) -> None:
         """Sets how much of an IK chain's solved pose shows: 0 is the clip's pose, 1 the target reached; change it over time to ease in"""
+    def ik_bend(self, chain: str) -> str:
+        """Which way a two-bone chain's knee or elbow bends without a pole: "AsAnimated", "Forward" or "Backward\""""
+    def set_ik_bend(self, chain: str, bend: str) -> None:
+        """Sets which way a two-bone chain's knee or elbow bends without a pole: "AsAnimated" (the way the clip bends it), "Forward" (pushed toward the character's front, for knees) or "Backward" (for elbows); a clear bend in the clip still shows"""
     def ik_grounded(self, chain: str) -> bool:
         """Whether a foot placement chain found ground under its foot this frame"""
     def events(self, clip: str = '') -> typing.Any:
@@ -427,7 +431,8 @@ class BoxCollider2D:
 
 class Camera:
     @property
-    def projection(self) -> str: ...
+    def projection(self) -> str:
+        """"Perspective" or "Orthographic\""""
     @projection.setter
     def projection(self, value: str) -> None: ...
     @property
@@ -1132,7 +1137,8 @@ class Material:
     @emissive_intensity.setter
     def emissive_intensity(self, value: float) -> None: ...
     @property
-    def alpha_mode(self) -> str: ...
+    def alpha_mode(self) -> str:
+        """"Opaque", "Mask" (see-through where alpha is under alpha_cutoff) or "Blend" (see-through by alpha)"""
     @alpha_mode.setter
     def alpha_mode(self, value: str) -> None: ...
     @property
@@ -1588,7 +1594,7 @@ class RigidBody:
     """Physics body. Needs a collider component on the same entity."""
     @property
     def type(self) -> str:
-        """'Static', 'Dynamic' or 'Kinematic' (set before play)"""
+        """"Static" (never moves), "Dynamic" (moved by physics) or "Kinematic" (moved by scripts, pushes dynamic bodies); set before play"""
     @type.setter
     def type(self, value: str) -> None: ...
     @property

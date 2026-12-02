@@ -336,6 +336,7 @@ with a skeleton), one at a time. Clips run in game time, so `set_paused(True)` h
 | `ik_chains` | Read-only: the [IK chains](#inverse-kinematics-ik)' names, in the order they apply. |
 | `set_ik_target(chain, target)`, `ik_target(chain)` | Points a chain at an entity (it follows it) or a `Vec3` point in the world; `None` lets go of the entity and keeps the last point. `ik_target` gives the entity, or the point. An entity in another scene, or any other value, raises `ValueError`. |
 | `ik_weight(chain)`, `set_ik_weight(chain, weight)` | How much of the solved pose shows, 0 to 1: 0 is the clip's pose, 1 the target reached. Change it over time to ease a reach in and out. Other values raise `ValueError`. |
+| `ik_bend(chain)`, `set_ik_bend(chain, bend)` | Which way a Two Bone chain's knee or elbow bends without a pole: `"AsAnimated"`, `"Forward"` (knees) or `"Backward"` (elbows), as the Inspector's **Bend**. Other values raise `ValueError`. |
 | `ik_grounded(chain)` | Whether a foot placement chain found ground under its foot this frame. |
 
 An unknown chain's name raises `ValueError` listing the Animator's chains.
@@ -442,8 +443,12 @@ it left:
 * **Two Bone:** a limb reaches. Pick its **End Bone** (a hand or a foot): it goes to the target, its
   parent (the elbow or knee) bends, and its grandparent (the shoulder or hip) swings. The bones keep
   their lengths; out of reach, the limb straightens toward the target. The hand or foot keeps the turn
-  the clip gives it. A **Pole** entity picks the way the elbow or knee points; without one it bends
-  the way the clip bends it (a straight limb bends toward the way the model faces, as knees do).
+  the clip gives it. A **Pole** entity picks the way the elbow or knee points. Without one, **Bend**
+  decides: **As Animated** bends it the way the clip does (a straight limb bends toward the way the
+  model faces, as knees do); **Forward** pushes it toward the character's front, for knees, and
+  **Backward** toward its back, for elbows. The push is a fifth of the upper bone's length, so a clear
+  bend in the clip still shows, but a leg the clip holds nearly straight, or bowed out to the side,
+  bends forward onto a step instead of out or back. Foot chains usually want Forward.
 * **Look At:** one bone (a head, an eye, a turret) turns so its **Forward Axis** points at the target,
   at most **Max Angle** degrees from where the clip points it.
 * **Foot Placement** (Two Bone): in the game, the target is the ground under the foot, found by a
