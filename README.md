@@ -63,7 +63,8 @@ can drive end to end.
   **Templates**: the 2D Starter, or a finished little game scripted in ForgeScript: the **Platformer**,
   the **Top-Down** adventure or the falling-blocks **Puzzle**.
 * **Physics** (Jolt): static, dynamic and kinematic bodies; box, sphere, capsule, triangle-mesh and
-  compound colliders; triggers; collision callbacks; raycasts.
+  compound colliders; triggers; collision callbacks; raycasts; joints (fixed, hinge, ball, slider,
+  distance, spring and rope) with limits, motors and breaking.
 * **Audio** (miniaudio): 2D and 3D sound sources, listener, one-shots.
 * **Text**: crisp world-space text from any .ttf/.otf font (multi-channel signed distance fields),
   with wrapping, alignment, clipping, ellipsis, outlines and camera-facing labels.

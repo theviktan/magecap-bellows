@@ -1650,6 +1650,86 @@ namespace Bellows::Scripting {
 		auto meshCollider = api.template Class<MeshColliderRef>("MeshCollider", "Static triangle-mesh collider built from the MeshRenderer");
 		meshCollider.Property("use_mesh_renderer", [](const MeshColliderRef& r) { return r.Get().UseMeshRenderer; }, [](const MeshColliderRef& r, bool v) { r.Get().UseMeshRenderer = v; }, "");
 
+		auto joint = api.template Class<JointRef>("Joint",
+			"Joins this entity's RigidBody to another entity's (connected_entity), or to the world. Made when play starts, from where "
+			"the bodies are then: angles and slider positions count from there. Changes during play remake it from where they are now; "
+			"a motor's target and the limits change in place");
+		joint.Property("type",
+			[](const JointRef& r) { return std::string(JointTypeToString(r.Get().Type)); },
+			[](const JointRef& r, const std::string& v)
+			{
+				const std::optional<JointType> parsed = JointTypeFromString(v);
+				if (!parsed)
+					throw ScriptValueError("A Joint's type is \"Fixed\", \"Hinge\", \"Ball\", \"Slider\", \"Distance\", \"Spring\" or \"Rope\", not '" + v + "'");
+				r.Get().Type = *parsed;
+				ApplyJointSettings(r.GetEntity());
+			},
+			"\"Fixed\", \"Hinge\" (turns about axis), \"Ball\" (turns any way), \"Slider\" (slides along axis), \"Distance\" (a rod), "
+			"\"Spring\" or \"Rope\" (at most length apart)");
+		const auto vectorProperty = [&](const char* name, glm::vec3 JointComponent::*field, const char* doc)
+		{
+			joint.Property(name, [field](const JointRef& r) { return r.Get().*field; },
+				[field](const JointRef& r, const glm::vec3& v)
+				{
+					if (!std::isfinite(v.x) || !std::isfinite(v.y) || !std::isfinite(v.z))
+						throw ScriptValueError("A Joint's vectors must be finite numbers");
+					r.Get().*field = v;
+					ApplyJointSettings(r.GetEntity());
+				}, doc);
+		};
+		vectorProperty("anchor", &JointComponent::Anchor, "The point it holds, turns or slides about, in this entity's local space");
+		vectorProperty("axis", &JointComponent::Axis, "In local space: a Hinge's turning axis, a Slider's direction, a Ball's twist axis");
+		vectorProperty("connected_anchor", &JointComponent::ConnectedAnchor,
+			"Distance, Spring and Rope: the other end, in the connected entity's local space (the world's, with none)");
+		const auto boolProperty = [&](const char* name, bool JointComponent::*field, const char* doc)
+		{
+			joint.Property(name, [field](const JointRef& r) { return r.Get().*field; },
+				[field](const JointRef& r, bool v) { r.Get().*field = v; ApplyJointSettings(r.GetEntity()); }, doc);
+		};
+		const auto floatProperty = [&](const char* name, float JointComponent::*field, float low, float high, const char* doc)
+		{
+			joint.Property(name, [field](const JointRef& r) { return r.Get().*field; },
+				[field, low, high, name](const JointRef& r, float v)
+				{
+					if (!std::isfinite(v) || v < low || v > high)
+						throw ScriptValueError(fmt::format("A Joint's {} is from {} to {}, not {}", name, low, high, v));
+					r.Get().*field = v;
+					ApplyJointSettings(r.GetEntity());
+				}, doc);
+		};
+		boolProperty("collide_connected", &JointComponent::CollideConnected, "Whether the two joined bodies still collide with each other");
+		boolProperty("use_limits", &JointComponent::UseLimits, "Hinge, Slider and Ball: keep it between min and max (or within swing and twist limits)");
+		floatProperty("min_angle", &JointComponent::MinAngle, -180.0f, 0.0f, "Hinge: degrees it may turn back from where it started");
+		floatProperty("max_angle", &JointComponent::MaxAngle, 0.0f, 180.0f, "Hinge: degrees it may turn forward from where it started");
+		floatProperty("min_position", &JointComponent::MinPosition, -1.0e4f, 0.0f, "Slider: meters it may slide back from where it started");
+		floatProperty("max_position", &JointComponent::MaxPosition, 0.0f, 1.0e4f, "Slider: meters it may slide forward along axis");
+		floatProperty("swing_limit", &JointComponent::SwingLimit, 0.0f, 180.0f, "Ball: degrees the twist axis may lean from where it started");
+		floatProperty("twist_limit", &JointComponent::TwistLimit, 0.0f, 180.0f, "Ball: degrees it may turn about the twist axis, either way");
+		boolProperty("auto_length", &JointComponent::AutoLength, "Distance, Spring and Rope: length is the anchors' distance when it's made");
+		floatProperty("length", &JointComponent::Length, 0.001f, 1.0e4f, "Distance, Spring and Rope: meters apart (Rope: at most)");
+		floatProperty("spring_frequency", &JointComponent::SpringFrequency, 0.1f, 100.0f, "Spring: how fast it springs back, in hertz");
+		floatProperty("spring_damping", &JointComponent::SpringDamping, 0.0f, 10.0f, "Spring: 0 bounces on, 1 settles without bouncing");
+		joint.Property("motor",
+			[](const JointRef& r) { return std::string(JointMotorToString(r.Get().Motor)); },
+			[](const JointRef& r, const std::string& v)
+			{
+				const std::optional<JointMotor> parsed = JointMotorFromString(v);
+				if (!parsed)
+					throw ScriptValueError("A Joint's motor is \"Off\", \"Velocity\" or \"Position\", not '" + v + "'");
+				r.Get().Motor = *parsed;
+				ApplyJointSettings(r.GetEntity());
+			},
+			"Hinge and Slider: \"Off\", \"Velocity\" (drives at motor_target degrees or meters a second) or \"Position\" (drives to motor_target)");
+		floatProperty("motor_target", &JointComponent::MotorTarget, -1.0e6f, 1.0e6f, "Degrees or meters (a second, for Velocity), as motor says");
+		floatProperty("motor_max_force", &JointComponent::MotorMaxForce, 0.0f, JointComponent::MaxForce, "Newton-meters (Hinge) or newtons (Slider) the motor may use");
+		floatProperty("break_force", &JointComponent::BreakForce, 0.0f, JointComponent::MaxForce, "Newtons that break the joint; 0: never");
+		floatProperty("break_torque", &JointComponent::BreakTorque, 0.0f, JointComponent::MaxForce, "Newton-meters that break the joint; 0: never");
+		joint.ReadOnly("broken", [](const JointRef& r) { return r.Get().RuntimeBroken; }, "Whether it broke during this play");
+		joint.ReadOnly("angle", [](const JointRef& r) { Entity e = r.GetEntity(); r.Get(); return GetPhysics(e) ? GetPhysics(e)->GetJointAngle(e) : 0.0f; },
+			"Hinge: degrees it has turned from where it started (play mode)");
+		joint.ReadOnly("position", [](const JointRef& r) { Entity e = r.GetEntity(); r.Get(); return GetPhysics(e) ? GetPhysics(e)->GetJointPosition(e) : 0.0f; },
+			"Slider: meters it has slid from where it started (play mode)");
+
 		auto rigidBody2D = api.template Class<RigidBody2DRef>("RigidBody2D",
 			"2D physics body (Box2D): moves its entity on X and Y and turns it around Z. Needs a 2D collider on the same entity; "
 			"2D and 3D bodies don't touch. Gravity is the scene's gravity on X and Y");
@@ -2899,8 +2979,32 @@ namespace Bellows::Scripting {
 		// --- Entity -----------------------------------------------------------
 		auto entity = api.template Class<ScriptEntity>("Entity", "A handle to an entity in a scene");
 
-		// Beam members that name entities come after the Entity class exists, so both languages
-		// describe them with its script name.
+		// Members that name entities (a joint's, a beam's) come after the Entity class exists, so both
+		// languages describe them with its script name.
+		joint.Property("connected_entity",
+			[](const JointRef& r) -> std::optional<ScriptEntity>
+			{
+				if (Entity other = r.GetEntity().GetScene()->TryGetEntityByUUID(r.Get().ConnectedEntity))
+					return ScriptEntity(other);
+				return std::nullopt;
+			},
+			[](const JointRef& r, const std::optional<ScriptEntity>& v)
+			{
+				JointComponent& c = r.Get();
+				if (!v)
+					c.ConnectedEntity = 0;
+				else
+				{
+					Entity other = v->Resolve();
+					if (other.GetScene() != r.GetEntity().GetScene())
+						throw ScriptValueError("A Joint's connected entity must be in the same scene");
+					if (other == r.GetEntity())
+						throw ScriptValueError("A Joint can't connect an entity to itself");
+					c.ConnectedEntity = other.GetUUID();
+				}
+				ApplyJointSettings(r.GetEntity());
+			},
+			"The entity whose RigidBody it joins, or nothing for the world");
 		beam.Property("target",
 			[](const BeamRef& r) -> std::optional<ScriptEntity>
 			{

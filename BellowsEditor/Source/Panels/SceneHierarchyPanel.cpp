@@ -72,6 +72,7 @@ namespace Bellows {
 					badges.push_back({ glyph, name });
 			};
 			add(entity.HasComponent<RigidBodyComponent>() || entity.HasComponent<RigidBody2DComponent>(), ICON_ATOM, "Physics body");
+			add(entity.HasComponent<JointComponent>(), ICON_LINK, "Joint");
 			add(entity.HasComponent<AudioSourceComponent>(), ICON_VOLUME_2, "Sound");
 			// A light's own icon already says it is one.
 			const bool showsLight = shown == std::string_view(ICON_SUN) || shown == std::string_view(ICON_LIGHTBULB) || shown == std::string_view(ICON_FLASHLIGHT);

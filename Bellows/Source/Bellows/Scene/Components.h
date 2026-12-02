@@ -490,6 +490,68 @@ namespace Bellows {
 		bool UseMeshRenderer = true;
 	};
 
+	enum class JointType : uint8_t
+	{
+		Fixed = 0,	// Holds the two bodies together as they started
+		Hinge,		// Turns about Axis (a door, a wheel, a lever), optionally between two angles
+		Ball,		// Turns any way about Anchor (a shoulder, a chain link), optionally within a cone
+		Slider,		// Slides along Axis (a drawer, a piston), optionally between two positions
+		Distance,	// Keeps the anchors exactly Length apart (a rod)
+		Spring,		// Pulls the anchors back toward Length apart, springing
+		Rope		// Keeps the anchors at most Length apart, slack when closer
+	};
+
+	enum class JointMotor : uint8_t
+	{
+		Off = 0,
+		Velocity,	// Hinge: turns at MotorTarget degrees a second. Slider: moves at MotorTarget m/s
+		Position	// Hinge: turns to MotorTarget degrees. Slider: moves to MotorTarget meters
+	};
+
+	// Joins this entity's RigidBody to another entity's (ConnectedEntity), or to the world when there is
+	// none. The joint is made when play starts, from where the bodies are then: angles and slider
+	// positions count from that pose. Hinge, Ball and Slider joints turn or slide about Anchor; Distance,
+	// Spring and Rope joints join Anchor to ConnectedAnchor.
+	struct JointComponent
+	{
+		static constexpr float MaxForce = 1.0e9f;	// Newtons or newton-meters, for motors and breaking
+
+		JointType Type = JointType::Hinge;
+		UUID ConnectedEntity = 0;			// The other body; 0 or gone: the world
+		glm::vec3 Anchor { 0.0f };			// In this entity's local space
+		glm::vec3 Axis { 0.0f, 1.0f, 0.0f };	// In this entity's local space: Hinge's turning axis, Slider's direction, Ball's twist axis
+		glm::vec3 ConnectedAnchor { 0.0f };	// Distance, Spring, Rope: in ConnectedEntity's local space, or the world's when there is none
+		bool CollideConnected = false;		// Whether the two joined bodies still collide with each other
+
+		bool UseLimits = false;
+		float MinAngle = -90.0f;			// Hinge, degrees from the starting pose, -180 to 0
+		float MaxAngle = 90.0f;				// Hinge, 0 to 180
+		float MinPosition = -1.0f;			// Slider, meters from the starting pose, 0 or less
+		float MaxPosition = 1.0f;			// Slider, 0 or more
+		float SwingLimit = 45.0f;			// Ball, degrees the twist axis may lean from where it started, 0 to 180
+		float TwistLimit = 45.0f;			// Ball, degrees it may turn about the twist axis either way, 0 to 180
+
+		bool AutoLength = true;				// Distance, Spring, Rope: Length is the anchors' distance when play starts
+		float Length = 1.0f;				// Meters
+		float SpringFrequency = 2.0f;		// Spring: how fast it springs back, in hertz (0.1 to 100)
+		float SpringDamping = 0.2f;			// Spring: 0 bounces on, 1 settles without bouncing
+
+		JointMotor Motor = JointMotor::Off;	// Hinge and Slider
+		float MotorTarget = 0.0f;			// Degrees (a second) or meters (a second), as Motor says
+		float MotorMaxForce = 1000.0f;		// Newton-meters (Hinge) or newtons (Slider) the motor may use
+
+		float BreakForce = 0.0f;			// Newtons that break the joint; 0: it never breaks
+		float BreakTorque = 0.0f;			// Newton-meters that break it; 0: never
+
+		// Runtime (not serialized)
+		bool RuntimeBroken = false;			// It broke this play
+	};
+
+	const char* JointTypeToString(JointType type);
+	std::optional<JointType> JointTypeFromString(std::string_view text);
+	const char* JointMotorToString(JointMotor motor);
+	std::optional<JointMotor> JointMotorFromString(std::string_view text);
+
 	// 2D physics (Box2D): bodies move on the X-Y plane and turn around Z; the entity's Z, X and Y
 	// rotation and its scale are kept. A body needs a 2D collider on the same entity. 2D and 3D bodies
 	// live in separate worlds and don't touch each other; gravity is the scene's Gravity on X and Y.
@@ -1133,7 +1195,7 @@ namespace Bellows {
 
 	using AllComponents = ComponentGroup<TransformComponent, RelationshipComponent, MeshRendererComponent, AnimatorComponent, NavAgentComponent, CameraComponent, Camera2DComponent,
 		SpriteRendererComponent, SpriteAnimatorComponent, TileMapComponent, DirectionalLightComponent, PointLightComponent, SpotLightComponent, SkyLightComponent,
-		RigidBodyComponent, BoxColliderComponent, SphereColliderComponent, CapsuleColliderComponent, MeshColliderComponent,
+		RigidBodyComponent, BoxColliderComponent, SphereColliderComponent, CapsuleColliderComponent, MeshColliderComponent, JointComponent,
 		RigidBody2DComponent, BoxCollider2DComponent, CircleCollider2DComponent, CapsuleCollider2DComponent,
 		ScriptComponent, AudioSourceComponent, AudioListenerComponent, TextComponent, ParticleEmitterComponent, TrailComponent, BeamComponent, EffectShapeComponent, DecalComponent,
 		UICanvasComponent, UIRectComponent, UIImageComponent, UILayoutComponent, UIScrollComponent,

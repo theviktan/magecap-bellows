@@ -292,6 +292,57 @@ namespace Bellows {
 		return RigidBodyType::Dynamic;
 	}
 
+	namespace {
+
+		struct NamedJointType { JointType Type; const char* Name; };
+		constexpr NamedJointType c_JointTypes[] = { { JointType::Fixed, "Fixed" }, { JointType::Hinge, "Hinge" }, { JointType::Ball, "Ball" },
+			{ JointType::Slider, "Slider" }, { JointType::Distance, "Distance" }, { JointType::Spring, "Spring" }, { JointType::Rope, "Rope" } };
+
+		struct NamedJointMotor { JointMotor Motor; const char* Name; };
+		constexpr NamedJointMotor c_JointMotors[] = { { JointMotor::Off, "Off" }, { JointMotor::Velocity, "Velocity" }, { JointMotor::Position, "Position" } };
+
+	}
+
+	const char* JointTypeToString(JointType type)
+	{
+		for (const NamedJointType& named : c_JointTypes)
+		{
+			if (named.Type == type)
+				return named.Name;
+		}
+		return "Hinge";
+	}
+
+	std::optional<JointType> JointTypeFromString(std::string_view text)
+	{
+		for (const NamedJointType& named : c_JointTypes)
+		{
+			if (text == named.Name)
+				return named.Type;
+		}
+		return std::nullopt;
+	}
+
+	const char* JointMotorToString(JointMotor motor)
+	{
+		for (const NamedJointMotor& named : c_JointMotors)
+		{
+			if (named.Motor == motor)
+				return named.Name;
+		}
+		return "Off";
+	}
+
+	std::optional<JointMotor> JointMotorFromString(std::string_view text)
+	{
+		for (const NamedJointMotor& named : c_JointMotors)
+		{
+			if (text == named.Name)
+				return named.Motor;
+		}
+		return std::nullopt;
+	}
+
 	const char* AnimatorParameterTypeToString(AnimatorParameterType type)
 	{
 		switch (type)

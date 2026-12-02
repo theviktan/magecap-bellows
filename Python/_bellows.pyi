@@ -887,6 +887,8 @@ class Entity:
     @typing.overload
     def get_component(self, component: typing.Literal['MeshCollider']) -> MeshCollider | None: ...
     @typing.overload
+    def get_component(self, component: typing.Literal['Joint']) -> Joint | None: ...
+    @typing.overload
     def get_component(self, component: typing.Literal['RigidBody2D']) -> RigidBody2D | None: ...
     @typing.overload
     def get_component(self, component: typing.Literal['BoxCollider2D']) -> BoxCollider2D | None: ...
@@ -974,6 +976,8 @@ class Entity:
     def add_component(self, component: typing.Literal['CapsuleCollider']) -> CapsuleCollider: ...
     @typing.overload
     def add_component(self, component: typing.Literal['MeshCollider']) -> MeshCollider: ...
+    @typing.overload
+    def add_component(self, component: typing.Literal['Joint']) -> Joint: ...
     @typing.overload
     def add_component(self, component: typing.Literal['RigidBody2D']) -> RigidBody2D: ...
     @typing.overload
@@ -1102,6 +1106,129 @@ class Group:
     def __eq__(self, arg0: object) -> bool: ...
     def __hash__(self) -> int: ...
     def __repr__(self) -> str: ...
+
+
+class Joint:
+    """Joins this entity's RigidBody to another entity's (connected_entity), or to the world. Made when play starts, from where the bodies are then: angles and slider positions count from there. Changes during play remake it from where they are now; a motor's target and the limits change in place"""
+    @property
+    def type(self) -> str:
+        """"Fixed", "Hinge" (turns about axis), "Ball" (turns any way), "Slider" (slides along axis), "Distance" (a rod), "Spring" or "Rope" (at most length apart)"""
+    @type.setter
+    def type(self, value: str) -> None: ...
+    @property
+    def anchor(self) -> Vec3:
+        """The point it holds, turns or slides about, in this entity's local space"""
+    @anchor.setter
+    def anchor(self, value: Vec3 | typing.Sequence[float]) -> None: ...
+    @property
+    def axis(self) -> Vec3:
+        """In local space: a Hinge's turning axis, a Slider's direction, a Ball's twist axis"""
+    @axis.setter
+    def axis(self, value: Vec3 | typing.Sequence[float]) -> None: ...
+    @property
+    def connected_anchor(self) -> Vec3:
+        """Distance, Spring and Rope: the other end, in the connected entity's local space (the world's, with none)"""
+    @connected_anchor.setter
+    def connected_anchor(self, value: Vec3 | typing.Sequence[float]) -> None: ...
+    @property
+    def collide_connected(self) -> bool:
+        """Whether the two joined bodies still collide with each other"""
+    @collide_connected.setter
+    def collide_connected(self, value: bool) -> None: ...
+    @property
+    def use_limits(self) -> bool:
+        """Hinge, Slider and Ball: keep it between min and max (or within swing and twist limits)"""
+    @use_limits.setter
+    def use_limits(self, value: bool) -> None: ...
+    @property
+    def min_angle(self) -> float:
+        """Hinge: degrees it may turn back from where it started"""
+    @min_angle.setter
+    def min_angle(self, value: float) -> None: ...
+    @property
+    def max_angle(self) -> float:
+        """Hinge: degrees it may turn forward from where it started"""
+    @max_angle.setter
+    def max_angle(self, value: float) -> None: ...
+    @property
+    def min_position(self) -> float:
+        """Slider: meters it may slide back from where it started"""
+    @min_position.setter
+    def min_position(self, value: float) -> None: ...
+    @property
+    def max_position(self) -> float:
+        """Slider: meters it may slide forward along axis"""
+    @max_position.setter
+    def max_position(self, value: float) -> None: ...
+    @property
+    def swing_limit(self) -> float:
+        """Ball: degrees the twist axis may lean from where it started"""
+    @swing_limit.setter
+    def swing_limit(self, value: float) -> None: ...
+    @property
+    def twist_limit(self) -> float:
+        """Ball: degrees it may turn about the twist axis, either way"""
+    @twist_limit.setter
+    def twist_limit(self, value: float) -> None: ...
+    @property
+    def auto_length(self) -> bool:
+        """Distance, Spring and Rope: length is the anchors' distance when it's made"""
+    @auto_length.setter
+    def auto_length(self, value: bool) -> None: ...
+    @property
+    def length(self) -> float:
+        """Distance, Spring and Rope: meters apart (Rope: at most)"""
+    @length.setter
+    def length(self, value: float) -> None: ...
+    @property
+    def spring_frequency(self) -> float:
+        """Spring: how fast it springs back, in hertz"""
+    @spring_frequency.setter
+    def spring_frequency(self, value: float) -> None: ...
+    @property
+    def spring_damping(self) -> float:
+        """Spring: 0 bounces on, 1 settles without bouncing"""
+    @spring_damping.setter
+    def spring_damping(self, value: float) -> None: ...
+    @property
+    def motor(self) -> str:
+        """Hinge and Slider: "Off", "Velocity" (drives at motor_target degrees or meters a second) or "Position" (drives to motor_target)"""
+    @motor.setter
+    def motor(self, value: str) -> None: ...
+    @property
+    def motor_target(self) -> float:
+        """Degrees or meters (a second, for Velocity), as motor says"""
+    @motor_target.setter
+    def motor_target(self, value: float) -> None: ...
+    @property
+    def motor_max_force(self) -> float:
+        """Newton-meters (Hinge) or newtons (Slider) the motor may use"""
+    @motor_max_force.setter
+    def motor_max_force(self, value: float) -> None: ...
+    @property
+    def break_force(self) -> float:
+        """Newtons that break the joint; 0: never"""
+    @break_force.setter
+    def break_force(self, value: float) -> None: ...
+    @property
+    def break_torque(self) -> float:
+        """Newton-meters that break the joint; 0: never"""
+    @break_torque.setter
+    def break_torque(self, value: float) -> None: ...
+    @property
+    def broken(self) -> bool:
+        """Whether it broke during this play"""
+    @property
+    def angle(self) -> float:
+        """Hinge: degrees it has turned from where it started (play mode)"""
+    @property
+    def position(self) -> float:
+        """Slider: meters it has slid from where it started (play mode)"""
+    @property
+    def connected_entity(self) -> Entity | None:
+        """The entity whose RigidBody it joins, or nothing for the world"""
+    @connected_entity.setter
+    def connected_entity(self, value: Entity | None) -> None: ...
 
 
 class Material:

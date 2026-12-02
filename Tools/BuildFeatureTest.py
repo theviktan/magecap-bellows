@@ -224,6 +224,26 @@ for index, path in enumerate(SHOWCASE):
     add_body(pedestal, "Static", bellows.MeshCollider)
     create(f"Sphere {index + 1}", "Builtin/Sphere", path, position=(x, 1.2, -3.0), scale=(1.2, 1.2, 1.2))
 
+# Joints: a sign hanging from a gallows on a hinge that swings at most 60 degrees either way, and a chain
+# of three links on ball joints that starts out straight to the side and swings down when play starts.
+create("Gallows Post", "Builtin/Cube", STONE, position=(7.5, 1.6, -6.0), scale=(0.15, 3.2, 0.15))
+gallows_beam = create("Gallows Beam", "Builtin/Cube", STONE, position=(8.0, 3.15, -6.0), scale=(1.2, 0.12, 0.12))
+add_body(gallows_beam, "Static", bellows.BoxCollider)
+sign = create("Hanging Sign", "Builtin/Cube", CRATE, position=(7.95, 2.85, -6.0), scale=(0.7, 0.45, 0.05))
+add_body(sign, "Dynamic", bellows.BoxCollider, mass=3.0)
+sign_hinge = sign.add_component(bellows.Joint)
+sign_hinge.connected_entity = gallows_beam
+sign_hinge.anchor, sign_hinge.axis = Vec3(0.0, 0.5, 0.0), Vec3(1.0, 0.0, 0.0)
+sign_hinge.use_limits, sign_hinge.min_angle, sign_hinge.max_angle = True, -60.0, 60.0
+previous_link = gallows_beam
+for index in range(3):
+    link = create(f"Chain Link {index + 1}", "Builtin/Cube", IRON, position=(8.75 + 0.25 * index, 3.0, -6.0), scale=(0.22, 0.06, 0.06))
+    add_body(link, "Dynamic", bellows.BoxCollider, mass=0.5)
+    link_joint = link.add_component(bellows.Joint)
+    link_joint.type, link_joint.connected_entity = "Ball", previous_link
+    link_joint.anchor = Vec3(-0.55, 0.0, 0.0)
+    previous_link = link
+
 # Beams: a crackling arc of lightning between the tops of the last two spheres
 arc_end = create("Arc End", position=(5.0, 1.95, -3.0))
 arc = create("Lightning Arc", position=(2.5, 1.95, -3.0))

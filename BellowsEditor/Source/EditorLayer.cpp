@@ -1288,10 +1288,126 @@ namespace Bellows {
 			}
 		};
 
+		// A joint: a cross at its anchor, its axis, the range its limits allow, and a line to what it joins.
+		const glm::vec4 jointColor = Rgba(IM_COL32(250, 160, 70, 230));
+		const glm::vec4 jointLinkColor = Rgba(IM_COL32(250, 160, 70, 120));
+		auto drawJoint = [&](Entity entity)
+		{
+			const JointComponent& joint = entity.GetComponent<JointComponent>();
+			glm::vec3 translation(0.0f), scale(1.0f);
+			glm::quat rotation(1.0f, 0.0f, 0.0f, 0.0f);
+			const glm::mat4 world = scene->GetWorldTransform(entity);
+			Math::DecomposeTransform(world, translation, rotation, scale);
+			const glm::vec3 anchor = glm::vec3(world * glm::vec4(joint.Anchor, 1.0f));
+			glm::vec3 axis = rotation * joint.Axis;
+			axis = glm::length(axis) > 1e-6f ? glm::normalize(axis) : rotation * glm::vec3(0.0f, 1.0f, 0.0f);
+			const float size = 0.08f;
+			for (const glm::vec3& direction : { glm::vec3(1.0f, 0.0f, 0.0f), glm::vec3(0.0f, 1.0f, 0.0f), glm::vec3(0.0f, 0.0f, 1.0f) })
+				renderer.SubmitLine(anchor - direction * size, anchor + direction * size, jointColor);
+
+			// Zero on an arc points from the anchor toward the body's middle, where a door hangs from its hinge.
+			glm::vec3 out = translation - anchor;
+			out -= glm::dot(out, axis) * axis;
+			if (glm::length(out) < 1e-4f)
+			{
+				const glm::vec3 other = std::abs(axis.x) < 0.9f ? glm::vec3(1.0f, 0.0f, 0.0f) : glm::vec3(0.0f, 0.0f, 1.0f);
+				out = glm::cross(axis, other);
+			}
+			out = glm::normalize(out);
+			const glm::vec3 side = glm::cross(axis, out);
+			const auto arc = [&](const glm::vec3& center, float radius, float fromDegrees, float toDegrees)
+			{
+				constexpr int segments = 24;
+				glm::vec3 previous(0.0f);
+				for (int i = 0; i <= segments; i++)
+				{
+					const float a = glm::radians(fromDegrees + (toDegrees - fromDegrees) * static_cast<float>(i) / segments);
+					const glm::vec3 p = center + radius * (std::cos(a) * out + std::sin(a) * side);
+					if (i > 0)
+						renderer.SubmitLine(previous, p, jointColor);
+					previous = p;
+				}
+			};
+
+			Entity connected = joint.ConnectedEntity ? scene->TryGetEntityByUUID(joint.ConnectedEntity) : Entity();
+			switch (joint.Type)
+			{
+				case JointType::Hinge:
+				{
+					renderer.SubmitLine(anchor - axis * 0.3f, anchor + axis * 0.3f, jointColor);
+					const float from = joint.UseLimits ? std::clamp(joint.MinAngle, -180.0f, 0.0f) : -180.0f;
+					const float to = joint.UseLimits ? std::clamp(joint.MaxAngle, 0.0f, 180.0f) : 180.0f;
+					arc(anchor, 0.25f, from, to);
+					if (joint.UseLimits)
+					{
+						for (float stop : { from, to })
+						{
+							const float a = glm::radians(stop);
+							renderer.SubmitLine(anchor, anchor + 0.25f * (std::cos(a) * out + std::sin(a) * side), jointColor);
+						}
+					}
+					break;
+				}
+				case JointType::Slider:
+				{
+					const float from = joint.UseLimits ? std::min(joint.MinPosition, 0.0f) : -0.5f;
+					const float to = joint.UseLimits ? std::max(joint.MaxPosition, 0.0f) : 0.5f;
+					renderer.SubmitLine(anchor + axis * from, anchor + axis * to, jointColor);
+					if (joint.UseLimits)
+					{
+						for (float stop : { from, to })
+							renderer.SubmitLine(anchor + axis * stop - out * size, anchor + axis * stop + out * size, jointColor);
+					}
+					break;
+				}
+				case JointType::Ball:
+				{
+					renderer.SubmitLine(anchor, anchor + axis * 0.3f, jointColor);
+					if (joint.UseLimits)
+					{
+						// The cone its twist axis stays in.
+						const float swing = glm::radians(std::clamp(joint.SwingLimit, 0.0f, 180.0f));
+						const float length = 0.25f;
+						const glm::vec3 center = anchor + axis * (length * std::cos(swing));
+						const float radius = length * std::sin(swing);
+						glm::vec3 previous(0.0f);
+						for (int i = 0; i <= 24; i++)
+						{
+							const float a = glm::two_pi<float>() * static_cast<float>(i) / 24.0f;
+							const glm::vec3 p = center + radius * (std::cos(a) * out + std::sin(a) * side);
+							if (i > 0)
+								renderer.SubmitLine(previous, p, jointColor);
+							if (i % 6 == 0)
+								renderer.SubmitLine(anchor, p, jointColor);
+							previous = p;
+						}
+					}
+					break;
+				}
+				case JointType::Distance:
+				case JointType::Spring:
+				case JointType::Rope:
+				{
+					const glm::vec3 other = connected ? glm::vec3(scene->GetWorldTransform(connected) * glm::vec4(joint.ConnectedAnchor, 1.0f)) : joint.ConnectedAnchor;
+					renderer.SubmitLine(anchor, other, jointColor);
+					for (const glm::vec3& direction : { glm::vec3(1.0f, 0.0f, 0.0f), glm::vec3(0.0f, 1.0f, 0.0f), glm::vec3(0.0f, 0.0f, 1.0f) })
+						renderer.SubmitLine(other - direction * size, other + direction * size, jointColor);
+					break;
+				}
+				case JointType::Fixed:
+					break;
+			}
+			// What it's joined to: the connected body, or nothing (the world).
+			if (connected && joint.Type != JointType::Distance && joint.Type != JointType::Spring && joint.Type != JointType::Rope)
+				renderer.SubmitLine(anchor, glm::vec3(scene->GetWorldTransform(connected)[3]), jointLinkColor);
+		};
+
 		if (m_ShowColliders)
 		{
 			for (Entity entity : scene->GetAllEntities())
 			{
+				if (entity.HasComponent<JointComponent>())
+					drawJoint(entity);
 				if (entity.HasComponent<BoxColliderComponent>() || entity.HasComponent<SphereColliderComponent>() || entity.HasComponent<CapsuleColliderComponent>()
 					|| entity.HasComponent<BoxCollider2DComponent>() || entity.HasComponent<CircleCollider2DComponent>() || entity.HasComponent<CapsuleCollider2DComponent>())
 					drawColliders(entity);

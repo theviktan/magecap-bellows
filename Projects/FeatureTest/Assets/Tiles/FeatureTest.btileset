@@ -13,18 +13,19 @@
 		0
 	],
 	"Filter": "Nearest",
+	"Terrains": [],
 	"Tiles": [
 		{
-			"Tile": 0,
-			"Collision": "Solid"
+			"Collision": "Solid",
+			"Tile": 0
 		},
 		{
-			"Tile": 1,
-			"Collision": "Solid"
+			"Collision": "Solid",
+			"Tile": 1
 		},
 		{
-			"Tile": 2,
-			"Collision": "Solid"
+			"Collision": "Solid",
+			"Tile": 2
 		}
 	]
 }
