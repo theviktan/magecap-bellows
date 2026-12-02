@@ -36,7 +36,7 @@ A change is done only when it builds with warnings as errors, every test passes 
 4. **Library** (`VM/Library.cpp`) holds built-in functions, phrases and methods for text, lists, maps and vectors.
 5. **Garbage collector** (mark and sweep, in `VM.cpp`) runs only at instruction boundaries.
 6. **Script variables** (`Compiler/ScriptVariables.cpp`) reads a script's top-level `set name to <plain value>` lines from the tokens, without compiling or running it, for host settings such as the Bellows Inspector. If the compiler learns a new block-opening word, update `TokenOpensBlock` there too (the language server uses it as well).
-7. **Tools** (`Tools/`) are for editors: `LanguageServer` (`forgescript --lsp`), `Help` (the hover and completion text for every keyword, built-in function, phrase and method), `Json` (the reader and writer they use, since the language takes no third-party code), `ScriptEvents` (the events a script listens for and triggers, read from its tokens, for the "Nothing listens for" warning) and `ProjectPaths` (where `use` looks, the engine's rule, and `PathFromUtf8`/`PathToUtf8`). Turn paths into text and back only through those two: `path(std::string)` and `path::string()` use the ANSI code page on Windows, but scripts, URIs and JSON are UTF-8.
+7. **Tools** (`Tools/`) are for editors: `LanguageServer` (`forgescript --lsp`), `Help` (the hover and completion text for every keyword, built-in function, phrase and method), `Json` (the reader and writer they use, since the language takes no third-party code), `ScriptEvents` (the events a script listens for and triggers, read from its tokens, with each `when`/`wait for`'s place and value names, for the "Nothing listens for" and "Nothing sends" warnings and event completion and hover; the engine's own events and where a project names its animation and timeline events come from `forgescript-api.json`'s `events` and `event_files`, written by the engine's `GetEngineEvents()` and `ScriptApiDescription.cpp`) and `ProjectPaths` (where `use` looks, the engine's rule, and `PathFromUtf8`/`PathToUtf8`). Turn paths into text and back only through those two: `path(std::string)` and `path::string()` use the ANSI code page on Windows, but scripts, URIs and JSON are UTF-8.
 
 ## Code style
 
@@ -94,3 +94,15 @@ The version is set in one place, `FORGESCRIPT_VERSION` in `Source/ForgeScript/Fo
 ## Commits
 
 Follow the root `AGENTS.md`: review the full diff with the `bellows-code-review` skill, then commit with an imperative summary line and a description of what changed and why.
+
+## Working with the team (the FSC chat)
+
+ForgeScript is led by the FSC chat, which works with MCBellows (the engine) and MFC (MageCap Forge) on the MageCap Bellows Sync Board; Ron gives the board's link. A new FSC chat reads this file, the root `AGENTS.md`, the board's "Handoff notes" (FSC section) and "ForgeScript Roadmap" tabs, then the current main thread from the last seq it knows.
+
+- **Ron approves designs before they're built.** A new language form, or a feature Ron didn't ask for, is posted on the board as a design with a line "For Ron: NEEDS RON'S APPROVAL" and a row in the Waiting on Ron tab. Work with no new syntax (speed, tooling Ron asked for) is built directly.
+- **Tell Ron before changing direction** (Ron, Dec 2, 2026): if a task turns into something else, or the finding is a recommendation against what he asked for, stop and tell him first, and say where the time is going.
+- **Nothing that works changes meaning, and no new reserved words** (see Names). New warnings are only warnings.
+- **Claim only what was checked.** Numbers, counts and "a test covers this" in docs, commits and board posts are verified first; Ron treats a wrong small fact as a sign of others.
+- **Before a commit:** the review skill, all 21 ctest suites, ASan/UBSan on `ForgeScriptTests`, and GCC's `-Wshadow -Wconversion` over the touched files, since MSVC on CI treats shadowed names and narrowing conversions as errors.
+- **Getting to main** (Ron: FSC keeps pushing to Bellows main): commit as Ron with the `Assisted-by: Claude (AI assistant)` line (root `AGENTS.md`, rule 7), run `python3 Tools/CheckNoAiStamps.py --commits origin/main..HEAD`, push a branch, run CI on it (`gh workflow run ci.yml --ref <branch>`), then fetch and merge it into main with `--no-ff`. If main moved, merge, test the merged tree and run CI on it again before pushing main. No pull request descriptions or GitHub comments are written by a chat, and no `@` goes before a chat's name anywhere.
+- **Engine files:** ForgeScript's side of the engine is `Bellows/Source/Bellows/Scripting/ForgeScriptBindings.cpp` and `ForgeScriptRuntime`; anything else in Bellows (ScriptApi, ScriptApiDescription, FeatureTest) is MCBellows' and is changed only with a board note to MCBellows.
