@@ -1206,6 +1206,41 @@ label.text, label.size, label.alignment = "Score: 0", 32.0, "right"
   `MeshCollider`: `use_mesh_renderer` (triangle mesh from the MeshRenderer; static bodies only).
   Collider sizes are multiplied by the entity's scale. Several colliders on one entity form a
   compound shape.
+* `Joint` joins its entity's RigidBody to another entity's (`connected_entity`) or, with none, to
+  the world. It's made when play starts (or when the joint or its bodies appear), from where the
+  bodies are then, so angles and slider positions count from that pose.
+  * `type`: `"Fixed"` (holds them as they started), `"Hinge"` (turns about `axis`: a door, a wheel,
+    a lever), `"Ball"` (turns any way about `anchor`: a shoulder, a chain link), `"Slider"` (slides
+    along `axis`: a drawer, a piston), `"Distance"` (a rod), `"Spring"` (springs back toward
+    `length`) or `"Rope"` (at most `length` apart, slack when closer).
+  * `anchor` and `axis` are in the entity's own space; Distance, Spring and Rope join `anchor` to
+    `connected_anchor`, in the connected entity's space (the world's, with none). `auto_length`
+    (on) takes `length` from how far apart they start. `spring_frequency` (hertz) and
+    `spring_damping` (0 bounces on, 1 settles) shape a Spring.
+  * `use_limits` with `min_angle` and `max_angle` (Hinge, degrees, -180 to 0 and 0 to 180),
+    `min_position` and `max_position` (Slider, meters), or `swing_limit` and `twist_limit` (Ball,
+    degrees: how far its axis leans, how far it turns about it). A fast body can pass a stop by
+    about one physics step's travel before it's pushed back.
+  * `motor` (Hinge and Slider): `"Off"`, `"Velocity"` (drives at `motor_target` degrees or meters a
+    second) or `"Position"` (drives to `motor_target` and holds it there, settling in about half a
+    second), pushing with at most `motor_max_force` (newton-meters or newtons).
+  * `break_force` and `break_torque`: the pull (newtons) or twist (newton-meters) that breaks it; 0
+    never breaks. `broken` says it broke this play.
+  * `collide_connected` (off): whether the two joined bodies still collide.
+  * During play: `angle` (Hinge) and `position` (Slider) say how far it has turned or slid from
+    where it started, this entity's own turn about its axis (counterclockwise looking down it).
+  * Changes during play make the joint again from where the bodies are now, except a motor's target
+    and the limits, which change in place: a door's motor sent to a new angle keeps counting from
+    where the door started.
+
+```python
+class Door(bellows.Script):
+    def on_start(self):
+        self.hinge = self.entity.get_component(bellows.Joint)
+
+    def open(self):
+        self.hinge.motor, self.hinge.motor_target = "Position", 90.0
+```
 
 ### 2D physics
 2D bodies (Box2D) live in their own world, in the X-Y plane: they move along X and Y and turn

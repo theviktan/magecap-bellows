@@ -442,6 +442,31 @@ class FeatureTest(bellows.Script):
         self.check(close(box.half_extents, (0.5, 1.0, 0.5)) and close(sphere.radius, 0.75), "Box and sphere colliders")
         self.check(close(capsule.half_height, 0.6) and close(capsule.offset, (0.0, 0.5, 0.0)) and mesh_collider.use_mesh_renderer, "Capsule and mesh colliders")
 
+        joint = entity.add_component(bellows.Joint)
+        self.check(joint.type == "Hinge" and joint.connected_entity is None and joint.motor == "Off" and not joint.broken, "Joint defaults")
+        other = bellows.create_entity("Joint Partner")
+        joint.type, joint.connected_entity = "Slider", other
+        joint.anchor, joint.axis, joint.connected_anchor = Vec3(0.1, 0.2, 0.3), Vec3(1.0, 0.0, 0.0), Vec3(1.0, 2.0, 3.0)
+        joint.collide_connected, joint.use_limits = True, True
+        joint.min_angle, joint.max_angle, joint.min_position, joint.max_position = -20.0, 70.0, -0.5, 2.5
+        joint.swing_limit, joint.twist_limit = 30.0, 15.0
+        joint.auto_length, joint.length, joint.spring_frequency, joint.spring_damping = False, 3.0, 4.0, 0.5
+        joint.motor, joint.motor_target, joint.motor_max_force = "Velocity", 1.5, 250.0
+        joint.break_force, joint.break_torque = 900.0, 80.0
+        self.check(joint.type == "Slider" and joint.connected_entity == other and close(joint.anchor, (0.1, 0.2, 0.3)) and close(joint.axis, (1.0, 0.0, 0.0))
+                   and close(joint.connected_anchor, (1.0, 2.0, 3.0)) and joint.collide_connected and joint.use_limits, "Joint type, connection and anchors")
+        self.check(close(joint.min_angle, -20.0) and close(joint.max_angle, 70.0) and close(joint.min_position, -0.5) and close(joint.max_position, 2.5)
+                   and close(joint.swing_limit, 30.0) and close(joint.twist_limit, 15.0), "Joint limits")
+        self.check(not joint.auto_length and close(joint.length, 3.0) and close(joint.spring_frequency, 4.0) and close(joint.spring_damping, 0.5)
+                   and joint.motor == "Velocity" and close(joint.motor_target, 1.5) and close(joint.motor_max_force, 250.0)
+                   and close(joint.break_force, 900.0) and close(joint.break_torque, 80.0), "Joint length, spring, motor and breaking")
+        self.check(raises(lambda: setattr(joint, "type", "hinge"), ValueError) and raises(lambda: setattr(joint, "motor", "Turbo"), ValueError)
+                   and raises(lambda: setattr(joint, "max_angle", 270.0), ValueError) and raises(lambda: setattr(joint, "length", 0.0), ValueError)
+                   and raises(lambda: setattr(joint, "connected_entity", entity), ValueError) and joint.type == "Slider", "Joint rejects bad values")
+        joint.connected_entity = None
+        self.check(joint.connected_entity is None and joint.angle == 0.0 and joint.position == 0.0, "a Joint joins the world, and reads 0 outside play")
+        other.destroy()
+
         source = entity.add_component(bellows.AudioSource)
         source.clip, source.volume, source.pitch = "Audio/Chime.wav", 0.5, 1.2
         source.loop, source.play_on_start, source.spatial = True, False, True
@@ -842,7 +867,7 @@ class FeatureTest(bellows.Script):
         self.check(script.path == "Scripts/Spinner.py" and script.class_name == "Spinner" and script.run_while_paused, "ScriptComponent properties")
 
         expected = ["Transform", "MeshRenderer", "Camera", "Camera2D", "SpriteRenderer", "TileMap", "PointLight", "SpotLight", "RigidBody", "BoxCollider", "SphereCollider",
-                    "CapsuleCollider", "MeshCollider", "Script", "AudioSource", "Animator", "NavAgent", "AudioListener", "Text", "ParticleEmitter", "Trail", "Beam", "EffectShape", "Decal", "UICanvas", "UIRect", "UIImage",
+                    "CapsuleCollider", "MeshCollider", "Joint", "Script", "AudioSource", "Animator", "NavAgent", "AudioListener", "Text", "ParticleEmitter", "Trail", "Beam", "EffectShape", "Decal", "UICanvas", "UIRect", "UIImage",
                     "UILayout", "UIScroll", "UIButton", "UIToggle", "UISlider", "UIDropdown", "UITextInput"]
         self.check(entity.components == expected, f"components list ({entity.components})")
         for name in expected[1:]:
@@ -1172,6 +1197,34 @@ class FeatureTest(bellows.Script):
             body.add_force(Vec3(0.0, 0.0, 30.0 * body.mass))
             yield
         self.check(ball.position.z > 6.02 and close(ball.position.y, 3.0, 0.1), f"add_force and teleport ({ball.position})")
+
+        # Joints: a door on a hinge, turned by its motor to an angle, then to another during play; and a lamp on a rope.
+        door = bellows.create_entity("Joint Test Door")
+        door.position = Vec3(-6.0, 1.5, 8.0)
+        door.scale = Vec3(1.0, 2.0, 0.1)
+        door.add_component(bellows.MeshRenderer).mesh = "Builtin/Cube"
+        door.add_component(bellows.RigidBody).mass = 20.0
+        door.add_component(bellows.BoxCollider)
+        hinge = door.add_component(bellows.Joint)
+        hinge.anchor, hinge.axis = Vec3(-0.5, 0.0, 0.0), Vec3(0.0, 1.0, 0.0)
+        hinge.use_limits, hinge.min_angle, hinge.max_angle = True, -100.0, 100.0
+        hinge.motor, hinge.motor_target = "Position", 60.0
+        yield from self.wait_until(lambda: close(hinge.angle, 60.0, 1.5), 3.0)
+        self.check(close(hinge.angle, 60.0, 1.5), f"a hinge's position motor turns a door to 60 degrees (at {hinge.angle:.1f})")
+        hinge.motor_target = -45.0
+        yield from self.wait_until(lambda: close(hinge.angle, -45.0, 1.5), 3.0)
+        self.check(close(hinge.angle, -45.0, 1.5), f"a motor's target changed during play turns it on (at {hinge.angle:.1f})")
+        lamp = bellows.create_entity("Joint Test Lamp")
+        lamp.position = Vec3(-6.0, 3.0, 11.0)
+        lamp.add_component(bellows.RigidBody)
+        lamp.add_component(bellows.SphereCollider).radius = 0.2
+        rope = lamp.add_component(bellows.Joint)
+        rope.type, rope.auto_length, rope.length = "Rope", False, 1.0
+        rope.connected_anchor = Vec3(-6.0, 4.5, 11.0)
+        yield from self.wait_seconds(1.5)
+        self.check(close(lamp.position.y, 3.5, 0.05) and not rope.broken, f"a rope holds a lamp 1 m under its hook (y = {lamp.position.y:.3f})")
+        door.destroy()
+        lamp.destroy()
 
         # Gravity can be changed at runtime.
         bellows.set_gravity(Vec3(0.0, -20.0, 0.0))

@@ -1781,6 +1781,165 @@
 			]
 		},
 		{
+			"name": "Joint",
+			"doc": "Joins this entity's RigidBody to another entity's (connected_entity), or to the world. Made when play starts, from where the bodies are then: angles and slider positions count from there. Changes during play remake it from where they are now; a motor's target and the limits change in place",
+			"members": [
+				{
+					"name": "type",
+					"kind": "property",
+					"type": "str",
+					"doc": "\"Fixed\", \"Hinge\" (turns about axis), \"Ball\" (turns any way), \"Slider\" (slides along axis), \"Distance\" (a rod), \"Spring\" or \"Rope\" (at most length apart)"
+				},
+				{
+					"name": "anchor",
+					"kind": "property",
+					"type": "Vec3",
+					"doc": "The point it holds, turns or slides about, in this entity's local space"
+				},
+				{
+					"name": "axis",
+					"kind": "property",
+					"type": "Vec3",
+					"doc": "In local space: a Hinge's turning axis, a Slider's direction, a Ball's twist axis"
+				},
+				{
+					"name": "connected_anchor",
+					"kind": "property",
+					"type": "Vec3",
+					"doc": "Distance, Spring and Rope: the other end, in the connected entity's local space (the world's, with none)"
+				},
+				{
+					"name": "collide_connected",
+					"kind": "property",
+					"type": "bool",
+					"doc": "Whether the two joined bodies still collide with each other"
+				},
+				{
+					"name": "use_limits",
+					"kind": "property",
+					"type": "bool",
+					"doc": "Hinge, Slider and Ball: keep it between min and max (or within swing and twist limits)"
+				},
+				{
+					"name": "min_angle",
+					"kind": "property",
+					"type": "float",
+					"doc": "Hinge: degrees it may turn back from where it started"
+				},
+				{
+					"name": "max_angle",
+					"kind": "property",
+					"type": "float",
+					"doc": "Hinge: degrees it may turn forward from where it started"
+				},
+				{
+					"name": "min_position",
+					"kind": "property",
+					"type": "float",
+					"doc": "Slider: meters it may slide back from where it started"
+				},
+				{
+					"name": "max_position",
+					"kind": "property",
+					"type": "float",
+					"doc": "Slider: meters it may slide forward along axis"
+				},
+				{
+					"name": "swing_limit",
+					"kind": "property",
+					"type": "float",
+					"doc": "Ball: degrees the twist axis may lean from where it started"
+				},
+				{
+					"name": "twist_limit",
+					"kind": "property",
+					"type": "float",
+					"doc": "Ball: degrees it may turn about the twist axis, either way"
+				},
+				{
+					"name": "auto_length",
+					"kind": "property",
+					"type": "bool",
+					"doc": "Distance, Spring and Rope: length is the anchors' distance when it's made"
+				},
+				{
+					"name": "length",
+					"kind": "property",
+					"type": "float",
+					"doc": "Distance, Spring and Rope: meters apart (Rope: at most)"
+				},
+				{
+					"name": "spring_frequency",
+					"kind": "property",
+					"type": "float",
+					"doc": "Spring: how fast it springs back, in hertz"
+				},
+				{
+					"name": "spring_damping",
+					"kind": "property",
+					"type": "float",
+					"doc": "Spring: 0 bounces on, 1 settles without bouncing"
+				},
+				{
+					"name": "motor",
+					"kind": "property",
+					"type": "str",
+					"doc": "Hinge and Slider: \"Off\", \"Velocity\" (drives at motor_target degrees or meters a second) or \"Position\" (drives to motor_target)"
+				},
+				{
+					"name": "motor_target",
+					"kind": "property",
+					"type": "float",
+					"doc": "Degrees or meters (a second, for Velocity), as motor says"
+				},
+				{
+					"name": "motor_max_force",
+					"kind": "property",
+					"type": "float",
+					"doc": "Newton-meters (Hinge) or newtons (Slider) the motor may use"
+				},
+				{
+					"name": "break_force",
+					"kind": "property",
+					"type": "float",
+					"doc": "Newtons that break the joint; 0: never"
+				},
+				{
+					"name": "break_torque",
+					"kind": "property",
+					"type": "float",
+					"doc": "Newton-meters that break the joint; 0: never"
+				},
+				{
+					"name": "broken",
+					"kind": "property",
+					"type": "bool",
+					"readonly": true,
+					"doc": "Whether it broke during this play"
+				},
+				{
+					"name": "angle",
+					"kind": "property",
+					"type": "float",
+					"readonly": true,
+					"doc": "Hinge: degrees it has turned from where it started (play mode)"
+				},
+				{
+					"name": "position",
+					"kind": "property",
+					"type": "float",
+					"readonly": true,
+					"doc": "Slider: meters it has slid from where it started (play mode)"
+				},
+				{
+					"name": "connected_entity",
+					"kind": "property",
+					"type": "Entity | None",
+					"doc": "The entity whose RigidBody it joins, or nothing for the world"
+				}
+			]
+		},
+		{
 			"name": "RigidBody2D",
 			"doc": "2D physics body (Box2D): moves its entity on X and Y and turns it around Z. Needs a 2D collider on the same entity; 2D and 3D bodies don't touch. Gravity is the scene's gravity on X and Y",
 			"members": [

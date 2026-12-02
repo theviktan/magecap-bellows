@@ -1175,6 +1175,90 @@ namespace Bellows {
 			UI::TextMuted("Uses the Mesh Renderer's triangles. Static bodies only.");
 		});
 
+		DrawComponent<JointComponent>(m_Editor, entity, ICON_LINK, "Joint", [entity](JointComponent& c)
+		{
+			if (!UI::BeginPropertyGrid("Joint"))
+				return;
+			int type = static_cast<int>(c.Type);
+			static const char* const s_Types[] = { "Fixed", "Hinge", "Ball", "Slider", "Distance", "Spring", "Rope" };
+			if (UI::PropertyCombo("Type", type, s_Types, 7, "Fixed: the bodies hold together as they started.\n"
+				"Hinge: turns about Axis (a door, a wheel). Ball: turns any way about Anchor (a shoulder, a chain link).\n"
+				"Slider: slides along Axis (a drawer, a piston).\n"
+				"Distance: Anchor stays Length from Connected Anchor (a rod). Spring: springs back toward Length.\n"
+				"Rope: at most Length apart, slack when closer"))
+				c.Type = static_cast<JointType>(type);
+			UI::PropertyEntity("Connected Body", c.ConnectedEntity, *entity.GetScene(), entity,
+				"The entity with the RigidBody this one is joined to; none: the world, which never moves");
+			const bool distanceLike = c.Type == JointType::Distance || c.Type == JointType::Spring || c.Type == JointType::Rope;
+			UI::PropertyVec3("Anchor", c.Anchor, 0.0f, 0.05f, distanceLike ? "Where the joint holds this body, in its own space"
+				: "The point it turns or slides about, in this entity's own space");
+			if (c.Type == JointType::Hinge || c.Type == JointType::Slider || c.Type == JointType::Ball)
+			{
+				UI::PropertyVec3("Axis", c.Axis, 0.0f, 0.05f, c.Type == JointType::Hinge ? "The direction it turns about, in this entity's own space"
+					: c.Type == JointType::Slider ? "The direction it slides along, in this entity's own space"
+					: "The direction its twist turns about (along an arm or a leg), in this entity's own space");
+				if (glm::length(c.Axis) < 1e-6f)
+					c.Axis = { 0.0f, 1.0f, 0.0f };
+			}
+			if (distanceLike)
+			{
+				UI::PropertyVec3("Connected Anchor", c.ConnectedAnchor, 0.0f, 0.05f, c.ConnectedEntity
+					? "Where the joint holds the connected body, in its own space" : "The point in the world it's tied to");
+				UI::Property("Auto Length", c.AutoLength, "Length is how far apart the anchors are when play starts");
+				if (!c.AutoLength)
+					UI::Property("Length", c.Length, 0.01f, 0.001f, 10000.0f, "%.2f m", c.Type == JointType::Rope ? "The most they can be apart" : "How far apart they stay");
+				if (c.Type == JointType::Spring)
+				{
+					UI::Property("Frequency", c.SpringFrequency, 0.05f, 0.1f, 100.0f, "%.2f Hz", "How fast it springs back: higher is stiffer");
+					UI::Property("Damping", c.SpringDamping, 0.01f, 0.0f, 10.0f, "%.2f", "0 bounces on and on, 1 settles without bouncing");
+				}
+			}
+			if (c.Type == JointType::Hinge || c.Type == JointType::Slider || c.Type == JointType::Ball)
+			{
+				UI::Property("Limits", c.UseLimits, c.Type == JointType::Ball ? "Keeps it within a cone and a twist" : "Keeps it between two stops");
+				if (c.UseLimits && c.Type == JointType::Hinge)
+				{
+					UI::Property("Min Angle", c.MinAngle, 1.0f, -180.0f, 0.0f, "%.0f\xc2\xb0", "Degrees from where it starts, turning back");
+					UI::Property("Max Angle", c.MaxAngle, 1.0f, 0.0f, 180.0f, "%.0f\xc2\xb0", "Degrees from where it starts, turning forward");
+				}
+				else if (c.UseLimits && c.Type == JointType::Slider)
+				{
+					UI::Property("Min Position", c.MinPosition, 0.01f, -10000.0f, 0.0f, "%.2f m", "Meters from where it starts, back along Axis");
+					UI::Property("Max Position", c.MaxPosition, 0.01f, 0.0f, 10000.0f, "%.2f m", "Meters from where it starts, along Axis");
+				}
+				else if (c.UseLimits)
+				{
+					UI::Property("Swing Limit", c.SwingLimit, 1.0f, 0.0f, 180.0f, "%.0f\xc2\xb0", "How far the axis may lean from where it started");
+					UI::Property("Twist Limit", c.TwistLimit, 1.0f, 0.0f, 180.0f, "%.0f\xc2\xb0", "How far it may turn about the axis, either way");
+				}
+			}
+			if (c.Type == JointType::Hinge || c.Type == JointType::Slider)
+			{
+				int motor = static_cast<int>(c.Motor);
+				static const char* const s_Motors[] = { "Off", "Velocity", "Position" };
+				if (UI::PropertyCombo("Motor", motor, s_Motors, 3, "Velocity: drives it at a steady speed. Position: drives it to a target and holds it there"))
+					c.Motor = static_cast<JointMotor>(motor);
+				if (c.Motor != JointMotor::Off)
+				{
+					const bool hinge = c.Type == JointType::Hinge;
+					const char* format = c.Motor == JointMotor::Velocity ? (hinge ? "%.1f\xc2\xb0/s" : "%.2f m/s") : (hinge ? "%.1f\xc2\xb0" : "%.2f m");
+					UI::Property("Target", c.MotorTarget, hinge ? 1.0f : 0.01f, -1.0e6f, 1.0e6f, format,
+						c.Motor == JointMotor::Velocity ? "The speed it drives at" : "Where it drives to, from where it started");
+					UI::Property("Max Force", c.MotorMaxForce, 10.0f, 0.0f, JointComponent::MaxForce, hinge ? "%.0f N\xc2\xb7m" : "%.0f N",
+						"The most the motor pushes with: a weak motor can be stopped by a heavy load");
+				}
+			}
+			UI::Property("Break Force", c.BreakForce, 10.0f, 0.0f, JointComponent::MaxForce, "%.0f N", "The pull that breaks the joint; 0: it never breaks");
+			if (!distanceLike && c.Type != JointType::Ball)
+				UI::Property("Break Torque", c.BreakTorque, 10.0f, 0.0f, JointComponent::MaxForce, "%.0f N\xc2\xb7m", "The twist that breaks the joint; 0: it never breaks");
+			UI::Property("Bodies Collide", c.CollideConnected, "Whether the two joined bodies still bump into each other (off: they pass through)");
+			UI::EndPropertyGrid();
+			if (!entity.HasComponent<RigidBodyComponent>())
+				UI::TextMuted("Needs a Rigid Body on this entity.");
+			else if (c.RuntimeBroken)
+				UI::TextMuted("Broken this play.");
+		});
+
 		{
 			// The script's state at its header's right, as design F's ForgeScript card shows it.
 			const char* status = nullptr;
@@ -3509,6 +3593,7 @@ namespace Bellows {
 		entry.operator()<SphereColliderComponent>(ICON_CIRCLE, "Sphere Collider", "Physics");
 		entry.operator()<CapsuleColliderComponent>(ICON_CIRCLE, "Capsule Collider", "Physics");
 		entry.operator()<MeshColliderComponent>(ICON_SHAPES, "Mesh Collider", "Physics");
+		entry.operator()<JointComponent>(ICON_LINK, "Joint", "Physics");
 		if (m_ComponentFilter.empty())
 			UI::SectionHeader("Physics 2D");
 		entry.operator()<RigidBody2DComponent>(ICON_ATOM, "Rigid Body 2D", "Physics 2D");

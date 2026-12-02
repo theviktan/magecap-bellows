@@ -291,8 +291,8 @@ namespace Bellows {
 			}
 			copy.SetName(NextDuplicateName(entity.GetName(), siblings));
 		}
-		// A beam aimed at (or a 2D camera following, or an IK chain reaching for) an entity inside the copied
-		// tree does so to its copy.
+		// A beam aimed at (or a 2D camera following, an IK chain reaching for, or a joint joined to) an entity
+		// inside the copied tree does so to its copy.
 		for (Entity made : created)
 		{
 			if (BeamComponent* beam = made.TryGetComponent<BeamComponent>())
@@ -315,6 +315,11 @@ namespace Bellows {
 							*reference = it->second;
 					}
 				}
+			}
+			if (JointComponent* joint = made.TryGetComponent<JointComponent>())
+			{
+				if (auto it = copies.find(joint->ConnectedEntity); it != copies.end())
+					joint->ConnectedEntity = it->second;
 			}
 		}
 

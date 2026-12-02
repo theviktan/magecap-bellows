@@ -47,7 +47,8 @@ namespace Bellows {
 		PhysicsWorld(const PhysicsWorld&) = delete;
 		PhysicsWorld& operator=(const PhysicsWorld&) = delete;
 
-		// Creates bodies for entities that do not have one yet.
+		// Creates bodies for entities that do not have one yet, then the joints (JointComponent) whose
+		// bodies are there, and drops joints whose entity lost its JointComponent or was turned off.
 		void SyncBodies();
 		void DestroyBody(Entity entity);
 
@@ -89,6 +90,16 @@ namespace Bellows {
 		void ApplyBodySettings(Entity entity);
 		bool HasBody(Entity entity) const;
 
+		// Joints. A joint is made from where its bodies are when it's made; ApplyJointSettings makes the
+		// entity's joint again from its JointComponent (a script changed it), from where they are now,
+		// except that a motor's target or a joint's limits change in place.
+		void ApplyJointSettings(Entity entity);
+		bool HasJoint(Entity entity) const;
+		// A hinge's angle in degrees, or a slider's position in meters, from where it started; 0 for others.
+		float GetJointAngle(Entity entity) const;
+		float GetJointPosition(Entity entity) const;
+		uint32_t GetJointCount() const;
+
 		uint32_t GetBodyCount() const;
 
 		// Jolt global state (allocator, factory, type registry); reference counted.
@@ -97,6 +108,11 @@ namespace Bellows {
 	private:
 		bool CastRay(const glm::vec3& origin, const glm::vec3& direction, float maxDistance, bool staticOnly, UUID ignore, RaycastHit& outHit) const;
 		void CreateBody(Entity entity);
+		void SyncJoints();
+		void CreateJoint(Entity entity);
+		void DestroyJoint(UUID owner);
+		// Breaks joints whose force or torque in the last step went over their limits.
+		void BreakOverloadedJoints(float timestep);
 	private:
 		struct JoltState;
 		Scope<JoltState> m_Jolt;

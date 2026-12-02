@@ -480,6 +480,68 @@ namespace Bellows {
 				JsonRead(*it, "UseMeshRenderer", component.UseMeshRenderer);
 			}
 
+			if (auto it = json.find("Joint"); it != json.end())
+			{
+				auto& component = entity.AddOrReplaceComponent<JointComponent>();
+				std::string type = JointTypeToString(component.Type), motor = JointMotorToString(component.Motor);
+				uint64_t connected = 0;
+				JsonRead(*it, "Type", type);
+				if (const std::optional<JointType> parsed = JointTypeFromString(type))
+					component.Type = *parsed;
+				else
+					JsonReadIssues::Report(*it, "Type");
+				JsonRead(*it, "ConnectedEntity", connected);
+				component.ConnectedEntity = connected;
+				JsonRead(*it, "Anchor", component.Anchor);
+				JsonRead(*it, "Axis", component.Axis);
+				JsonRead(*it, "ConnectedAnchor", component.ConnectedAnchor);
+				JsonRead(*it, "CollideConnected", component.CollideConnected);
+				JsonRead(*it, "UseLimits", component.UseLimits);
+				JsonRead(*it, "MinAngle", component.MinAngle);
+				JsonRead(*it, "MaxAngle", component.MaxAngle);
+				JsonRead(*it, "MinPosition", component.MinPosition);
+				JsonRead(*it, "MaxPosition", component.MaxPosition);
+				JsonRead(*it, "SwingLimit", component.SwingLimit);
+				JsonRead(*it, "TwistLimit", component.TwistLimit);
+				JsonRead(*it, "AutoLength", component.AutoLength);
+				JsonRead(*it, "Length", component.Length);
+				JsonRead(*it, "SpringFrequency", component.SpringFrequency);
+				JsonRead(*it, "SpringDamping", component.SpringDamping);
+				JsonRead(*it, "Motor", motor);
+				if (const std::optional<JointMotor> parsed = JointMotorFromString(motor))
+					component.Motor = *parsed;
+				else
+					JsonReadIssues::Report(*it, "Motor");
+				JsonRead(*it, "MotorTarget", component.MotorTarget);
+				JsonRead(*it, "MotorMaxForce", component.MotorMaxForce);
+				JsonRead(*it, "BreakForce", component.BreakForce);
+				JsonRead(*it, "BreakTorque", component.BreakTorque);
+				// A damaged file keeps numbers in range.
+				const JointComponent defaults;
+				const auto keep = [](float& value, float fallback, float low, float high) { value = std::isfinite(value) ? std::clamp(value, low, high) : fallback; };
+				const auto keepVector = [](glm::vec3& value, const glm::vec3& fallback)
+				{
+					if (!std::isfinite(value.x) || !std::isfinite(value.y) || !std::isfinite(value.z))
+						value = fallback;
+				};
+				keepVector(component.Anchor, defaults.Anchor);
+				keepVector(component.Axis, defaults.Axis);
+				keepVector(component.ConnectedAnchor, defaults.ConnectedAnchor);
+				keep(component.MinAngle, defaults.MinAngle, -180.0f, 0.0f);
+				keep(component.MaxAngle, defaults.MaxAngle, 0.0f, 180.0f);
+				keep(component.MinPosition, defaults.MinPosition, -1.0e4f, 0.0f);
+				keep(component.MaxPosition, defaults.MaxPosition, 0.0f, 1.0e4f);
+				keep(component.SwingLimit, defaults.SwingLimit, 0.0f, 180.0f);
+				keep(component.TwistLimit, defaults.TwistLimit, 0.0f, 180.0f);
+				keep(component.Length, defaults.Length, 0.001f, 1.0e4f);
+				keep(component.SpringFrequency, defaults.SpringFrequency, 0.1f, 100.0f);
+				keep(component.SpringDamping, defaults.SpringDamping, 0.0f, 10.0f);
+				keep(component.MotorTarget, defaults.MotorTarget, -1.0e6f, 1.0e6f);
+				keep(component.MotorMaxForce, defaults.MotorMaxForce, 0.0f, JointComponent::MaxForce);
+				keep(component.BreakForce, defaults.BreakForce, 0.0f, JointComponent::MaxForce);
+				keep(component.BreakTorque, defaults.BreakTorque, 0.0f, JointComponent::MaxForce);
+			}
+
 			if (auto it = json.find("RigidBody2D"); it != json.end())
 			{
 				auto& component = entity.AddOrReplaceComponent<RigidBody2DComponent>();
@@ -1370,6 +1432,33 @@ namespace Bellows {
 			j["UseMeshRenderer"] = c->UseMeshRenderer;
 		}
 
+		if (const auto* c = entity.TryGetComponent<JointComponent>())
+		{
+			Json& j = json["Joint"];
+			j["Type"] = JointTypeToString(c->Type);
+			j["ConnectedEntity"] = static_cast<uint64_t>(c->ConnectedEntity);
+			j["Anchor"] = c->Anchor;
+			j["Axis"] = c->Axis;
+			j["ConnectedAnchor"] = c->ConnectedAnchor;
+			j["CollideConnected"] = c->CollideConnected;
+			j["UseLimits"] = c->UseLimits;
+			j["MinAngle"] = c->MinAngle;
+			j["MaxAngle"] = c->MaxAngle;
+			j["MinPosition"] = c->MinPosition;
+			j["MaxPosition"] = c->MaxPosition;
+			j["SwingLimit"] = c->SwingLimit;
+			j["TwistLimit"] = c->TwistLimit;
+			j["AutoLength"] = c->AutoLength;
+			j["Length"] = c->Length;
+			j["SpringFrequency"] = c->SpringFrequency;
+			j["SpringDamping"] = c->SpringDamping;
+			j["Motor"] = JointMotorToString(c->Motor);
+			j["MotorTarget"] = c->MotorTarget;
+			j["MotorMaxForce"] = c->MotorMaxForce;
+			j["BreakForce"] = c->BreakForce;
+			j["BreakTorque"] = c->BreakTorque;
+		}
+
 		if (const auto* c = entity.TryGetComponent<RigidBody2DComponent>())
 		{
 			Json& j = json["RigidBody2D"];
@@ -1875,8 +1964,8 @@ namespace Bellows {
 			if (newParent)
 				scene.SetParent(entity, newParent, false);
 		}
-		// A beam aimed at (or a 2D camera following, or an IK chain reaching for) an entity of the same tree
-		// does so under its new ID.
+		// A beam aimed at (or a 2D camera following, an IK chain reaching for, or a joint joined to) an entity
+		// of the same tree does so under its new ID.
 		for (const auto& entry : created)
 		{
 			if (BeamComponent* beam = Entity(entry.first).TryGetComponent<BeamComponent>())
@@ -1899,6 +1988,11 @@ namespace Bellows {
 							*reference = it->second;
 					}
 				}
+			}
+			if (JointComponent* joint = Entity(entry.first).TryGetComponent<JointComponent>())
+			{
+				if (auto it = remap.find(static_cast<uint64_t>(joint->ConnectedEntity)); joint->ConnectedEntity != 0 && it != remap.end())
+					joint->ConnectedEntity = it->second;
 			}
 		}
 		// The tree's top entity keeps its group when the scene has it (a prefab placed in the scene it was
