@@ -267,6 +267,8 @@ namespace ForgeScript {
 
 		std::string ToText(const Value& value);
 		std::string TypeOf(const Value& value) const;
+		// The type's name as a sentence says it: "a number", "an Entity", "text" (or "A number" at the start).
+		static std::string WithArticle(const std::string& typeName, bool startOfSentence = false);
 
 		// ---------------------------------------------------------- Scripts
 

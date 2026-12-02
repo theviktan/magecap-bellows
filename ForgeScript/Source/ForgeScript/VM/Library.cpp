@@ -1220,7 +1220,7 @@ namespace ForgeScript {
 					c.Error("number(text, base) reads bases 2 to 36, like: number(\"ff\", 16). This base is " + std::to_string(base) + ".");
 				if (!IsObjectType(value, ObjectType::String))
 					c.Error("number(text, base) reads text, like: number(\"ff\", 16). This is " +
-						(value.IsNothing() ? std::string("nothing") : "a " + c.GetVM().TypeOf(value)) + ".");
+						(value.IsNothing() ? std::string("nothing") : VM::WithArticle(c.GetVM().TypeOf(value))) + ".");
 				const std::string& text = As<String>(value)->Text;
 				size_t at = text.find_first_not_of(" \t");
 				const size_t end = text.find_last_not_of(" \t");

@@ -5,6 +5,7 @@
 #include "ForgeScript/Core/Utf8.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <new>
 #include <cstdio>
@@ -270,8 +271,8 @@ namespace ForgeScript {
 		if (!IsObjectType(value, ObjectType::NativeObject) || As<NativeObject>(value)->Type != &type)
 		{
 			if (index == static_cast<size_t>(-1))
-				throw RuntimeError(m_Name + " can only be used on a " + type.Name + ".");
-			TypeError(index, ("a " + type.Name).c_str());
+				throw RuntimeError(m_Name + " can only be used on " + VM::WithArticle(type.Name) + ".");
+			TypeError(index, VM::WithArticle(type.Name).c_str());
 		}
 		NativeObject* object = As<NativeObject>(value);
 		if (type.IsAlive && !type.IsAlive(object->Data))
@@ -513,6 +514,29 @@ namespace ForgeScript {
 			return false;
 		As<NativeFunction>(function)->Members[name] = member;
 		return true;
+	}
+
+	// "a number", "an Entity", "an Orc", and "text" with no article, as people say it ("This is text.").
+	// Names that start with a vowel letter but a "you" or "wun" sound keep "a" (a Unicorn, a User, a One).
+	std::string VM::WithArticle(const std::string& typeName, bool startOfSentence)
+	{
+		auto lower = [](const std::string& text)
+		{
+			std::string result = text;
+			for (char& c : result)
+				c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+			return result;
+		};
+		const std::string name = lower(typeName);
+		if (name == "text")
+			return startOfSentence ? "Text" : "text";
+		bool an = !name.empty() && std::string("aeiou").find(name[0]) != std::string::npos;
+		for (const char* sound : { "uni", "use", "usu", "uti", "ure", "eu", "one", "once" })
+		{
+			if (name.rfind(sound, 0) == 0)
+				an = false;
+		}
+		return std::string(startOfSentence ? (an ? "An " : "A ") : (an ? "an " : "a ")) + typeName;
 	}
 
 	std::string VM::TypeOf(const Value& value) const
@@ -2029,7 +2053,7 @@ namespace ForgeScript {
 					break;
 			}
 		}
-		return Fail("This is " + std::string(callee.IsNothing() ? "nothing" : "a " + TypeOf(callee)) +
+		return Fail("This is " + std::string(callee.IsNothing() ? "nothing" : WithArticle(TypeOf(callee))) +
 			", not a function, so it cannot be called.");
 	}
 
@@ -2082,7 +2106,7 @@ namespace ForgeScript {
 
 		if (!receiver.IsObject())
 		{
-			return Fail("Cannot use '" + name->Text + "' on " + (receiver.IsNothing() ? std::string("nothing") : "a " + TypeOf(receiver)) +
+			return Fail("Cannot use '" + name->Text + "' on " + (receiver.IsNothing() ? std::string("nothing") : WithArticle(TypeOf(receiver))) +
 				(receiver.IsNothing() ? ". The value has not been set yet." : "." + OtherLanguageMethodHint(TypeOf(receiver), name->Text)));
 		}
 
@@ -2097,7 +2121,7 @@ namespace ForgeScript {
 				std::vector<std::string_view> properties(propertyNames);
 				if (std::find(properties.begin(), properties.end(), name->Text) != properties.end())
 				{
-					return Fail("'" + name->Text + "' of a " + typeName + " is a value, not a function. Write it without brackets: ." +
+					return Fail("'" + name->Text + "' of " + WithArticle(typeName) + " is a value, not a function. Write it without brackets: ." +
 						name->Text);
 				}
 				AddNames(properties, table);
@@ -2146,7 +2170,7 @@ namespace ForgeScript {
 				}
 				std::vector<std::string_view> names;
 				AddNames(names, object->Type->Methods);
-				return Fail("A " + object->Type->Name + " has no function called '" + name->Text + "'." + DidYouMean(name->Text, names));
+				return Fail(WithArticle(object->Type->Name, true) + " has no function called '" + name->Text + "'." + DidYouMean(name->Text, names));
 			}
 			case ObjectType::Map:
 			{
@@ -2196,7 +2220,7 @@ namespace ForgeScript {
 			default:
 				break;
 		}
-		return Fail("Cannot use '" + name->Text + "' on a " + TypeOf(receiver) + ".");
+		return Fail("Cannot use '" + name->Text + "' on " + WithArticle(TypeOf(receiver)) + ".");
 	}
 
 	bool VM::BindMethod(Task* task, const Value& receiver, String* name, Value& outValue)
@@ -2334,7 +2358,7 @@ namespace ForgeScript {
 		{
 			if (object.IsNothing())
 				return Fail("Cannot read '" + key + "' because the value is nothing (it has not been set yet).");
-			return Fail("A " + TypeOf(object) + " has no property called '" + key + "'.");
+			return Fail(WithArticle(TypeOf(object), true) + " has no property called '" + key + "'.");
 		}
 
 		switch (object.AsObject()->GetType())
@@ -2391,7 +2415,7 @@ namespace ForgeScript {
 				std::vector<std::string_view> names;
 				AddNames(names, native->Type->Getters);
 				AddNames(names, native->Type->Methods);
-				return Fail("A " + native->Type->Name + " has no property called '" + key + "'." + DidYouMean(key, names));
+				return Fail(WithArticle(native->Type->Name, true) + " has no property called '" + key + "'." + DidYouMean(key, names));
 			}
 			case ObjectType::Map:
 			{
@@ -2505,7 +2529,7 @@ namespace ForgeScript {
 					return true;
 				std::vector<std::string_view> names = { "length", "size", "count" };
 				AddNames(names, type == ObjectType::Queue ? QueueMethods : type == ObjectType::PriorityQueue ? PriorityQueueMethods : SetMethods);
-				return Fail("A " + TypeOf(object) + " has no property called '" + key + "'." + DidYouMean(key, names));
+				return Fail(WithArticle(TypeOf(object), true) + " has no property called '" + key + "'." + DidYouMean(key, names));
 			}
 			case ObjectType::Vector:
 			{
@@ -2569,7 +2593,7 @@ namespace ForgeScript {
 			default:
 				break;
 		}
-		return Fail("A " + TypeOf(object) + " has no property called '" + key + "'.");
+		return Fail(WithArticle(TypeOf(object), true) + " has no property called '" + key + "'.");
 	}
 
 	bool VM::RunFieldRule(Task* task, Instance* instance, Closure* rule, const Value* argument, String* setField, Value& outResult)
@@ -2721,7 +2745,7 @@ namespace ForgeScript {
 		{
 			if (object.IsNothing())
 				return Fail("Cannot change '" + key + "' because the value is nothing (it has not been set yet).");
-			return Fail("Cannot change '" + key + "' on a " + TypeOf(object) + ".");
+			return Fail("Cannot change '" + key + "' on " + WithArticle(TypeOf(object)) + ".");
 		}
 
 		switch (object.AsObject()->GetType())
@@ -2759,10 +2783,10 @@ namespace ForgeScript {
 				if (setter == native->Type->Setters.end())
 				{
 					if (native->Type->Getters.count(key))
-						return Fail("'" + key + "' of a " + native->Type->Name + " can be read but not changed.");
+						return Fail("'" + key + "' of " + WithArticle(native->Type->Name) + " can be read but not changed.");
 					std::vector<std::string_view> names;
 					AddNames(names, native->Type->Setters);
-					return Fail("A " + native->Type->Name + " has no property called '" + key + "'." + DidYouMean(key, names));
+					return Fail(WithArticle(native->Type->Name, true) + " has no property called '" + key + "'." + DidYouMean(key, names));
 				}
 				try
 				{
@@ -2795,7 +2819,7 @@ namespace ForgeScript {
 			default:
 				break;
 		}
-		return Fail("Cannot change '" + key + "' on a " + TypeOf(object) + ".");
+		return Fail("Cannot change '" + key + "' on " + WithArticle(TypeOf(object)) + ".");
 	}
 
 	bool VM::GetIndex(Task* task, const Value& object, const Value& index, Value& outValue)
@@ -2829,7 +2853,7 @@ namespace ForgeScript {
 			return GetProperty(task, object, As<String>(index), outValue);
 		if (object.IsNothing())
 			return Fail("Cannot look inside nothing (the value has not been set yet).");
-		return Fail("Cannot use [ ] on a " + TypeOf(object) + ".");
+		return Fail("Cannot use [ ] on " + WithArticle(TypeOf(object)) + ".");
 	}
 
 	bool VM::SetIndex(Task* task, const Value& object, const Value& index, const Value& value)
@@ -2857,7 +2881,7 @@ namespace ForgeScript {
 			return Fail("Text cannot be changed letter by letter. Build new text instead.");
 		if (object.IsNothing())
 			return Fail("Cannot change an item inside nothing (the value has not been set yet).");
-		return Fail("Cannot use [ ] on a " + TypeOf(object) + ".");
+		return Fail("Cannot use [ ] on " + WithArticle(TypeOf(object)) + ".");
 	}
 
 	// ======================================================================= Operators
@@ -3103,7 +3127,7 @@ namespace ForgeScript {
 			outResult = As<String>(container)->Text.find(As<String>(item)->Text) != std::string::npos;
 			return true;
 		}
-		return Fail("Only lists, maps and text can contain things, not a " + TypeOf(container) + ".");
+		return Fail("Only lists, maps and text can contain things, not " + WithArticle(TypeOf(container)) + ".");
 	}
 
 	bool VM::ResolveModuleSource(const std::string& path, std::string& outName, std::string& outSource)
@@ -3310,7 +3334,7 @@ namespace ForgeScript {
 		if (IsObjectType(error, ObjectType::String))
 			message = As<String>(error)->Text;
 		else if (!SafeToText(error, message))
-			message = "A " + TypeOf(error) + " was raised as an error.";
+			message = WithArticle(TypeOf(error), true) + " was raised as an error.";
 		std::string file;
 		int line = 0;
 		std::vector<std::string> trace;
@@ -3851,7 +3875,7 @@ namespace ForgeScript {
 					if (!value.IsNumber())
 					{
 						FORGESCRIPT_FAIL(std::string("'is ") + (test == NumberTest::Even ? "even" : "odd") + "' needs a number, but this is " +
-							(value.IsNothing() ? std::string("nothing") : "a " + TypeOf(value)) + ".");
+							(value.IsNothing() ? std::string("nothing") : WithArticle(TypeOf(value))) + ".");
 					}
 					const double number = value.AsNumber();
 					const bool whole = std::isfinite(number) && std::floor(number) == number;
@@ -4403,7 +4427,7 @@ namespace ForgeScript {
 							FORGESCRIPT_FAIL("'" + other + "' is a kind, not a contract. To start from it, write: kind " + kind->Name->Text + " extends " + other);
 						}
 						if (!IsObjectType(value, ObjectType::Contract))
-							FORGESCRIPT_FAIL("'follows' needs a contract (like Damageable), not " + std::string(value.IsNothing() ? "nothing" : "a " + TypeOf(value)) + ".");
+							FORGESCRIPT_FAIL("'follows' needs a contract (like Damageable), not " + std::string(value.IsNothing() ? "nothing" : WithArticle(TypeOf(value))) + ".");
 						Contract* contract = As<Contract>(value);
 						const std::string missing = MissingNeed(kind, contract);
 						if (!missing.empty())
@@ -4419,7 +4443,7 @@ namespace ForgeScript {
 					uint8_t count = FORGESCRIPT_READ_BYTE();
 					Value kind = stack[stack.size() - 1 - count];
 					if (!IsObjectType(kind, ObjectType::Kind))
-						FORGESCRIPT_FAIL("'new' needs a kind, like: new Enemy(). This is " + std::string(kind.IsNothing() ? "nothing" : "a " + TypeOf(kind)) + ".");
+						FORGESCRIPT_FAIL("'new' needs a kind, like: new Enemy(). This is " + std::string(kind.IsNothing() ? "nothing" : WithArticle(TypeOf(kind))) + ".");
 					FORGESCRIPT_CHECK(ConstructInstance(task, As<Kind>(kind), count));
 					FORGESCRIPT_REFRESH();
 					break;
@@ -4501,7 +4525,7 @@ namespace ForgeScript {
 					if (!isList && !isVector)
 					{
 						FORGESCRIPT_FAIL("Only a list or a vector can be taken apart, like: set x, y to position. This is " +
-							std::string(value.IsNothing() ? "nothing" : "a " + TypeOf(value)) + ".");
+							std::string(value.IsNothing() ? "nothing" : WithArticle(TypeOf(value))) + ".");
 					}
 					if (isVector && count != 2 && count != 3)
 						FORGESCRIPT_FAIL("A vector can be taken apart into 2 names (x, y) or 3 (x, y, z), not " + std::to_string(count) + ".");
