@@ -126,6 +126,21 @@ Built by MageCap Games. AI tools assist with development; every change is direct
   minutes without finishing. Each open bracket or block now carries its level, so the 100,000-bracket
   script takes 0.3 seconds, with the same result byte for byte. `forgescript --format` and the
   language server's formatting (the Script Editor's Format Document) use this formatter.
+- **A fuzz test for the compiler, the checker, the formatter and the language server** (Ready to
+  sell, section 6; Ron, 3:37 PM CT Dec 2: "After you're done go ahead and do the fuzz test"): a new
+  case in MageCap Bellows' fuzz tests damages ForgeScript's own test scripts, its examples and the
+  sample projects' scripts (lines lost, repeated or swapped, words and brackets out of place, nesting
+  past the limits, very long scripts, bad bytes) and puts each through every check an editor or a game
+  makes, then a language server session that asks about places in and past the script. None may crash
+  or throw; the formatter must format a script the same way twice and never give one without mistakes a
+  mistake. It found the two slowdowns above and the bug below. Nothing changes for scripts.
+- **Fixed: a deeply nested script with 100 or more mistakes listed the same one again and again, and
+  crashed on Windows** (found by the fuzz test). Once the list of mistakes was full, every block the
+  last one was inside added it again and passed it on from inside its error handler. So 300 nested
+  functions gave 257 mistakes, past the limit of 100, 158 of them the same one. On Windows an error
+  handler runs on top of the stack it came from, so the stacked handlers overflowed it. Now the list
+  stops at 100 with no repeats, and each block passes the stop on after its handler has ended.
+  `forgescript --check`, the language server and the Script Editor's checks all use this list.
 
 ## 1.8.0 (2026-11-28)
 
