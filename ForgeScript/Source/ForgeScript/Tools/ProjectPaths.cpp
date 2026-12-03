@@ -1,6 +1,7 @@
 #include "ForgeScript/Tools/ProjectPaths.h"
 
 #include "ForgeScript/Compiler/Compiler.h"
+#include "ForgeScript/Core/Utf8.h"
 #include "ForgeScript/Tools/Json.h"
 
 #include <fstream>
@@ -86,7 +87,10 @@ namespace ForgeScript {
 
 	std::filesystem::path PathFromUtf8(const std::string& text)
 	{
-		return std::filesystem::path(std::u8string(text.begin(), text.end()));
+		// Windows turns the path into UTF-16, and throws for bytes that aren't UTF-8. A damaged name or
+		// URI must not end a tool, so those bytes become U+FFFD, which no file is named with by accident.
+		const std::string valid = Utf8::ReplaceInvalid(text);
+		return std::filesystem::path(std::u8string(valid.begin(), valid.end()));
 	}
 
 	std::string PathToUtf8(const std::filesystem::path& path)

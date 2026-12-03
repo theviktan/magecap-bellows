@@ -197,6 +197,9 @@ namespace ForgeScript {
 			"the folder this script is in and the folders below it. Write the path from there, like: use \"Scripts/helpers\"";
 		if (path.empty())
 			return "Write the name of the script to use in the quotes, like: use \"helpers\"";
+		// A file's name is readable text. Windows can't even make a path from other bytes.
+		if (Utf8::FirstInvalid(path) != std::string::npos)
+			return "This name has a byte that isn't readable text, so no script is called that. Type the name again, like: use \"helpers\"";
 		if (path[0] == '/' || path[0] == '\\' || (path.size() > 1 && path[1] == ':'))
 			return inside;
 		std::string last;

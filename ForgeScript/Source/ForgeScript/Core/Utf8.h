@@ -50,6 +50,24 @@ namespace ForgeScript::Utf8 {
 		return std::string_view::npos;
 	}
 
+	// The text with each byte that isn't part of a valid character replaced by U+FFFD, the sign for an
+	// unreadable character. For places that must have valid UTF-8, such as a file path on Windows, which
+	// can't be made from invalid UTF-8 at all.
+	inline std::string ReplaceInvalid(std::string_view text)
+	{
+		std::string result;
+		size_t bad = FirstInvalid(text);
+		while (bad != std::string_view::npos)
+		{
+			result.append(text.substr(0, bad));
+			result.append("\xEF\xBF\xBD");
+			text.remove_prefix(bad + 1);
+			bad = FirstInvalid(text);
+		}
+		result.append(text);
+		return result;
+	}
+
 	inline size_t Length(std::string_view text)
 	{
 		size_t count = 0;

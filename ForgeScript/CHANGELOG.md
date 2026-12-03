@@ -133,7 +133,7 @@ Built by MageCap Games. AI tools assist with development; every change is direct
   past the limits, very long scripts, bad bytes) and puts each through every check an editor or a game
   makes, then a language server session that asks about places in and past the script. None may crash
   or throw; the formatter must format a script the same way twice and never give one without mistakes a
-  mistake. It found the two slowdowns above and the bug below. Nothing changes for scripts.
+  mistake. It found the two slowdowns above and the two bugs below. Nothing changes for scripts.
 - **Fixed: a deeply nested script with 100 or more mistakes listed the same one again and again, and
   crashed on Windows** (found by the fuzz test). Once the list of mistakes was full, every block the
   last one was inside added it again and passed it on from inside its error handler. So 300 nested
@@ -141,6 +141,12 @@ Built by MageCap Games. AI tools assist with development; every change is direct
   handler runs on top of the stack it came from, so the stacked handlers overflowed it. Now the list
   stops at 100 with no repeats, and each block passes the stop on after its handler has ended.
   `forgescript --check`, the language server and the Script Editor's checks all use this list.
+- **Fixed: a `use` name with bytes that aren't readable text crashed the tools on Windows** (found by
+  the fuzz test). Windows can't make a file path from bytes that aren't UTF-8, and threw. Now such a
+  name is a mistake on the `use` line, before any loader or tool looks for the file: "This name has a
+  byte that isn't readable text, so no script is called that. Type the name again, like: use
+  "helpers"". And a path made from text with such bytes (a damaged URI or name) gets U+FFFD in their
+  place, on every system, instead of throwing.
 
 ## 1.8.0 (2026-11-28)
 
