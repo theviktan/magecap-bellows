@@ -282,6 +282,209 @@
 			"doc": "Casts a ray against physics colliders (play mode); returns RaycastHit or None. 'ignore' is an entity the ray passes through, usually the caster itself: a ray that starts inside a collider hits it at distance 0"
 		},
 		{
+			"name": "sphere_cast",
+			"params": [
+				{
+					"name": "origin",
+					"type": "Vec3"
+				},
+				{
+					"name": "radius",
+					"type": "float"
+				},
+				{
+					"name": "direction",
+					"type": "Vec3"
+				},
+				{
+					"name": "max_distance",
+					"type": "float",
+					"default": 1000.0
+				},
+				{
+					"name": "ignore",
+					"type": "Entity | None",
+					"default": null
+				},
+				{
+					"name": "triggers",
+					"type": "bool",
+					"default": false
+				}
+			],
+			"returns": "RaycastHit | None",
+			"doc": "Sweeps a ball of 'radius' from 'origin' along 'direction' and finds the first physics collider it meets; returns RaycastHit (its point where the shape touched, its distance how far the shape went: 0 when it starts touching) or None. Play mode only. 'ignore' is an entity it passes through, usually the caster; triggers are passed through unless 'triggers' is True"
+		},
+		{
+			"name": "box_cast",
+			"params": [
+				{
+					"name": "origin",
+					"type": "Vec3"
+				},
+				{
+					"name": "half_extents",
+					"type": "Vec3"
+				},
+				{
+					"name": "direction",
+					"type": "Vec3"
+				},
+				{
+					"name": "max_distance",
+					"type": "float",
+					"default": 1000.0
+				},
+				{
+					"name": "rotation",
+					"type": "Vec3",
+					"default": [
+						0.0,
+						0.0,
+						0.0
+					]
+				},
+				{
+					"name": "ignore",
+					"type": "Entity | None",
+					"default": null
+				},
+				{
+					"name": "triggers",
+					"type": "bool",
+					"default": false
+				}
+			],
+			"returns": "RaycastHit | None",
+			"doc": "Sweeps a box (half its size each way, turned by 'rotation' in degrees) from 'origin' along 'direction' and finds the first physics collider it meets; returns RaycastHit (its point where the shape touched, its distance how far the shape went: 0 when it starts touching) or None. Play mode only. 'ignore' is an entity it passes through, usually the caster; triggers are passed through unless 'triggers' is True"
+		},
+		{
+			"name": "capsule_cast",
+			"params": [
+				{
+					"name": "origin",
+					"type": "Vec3"
+				},
+				{
+					"name": "radius",
+					"type": "float"
+				},
+				{
+					"name": "height",
+					"type": "float"
+				},
+				{
+					"name": "direction",
+					"type": "Vec3"
+				},
+				{
+					"name": "max_distance",
+					"type": "float",
+					"default": 1000.0
+				},
+				{
+					"name": "ignore",
+					"type": "Entity | None",
+					"default": null
+				},
+				{
+					"name": "triggers",
+					"type": "bool",
+					"default": false
+				}
+			],
+			"returns": "RaycastHit | None",
+			"doc": "Sweeps an upright capsule ('height' tall, its middle at 'origin', like a character's) along 'direction' and finds the first physics collider it meets; returns RaycastHit (its point where the shape touched, its distance how far the shape went: 0 when it starts touching) or None. Play mode only. 'ignore' is an entity it passes through, usually the caster; triggers are passed through unless 'triggers' is True"
+		},
+		{
+			"name": "overlap_sphere",
+			"params": [
+				{
+					"name": "center",
+					"type": "Vec3"
+				},
+				{
+					"name": "radius",
+					"type": "float"
+				},
+				{
+					"name": "ignore",
+					"type": "Entity | None",
+					"default": null
+				},
+				{
+					"name": "triggers",
+					"type": "bool",
+					"default": false
+				}
+			],
+			"returns": "list[Entity]",
+			"doc": "Every entity whose physics collider is inside or touching a ball of 'radius' at 'center'; a list, nearest first, empty when there are none. Play mode only. 'ignore' is an entity left out, usually the caller; triggers count only when 'triggers' is True"
+		},
+		{
+			"name": "overlap_box",
+			"params": [
+				{
+					"name": "center",
+					"type": "Vec3"
+				},
+				{
+					"name": "half_extents",
+					"type": "Vec3"
+				},
+				{
+					"name": "rotation",
+					"type": "Vec3",
+					"default": [
+						0.0,
+						0.0,
+						0.0
+					]
+				},
+				{
+					"name": "ignore",
+					"type": "Entity | None",
+					"default": null
+				},
+				{
+					"name": "triggers",
+					"type": "bool",
+					"default": false
+				}
+			],
+			"returns": "list[Entity]",
+			"doc": "Every entity whose physics collider is inside or touching a box (half its size each way, turned by 'rotation' in degrees) at 'center'; a list, nearest first, empty when there are none. Play mode only. 'ignore' is an entity left out, usually the caller; triggers count only when 'triggers' is True"
+		},
+		{
+			"name": "overlap_capsule",
+			"params": [
+				{
+					"name": "center",
+					"type": "Vec3"
+				},
+				{
+					"name": "radius",
+					"type": "float"
+				},
+				{
+					"name": "height",
+					"type": "float"
+				},
+				{
+					"name": "ignore",
+					"type": "Entity | None",
+					"default": null
+				},
+				{
+					"name": "triggers",
+					"type": "bool",
+					"default": false
+				}
+			],
+			"returns": "list[Entity]",
+			"doc": "Every entity whose physics collider is inside or touching an upright capsule ('height' tall, its middle at 'center'); a list, nearest first, empty when there are none. Play mode only. 'ignore' is an entity left out, usually the caller; triggers count only when 'triggers' is True"
+		},
+		{
 			"name": "raycast_2d",
 			"params": [
 				{
