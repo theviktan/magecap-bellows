@@ -1365,6 +1365,33 @@ TEST_CASE("Root motion takes the root bone's movement out of the clip and gives 
 		scene.OnRuntimeStop();
 	}
 
+	SUBCASE("A character controller walks by it, so a wall still stops it")
+	{
+		CharacterControllerComponent& controller = column.AddComponent<CharacterControllerComponent>();
+		controller.GravityScale = 0.0f;
+		// A wall across the column's way, its face at z = 0.8.
+		Entity wall = scene.CreateEntity("Wall");
+		wall.GetTransform().Translation = { 1.0f, 1.0f, 1.0f };
+		wall.AddComponent<RigidBodyComponent>().Type = RigidBodyType::Static;
+		wall.AddComponent<BoxColliderComponent>().HalfExtents = glm::vec3(5.0f, 5.0f, 0.2f);
+		animator.Clip = "Walk";
+		animator.Loop = true;
+		scene.OnRuntimeStart();
+		const float timestep = scene.GetSettings().FixedTimestep;
+		for (int frame = 0; frame < 6; frame++)
+			scene.OnUpdateRuntime(Timestep(timestep));
+		const CharacterControllerComponent& walking = column.GetComponent<CharacterControllerComponent>();
+		CHECK(glm::length(glm::vec2(walking.RuntimeVelocity.x, walking.RuntimeVelocity.z)) == doctest::Approx(2.0f).epsilon(0.05));
+		CHECK(scene.GetWorldPosition(column).z > 0.1f);
+		CHECK(YawDegrees(scene, column) > 5.0f);
+		for (int frame = 0; frame < 60; frame++)
+			scene.OnUpdateRuntime(Timestep(timestep));
+		// The clip walks on, but the column's side (0.3 m out) stays at the wall.
+		CHECK(scene.GetWorldPosition(column).z < 0.51f);
+		CHECK(scene.GetWorldPosition(column).z > 0.45f);
+		scene.OnRuntimeStop();
+	}
+
 	SUBCASE("It saves, and a damaged file keeps the defaults")
 	{
 		animator.RootBone = "Base";

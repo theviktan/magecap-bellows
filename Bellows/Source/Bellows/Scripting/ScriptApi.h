@@ -274,6 +274,7 @@ namespace Bellows::Scripting {
 	using RigidBodyRef = ComponentRef<RigidBodyComponent>;
 	using JointRef = ComponentRef<JointComponent>;
 	using RagdollRef = ComponentRef<RagdollComponent>;
+	using CharacterControllerRef = ComponentRef<CharacterControllerComponent>;
 	using BoxColliderRef = ComponentRef<BoxColliderComponent>;
 	using SphereColliderRef = ComponentRef<SphereColliderComponent>;
 	using CapsuleColliderRef = ComponentRef<CapsuleColliderComponent>;
@@ -307,7 +308,7 @@ namespace Bellows::Scripting {
 
 	// Any component handle (what get_component and add_component return).
 	using ComponentHandle = std::variant<TransformRef, MeshRendererRef, CameraRef, Camera2DRef, SpriteRendererRef, SpriteAnimatorRef, TileMapRef, DirectionalLightRef, PointLightRef,
-		SpotLightRef, SkyLightRef, RigidBodyRef, BoxColliderRef, SphereColliderRef, CapsuleColliderRef, MeshColliderRef, JointRef, RagdollRef,
+		SpotLightRef, SkyLightRef, RigidBodyRef, BoxColliderRef, SphereColliderRef, CapsuleColliderRef, MeshColliderRef, JointRef, RagdollRef, CharacterControllerRef,
 		RigidBody2DRef, BoxCollider2DRef, CircleCollider2DRef, CapsuleCollider2DRef,
 		ScriptRef, AudioSourceRef, AnimatorRef, TimelineRef, NavAgentRef, AudioListenerRef, TextRef, ParticleEmitterRef, TrailRef, BeamRef, EffectShapeRef, DecalRef, UICanvasRef, UIRectRef, UIImageRef, UILayoutRef, UIScrollRef,
 		UIButtonRef, UIToggleRef, UISliderRef, UIDropdownRef, UITextInputRef>;

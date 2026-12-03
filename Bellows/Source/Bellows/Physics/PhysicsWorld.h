@@ -121,7 +121,8 @@ namespace Bellows {
 		glm::vec3 GetLinearVelocity(Entity entity) const;
 		void SetAngularVelocity(Entity entity, const glm::vec3& velocity);
 		glm::vec3 GetAngularVelocity(Entity entity) const;
-		// Teleports the body to the entity's current world transform (with no interpolation across the jump).
+		// Teleports the body, or the character controller, to the entity's current world transform (with no
+		// interpolation across the jump).
 		void TeleportToEntity(Entity entity);
 		// Applies the RigidBody's friction, restitution, damping and gravity scale to the live body.
 		// (Type, mass, locks and colliders take effect when the body is created.)
@@ -150,6 +151,14 @@ namespace Bellows {
 		// Pushes one part, or with 'part' -1 every part by its mass (the whole body).
 		void AddRagdollImpulse(Entity entity, int part, const glm::vec3& impulse);
 
+		// Character controllers (CharacterControllerComponent): capsules physics moves without letting them
+		// turn, each with a kinematic body inside so raycasts hit it, triggers notice it and dynamic bodies
+		// bump into it. Made by SyncBodies; each Step moves them first, by the velocity scripts set plus
+		// gravity, and sends a collision event when one starts or stops touching something. A change to a
+		// controller's settings takes effect at the next step.
+		bool HasCharacter(Entity entity) const;
+		uint32_t GetCharacterCount() const;
+
 		uint32_t GetBodyCount() const;
 
 		// Jolt global state (allocator, factory, type registry); reference counted.
@@ -158,6 +167,10 @@ namespace Bellows {
 	private:
 		bool CastRay(const glm::vec3& origin, const glm::vec3& direction, float maxDistance, bool staticOnly, UUID ignore, RaycastHit& outHit) const;
 		void CreateBody(Entity entity);
+		void CreateCharacter(Entity entity);
+		void DestroyCharacter(UUID owner);
+		// Moves every character for one step, before the bodies' step; their contact changes go to 'outEvents'.
+		void StepCharacters(float timestep, std::vector<ContactEvent>& outEvents);
 		void SyncJoints();
 		void CreateJoint(Entity entity);
 		void DestroyJoint(UUID owner);

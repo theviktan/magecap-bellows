@@ -1813,6 +1813,63 @@ namespace Bellows::Scripting {
 		joint.ReadOnly("position", [](const JointRef& r) { Entity e = r.GetEntity(); r.Get(); return GetPhysics(e) ? GetPhysics(e)->GetJointPosition(e) : 0.0f; },
 			"Slider: meters it has slid from where it started (play mode)");
 
+		auto character = api.template Class<CharacterControllerRef>("CharacterController",
+			"A capsule that walks through the world without tipping over: set velocity to walk (and up to jump); physics adds gravity, "
+			"slides it along walls, steps it up stairs up to step_height and slopes up to max_slope, and carries it on what it stands on. "
+			"It pushes dynamic bodies, triggers notice it and raycasts hit it. It never turns: the entity's rotation is the script's");
+		const auto characterFloat = [&](const char* name, float CharacterControllerComponent::*field, float low, float high, const char* doc)
+		{
+			character.Property(name, [field](const CharacterControllerRef& r) { return r.Get().*field; },
+				[field, low, high, name](const CharacterControllerRef& r, float v)
+				{
+					if (!std::isfinite(v) || v < low || v > high)
+						throw ScriptValueError(fmt::format("A CharacterController's {} is from {} to {}, not {}", name, low, high, v));
+					CharacterControllerComponent& c = r.Get();
+					c.*field = v;
+					c.Height = std::max(c.Height, 2.0f * c.Radius);
+				}, doc);
+		};
+		characterFloat("radius", &CharacterControllerComponent::Radius, 0.01f, 100.0f, "Meters; height grows to twice the radius if it's less");
+		characterFloat("height", &CharacterControllerComponent::Height, 0.02f, 1000.0f, "Meters, of the whole capsule; at least twice the radius");
+		character.Property("offset", [](const CharacterControllerRef& r) { return r.Get().Offset; },
+			[](const CharacterControllerRef& r, const glm::vec3& v)
+			{
+				if (!std::isfinite(v.x) || !std::isfinite(v.y) || !std::isfinite(v.z))
+					throw ScriptValueError("A CharacterController's offset must be finite numbers");
+				r.Get().Offset = v;
+			}, "The capsule's middle from the entity's origin; (0, 0.9, 0) puts a 1.8 m capsule's feet at the origin");
+		characterFloat("max_slope", &CharacterControllerComponent::MaxSlope, 0.0f, 89.0f, "Degrees: steeper ground can't be walked up, and it slides down");
+		characterFloat("step_height", &CharacterControllerComponent::StepHeight, 0.0f, 10.0f,
+			"Meters it steps up onto (stairs, curbs) and down from without leaving the ground");
+		characterFloat("gravity_scale", &CharacterControllerComponent::GravityScale, -100.0f, 100.0f, "How strongly the scene's gravity pulls it");
+		characterFloat("mass", &CharacterControllerComponent::Mass, 0.1f, 1.0e5f, "Kilograms: how hard it presses on what it stands on");
+		characterFloat("push_strength", &CharacterControllerComponent::PushStrength, 0.0f, 1.0e6f, "Newtons it pushes dynamic bodies with; 0 pushes nothing");
+		character.Property("velocity", [](const CharacterControllerRef& r) { return r.Get().RuntimeVelocity; },
+			[](const CharacterControllerRef& r, const glm::vec3& v)
+			{
+				if (!std::isfinite(v.x) || !std::isfinite(v.y) || !std::isfinite(v.z))
+					throw ScriptValueError("A CharacterController's velocity must be finite numbers");
+				r.Get().RuntimeVelocity = v;
+			}, "Meters a second it walks (x and z) and rises (y), not counting what it stands on. Gravity adds to y in the air; "
+			"on the ground and against a ceiling, y goes back to 0");
+		character.Method("jump", [](const CharacterControllerRef& r, float speed)
+			{
+				if (!std::isfinite(speed) || speed < 0.0f)
+					throw ScriptValueError(fmt::format("A jump's speed is 0 or more meters a second, not {}", speed));
+				CharacterControllerComponent& c = r.Get();
+				if (!c.RuntimeGrounded)
+					return false;
+				c.RuntimeVelocity.y = speed;
+				return true;
+			}, "Sets velocity's y to 'speed' when it's on the ground, and says whether it did", Arg("speed"));
+		character.ReadOnly("actual_velocity", [](const CharacterControllerRef& r) { return r.Get().RuntimeActualVelocity; },
+			"How fast it really moved in the last physics step, walls, steps and what it stands on included");
+		character.ReadOnly("grounded", [](const CharacterControllerRef& r) { return r.Get().RuntimeGrounded; }, "On ground it can walk on (play mode)");
+		character.ReadOnly("on_steep_slope", [](const CharacterControllerRef& r) { return r.Get().RuntimeOnSteepSlope; },
+			"On ground steeper than max_slope, sliding down (play mode)");
+		character.ReadOnly("ground_normal", [](const CharacterControllerRef& r) { return r.Get().RuntimeGroundNormal; },
+			"The way the ground under it faces; straight up in the air");
+
 		auto ragdoll = api.template Class<RagdollRef>("Ragdoll",
 			"Physics moves a rigged model's skeleton: each part is a body joined to the one above it, other bones following. Needs a "
 			"skinned MeshRenderer and an Animator. Turned on (active, in the game) it starts from the pose shown, moving as it was; "
@@ -3134,6 +3191,13 @@ namespace Bellows::Scripting {
 
 		// Members that name entities (a joint's, a beam's) come after the Entity class exists, so both
 		// languages describe them with its script name.
+		character.ReadOnly("ground_entity",
+			[](const CharacterControllerRef& r) -> std::optional<ScriptEntity>
+			{
+				if (Entity ground = r.GetEntity().GetScene()->TryGetEntityByUUID(r.Get().RuntimeGroundEntity))
+					return ScriptEntity(ground);
+				return std::nullopt;
+			}, "The entity it stands on, or None");
 		joint.Property("connected_entity",
 			[](const JointRef& r) -> std::optional<ScriptEntity>
 			{

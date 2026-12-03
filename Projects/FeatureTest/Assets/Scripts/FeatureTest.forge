@@ -660,6 +660,14 @@ function test_animator_api()
 	check(joint.type is "Slider", "Joint type (ForgeScript)")
 	check(problem_of(function() set joint.type to "Wobbly" end).contains("not 'Wobbly'"), "a Joint refuses an unknown type (ForgeScript)")
 	thing.destroy()
+	set walker to create_entity("ForgeScript Walker")
+	set walker.position to vector(-70, 50, -70)
+	set controller to walker.add_component("CharacterController")
+	set controller.velocity to vector(1, 0, 0)
+	check(controller.velocity is vector(1, 0, 0) and controller.radius is 0.3 and controller.ground_entity is nothing and not controller.jump(4),
+		"CharacterController velocity, radius, ground and jump (ForgeScript)")
+	check(problem_of(function() set controller.max_slope to 120 end).contains("from 0 to 89"), "a CharacterController refuses a slope past 89 degrees (ForgeScript)")
+	walker.destroy()
 end
 
 # The Dancer plays SkinnedColumn.glb's clips, "Bend" and "Wave" (it also has "Walk").

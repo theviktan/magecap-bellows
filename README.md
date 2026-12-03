@@ -66,7 +66,9 @@ can drive end to end.
   the **Top-Down** adventure or the falling-blocks **Puzzle**.
 * **Physics** (Jolt): static, dynamic and kinematic bodies; box, sphere, capsule, triangle-mesh and
   compound colliders; triggers; collision callbacks; raycasts; joints (fixed, hinge, ball, slider,
-  distance, spring and rope) with limits, motors and breaking.
+  distance, spring and rope) with limits, motors and breaking; and a **Character Controller** for
+  players and NPCs that walks by the velocity a script sets, slides along walls, climbs stairs and
+  slopes, and rides moving platforms.
 * **Audio** (miniaudio): 2D and 3D sound sources, listener, one-shots.
 * **Text**: crisp world-space text from any .ttf/.otf font (multi-channel signed distance fields),
   with wrapping, alignment, clipping, ellipsis, outlines and camera-facing labels.
