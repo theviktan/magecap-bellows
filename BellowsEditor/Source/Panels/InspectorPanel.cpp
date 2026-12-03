@@ -1198,6 +1198,30 @@ namespace Bellows {
 			UI::TextMuted("Uses the Mesh Renderer's triangles. Static bodies only.");
 		});
 
+		DrawComponent<CharacterControllerComponent>(m_Editor, entity, ICON_USER, "Character Controller", [entity](CharacterControllerComponent& c)
+		{
+			if (UI::BeginPropertyGrid("CharacterController"))
+			{
+				UI::Property("Radius", c.Radius, 0.01f, 0.01f, 100.0f, "%.2f m");
+				UI::Property("Height", c.Height, 0.01f, 0.02f, 1000.0f, "%.2f m", "Of the whole capsule, round ends included");
+				c.Height = std::max(c.Height, 2.0f * c.Radius);
+				UI::PropertyVec3("Offset", c.Offset, 0.0f, 0.05f, "The capsule's middle from the entity's origin. Half the height up puts its feet at the origin");
+				UI::Property("Max Slope", c.MaxSlope, 0.5f, 0.0f, 89.0f, "%.0f\xc2\xb0", "Steeper ground can't be walked up, and it slides down");
+				UI::Property("Step Height", c.StepHeight, 0.01f, 0.0f, 10.0f, "%.2f m", "How high a stair or curb it steps up onto, and down from without leaving the ground");
+				UI::Property("Gravity Scale", c.GravityScale, 0.05f, -100.0f, 100.0f, "%.2f");
+				UI::Property("Mass", c.Mass, 1.0f, 0.1f, 100000.0f, "%.0f kg", "How hard it presses on what it stands on");
+				UI::Property("Push Strength", c.PushStrength, 5.0f, 0.0f, 1000000.0f, "%.0f N", "How hard it pushes dynamic bodies it walks into; 0 pushes nothing");
+				UI::EndPropertyGrid();
+			}
+			UI::TextMutedWrapped("Scripts set its velocity to walk, and jump(speed) to jump. It never turns: rotate the entity yourself.");
+			if (entity.HasComponent<RigidBodyComponent>())
+			{
+				ImGui::PushStyleColor(ImGuiCol_Text, Theme::ToVec4(Theme::Warning));
+				ImGui::TextWrapped(ICON_TRIANGLE_ALERT "  %s", "The Character Controller moves this entity, so its Rigid Body is ignored: remove it.");
+				ImGui::PopStyleColor();
+			}
+		});
+
 		DrawComponent<RagdollComponent>(m_Editor, entity, ICON_PERSON_STANDING, "Ragdoll", [entity](RagdollComponent& c)
 		{
 			Entity owner = entity;
@@ -3733,6 +3757,7 @@ namespace Bellows {
 		entry.operator()<MeshColliderComponent>(ICON_SHAPES, "Mesh Collider", "Physics");
 		entry.operator()<JointComponent>(ICON_LINK, "Joint", "Physics");
 		entry.operator()<RagdollComponent>(ICON_PERSON_STANDING, "Ragdoll", "Physics");
+		entry.operator()<CharacterControllerComponent>(ICON_USER, "Character Controller", "Physics");
 		if (m_ComponentFilter.empty())
 			UI::SectionHeader("Physics 2D");
 		entry.operator()<RigidBody2DComponent>(ICON_ATOM, "Rigid Body 2D", "Physics 2D");

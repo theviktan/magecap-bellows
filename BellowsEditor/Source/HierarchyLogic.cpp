@@ -33,7 +33,7 @@ namespace Bellows::HierarchyLogic {
 			}
 			if (kind == "light")		return HasLight(entity);
 			if (kind == "camera")		return entity.HasComponent<CameraComponent>();
-			if (kind == "physics")		return entity.HasComponent<RigidBodyComponent>() || entity.HasComponent<RigidBody2DComponent>();
+			if (kind == "physics")		return entity.HasComponent<RigidBodyComponent>() || entity.HasComponent<RigidBody2DComponent>() || entity.HasComponent<CharacterControllerComponent>();
 			if (kind == "audio")		return entity.HasComponent<AudioSourceComponent>();
 			if (kind == "mesh")			return entity.HasComponent<MeshRendererComponent>();
 			if (kind == "ui")			return entity.HasComponent<UICanvasComponent>() || entity.HasComponent<UIRectComponent>();

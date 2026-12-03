@@ -575,6 +575,33 @@ namespace Bellows {
 		bool RuntimeBroken = false;			// It broke this play
 	};
 
+	// A capsule that walks through the 3D world without tipping over: a player or an NPC. Scripts set its
+	// velocity (how fast and which way it walks, and up for a jump); each physics step it falls with
+	// gravity, slides along walls, steps up stairs and curbs up to StepHeight, walks slopes up to
+	// MaxSlope (and slides down steeper ones), keeps to the ground walking down them, and rides what it
+	// stands on. It pushes dynamic bodies, triggers notice it and raycasts hit it. The capsule is sized by
+	// the entity's scale and never turns: the entity's rotation stays the scripts'. A RigidBody and
+	// colliders on the same entity are ignored while it has one.
+	struct CharacterControllerComponent
+	{
+		float Radius = 0.3f;					// Meters
+		float Height = 1.8f;					// Meters, of the whole capsule; at least twice Radius
+		glm::vec3 Offset { 0.0f, 0.9f, 0.0f };	// The capsule's middle from the entity's origin: feet at the origin
+		float MaxSlope = 45.0f;					// Degrees: steeper ground can't be walked up, and it slides down
+		float StepHeight = 0.3f;				// Meters it steps up onto and down from without leaving the ground
+		float GravityScale = 1.0f;
+		float Mass = 70.0f;						// Kilograms: how hard it presses on what it stands on
+		float PushStrength = 100.0f;			// Newtons it pushes dynamic bodies with; 0 pushes nothing
+
+		// Runtime (not serialized)
+		glm::vec3 RuntimeVelocity { 0.0f };		// What scripts set, not counting what it stands on; physics adds gravity
+		glm::vec3 RuntimeActualVelocity { 0.0f };	// How it really moved in the last physics step
+		bool RuntimeGrounded = false;			// On ground it can walk on
+		bool RuntimeOnSteepSlope = false;		// On ground too steep to walk on, sliding down
+		glm::vec3 RuntimeGroundNormal { 0.0f, 1.0f, 0.0f };
+		UUID RuntimeGroundEntity = 0;
+	};
+
 	// Physics moves a skinned model's skeleton: each part in Bones is a body (a capsule or a sphere)
 	// joined to the part above it, and bones without a part move with the part above them. Needs a
 	// skinned MeshRenderer and an Animator on the same entity. Turned on in the game (Active), the parts
@@ -1250,7 +1277,7 @@ namespace Bellows {
 
 	using AllComponents = ComponentGroup<TransformComponent, RelationshipComponent, MeshRendererComponent, AnimatorComponent, NavAgentComponent, CameraComponent, Camera2DComponent,
 		SpriteRendererComponent, SpriteAnimatorComponent, TimelineComponent, TileMapComponent, DirectionalLightComponent, PointLightComponent, SpotLightComponent, SkyLightComponent,
-		RigidBodyComponent, BoxColliderComponent, SphereColliderComponent, CapsuleColliderComponent, MeshColliderComponent, JointComponent, RagdollComponent,
+		RigidBodyComponent, BoxColliderComponent, SphereColliderComponent, CapsuleColliderComponent, MeshColliderComponent, JointComponent, RagdollComponent, CharacterControllerComponent,
 		RigidBody2DComponent, BoxCollider2DComponent, CircleCollider2DComponent, CapsuleCollider2DComponent,
 		ScriptComponent, AudioSourceComponent, AudioListenerComponent, TextComponent, ParticleEmitterComponent, TrailComponent, BeamComponent, EffectShapeComponent, DecalComponent,
 		UICanvasComponent, UIRectComponent, UIImageComponent, UILayoutComponent, UIScrollComponent,

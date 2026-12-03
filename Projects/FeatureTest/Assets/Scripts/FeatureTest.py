@@ -126,6 +126,7 @@ class FeatureTest(bellows.Script):
         yield from self.test_tweens()
         yield from self.test_animation()
         yield from self.test_timeline()
+        yield from self.test_character_controller()
 
     def test_forgescript(self):
         """FeatureTest.forge tests the API from ForgeScript first; it reports by renaming its entity."""
@@ -478,6 +479,25 @@ class FeatureTest(bellows.Script):
         self.check(raises(lambda: setattr(ragdoll, "mass", 0.0), ValueError) and raises(lambda: setattr(ragdoll, "blend_time", -1.0), ValueError)
                    and raises(ragdoll.create_from_skeleton, ValueError) and raises(lambda: ragdoll.add_impulse(Vec3(0.0, 1.0, 0.0)), ValueError)
                    and close(ragdoll.mass, 55.0), "Ragdoll rejects bad values, a model with no skeleton, and pushes while it's off")
+
+        walker = bellows.create_entity("Character Controller Test")
+        walker.position = Vec3(-60.0, 50.0, -60.0)
+        controller = walker.add_component(bellows.CharacterController)
+        self.check(close(controller.radius, 0.3) and close(controller.height, 1.8) and close(controller.offset, (0.0, 0.9, 0.0))
+                   and close(controller.max_slope, 45.0) and close(controller.step_height, 0.3) and close(controller.gravity_scale, 1.0)
+                   and close(controller.mass, 70.0) and close(controller.push_strength, 100.0), "CharacterController defaults")
+        controller.radius, controller.height, controller.offset = 0.4, 2.0, Vec3(0.0, 1.0, 0.0)
+        controller.max_slope, controller.step_height, controller.gravity_scale = 35.0, 0.25, 2.0
+        controller.mass, controller.push_strength = 80.0, 0.0
+        self.check(close(controller.radius, 0.4) and close(controller.height, 2.0) and close(controller.offset, (0.0, 1.0, 0.0))
+                   and close(controller.max_slope, 35.0) and close(controller.step_height, 0.25) and close(controller.gravity_scale, 2.0)
+                   and close(controller.mass, 80.0) and close(controller.push_strength, 0.0), "CharacterController properties")
+        controller.radius = 1.5
+        self.check(close(controller.height, 3.0), "a CharacterController's height grows to twice its radius")
+        self.check(raises(lambda: setattr(controller, "max_slope", 95.0), ValueError) and raises(lambda: setattr(controller, "radius", 0.0), ValueError)
+                   and raises(lambda: setattr(controller, "velocity", Vec3(float("nan"), 0.0, 0.0)), ValueError)
+                   and raises(lambda: controller.jump(-1.0), ValueError) and close(controller.max_slope, 35.0), "CharacterController rejects bad values")
+        walker.destroy()
 
         source = entity.add_component(bellows.AudioSource)
         source.clip, source.volume, source.pitch = "Audio/Chime.wav", 0.5, 1.2
@@ -1631,6 +1651,56 @@ class FeatureTest(bellows.Script):
         yield
         self.check(car.local_position.y < 3.0 and not timeline.playing, "setting time shows that moment, still")
         lift.destroy()
+
+    def test_character_controller(self):
+        """A character controller on a floor of its own, away from the rest of the scene: it falls and lands,
+        walks at its velocity, is stopped by a wall, jumps only from the ground, and raycasts hit it."""
+        floor = bellows.create_entity("Character Test Floor")
+        floor.position = Vec3(-60.0, -0.5, -60.0)
+        floor.add_component(bellows.RigidBody).type = "Static"
+        floor.add_component(bellows.BoxCollider).half_extents = Vec3(6.0, 0.5, 6.0)
+        wall = bellows.create_entity("Character Test Wall")
+        wall.position = Vec3(-56.5, 1.0, -60.0)
+        wall.add_component(bellows.RigidBody).type = "Static"
+        wall.add_component(bellows.BoxCollider).half_extents = Vec3(0.5, 1.0, 6.0)
+        hero = bellows.create_entity("Character Test Hero")
+        hero.position = Vec3(-60.0, 1.0, -60.0)
+        controller = hero.add_component(bellows.CharacterController)
+        yield from self.wait_until(lambda: controller.grounded, 3.0)
+        # Shown between its last two physics steps, it reaches the floor a frame or two after it lands.
+        yield from self.wait_seconds(0.1)
+        self.check(controller.grounded and close(hero.position.y, 0.0, 0.03) and controller.ground_entity == floor,
+                   f"a CharacterController falls and lands on the floor (y = {hero.position.y:.3f})")
+        self.check(close(controller.velocity, (0.0, 0.0, 0.0), 1e-4) and close(controller.ground_normal, (0.0, 1.0, 0.0), 1e-3),
+                   "standing, it doesn't fall and the ground faces up")
+
+        controller.velocity = Vec3(2.0, 0.0, 0.0)
+        yield from self.wait_seconds(2.5)
+        self.check(-57.36 < hero.position.x < -57.29, f"a wall stops it, its side at the wall's face (x = {hero.position.x:.3f})")
+        self.check(abs(controller.actual_velocity.x) < 0.05 and close(controller.velocity, (2.0, 0.0, 0.0), 1e-4),
+                   "against the wall it doesn't move, though its velocity is what the script set")
+
+        controller.velocity = Vec3(0.0)
+        self.check(controller.jump(5.0), "jump works from the ground")
+        yield from self.wait_seconds(0.3)
+        self.check(not controller.grounded and hero.position.y > 0.8 and not controller.jump(5.0), f"it rises, and can't jump in the air (y = {hero.position.y:.2f})")
+        yield from self.wait_until(lambda: controller.grounded, 2.0)
+        yield from self.wait_seconds(0.1)
+        self.check(controller.grounded and close(hero.position.y, 0.0, 0.03), "it lands again")
+
+        hit = bellows.raycast(hero.position + Vec3(0.0, 5.0, 0.0), Vec3(0.0, -1.0, 0.0), 10.0)
+        self.check(hit is not None and hit.entity == hero, "a raycast hits a CharacterController")
+        hit = bellows.raycast(hero.position + Vec3(0.0, 5.0, 0.0), Vec3(0.0, -1.0, 0.0), 10.0, ignore=hero)
+        self.check(hit is not None and hit.entity == floor, "a raycast that ignores it reaches the floor")
+
+        hero.position = Vec3(-62.0, 2.0, -62.0)
+        yield from self.wait_frames(2)
+        yield from self.wait_until(lambda: controller.grounded, 2.0)
+        yield from self.wait_seconds(0.1)
+        self.check(close(hero.position.x, -62.0, 1e-3) and close(hero.position.z, -62.0, 1e-3) and close(hero.position.y, 0.0, 0.03),
+                   "setting its position moves it there, and it falls from there")
+        for thing in (hero, wall, floor):
+            thing.destroy()
 
     def test_sprite_animation(self):
         """The Coin plays Sprites/Coin.bspriteframes: "Spin" (4 frames at 8 fps, looping) and "Flash" (3 frames at

@@ -12,6 +12,7 @@
 #include <Jolt/Physics/Body/BodyActivationListener.h>
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
 #include <Jolt/Physics/Body/BodyFilter.h>
+#include <Jolt/Physics/Character/CharacterVirtual.h>
 #include <Jolt/Physics/Collision/CastResult.h>
 #include <Jolt/Physics/Collision/GroupFilter.h>
 #include <Jolt/Physics/Collision/RayCast.h>
@@ -328,6 +329,23 @@ namespace Bellows {
 		};
 		std::unordered_map<UUID, RagdollRecord> Ragdolls;
 		std::unordered_set<uint32_t> RagdollBodies;	// Their bodies, which send no collision events
+
+		// Character controllers, by their entity.
+		struct CharacterRecord
+		{
+			JPH::Ref<JPH::CharacterVirtual> Character;
+			CharacterControllerComponent Settings;	// What it was made from; a change makes it again
+			glm::vec3 Scale { 1.0f };
+			glm::vec3 ShapeOffset { 0.0f };		// From the entity's origin to the capsule's middle
+			glm::vec3 Previous { 0.0f };		// The entity's position before the last step and after it
+			glm::vec3 Current { 0.0f };
+			std::unordered_set<UUID> Touching;	// What it touched after the last step
+		};
+		std::unordered_map<UUID, CharacterRecord> Characters;
+		// Their inner bodies: contacts other than triggers come from the characters' own moves instead.
+		std::unordered_set<uint32_t> CharacterBodies;
+		// Entities whose RigidBody is ignored for their character controller (said once in the log).
+		std::unordered_set<UUID> IgnoredBodies;
 	};
 
 	void PhysicsWorld::InitializeGlobals()
@@ -371,6 +389,8 @@ namespace Bellows {
 
 	PhysicsWorld::~PhysicsWorld()
 	{
+		// A character's inner body goes with it.
+		m_Jolt->Characters.clear();
 		std::vector<UUID> ragdolls = GetRagdollOwners();
 		for (UUID owner : ragdolls)
 		{
@@ -405,6 +425,15 @@ namespace Bellows {
 			if (m_Scene.IsPendingDestroy(entity))
 				continue;
 			const bool hasBody = m_Jolt->Bodies.contains(entity.GetUUID());
+			// A character controller moves the entity itself; a body would fight it.
+			if (entity.HasComponent<CharacterControllerComponent>())
+			{
+				if (hasBody)
+					deactivated.push_back(entity);
+				if (m_Jolt->IgnoredBodies.insert(entity.GetUUID()).second)
+					BW_CORE_WARN("Physics: '{}' has a Character Controller, so its RigidBody is ignored", entity.GetName());
+				continue;
+			}
 			if (!m_Scene.IsActiveInHierarchy(entity))
 			{
 				if (hasBody)
@@ -420,6 +449,26 @@ namespace Bellows {
 		if (!pending.empty())
 			m_Jolt->System.OptimizeBroadPhase();
 		SyncJoints();
+
+		// Character controllers, like bodies: none while turned off, made afresh when turned on.
+		std::vector<UUID> staleCharacters;
+		for (const auto& [owner, record] : m_Jolt->Characters)
+		{
+			Entity entity = m_Scene.TryGetEntityByUUID(owner);
+			if (!entity || !entity.HasComponent<CharacterControllerComponent>() || !m_Scene.IsActiveInHierarchy(entity) || m_Scene.IsPendingDestroy(entity))
+				staleCharacters.push_back(owner);
+		}
+		for (UUID owner : staleCharacters)
+			DestroyCharacter(owner);
+		std::vector<Entity> newCharacters;
+		for (entt::entity handle : m_Scene.GetAllEntitiesWith<CharacterControllerComponent>())
+		{
+			Entity entity(handle, &m_Scene);
+			if (!m_Jolt->Characters.contains(entity.GetUUID()) && m_Scene.IsActiveInHierarchy(entity) && !m_Scene.IsPendingDestroy(entity))
+				newCharacters.push_back(entity);
+		}
+		for (Entity entity : newCharacters)
+			CreateCharacter(entity);
 	}
 
 	void PhysicsWorld::CreateBody(Entity entity)
@@ -592,6 +641,7 @@ namespace Bellows {
 	void PhysicsWorld::DestroyBody(Entity entity)
 	{
 		DestroyRagdoll(entity);
+		DestroyCharacter(entity.GetUUID());
 		auto it = m_Jolt->Bodies.find(entity.GetUUID());
 		if (it == m_Jolt->Bodies.end())
 			return;
@@ -653,6 +703,11 @@ namespace Bellows {
 			}
 		}
 
+		// Characters move before the bodies step: a platform's velocity is set by now, and what a character
+		// pushes moves in this step.
+		std::vector<ContactEvent> characterEvents;
+		StepCharacters(timestep, characterEvents);
+
 		const JPH::EPhysicsUpdateError error = m_Jolt->System.Update(timestep, 1, m_Jolt->TempAllocator.get(), m_Jolt->JobSystem.get());
 		if (error != JPH::EPhysicsUpdateError::None)
 			BW_CORE_WARN("Physics: update reported error flags {}", static_cast<uint32_t>(error));
@@ -706,10 +761,14 @@ namespace Bellows {
 
 		// Translate body pairs into entity events. A ragdoll's parts send none: its entity would hear one
 		// for every part that touched something.
-		m_ContactEvents.clear();
+		// A character's touches come from its own move (characterEvents); its inner body only adds triggers.
+		m_ContactEvents = std::move(characterEvents);
 		for (const ContactListener::PairEvent& pairEvent : m_Jolt->Contacts.TakeEvents())
 		{
 			if (m_Jolt->RagdollBodies.contains(pairEvent.BodyA.GetIndexAndSequenceNumber()) || m_Jolt->RagdollBodies.contains(pairEvent.BodyB.GetIndexAndSequenceNumber()))
+				continue;
+			if (!pairEvent.IsTrigger && (m_Jolt->CharacterBodies.contains(pairEvent.BodyA.GetIndexAndSequenceNumber())
+				|| m_Jolt->CharacterBodies.contains(pairEvent.BodyB.GetIndexAndSequenceNumber())))
 				continue;
 			ContactEvent event;
 			if (pairEvent.IsTrigger)
@@ -771,6 +830,8 @@ namespace Bellows {
 		JPH::BodyID ignoreBody;
 		if (auto it = m_Jolt->Bodies.find(ignore); ignore != 0 && it != m_Jolt->Bodies.end())
 			ignoreBody = it->second;
+		else if (auto character = m_Jolt->Characters.find(ignore); ignore != 0 && character != m_Jolt->Characters.end())
+			ignoreBody = character->second.Character->GetInnerBodyID();
 		const JPH::IgnoreSingleBodyFilter skipIgnored(ignoreBody);
 		const bool hit = staticOnly
 			? m_Jolt->System.GetNarrowPhaseQuery().CastRay(ray, result, StaticBroadPhaseFilter(), StaticObjectFilter(), SolidBodyFilter(ignoreBody))
@@ -1466,6 +1527,15 @@ namespace Bellows {
 
 	void PhysicsWorld::TeleportToEntity(Entity entity)
 	{
+		if (auto character = m_Jolt->Characters.find(entity.GetUUID()); character != m_Jolt->Characters.end())
+		{
+			const glm::vec3 position = glm::vec3(m_Scene.GetWorldTransform(entity)[3]);
+			JoltState::CharacterRecord& record = character->second;
+			const glm::vec3 middle = position + record.ShapeOffset;
+			record.Character->SetPosition(JPH::RVec3(middle.x, middle.y, middle.z));
+			record.Previous = record.Current = position;
+			return;
+		}
 		auto it = m_Jolt->Bodies.find(entity.GetUUID());
 		if (it == m_Jolt->Bodies.end())
 			return;
@@ -1484,6 +1554,15 @@ namespace Bellows {
 	void PhysicsWorld::RestoreSimulatedPoses()
 	{
 		m_InterpolationAlpha = 1.0f;
+		for (const auto& [owner, record] : m_Jolt->Characters)
+		{
+			Entity entity = m_Scene.TryGetEntityByUUID(owner);
+			if (!entity || record.Previous == record.Current)
+				continue;
+			glm::mat4 world = m_Scene.GetWorldTransform(entity);
+			world[3] = glm::vec4(record.Current, 1.0f);
+			m_Scene.SetWorldTransform(entity, world);
+		}
 		for (auto it = m_Jolt->Interpolations.begin(); it != m_Jolt->Interpolations.end();)
 		{
 			// A body turned off stays where it was shown; SyncBodies takes it out of the simulation.
@@ -1509,6 +1588,16 @@ namespace Bellows {
 	{
 		alpha = std::isfinite(alpha) ? std::clamp(alpha, 0.0f, 1.0f) : 1.0f;
 		m_InterpolationAlpha = alpha;
+		// Characters only move; their turn is the scripts'.
+		for (const auto& [owner, record] : m_Jolt->Characters)
+		{
+			Entity entity = m_Scene.TryGetEntityByUUID(owner);
+			if (!entity || record.Previous == record.Current)
+				continue;
+			glm::mat4 world = m_Scene.GetWorldTransform(entity);
+			world[3] = glm::vec4(glm::mix(record.Previous, record.Current, alpha), 1.0f);
+			m_Scene.SetWorldTransform(entity, world);
+		}
 		for (const auto& [uuid, interpolation] : m_Jolt->Interpolations)
 		{
 			if (!interpolation.Moving())
@@ -1523,6 +1612,227 @@ namespace Bellows {
 			const glm::vec3 position = glm::mix(interpolation.Previous.Position, interpolation.Current.Position, alpha);
 			const glm::quat turned = glm::slerp(interpolation.Previous.Rotation, interpolation.Current.Rotation, alpha);
 			m_Scene.SetWorldTransform(entity, Math::ComposeTransform(position, turned, scale));
+		}
+	}
+
+	namespace {
+
+		// How far from a surface still counts as touching it: a character keeps its padding (2 cm) away.
+		constexpr float c_CharacterTouchDistance = 0.05f;
+
+		// What a character's capsule is made from: its settings and the entity's scale.
+		bool SameCharacterSettings(const CharacterControllerComponent& a, const CharacterControllerComponent& b)
+		{
+			return a.Radius == b.Radius && a.Height == b.Height && a.Offset == b.Offset && a.MaxSlope == b.MaxSlope
+				&& a.StepHeight == b.StepHeight && a.Mass == b.Mass && a.PushStrength == b.PushStrength;
+		}
+
+		// A character passes through the bodies of its own entity (a ragdoll's parts).
+		class CharacterBodyFilter final : public JPH::BodyFilter
+		{
+		public:
+			explicit CharacterBodyFilter(UUID owner) : m_Owner(owner) {}
+			bool ShouldCollideLocked(const JPH::Body& body) const override { return UUID(body.GetUserData()) != m_Owner; }
+		private:
+			UUID m_Owner;
+		};
+
+	}
+
+	void PhysicsWorld::CreateCharacter(Entity entity)
+	{
+		const CharacterControllerComponent& controller = entity.GetComponent<CharacterControllerComponent>();
+		glm::vec3 translation(0.0f), scale(1.0f);
+		glm::quat rotation(1.0f, 0.0f, 0.0f, 0.0f);
+		if (!Math::DecomposeTransform(m_Scene.GetWorldTransform(entity), translation, rotation, scale))
+		{
+			BW_CORE_ERROR("Physics: entity '{}' has a degenerate transform; no character controller made", entity.GetName());
+			return;
+		}
+		scale = glm::abs(scale);
+
+		// Only finite numbers in range reach Jolt, whatever a file or the Inspector holds.
+		const auto finite = [](float value, float fallback) { return std::isfinite(value) ? value : fallback; };
+		const CharacterControllerComponent defaults;
+		const float radius = std::clamp(finite(controller.Radius, defaults.Radius) * std::max(scale.x, scale.z), 0.01f, 100.0f);
+		const float height = std::max(finite(controller.Height, defaults.Height) * scale.y, 2.0f * radius);
+		const float halfHeight = std::max(0.5f * height - radius, 0.001f);
+		glm::vec3 offset = controller.Offset;
+		if (!std::isfinite(offset.x) || !std::isfinite(offset.y) || !std::isfinite(offset.z))
+			offset = defaults.Offset;
+
+		const JPH::ShapeSettings::ShapeResult shape = JPH::CapsuleShapeSettings(halfHeight, radius).Create();
+		if (shape.HasError())
+		{
+			BW_CORE_ERROR("Physics: failed to make the character controller's capsule for '{}': {}", entity.GetName(), shape.GetError().c_str());
+			return;
+		}
+
+		JPH::Ref<JPH::CharacterVirtualSettings> settings = new JPH::CharacterVirtualSettings();
+		settings->mShape = shape.Get();
+		settings->mInnerBodyShape = shape.Get();
+		settings->mInnerBodyLayer = Layers::Moving;
+		settings->mMaxSlopeAngle = glm::radians(std::clamp(finite(controller.MaxSlope, defaults.MaxSlope), 0.0f, 89.0f));
+		settings->mMass = std::clamp(finite(controller.Mass, defaults.Mass), 0.1f, 1.0e5f);
+		settings->mMaxStrength = std::clamp(finite(controller.PushStrength, defaults.PushStrength), 0.0f, 1.0e6f);
+		// Only touches on the bottom half-sphere hold it up; a wall's edge at the waist doesn't.
+		settings->mSupportingVolume = JPH::Plane(JPH::Vec3::sAxisY(), halfHeight);
+		settings->mEnhancedInternalEdgeRemoval = true;
+
+		JoltState::CharacterRecord record;
+		record.Settings = controller;
+		record.Scale = scale;
+		record.ShapeOffset = offset * scale;
+		record.Previous = record.Current = translation;
+		const glm::vec3 middle = translation + record.ShapeOffset;
+		record.Character = new JPH::CharacterVirtual(settings, JPH::RVec3(middle.x, middle.y, middle.z), JPH::Quat::sIdentity(),
+			static_cast<uint64_t>(entity.GetUUID()), &m_Jolt->System);
+		const JPH::BodyID innerBody = record.Character->GetInnerBodyID();
+		if (innerBody.IsInvalid())
+		{
+			BW_CORE_ERROR("Physics: body limit reached; '{}''s character controller was not added", entity.GetName());
+			return;
+		}
+		m_Jolt->CharacterBodies.insert(innerBody.GetIndexAndSequenceNumber());
+		m_Jolt->Characters[entity.GetUUID()] = std::move(record);
+	}
+
+	void PhysicsWorld::DestroyCharacter(UUID owner)
+	{
+		auto it = m_Jolt->Characters.find(owner);
+		if (it == m_Jolt->Characters.end())
+			return;
+		const JPH::BodyID innerBody = it->second.Character->GetInnerBodyID();
+		if (!innerBody.IsInvalid())
+		{
+			m_Jolt->Contacts.ForgetBody(innerBody);
+			m_Jolt->CharacterBodies.erase(innerBody.GetIndexAndSequenceNumber());
+		}
+		// The character takes its inner body with it.
+		m_Jolt->Characters.erase(it);
+	}
+
+	bool PhysicsWorld::HasCharacter(Entity entity) const
+	{
+		return entity && m_Jolt->Characters.contains(entity.GetUUID());
+	}
+
+	uint32_t PhysicsWorld::GetCharacterCount() const
+	{
+		return static_cast<uint32_t>(m_Jolt->Characters.size());
+	}
+
+	void PhysicsWorld::StepCharacters(float timestep, std::vector<ContactEvent>& outEvents)
+	{
+		// A changed setting or scale makes the character again where it is, moving as it was.
+		std::vector<UUID> changed;
+		for (const auto& [owner, record] : m_Jolt->Characters)
+		{
+			Entity entity = m_Scene.TryGetEntityByUUID(owner);
+			if (!entity)
+				continue;
+			glm::vec3 translation(0.0f), scale(1.0f);
+			glm::quat rotation(1.0f, 0.0f, 0.0f, 0.0f);
+			Math::DecomposeTransform(m_Scene.GetWorldTransform(entity), translation, rotation, scale);
+			// Taking the scale out of a turned entity's matrix gives slightly different numbers each time.
+			const glm::vec3 scaleChange = glm::abs(glm::abs(scale) - record.Scale);
+			if (!SameCharacterSettings(record.Settings, entity.GetComponent<CharacterControllerComponent>())
+				|| std::max({ scaleChange.x, scaleChange.y, scaleChange.z }) > 1.0e-4f * std::max({ record.Scale.x, record.Scale.y, record.Scale.z, 1.0f }))
+				changed.push_back(owner);
+		}
+		for (UUID owner : changed)
+		{
+			Entity entity = m_Scene.TryGetEntityByUUID(owner);
+			std::unordered_set<UUID> touching = std::move(m_Jolt->Characters[owner].Touching);
+			DestroyCharacter(owner);
+			CreateCharacter(entity);
+			if (auto it = m_Jolt->Characters.find(owner); it != m_Jolt->Characters.end())
+				it->second.Touching = std::move(touching);
+		}
+
+		JPH::CharacterVirtual::ExtendedUpdateSettings update;
+		const JPH::DefaultBroadPhaseLayerFilter broadPhaseFilter = m_Jolt->System.GetDefaultBroadPhaseLayerFilter(Layers::Moving);
+		const JPH::DefaultObjectLayerFilter layerFilter = m_Jolt->System.GetDefaultLayerFilter(Layers::Moving);
+		const JPH::ShapeFilter shapeFilter;
+		for (auto& [owner, record] : m_Jolt->Characters)
+		{
+			Entity entity = m_Scene.TryGetEntityByUUID(owner);
+			if (!entity)
+				continue;
+			CharacterControllerComponent& controller = entity.GetComponent<CharacterControllerComponent>();
+			JPH::CharacterVirtual& character = *record.Character;
+			const glm::mat4 world = m_Scene.GetWorldTransform(entity);
+			const glm::vec3 start = glm::vec3(world[3]);
+
+			// Velocity is the scripts', relative to what it stands on. On the ground it doesn't fall; in
+			// the air (or jumping off the ground) gravity pulls it.
+			const float gravityScale = std::isfinite(controller.GravityScale) ? controller.GravityScale : 1.0f;
+			const glm::vec3 gravity = GetGravity() * gravityScale;
+			character.UpdateGroundVelocity();
+			const bool supported = character.GetGroundState() == JPH::CharacterBase::EGroundState::OnGround;
+			glm::vec3 velocity = controller.RuntimeVelocity;
+			if (!std::isfinite(velocity.x) || !std::isfinite(velocity.y) || !std::isfinite(velocity.z))
+				velocity = glm::vec3(0.0f);
+			if (supported && velocity.y <= 0.0f)
+				velocity.y = 0.0f;
+			else
+				velocity += gravity * timestep;
+			const glm::vec3 groundVelocity = supported ? FromJolt(character.GetGroundVelocity()) : glm::vec3(0.0f);
+			character.SetLinearVelocity(ToJolt(velocity + groundVelocity));
+
+			const float stepHeight = std::isfinite(controller.StepHeight) ? std::clamp(controller.StepHeight * record.Scale.y, 0.0f, 10.0f) : 0.0f;
+			update.mStickToFloorStepDown = JPH::Vec3(0.0f, -stepHeight, 0.0f);
+			update.mWalkStairsStepUp = JPH::Vec3(0.0f, stepHeight, 0.0f);
+			const JPH::RVec3 before = character.GetPosition();
+			character.ExtendedUpdate(timestep, ToJolt(gravity), update, broadPhaseFilter, layerFilter, CharacterBodyFilter(owner), shapeFilter,
+				*m_Jolt->TempAllocator);
+			const JPH::RVec3 after = character.GetPosition();
+			const glm::vec3 moved(static_cast<float>(after.GetX() - before.GetX()), static_cast<float>(after.GetY() - before.GetY()), static_cast<float>(after.GetZ() - before.GetZ()));
+
+			// What it stands on and what it touches now.
+			const JPH::CharacterBase::EGroundState ground = character.GetGroundState();
+			controller.RuntimeGrounded = ground == JPH::CharacterBase::EGroundState::OnGround;
+			controller.RuntimeOnSteepSlope = ground == JPH::CharacterBase::EGroundState::OnSteepGround;
+			controller.RuntimeGroundNormal = ground == JPH::CharacterBase::EGroundState::InAir ? glm::vec3(0.0f, 1.0f, 0.0f) : FromJolt(character.GetGroundNormal());
+			controller.RuntimeGroundEntity = ground == JPH::CharacterBase::EGroundState::InAir || character.GetGroundBodyID().IsInvalid()
+				? UUID(0) : UUID(character.GetGroundUserData());
+			std::unordered_set<UUID> touching;
+			bool hitCeiling = false;
+			for (const JPH::CharacterContact& contact : character.GetActiveContacts())
+			{
+				if (contact.mIsSensorB || contact.mBodyB.IsInvalid() || contact.mDistance > c_CharacterTouchDistance)
+					continue;
+				const UUID other(contact.mUserData);
+				if (other.IsValid() && other != owner)
+					touching.insert(other);
+				hitCeiling = hitCeiling || contact.mContactNormal.GetY() < -0.5f;
+			}
+
+			// Standing, it stops falling; a head against a ceiling stops rising.
+			if (controller.RuntimeGrounded || (hitCeiling && velocity.y > 0.0f))
+				velocity.y = 0.0f;
+			controller.RuntimeVelocity = velocity;
+			controller.RuntimeActualVelocity = timestep > 0.0f ? moved / timestep : glm::vec3(0.0f);
+
+			const glm::vec3 position = glm::vec3(after.GetX(), after.GetY(), after.GetZ()) - record.ShapeOffset;
+			glm::mat4 placed = world;
+			placed[3] = glm::vec4(position, 1.0f);
+			m_Scene.SetWorldTransform(entity, placed);
+			// Before this step it was where the entity stood (its own pose: RestoreSimulatedPoses ran).
+			record.Previous = start;
+			record.Current = position;
+
+			for (UUID other : touching)
+			{
+				if (!record.Touching.contains(other))
+					outEvents.push_back({ ContactEventType::CollisionEnter, owner, other });
+			}
+			for (UUID other : record.Touching)
+			{
+				if (!touching.contains(other))
+					outEvents.push_back({ ContactEventType::CollisionExit, owner, other });
+			}
+			record.Touching = std::move(touching);
 		}
 	}
 

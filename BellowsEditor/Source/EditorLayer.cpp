@@ -1246,6 +1246,14 @@ namespace Bellows {
 				renderer.SubmitWireCapsule(rigid * glm::translate(glm::mat4(1.0f), capsule->Offset * scale),
 					capsule->Radius * std::max(scale.x, scale.z), capsule->HalfHeight * scale.y, colliderColor);
 			}
+			// A character controller's capsule stands upright whatever the entity's turn, as physics has it.
+			if (auto* character = entity.TryGetComponent<CharacterControllerComponent>())
+			{
+				const glm::vec3 size = glm::abs(scale);
+				const float radius = character->Radius * std::max(size.x, size.z);
+				const float halfHeight = std::max(0.5f * std::max(character->Height * size.y, 2.0f * radius) - radius, 0.0f);
+				renderer.SubmitWireCapsule(glm::translate(glm::mat4(1.0f), translation + character->Offset * size), radius, halfHeight, colliderColor);
+			}
 
 			// 2D colliders, flat in the entity's X-Y plane: sized as Physics2DWorld sizes them.
 			const glm::vec2 scale2D = glm::abs(glm::vec2(scale));
@@ -1452,7 +1460,7 @@ namespace Bellows {
 				if (entity.HasComponent<RagdollComponent>())
 					drawRagdoll(entity);
 				if (entity.HasComponent<BoxColliderComponent>() || entity.HasComponent<SphereColliderComponent>() || entity.HasComponent<CapsuleColliderComponent>()
-					|| entity.HasComponent<BoxCollider2DComponent>() || entity.HasComponent<CircleCollider2DComponent>() || entity.HasComponent<CapsuleCollider2DComponent>())
+					|| entity.HasComponent<CharacterControllerComponent>() || entity.HasComponent<BoxCollider2DComponent>() || entity.HasComponent<CircleCollider2DComponent>() || entity.HasComponent<CapsuleCollider2DComponent>())
 					drawColliders(entity);
 			}
 		}
