@@ -121,6 +121,23 @@ TEST_CASE("FormatterTidiesTheEndsOfLines")
 	CHECK(FormatScript("say 1 \n").Changed);
 }
 
+TEST_CASE("FormatterKeepsACommentLeftOpenAtTheEnd")
+{
+	// A #[ comment that's never closed runs to the end of the script, blank lines and all, so they stay,
+	// and so do the spaces on its first line. The end-of-script tidying used to drop the blank lines,
+	// after which the comment was one line and a second format dropped the spaces: two formats to
+	// settle (found by the fuzz test).
+	const std::string open = "say 1\n#[ note \n\n\n";
+	CHECK_EQ(Formatted(open), open);
+	CHECK_FALSE(FormatScript(open).Changed);
+	const std::string openCrlf = "say 1\r\n#[ note \r\n\r\n\r\n";
+	CHECK_EQ(Formatted(openCrlf), openCrlf);
+	// Closed, or on one line, it's tidied as before.
+	CHECK_EQ(Formatted("say 1\n#[ a \n b ]#\n\n\n"), std::string("say 1\n#[ a \n b ]#\n"));
+	CHECK_EQ(Formatted("say 1\n#[ note \n"), std::string("say 1\n#[ note\n"));
+	CHECK_EQ(Formatted("say 1\n#[ note ]#   \n\n"), std::string("say 1\n#[ note ]#\n"));
+}
+
 TEST_CASE("FormatterIsQuickWithManyBracketsOpen")
 {
 	// One line opens 100,000 brackets and 20,000 lines follow inside them. Each line's indent used to be

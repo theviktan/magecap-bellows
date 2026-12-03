@@ -284,6 +284,9 @@ namespace ForgeScript {
 		const char* lineBreak = crlf ? "\r\n" : "\n";
 		std::string text;
 		int blankRun = 0;
+		// Where the text that must stay as it was ends: the end-of-script trim below stops there, so a
+		// #[ comment left open at the end keeps its blank lines (and with them its first line's spaces).
+		size_t keptEnd = 0;
 		for (size_t i = 0; i < lines.size(); i++)
 		{
 			const SourceLine& line = lines[i];
@@ -293,6 +296,7 @@ namespace ForgeScript {
 				text += body;
 				text += lineBreak;
 				blankRun = 0;
+				keptEnd = text.size();
 				continue;
 			}
 			const size_t firstChar = body.find_first_not_of(" \t");
@@ -310,12 +314,11 @@ namespace ForgeScript {
 			text += body;
 			text += lineBreak;
 		}
-		// One line break at the end, none before it.
-		while (text.size() >= 2 * std::char_traits<char>::length(lineBreak) &&
-			text.compare(text.size() - 2 * std::char_traits<char>::length(lineBreak), 2 * std::char_traits<char>::length(lineBreak),
-				std::string(lineBreak) + lineBreak) == 0 &&
-			!lines.back().Keep)
-			text.resize(text.size() - std::char_traits<char>::length(lineBreak));
+		// One line break at the end, none before it, except where it's kept text.
+		const size_t breakLength = std::char_traits<char>::length(lineBreak);
+		while (text.size() >= 2 * breakLength && text.size() - breakLength >= keptEnd &&
+			text.compare(text.size() - 2 * breakLength, 2 * breakLength, std::string(lineBreak) + lineBreak) == 0)
+			text.resize(text.size() - breakLength);
 		if (text == lineBreak)
 			text.clear();
 
