@@ -1623,6 +1623,55 @@ TEST_CASE("PropertiesOnKindsKeepOldMeaningsAndExplainMistakes")
 		"Did you mean 'total'?");
 }
 
+TEST_CASE("AKindWithManyPropertiesCompilesQuickly")
+{
+	// Each property line asked again, for every property line above it, whether that one was a block,
+	// so the time doubled with each property: 20 took seconds, and 60 would never finish. Now one
+	// walk back answers them all.
+	std::string source = "kind Ship\n\tset hull to 100\n";
+	for (int i = 0; i < 60; i++)
+		source += "\tproperty p" + std::to_string(i) + " as number\n\t\treturn my hull + " + std::to_string(i) + "\n\tend\n";
+	source += "end\nsay new Ship().p59\n";
+	CHECK_EQ(Output(source), std::string("159\n"));
+
+	// The tools' answer, line by line: each 'property' line in the kind opens a block, and nothing else
+	// does but the kind.
+	const std::vector<Token> tokens = Lexer(source).Tokenize();
+	int kinds = 0, properties = 0, others = 0;
+	for (size_t i = 0; i < tokens.size(); i++)
+	{
+		if (!TokenOpensBlock(tokens, i))
+			continue;
+		if (tokens[i].Type == TokenType::Kind)
+			kinds++;
+		else if (tokens[i].Lexeme == "property")
+			properties++;
+		else
+			others++;
+	}
+	CHECK_EQ(kinds, 1);
+	CHECK_EQ(properties, 60);
+	CHECK_EQ(others, 0);
+
+	// What a property line is inside decides it, as before: in a property's body or a function, a
+	// 'property x' line opens nothing, and a kind inside after a closed property still counts.
+	auto propertyBlocks = [](const std::string& text)
+	{
+		const std::vector<Token> lineTokens = Lexer(text).Tokenize();
+		std::vector<int> lines;
+		for (size_t i = 0; i < lineTokens.size(); i++)
+		{
+			if (lineTokens[i].Lexeme == "property" && PropertyOpensBlock(lineTokens, i))
+				lines.push_back(lineTokens[i].Line);
+		}
+		return lines;
+	};
+	CHECK(propertyBlocks("kind K\n\tproperty a\n\t\tproperty b\n\tend\n\tproperty c\n\tend\nend\n") == std::vector<int> { 2, 5 });
+	CHECK(propertyBlocks("function f()\n\tproperty a\nend\nkind K\n\tproperty b\n\tend\nend\n") == std::vector<int> { 5 });
+	CHECK(propertyBlocks("kind K\n\tfunction f()\n\t\tproperty a\n\tend\n\tproperty b\n\tend\nend\n") == std::vector<int> { 5 });
+	CHECK(propertyBlocks("property a\nkind K\nend\n").empty());
+}
+
 TEST_CASE("AScriptsOwnCollectionNamesKeepTheirMeaning")
 {
 	// Roadmap 3.0 item 8 added grid, queue, priority_queue and set_of, and 'is a grid', 'is a queue',

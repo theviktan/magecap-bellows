@@ -73,6 +73,10 @@ namespace ForgeScript {
 			};
 			Type Kind = Type::Block;
 			size_t Line = 0;
+			// How many different lines opened this entry and the ones under it, kept as entries are
+			// added so a line's indent is one lookup. Counting it again for every line made a script
+			// with many unclosed brackets take minutes to format.
+			int Levels = 0;
 		};
 	}
 
@@ -158,15 +162,11 @@ namespace ForgeScript {
 		// ('else', a match's 'is', 'catch') sit at the level of the line that opened it.
 		std::vector<int> indents(lines.size(), -1);
 		std::vector<Open> open;
-		auto levels = [&open](size_t count)
+		auto levels = [&open](size_t count) { return count == 0 ? 0 : open[count - 1].Levels; };
+		auto push = [&open](Open::Type kind, size_t line)
 		{
-			int distinct = 0;
-			for (size_t i = 0; i < count; i++)
-			{
-				if (i == 0 || open[i].Line != open[i - 1].Line)
-					distinct++;
-			}
-			return distinct;
+			const int below = open.empty() ? 0 : open.back().Levels;
+			open.push_back({ kind, line, open.empty() || open.back().Line != line ? below + 1 : below });
 		};
 		size_t t = 0;
 		for (size_t lineIndex = 0; lineIndex < lines.size(); lineIndex++)
@@ -222,7 +222,7 @@ namespace ForgeScript {
 				switch (token.Type)
 				{
 					case TokenType::LeftParen: case TokenType::LeftBracket: case TokenType::LeftBrace:
-						open.push_back({ Open::Type::Bracket, lineIndex });
+						push(Open::Type::Bracket, lineIndex);
 						break;
 					case TokenType::RightParen: case TokenType::RightBracket: case TokenType::RightBrace:
 						if (open.empty() || open.back().Kind != Open::Type::Bracket)
@@ -255,7 +255,7 @@ namespace ForgeScript {
 								kind = Open::Type::Try;
 							else if (token.Type == TokenType::Identifier && token.Lexeme == "match")
 								kind = Open::Type::Match;
-							open.push_back({ kind, lineIndex });
+							push(kind, lineIndex);
 						}
 						break;
 				}

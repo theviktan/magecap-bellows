@@ -121,6 +121,23 @@ TEST_CASE("FormatterTidiesTheEndsOfLines")
 	CHECK(FormatScript("say 1 \n").Changed);
 }
 
+TEST_CASE("FormatterIsQuickWithManyBracketsOpen")
+{
+	// One line opens 100,000 brackets and 20,000 lines follow inside them. Each line's indent used to be
+	// found by walking every bracket still open, so this took 5 seconds (and a damaged 23 MB script,
+	// minutes); now it's one lookup per line. Brackets opened on one line make one level.
+	std::string source = "set a to " + std::string(100000, '(') + "\n";
+	std::string expected = source;
+	for (int i = 0; i < 20000; i++)
+	{
+		source += "1 +\n";
+		expected += "\t1 +\n";
+	}
+	source += "1" + std::string(100000, ')') + "\n";
+	expected += "\t1" + std::string(100000, ')') + "\n";
+	CHECK(Formatted(source) == expected);
+}
+
 TEST_CASE("FormatterLeavesScriptsItCantFollowAlone")
 {
 	auto refused = [](const std::string& source, int line, const std::string& reason)

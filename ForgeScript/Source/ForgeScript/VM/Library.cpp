@@ -656,7 +656,7 @@ namespace ForgeScript {
 			if (!SpotInside(grid, spot.X, spot.Y))
 			{
 				c.Error(SpotText(spot.X, spot.Y) + " is outside the grid, which is " + std::to_string(grid->Width) + " wide and " +
-					std::to_string(grid->Height) + " tall. Spots count from (1, 1) at the top left. To check first, write: if board.inside(" +
+					std::to_string(grid->Height) + " tall. Spots count from (1, 1) at the top left. To check first, use inside(), like: if board.inside(" +
 					FormatNumber(spot.X) + ", " + FormatNumber(spot.Y) + ") then");
 			}
 			return static_cast<size_t>(spot.Y - 1) * static_cast<size_t>(grid->Width) + static_cast<size_t>(spot.X - 1);
@@ -1275,7 +1275,7 @@ namespace ForgeScript {
 				return Value::FromNumber(static_cast<double>(As<ValueSet>(value)->Items.size()));
 			if (value.IsNothing())
 				return Value::FromNumber(0);
-			c.Error("length needs text, a list or a map, but got " + c.GetVM().TypeOf(value) + ".");
+			c.Error("length needs text, a list, a map, a queue, a priority queue or a set, but got " + WhatItIs(c, value) + ".");
 		});
 		RegisterFunction("copy", 1, [](CallContext& c)
 		{
@@ -1968,7 +1968,7 @@ namespace ForgeScript {
 		{
 			std::deque<Value>& items = selfQueue(c)->Items;
 			if (items.empty())
-				c.Error("The queue is empty, so next() has nothing to take. To check first, write: if not turns.is_empty() then");
+				c.Error("The queue is empty, so next() has nothing to take. To check first, use is_empty(), like: if not turns.is_empty() then");
 			Value front = items.front();
 			items.pop_front();
 			return front;
@@ -2005,7 +2005,7 @@ namespace ForgeScript {
 		{
 			PriorityQueue* queue = selfPriorityQueue(c);
 			if (queue->Heap.empty())
-				c.Error("The priority queue is empty, so next() has nothing to take. To check first, write: if not open.is_empty() then");
+				c.Error("The priority queue is empty, so next() has nothing to take. To check first, use is_empty(), like: if not open.is_empty() then");
 			return queue->Pop().Item;
 		});
 		RegisterMethod(PriorityQueueMethods, "peek", 0, [selfPriorityQueue](CallContext& c)
