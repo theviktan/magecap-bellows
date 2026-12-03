@@ -157,6 +157,20 @@ Built by MageCap Games. AI tools assist with development; every change is direct
   `ValueKind::Entity`, with no value, unless the script has its own kind named `Entity` (then the line
   means that kind, as the checker already warns). MageCap Bellows leaves such a setting out of the
   Inspector until its script fields can hold an entity, so nothing changes for scripts yet.
+- **Faster loops, to meet the speed target** (Ready to sell, section 6; Ron, 2:15 PM CT Dec 3: "no
+  slower than typed GDScript on all three test"; design approved at 2:43 PM CT): `add` and `take` into
+  a script variable are one instruction, as they already were for a function's own variables, and a
+  counting loop whose body only reads its name reads the counter itself instead of a copy made each
+  pass. A loop adding numbers into a script variable ran 10 instructions a pass and now runs 3; the
+  same loop inside a function ran 5 and now runs 3. A body that changes the name (`set`, `add ... to`,
+  `take ... from`, `multiply`, `divide`, `sort`, `shuffle`, `reverse`, several names set at once, `wait
+  for ... with`, a loop or `catch` by that name) or makes something that could keep it (a function, a
+  `when` block, a started task, a phrase, a kind) still gets its own copy each pass. Scripts mean
+  exactly what they did, every message is word for word the same, and the debugger still shows the
+  name and stops on the loop's line each pass; `--profile` now counts the loop's step on that line.
+  Measured on Dec 3 against Godot 4.7.2's typed GDScript (medians of 15 runs): 10 million additions
+  at the top of a script, 0.084 s against 0.106 s (0.217 s before); in a function, 0.083 s against
+  0.104 s (0.109 s before); fib(30), 0.072 s against 0.234 s.
 
 ## 1.8.0 (2026-11-28)
 

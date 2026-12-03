@@ -129,6 +129,9 @@ namespace ForgeScript {
 		AddToLocal,      // u8 slot                   amount -> ('add x to total' when total is a local: AddTo,
 		                 // SetLocal and Pop in one step)
 		TakeFromLocal,   // u8 slot                   amount -> ('take x from total', the same way)
+		AddToGlobal,     // u16 name                  amount -> ('add x to total' when total is a script variable:
+		                 // GetGlobal, AddTo, SetGlobal and Pop in one step)
+		TakeFromGlobal,  // u16 name                  amount -> ('take x from total', the same way)
 	};
 
 	enum class NumberTest : uint8_t

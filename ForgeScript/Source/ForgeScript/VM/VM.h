@@ -497,6 +497,11 @@ namespace ForgeScript {
 		std::vector<std::string_view> GlobalNameCandidates(const Function* fn) const;
 
 		bool AddOrTake(Task* task, bool isAdd, const Value& current, const Value& amount, Value& outValue);
+		// The long ways of GetGlobal and SetGlobal, past their cache, which they fill: the script variable
+		// 'fn' names with its constant 'nameIndex'. False with m_ErrorMessage when it has no value, or is
+		// a constant.
+		bool ReadGlobal(Function* fn, uint16_t nameIndex, Value& outValue);
+		bool WriteGlobal(Function* fn, uint16_t nameIndex, const Value& value);
 		bool Arithmetic(Task* task, OpCode op, const Value& a, const Value& b, Value& outValue);
 		// Arithmetic's text, list and vector cases, which may run out of memory.
 		bool ArithmeticOnObjects(OpCode op, const Value& a, const Value& b, Value& outValue);

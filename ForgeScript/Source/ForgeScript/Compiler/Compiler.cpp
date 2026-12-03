@@ -1116,6 +1116,8 @@ namespace ForgeScript {
 		// the debugger never stops on an 'end' line.
 		int CodeLine() const
 		{
+			if (m_CodeLineOverride > 0)
+				return m_CodeLineOverride;
 			if (m_ClosingPos != 0 && m_Pos == m_ClosingPos)
 				return m_ClosingLine;
 			return Previous().Line;
@@ -1880,6 +1882,20 @@ namespace ForgeScript {
 				EmitOp(isAdd ? OpCode::AddToLocal : OpCode::TakeFromLocal);
 				EmitByte(static_cast<uint8_t>(target.Final.Slot));
 				// The instruction took the amount off the stack, so its hidden slot ends here without a Pop.
+				assert(static_cast<int>(m_State->Locals.size()) - 1 == valueSlot);
+				m_State->Locals.pop_back();
+				m_State->ScopeDepth--;
+				if (isAdd)
+					CheckTypedTarget(targetStart, targetEnd, first, last, true, std::string(), m_Tokens[targetStart]);
+				return;
+			}
+			if (target.Final.Type == TargetType::Global && target.WriteBacks.empty())
+			{
+				// The same for a script variable: one instruction in place of GetGlobal, GetLocal, AddTo,
+				// SetGlobal and Pop. It does what they did, so nothing a script sees changes.
+				EmitOp(isAdd ? OpCode::AddToGlobal : OpCode::TakeFromGlobal);
+				EmitU16(target.Final.Name);
+				NoteGlobalSet(target.Final.Name);
 				assert(static_cast<int>(m_State->Locals.size()) - 1 == valueSlot);
 				m_State->Locals.pop_back();
 				m_State->ScopeDepth--;
@@ -3459,6 +3475,64 @@ namespace ForgeScript {
 			EndScope();
 		}
 
+		// Whether a counting loop's body, from here to its 'end', only reads the loop's name: nothing in it
+		// changes the name ('set', 'add ... to', 'take ... from', 'multiply', 'divide', 'sort', 'shuffle',
+		// 'reverse', several names set at once, 'wait for ... with', another loop or 'catch' by that name)
+		// and nothing makes what could keep it (a function, a 'when' block, a started task, a phrase, a
+		// kind). When in doubt it says no, and the loop copies the counter as it always has.
+		bool ForBodyOnlyReads(const std::string& name) const
+		{
+			int depth = 0;
+			for (size_t i = m_Pos; i < m_Tokens.size(); i++)
+			{
+				const Token& token = m_Tokens[i];
+				const TokenType before = i > 0 ? m_Tokens[i - 1].Type : TokenType::Newline;
+				switch (token.Type)
+				{
+					case TokenType::Eof:
+					case TokenType::Function:
+					case TokenType::When:
+					case TokenType::Start:
+					case TokenType::Phrase:
+					case TokenType::Kind:
+						return false;
+					case TokenType::End:
+						if (before == TokenType::Dot || before == TokenType::Possessive)
+							continue;
+						if (depth == 0)
+							return true;
+						depth--;
+						continue;
+					default:
+						break;
+				}
+				if (TokenOpensBlock(m_Tokens, i))
+				{
+					depth++;
+					continue;
+				}
+				if (token.Type != TokenType::Identifier || token.Lexeme != name)
+					continue;
+				switch (before)
+				{
+					case TokenType::Set: case TokenType::Comma: case TokenType::To: case TokenType::From:
+					case TokenType::Multiply: case TokenType::Divide: case TokenType::With: case TokenType::For:
+					case TokenType::Each: case TokenType::Catch:
+						return false;
+					case TokenType::Identifier:
+					{
+						const std::string_view verb = m_Tokens[i - 1].Lexeme;
+						if (verb == "sort" || verb == "shuffle" || verb == "reverse")
+							return false;
+						break;
+					}
+					default:
+						break;
+				}
+			}
+			return false;
+		}
+
 		// for i from 1 to 10 [by 2] do
 		void ForRangeLoop(const Token& opener, const std::string& name)
 		{
@@ -3487,21 +3561,50 @@ namespace ForgeScript {
 			const size_t bodyStart = CurrentChunk().Size();
 			PushLoop(0, false);
 			BeginScope();
-			EmitOp(OpCode::GetLocal);
-			EmitByte(static_cast<uint8_t>(counterSlot));
-			AddLocal(name);
+			// A body that only reads the name reads the counter itself: each pass saves a copy and its Pop.
+			// Otherwise the name is a copy of the counter for each pass, so changing it changes neither the
+			// counter nor the next pass, and a function made in the loop keeps that pass's value.
+			const bool readsCounter = !name.empty() && ForBodyOnlyReads(name);
+			if (readsCounter)
+			{
+				Local& counter = m_State->Locals[static_cast<size_t>(counterSlot)];
+				counter.Name = name;
+				counter.Id = m_NextLocalId++;
+				NameLocal(static_cast<size_t>(counterSlot));
+				NoteLocal(LastConsumed(name), name, counter.Id, true);
+			}
+			else
+			{
+				EmitOp(OpCode::GetLocal);
+				EmitByte(static_cast<uint8_t>(counterSlot));
+				AddLocal(name);
+			}
 			Block();
 			EndScope();
+			if (readsCounter)
+			{
+				// The name ends with the body, where the copy's would have.
+				Local& counter = m_State->Locals[static_cast<size_t>(counterSlot)];
+				if (counter.NameIndex < m_State->Fn->LocalNames.size())
+					m_State->Fn->LocalNames[counter.NameIndex].EndIp = CurrentChunk().Size();
+				counter.Name.clear();
+				counter.NameIndex = static_cast<size_t>(-1);
+			}
 
 			// Step, check and jump back in one instruction. It goes back to the body, past ForCheck, which
 			// only runs once, on the way in.
 			PatchContinues(m_State->Loops.back());
-			EmitOp(OpCode::ForLoop);
-			EmitByte(static_cast<uint8_t>(counterSlot));
-			const size_t back = CurrentChunk().Size() - bodyStart + 2;
+			// On the loop's own line, so the debugger stops there once a pass and then on the body's first
+			// line, also when the body reads the counter itself and no copy marks the start of a pass.
+			// The jump goes back from the end of this 4-byte instruction (op, slot, u16) to the body's start.
+			const size_t back = CurrentChunk().Size() + 4 - bodyStart;
 			if (back > 0xffff)
 				Error("This loop body is too long. Split it into smaller functions.");
+			m_CodeLineOverride = opener.Line;
+			EmitOp(OpCode::ForLoop);
+			EmitByte(static_cast<uint8_t>(counterSlot));
 			EmitU16(static_cast<uint16_t>(back));
+			m_CodeLineOverride = 0;
 			PatchJump(exit);
 			PopLoop();
 			ConsumeEnd(opener, "'for' loop");
@@ -6298,6 +6401,8 @@ namespace ForgeScript {
 		// Right after an 'end' (at token m_ClosingPos), code belongs to m_ClosingLine; see CodeLine.
 		size_t m_ClosingPos = 0;
 		int m_ClosingLine = 0;
+		// When above 0, the line the next instructions are recorded on, in place of the last token's.
+		int m_CodeLineOverride = 0;
 		size_t m_LastCallPos = static_cast<size_t>(-1);
 		// Whether something with a name may exist (see NameMayExist), worked out once per name.
 		std::unordered_map<std::string, bool> m_NamesMayExist;

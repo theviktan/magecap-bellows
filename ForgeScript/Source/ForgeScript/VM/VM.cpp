@@ -2930,6 +2930,54 @@ namespace ForgeScript {
 		return Arithmetic(task, isAdd ? OpCode::Add : OpCode::Subtract, current, amount, outValue);
 	}
 
+	bool VM::ReadGlobal(Function* fn, uint16_t nameIndex, Value& outValue)
+	{
+		Module* owner = fn->Owner;
+		auto& cache = fn->Chunk.GetGlobalCache();
+		String* name = As<String>(fn->Chunk.GetConstants()[nameIndex]);
+		if (Value* slot = owner ? FindGlobalSlot(owner, name) : nullptr)
+		{
+			if (cache.size() <= nameIndex)
+				cache.resize(fn->Chunk.GetConstants().size());
+			cache[nameIndex] = { owner, owner->GlobalsVersion, m_SharedGlobalsVersion, slot, IsWritableGlobal(owner, name, slot) };
+			outValue = *slot;
+			return true;
+		}
+		if (!LookupGlobal(owner, name, outValue))
+		{
+			// A name from another language ('True', 'len') gets the ForgeScript for it; otherwise a typo of
+			// a known name is far more likely than a forgotten 'set', so name the match.
+			std::string hint = OtherLanguageNameHint(name->Text);
+			if (hint.empty())
+				hint = DidYouMean(name->Text, GlobalNameCandidates(fn));
+			m_ErrorMessage = "'" + name->Text + "' has not been given a value yet." +
+				(hint.empty() ? " Use: set " + name->Text + " to ..." : hint);
+			return false;
+		}
+		return true;
+	}
+
+	bool VM::WriteGlobal(Function* fn, uint16_t nameIndex, const Value& value)
+	{
+		Module* module = fn->Owner;
+		auto& cache = fn->Chunk.GetGlobalCache();
+		String* name = As<String>(fn->Chunk.GetConstants()[nameIndex]);
+		if (module->Constants.count(name))
+		{
+			m_ErrorMessage = "'" + name->Text + "' is a constant and cannot be changed.";
+			return false;
+		}
+		if (module->WatchedGlobals.empty())
+			module->SetGlobal(name, value);
+		else
+			WriteScriptVariable(module, name, value);
+		Value* slot = &module->Globals.find(name)->second;
+		if (cache.size() <= nameIndex)
+			cache.resize(fn->Chunk.GetConstants().size());
+		cache[nameIndex] = { module, module->GlobalsVersion, m_SharedGlobalsVersion, slot, true };
+		return true;
+	}
+
 	bool VM::Arithmetic(Task* task, OpCode op, const Value& a, const Value& b, Value& outValue)
 	{
 		(void)task;
@@ -3583,26 +3631,8 @@ namespace ForgeScript {
 							break;
 						}
 					}
-					String* name = As<String>(constants[nameIndex]);
 					Value value;
-					if (Value* slot = owner ? FindGlobalSlot(owner, name) : nullptr)
-					{
-						if (cache.size() <= nameIndex)
-							cache.resize(fn->Chunk.GetConstants().size());
-						cache[nameIndex] = { owner, owner->GlobalsVersion, m_SharedGlobalsVersion, slot, IsWritableGlobal(owner, name, slot) };
-						stack.push_back(*slot);
-						break;
-					}
-					if (!LookupGlobal(owner, name, value))
-					{
-						// A name from another language ('True', 'len') gets the ForgeScript for it; otherwise a typo of
-						// a known name is far more likely than a forgotten 'set', so name the match.
-						std::string hint = OtherLanguageNameHint(name->Text);
-						if (hint.empty())
-							hint = DidYouMean(name->Text, GlobalNameCandidates(frame->Function->Fn));
-						FORGESCRIPT_FAIL("'" + name->Text + "' has not been given a value yet." +
-							(hint.empty() ? " Use: set " + name->Text + " to ..." : hint));
-					}
+					FORGESCRIPT_CHECK(ReadGlobal(fn, nameIndex, value));
 					stack.push_back(value);
 					break;
 				}
@@ -3624,17 +3654,7 @@ namespace ForgeScript {
 							break;
 						}
 					}
-					String* name = As<String>(constants[nameIndex]);
-					if (module->Constants.count(name))
-						FORGESCRIPT_FAIL("'" + name->Text + "' is a constant and cannot be changed.");
-					if (module->WatchedGlobals.empty())
-						module->SetGlobal(name, stack.back());
-					else
-						WriteScriptVariable(module, name, stack.back());
-					Value* slot = &module->Globals.find(name)->second;
-					if (cache.size() <= nameIndex)
-						cache.resize(fn->Chunk.GetConstants().size());
-					cache[nameIndex] = { module, module->GlobalsVersion, m_SharedGlobalsVersion, slot, true };
+					FORGESCRIPT_CHECK(WriteGlobal(fn, nameIndex, stack.back()));
 					break;
 				}
 				case OpCode::DefineConstant:
@@ -3936,6 +3956,44 @@ namespace ForgeScript {
 						FORGESCRIPT_CHECK(AddOrTake(task, isAdd, current, given, result));
 						stack[slot] = result;
 					}
+					stack.pop_back();
+					break;
+				}
+
+				case OpCode::AddToGlobal:
+				case OpCode::TakeFromGlobal:
+				{
+					// 'add x to total' with total a script variable: the amount is on top of the stack. A number
+					// added to a number in a script variable that 'set' could write straight away (SetGlobal's
+					// cache) is worked out in place; anything else goes the way GetGlobal, AddTo, SetGlobal and
+					// Pop would, one after the other, with their messages.
+					const uint16_t nameIndex = FORGESCRIPT_READ_U16();
+					const bool isAdd = op == OpCode::AddToGlobal;
+					Function* fn = frame->Function->Fn;
+					Module* module = fn->Owner;
+					auto& cache = fn->Chunk.GetGlobalCache();
+					if (module && nameIndex < cache.size() && module->WatchedGlobals.empty())
+					{
+						const Chunk::GlobalCacheEntry& entry = cache[nameIndex];
+						if (entry.Writable && entry.Module == module && entry.ModuleVersion == module->GlobalsVersion &&
+							entry.SharedVersion == m_SharedGlobalsVersion && entry.Slot->IsNumber() && stack.back().IsNumber())
+						{
+							const double amount = stack.back().AsNumber();
+							*entry.Slot = Value::FromNumber(isAdd ? entry.Slot->AsNumber() + amount : entry.Slot->AsNumber() - amount);
+							stack.pop_back();
+							break;
+						}
+					}
+					Value current;
+					FORGESCRIPT_CHECK(ReadGlobal(fn, nameIndex, current));
+					// On the stack while it's worked out, as GetGlobal leaves it, so the collector keeps both.
+					stack.push_back(current);
+					const Value amount = stack[stack.size() - 2];
+					Value result;
+					FORGESCRIPT_CHECK(AddOrTake(task, isAdd, current, amount, result));
+					stack.pop_back();
+					stack.back() = result;
+					FORGESCRIPT_CHECK(WriteGlobal(fn, nameIndex, stack.back()));
 					stack.pop_back();
 					break;
 				}
