@@ -29,7 +29,8 @@ namespace ForgeScript {
 			Boolean,      // true, false, yes, no
 			Vector2,      // vector(1, 2)
 			Vector3,      // vector(1, 2, 3)
-			Color         // [1, 0.5, 0] or [1, 0.5, 0, 1]
+			Color,        // [1, 0.5, 0] or [1, 0.5, 0, 1]
+			Entity        // 'set target as Entity to nothing': an entity, picked by the host; starts as nothing
 		};
 
 		std::string Name;
@@ -43,8 +44,9 @@ namespace ForgeScript {
 	};
 
 	// Finds every "set name to <plain value>" line at the top level of a script (not inside functions,
-	// loops or other blocks), in order. Names starting with '_' are private and left out; when a name
-	// is set more than once, the first line counts. Does not check the rest of the script for mistakes.
+	// loops or other blocks), in order, and every "set name as Entity to nothing" line (unless the script
+	// has its own kind named Entity). Names starting with '_' are private and left out; when a name is
+	// set more than once, the first line counts. Does not check the rest of the script for mistakes.
 	std::vector<ScriptVariable> FindScriptVariables(std::string_view source);
 
 	// A 'when' block that waits, directly or through the script's own functions it calls or starts.

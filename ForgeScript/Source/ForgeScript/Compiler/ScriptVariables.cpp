@@ -217,6 +217,13 @@ namespace ForgeScript {
 		Lexer lexer(source);
 		const std::vector<Token> tokens = lexer.Tokenize();
 
+		// A script's own kind named Entity takes the name (the checker warns that it hides the built-in),
+		// so its 'as Entity' lines mean that kind, not an entity.
+		bool ownEntityKind = false;
+		for (size_t i = 0; i + 1 < tokens.size() && !ownEntityKind; i++)
+			ownEntityKind = tokens[i].Type == TokenType::Kind && TokenOpensBlock(tokens, i) &&
+				tokens[i + 1].Type == TokenType::Identifier && tokens[i + 1].Lexeme == "Entity";
+
 		std::vector<ScriptVariable> variables;
 		std::unordered_set<std::string> seen;
 		int depth = 0;
@@ -257,7 +264,12 @@ namespace ForgeScript {
 			variable.Type = type;
 			if (variable.Name.empty() || variable.Name[0] == '_' || seen.contains(variable.Name))
 				continue;
-			if (ReadPlainValue(tokens, to + 1, variable))
+			// An entity has no plain value to start from, so its line starts it as nothing.
+			const bool entity = type == "Entity" && !ownEntityKind && tokens[to + 1].Type == TokenType::Nothing &&
+				(tokens[to + 2].Type == TokenType::Newline || tokens[to + 2].Type == TokenType::Eof);
+			if (entity)
+				variable.Kind = ScriptVariable::ValueKind::Entity;
+			if (entity || ReadPlainValue(tokens, to + 1, variable))
 			{
 				seen.insert(variable.Name);
 				variables.push_back(std::move(variable));

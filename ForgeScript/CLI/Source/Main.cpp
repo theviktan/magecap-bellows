@@ -1,4 +1,5 @@
 #include "ForgeScript/ForgeScript.h"
+#include "ForgeScript/Compiler/ScriptVariables.h"
 #include "ForgeScript/Tools/Formatter.h"
 #include "ForgeScript/Tools/LanguageServer.h"
 #include "ForgeScript/Tools/ProjectPaths.h"
@@ -32,6 +33,7 @@
 //   forgescript --check --stdin --name Scripts/game.forge      check text from standard input
 //   forgescript --realtime game.forge   run with real time, so "wait 2 seconds" really waits
 //   forgescript --test game.forge    run the script, then its 'test "..." ... end' blocks
+//   forgescript --settings game.forge   list the top-level settings an engine reads from the script
 //
 // Exit codes (tools depend on them): 0 no mistakes / ran fine / every test passed, 1 a test failed
 // (or, with --check --strict, the script has warnings),
@@ -115,6 +117,7 @@ namespace {
 			"                                      next to this program)\n"
 			"  forgescript --realtime <script>     run using real time for 'wait'\n"
 			"  forgescript --test <script.forge>   run the script, then its tests ('test \"name\" ... end')\n"
+			"  forgescript --settings <script>     list the script's top-level settings, as an engine reads them\n"
 			"  forgescript --format <script.forge> lay the script out the standard way (rewrites the file)\n"
 			"      --check                         change nothing; exit with 1 when it needs formatting\n"
 			"      --stdin                         read the script from standard input, print the result\n"
@@ -644,6 +647,76 @@ namespace {
 			message.find("but the line ended") != std::string::npos;
 	}
 
+	// A number as a script would write it: 2.5, 3, -4.
+	std::string SettingNumber(double number)
+	{
+		char text[32];
+		std::snprintf(text, sizeof(text), "%.15g", number);
+		return text;
+	}
+
+	// forgescript --settings: one line per setting FindScriptVariables finds, the way an engine reads
+	// them for its Inspector, like "player.forge:2: speed = 2.5 (number)". It doesn't check the script
+	// for mistakes; an engine checks first and shows no settings for a script with mistakes.
+	// 0 when the script was read, 66 when it couldn't be.
+	int ListSettings(const std::string& fileName)
+	{
+		const std::filesystem::path path = ForgeScript::PathFromUtf8(fileName);
+		std::string source;
+		if (!ReadFile(path, source))
+		{
+			std::cerr << "Could not open '" << fileName << "'." << std::endl;
+			return 66;
+		}
+		using Kind = ForgeScript::ScriptVariable::ValueKind;
+		const std::string shownName = ForgeScript::PathToUtf8(path.filename());
+		const std::vector<ForgeScript::ScriptVariable> settings = ForgeScript::FindScriptVariables(source);
+		for (const ForgeScript::ScriptVariable& setting : settings)
+		{
+			const double* c = setting.Components;
+			std::string value;
+			std::string kind;
+			switch (setting.Kind)
+			{
+				case Kind::Number:      value = SettingNumber(setting.Number); kind = "number"; break;
+				case Kind::WholeNumber: value = SettingNumber(setting.Number); kind = "whole number"; break;
+				case Kind::Text:
+				{
+					value = "\"";
+					for (char ch : setting.Text)
+					{
+						if (ch == '"' || ch == '\\')
+							value += '\\';
+						if (ch == '\n')
+							value += "\\n";
+						else if (ch == '\t')
+							value += "\\t";
+						else
+							value += ch;
+					}
+					value += "\"";
+					kind = "text";
+					break;
+				}
+				case Kind::Boolean:     value = setting.Boolean ? "true" : "false"; kind = "boolean"; break;
+				case Kind::Vector2:     value = "vector(" + SettingNumber(c[0]) + ", " + SettingNumber(c[1]) + ")"; kind = "vector"; break;
+				case Kind::Vector3:     value = "vector(" + SettingNumber(c[0]) + ", " + SettingNumber(c[1]) + ", " + SettingNumber(c[2]) + ")"; kind = "vector"; break;
+				case Kind::Color:
+					value = "[" + SettingNumber(c[0]) + ", " + SettingNumber(c[1]) + ", " + SettingNumber(c[2]) + ", " + SettingNumber(c[3]) + "]";
+					kind = "color";
+					break;
+				case Kind::Entity:      value = "nothing"; kind = "Entity"; break;
+			}
+			std::cout << shownName << ":" << setting.Line << ": " << setting.Name << " = " << value << " (" << kind;
+			if (!setting.Type.empty())
+				std::cout << ", as " << setting.Type;
+			std::cout << ")" << std::endl;
+		}
+		if (settings.empty())
+			std::cout << shownName << ": no settings found." << std::endl;
+		return 0;
+	}
+
 	int RunPrompt()
 	{
 		ForgeScript::VM vm;
@@ -692,6 +765,8 @@ int main(int argc, char** argv)
 	bool test = false;
 	bool format = false;
 	bool benchmark = false;
+	bool settings = false;
+	bool nameGiven = false;
 	ProfileOptions profile;
 	std::vector<std::string> files;
 	bool lsp = false;
@@ -721,6 +796,8 @@ int main(int argc, char** argv)
 			format = true;
 		else if (std::strcmp(argv[i], "--benchmark") == 0)
 			benchmark = true;
+		else if (std::strcmp(argv[i], "--settings") == 0)
+			settings = true;
 		else if (std::strcmp(argv[i], "--profile") == 0)
 			profile.On = true;
 		else if (std::strcmp(argv[i], "--lines") == 0)
@@ -760,6 +837,7 @@ int main(int argc, char** argv)
 				return 64;
 			}
 			file = argv[++i];
+			nameGiven = true;
 		}
 		else if (std::strncmp(argv[i], "--", 2) == 0)
 		{
@@ -774,6 +852,16 @@ int main(int argc, char** argv)
 		}
 	}
 
+	if (settings)
+	{
+		if (check || test || format || benchmark || profile.On || profile.Lines || !profile.Output.empty() || lsp || realtime ||
+			apiGiven || checkOptions.Json || checkOptions.FromStdin || checkOptions.Strict || nameGiven || files.size() != 1)
+		{
+			std::cerr << "--settings takes one script and nothing else, like: forgescript --settings player.forge" << std::endl;
+			return 64;
+		}
+		return ListSettings(file);
+	}
 	if (profile.On || profile.Lines || !profile.Output.empty())
 	{
 		if (!profile.On || check || test || format || benchmark || lsp || apiGiven || checkOptions.FromStdin || checkOptions.Strict ||

@@ -211,6 +211,43 @@ TEST_CASE("FindScriptVariablesListsTopLevelPlainValues")
 	CHECK_EQ(variables[9].Name, std::string("after"));
 }
 
+TEST_CASE("FindScriptVariablesReadsEntitySettings")
+{
+	const std::string source =
+		"set target as Entity to nothing\n"
+		"set count as Entity to 5\n"
+		"set plain to nothing\n"
+		"set lower as entity to nothing\n"
+		"set more as Entity to nothing + 1\n"
+		"set follow as Entity to nothing\n"
+		"when update with delta\n"
+		"\tset inside as Entity to nothing\n"
+		"end\n";
+	std::vector<ScriptVariable> variables = FindScriptVariables(source);
+	REQUIRE_EQ(variables.size(), static_cast<size_t>(3));
+	using Kind = ScriptVariable::ValueKind;
+	CHECK_EQ(variables[0].Name, std::string("target"));
+	CHECK(variables[0].Kind == Kind::Entity);
+	CHECK_EQ(variables[0].Type, std::string("Entity"));
+	CHECK_EQ(variables[0].Line, 1);
+	// A plain value decides the setting, as with any other type (the checker warns about the mismatch).
+	CHECK_EQ(variables[1].Name, std::string("count"));
+	CHECK(variables[1].Kind == Kind::WholeNumber);
+	CHECK_EQ(variables[2].Name, std::string("follow"));
+	CHECK(variables[2].Kind == Kind::Entity);
+
+	// A script's own kind named Entity takes the name, so its 'as Entity' lines are that kind's.
+	const std::string ownKind =
+		"kind Entity\n"
+		"\tset health to 3\n"
+		"end\n"
+		"set target as Entity to nothing\n"
+		"set speed to 2\n";
+	variables = FindScriptVariables(ownKind);
+	REQUIRE_EQ(variables.size(), static_cast<size_t>(1));
+	CHECK_EQ(variables[0].Name, std::string("speed"));
+}
+
 TEST_CASE("FindScriptVariablesSeesPastElseIf")
 {
 	const std::string source =

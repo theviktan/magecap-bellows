@@ -129,8 +129,18 @@ namespace Bellows::Scripting {
 				case Kind::Vector3:     return glm::vec3(static_cast<float>(c[0]), static_cast<float>(c[1]), static_cast<float>(c[2]));
 				case Kind::Color:       return glm::vec4(static_cast<float>(c[0]), static_cast<float>(c[1]), static_cast<float>(c[2]), static_cast<float>(c[3]));
 				case Kind::Number:      break;
+				case Kind::Entity:      break; // never asked for: ScriptSettings leaves Entity settings out
 			}
 			return variable.Number;
+		}
+
+		// The settings a script shows in the Inspector, and that fields are kept for. A setting that holds
+		// an entity ('set target as Entity to nothing') is left out until script fields can hold one.
+		std::vector<ForgeScript::ScriptVariable> ScriptSettings(std::string_view source)
+		{
+			std::vector<ForgeScript::ScriptVariable> variables = ForgeScript::FindScriptVariables(source);
+			std::erase_if(variables, [](const ForgeScript::ScriptVariable& variable) { return variable.Kind == ForgeScript::ScriptVariable::ValueKind::Entity; });
+			return variables;
 		}
 
 	}
@@ -351,7 +361,7 @@ namespace Bellows::Scripting {
 		if (component.Fields.empty())
 			return;
 
-		const std::vector<ForgeScript::ScriptVariable> variables = ForgeScript::FindScriptVariables(source);
+		const std::vector<ForgeScript::ScriptVariable> variables = ScriptSettings(source);
 		for (const auto& [name, value] : component.Fields)
 		{
 			if (std::find(keep.begin(), keep.end(), name) != keep.end())
@@ -554,7 +564,7 @@ namespace Bellows::Scripting {
 	std::vector<std::string> ForgeScriptRuntime::FieldNames(const std::string& source)
 	{
 		std::vector<std::string> names;
-		for (const ForgeScript::ScriptVariable& variable : ForgeScript::FindScriptVariables(source))
+		for (const ForgeScript::ScriptVariable& variable : ScriptSettings(source))
 			names.push_back(variable.Name);
 		return names;
 	}
@@ -710,7 +720,7 @@ namespace Bellows::Scripting {
 
 		outInfo.ClassName = std::filesystem::path(scriptPath).stem().string();
 		outInfo.Fields.clear();
-		for (const ForgeScript::ScriptVariable& variable : ForgeScript::FindScriptVariables(source))
+		for (const ForgeScript::ScriptVariable& variable : ScriptSettings(source))
 			outInfo.Fields.push_back({ variable.Name, VariableToField(variable) });
 		// The events SceneUI and the text input raise.
 		static const std::vector<std::string> s_UIEvents = { "clicked", "changed", "submitted", "focused", "unfocused", "cancelled" };

@@ -43,6 +43,7 @@ forgescript --test game.forge        run the script, then its 'test "..." ... en
 forgescript --format game.forge      lay the script out the standard way
 forgescript --benchmark a.forge ...  measure scripts: instructions executed and median time
 forgescript --profile game.forge     run the script, then list where its instructions went
+forgescript --settings game.forge    list the top-level settings an engine's Inspector reads
 forgescript --version                show the version (see CHANGELOG.md)
 ```
 
@@ -104,6 +105,19 @@ forgescript --format --stdin < game.forge   print the laid-out script (--name gi
 ```
 
 Exit codes: `0` laid out (or already was), `1` with `--check` when it isn't, `65` when it can't be laid out (a block missing its `end`, an extra `end` or bracket, or text the lexer can't read; the message gives the line), `66` when the file can't be read or written, `64` for options that don't go together. It doesn't need the engine API: a script with mistakes that still adds up is laid out too. Every example in the docs is kept laid out this way by the `ForgeScriptDocExamples` test.
+
+### Listing a script's settings
+
+`--settings` lists the top-level settings an engine reads from a script for its Inspector, one line each, in order: where it is, its name, its starting value, and its kind (number, whole number, text, boolean, vector, color or Entity), with the line's type after `as` when it has one. It's what `ForgeScript::FindScriptVariables` returns (see [Embedding](../docs/ForgeScript/Embedding.md)), so a tool or a person can check it in one command. It neither runs nor checks the script.
+
+```text
+forgescript --settings game.forge
+game.forge:2: speed = 2.5 (number)
+game.forge:3: lives = 3 (whole number, as number)
+game.forge:4: target = nothing (Entity, as Entity)
+```
+
+A script with none prints "game.forge: no settings found." Exit codes: `0` the script was read, `66` when it can't be, `64` with any other option.
 
 ### Measuring speed
 
