@@ -54,29 +54,68 @@ namespace ForgeScript {
 		return after == TokenType::Newline || after == TokenType::Eof;
 	}
 
+	namespace {
+
+		// 'property name [as type]' alone on its line: a property line, if the block it's in is a kind.
+		bool IsPropertyShaped(const std::vector<Token>& tokens, size_t i)
+		{
+			if (tokens[i].Type != TokenType::Identifier || tokens[i].Lexeme != "property" || i + 1 >= tokens.size() ||
+				tokens[i + 1].Type != TokenType::Identifier || (i > 0 && tokens[i - 1].Type != TokenType::Newline))
+				return false;
+			const TokenType after = i + 2 < tokens.size() ? tokens[i + 2].Type : TokenType::Eof;
+			return after == TokenType::Newline || after == TokenType::Eof || after == TokenType::Do ||
+				(after == TokenType::Identifier && tokens[i + 2].Lexeme == "as");
+		}
+
+	}
+
 	bool PropertyOpensBlock(const std::vector<Token>& tokens, size_t i)
 	{
 		// 'property name [as type]' alone on its line, directly inside a kind (the compiler's IsPropertyLine).
-		if (tokens[i].Type != TokenType::Identifier || tokens[i].Lexeme != "property" || i + 1 >= tokens.size() ||
-			tokens[i + 1].Type != TokenType::Identifier || (i > 0 && tokens[i - 1].Type != TokenType::Newline))
+		if (!IsPropertyShaped(tokens, i))
 			return false;
-		const TokenType after = i + 2 < tokens.size() ? tokens[i + 2].Type : TokenType::Eof;
-		if (!(after == TokenType::Newline || after == TokenType::Eof || after == TokenType::Do ||
-			(after == TokenType::Identifier && tokens[i + 2].Lexeme == "as")))
-			return false;
-		// The innermost block it's in must be a kind: walk back, skipping blocks that are closed.
-		int depth = 0;
+
+		// The innermost block it's in must be a kind: walk back, skipping blocks that are closed. A property
+		// line met on the way is a block only if the block it's in is a kind, which is the same question
+		// about an earlier line. Asking it with a walk of its own made the time double with each property
+		// in a kind (20 properties took seconds), so this one walk answers them all: each line still being
+		// decided is on a stack, with how many 'end's deep the walk is since that line, and how deep the line
+		// below it was when it was met.
+		struct Deciding
+		{
+			int Depth = 0;
+			int DepthBelow = 0;
+		};
+		std::vector<Deciding> deciding = { Deciding {} };
 		for (size_t j = i; j-- > 0;)
 		{
 			const TokenType previous = j > 0 ? tokens[j - 1].Type : TokenType::Newline;
 			if (tokens[j].Type == TokenType::End && previous != TokenType::Dot && previous != TokenType::Possessive)
-				depth++;
-			else if (TokenOpensBlock(tokens, j))
 			{
-				if (depth == 0)
-					return tokens[j].Type == TokenType::Kind;
-				depth--;
+				deciding.back().Depth++;
+				continue;
 			}
+			const bool propertyShaped = IsPropertyShaped(tokens, j);
+			if (!propertyShaped && !TokenOpensBlock(tokens, j))
+				continue;
+
+			// A block starts here (or may, for a property line). Each line being decided that isn't inside a
+			// closed block here has this as its innermost block: a kind makes it a property block. A property
+			// line makes it not one either way: if that line is a block, it's the innermost; if not, its own
+			// innermost block, which is the same as this line's, isn't a kind.
+			while (deciding.back().Depth == 0)
+			{
+				const bool opens = !propertyShaped && tokens[j].Type == TokenType::Kind;
+				if (deciding.size() == 1)
+					return opens;
+				const int below = deciding.back().DepthBelow - (opens ? 1 : 0);
+				deciding.pop_back();
+				deciding.back().Depth = below;
+			}
+			if (propertyShaped)
+				deciding.push_back({ 0, deciding.back().Depth });
+			else
+				deciding.back().Depth--;
 		}
 		return false;
 	}

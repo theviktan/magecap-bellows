@@ -103,6 +103,22 @@ Built by MageCap Games. AI tools assist with development; every change is direct
   Only warnings and suggestions: scripts run as before. Without the API file, or outside a project,
   the language server stays as it was. The engine's check for event names now reads the same list, so
   the two can't disagree.
+- **Fixed: each property in a kind doubled the time to load or check its script** (found by fuzzing
+  ForgeScript's tools; in ForgeScript since 1.8.0). Finding where a block ends asked, for each
+  `property` line, whether every `property` line above it was a block too, and each of those asked the
+  same again, so the time doubled with every property. A kind with 20 properties took 2.7 seconds to
+  load and 5.5 seconds to check in a debug build, and each one more doubled that. One walk back now
+  answers them all: the same 20 take 0.006 and 0.019 seconds, and 200 check in 0.1 seconds. The
+  answers are the same as before for every token of every script in the repository and of 4,000
+  damaged ones. Loading a script, `forgescript --check`, the language server and the formatter all go
+  through it.
+- **Fixed: formatting a script with many brackets or blocks left open was very slow** (found by
+  fuzzing ForgeScript's tools). Each line's indent was found by walking every bracket and block still
+  open, so the time grew with the square of the script: a line opening 100,000 brackets with 20,000
+  lines inside them took 5.0 seconds in a debug build, and a damaged 23 MB script ran for over 20
+  minutes without finishing. Each open bracket or block now carries its level, so the 100,000-bracket
+  script takes 0.3 seconds, with the same result byte for byte. `forgescript --format` and the
+  language server's formatting (the Script Editor's Format Document) use this formatter.
 
 ## 1.8.0 (2026-11-28)
 
