@@ -9,8 +9,9 @@
 //
 // The mutations come from a fixed seed, so a run is the same on every machine. Each input is written
 // to TestOutput/Fuzz/<target>/ before it is loaded, so a crash leaves the file that caused it there.
-// BELLOWS_FUZZ_ITERATIONS sets how many inputs each test tries (the default keeps CI quick) and
-// BELLOWS_FUZZ_SEED picks another seed; see AGENTS.md for longer runs and AddressSanitizer.
+// BELLOWS_FUZZ_ITERATIONS sets how many inputs each test tries (the default keeps CI quick),
+// BELLOWS_FUZZ_MINUTES stops each test after that many minutes instead, and BELLOWS_FUZZ_SEED picks
+// another seed; see AGENTS.md for longer runs and AddressSanitizer.
 
 #include <doctest/doctest.h>
 
@@ -46,6 +47,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
@@ -74,6 +76,10 @@ namespace {
 	}
 
 	uint32_t GetIterations(uint32_t defaultCount) { return ReadEnvironmentNumber("BELLOWS_FUZZ_ITERATIONS", defaultCount); }
+
+	// A time limit keeps a long run from going on for hours when the inputs get slow, as they do under
+	// AddressSanitizer. With it and no iteration count, a test tries inputs until the time is up.
+	uint32_t GetMinutes() { return ReadEnvironmentNumber("BELLOWS_FUZZ_MINUTES", 0); }
 
 	// Each test has its own default seed, so the tests don't all try the same mutations.
 	uint32_t GetSeed(uint32_t testSeed) { return ReadEnvironmentNumber("BELLOWS_FUZZ_SEED", 0) ^ testSeed; }
@@ -282,17 +288,25 @@ namespace {
 	void RunFuzzer(uint32_t testSeed, uint32_t defaultIterations, size_t seedCount, LoadFunction&& load)
 	{
 		const uint32_t seed = GetSeed(testSeed);
-		const uint32_t iterations = GetIterations(defaultIterations);
+		const uint32_t minutes = GetMinutes();
+		const uint32_t iterations = GetIterations(minutes > 0 ? std::numeric_limits<uint32_t>::max() : defaultIterations);
+		const auto deadline = std::chrono::steady_clock::now() + std::chrono::minutes(minutes);
 		Mutator mutator(seed);
 		const uint32_t assertionsBefore = Log::GetAssertionFailureCount();
 		INFO("fuzz seed ", seed, " (BELLOWS_FUZZ_SEED changes it)");
-		for (uint32_t iteration = 0; iteration < iterations; iteration++)
+		uint32_t iteration = 0;
+		for (; iteration < iterations; iteration++)
 		{
+			if (minutes > 0 && std::chrono::steady_clock::now() >= deadline)
+				break;
 			CAPTURE(iteration);
 			REQUIRE_NOTHROW(load(mutator, iteration % seedCount));
 			// An assertion is the engine noticing it got into a state it shouldn't be in.
 			REQUIRE(Log::GetAssertionFailureCount() == assertionsBefore);
 		}
+		// A timed run tries a different number of inputs each time, so it says how many it got through.
+		if (minutes > 0)
+			MESSAGE(iteration, " inputs tried, with a time limit of ", minutes, " min");
 	}
 
 	// Small images in every format Bellows reads, each a different size and with an alpha channel.

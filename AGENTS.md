@@ -90,9 +90,13 @@ cmake -S . -B build/asan -G Ninja -DCMAKE_BUILD_TYPE=Debug -DBELLOWS_BUILD_EDITO
   -DCMAKE_C_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer" \
   -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined"
 cmake --build build/asan -j3 --target BellowsTests   # More jobs can run out of memory
-cd build/asan/bin && ASAN_OPTIONS=detect_leaks=0 BELLOWS_FUZZ_ITERATIONS=20000 ./BellowsTests -tc="Fuzz:*"
+cd build/asan/bin && ASAN_OPTIONS=detect_leaks=0 BELLOWS_FUZZ_MINUTES=5 ./BellowsTests -tc="Fuzz:*"
 ```
 
+A long run is capped at one hour (Ron, Dec 2 2026): `BELLOWS_FUZZ_MINUTES=5` gives each of the 12 fuzz
+tests five minutes, and one test run alone (`-tc="Fuzz: damaged ForgeScript*"`, say) gets
+`BELLOWS_FUZZ_MINUTES=60`. Each timed test says how many inputs it tried; post that count with the
+result. `BELLOWS_FUZZ_ITERATIONS=<number>` runs a set number of inputs instead, and
 `BELLOWS_FUZZ_SEED=<number>` tries different mutations. `BellowsTests/Data/CFFTest.otf`, the CFF font
 the font tests read, is written by `Tools/GenerateTestFonts.py` (needs `pip install fonttools`).
 `BellowsTests/Data/SkinnedColumn.glb`, the skinned and animated model the import, animation and fuzz
