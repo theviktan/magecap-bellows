@@ -3027,9 +3027,9 @@ namespace Bellows::Scripting {
 		const auto buttonColor = [](const UIButtonRef& r, UIWidgetState state)
 		{
 			Entity entity = r.GetEntity();
-			const auto* rect = entity.TryGetComponent<UIRectComponent>();
+			const auto* rectComponent = entity.TryGetComponent<UIRectComponent>();
 			const Ref<const UITheme> theme = entity.GetScene()->GetUIThemeFor(entity);
-			return ColorValue { r.Get().GetColor(state, theme->Get(UIThemeWidget::Button, rect ? rect->StyleClass : std::string())) };
+			return ColorValue { r.Get().GetColor(state, theme->Get(UIThemeWidget::Button, rectComponent ? rectComponent->StyleClass : std::string())) };
 		};
 		button.Property("normal_color", [buttonColor](const UIButtonRef& r) { return buttonColor(r, UIWidgetState::Normal); },
 			[](const UIButtonRef& r, const ColorValue& v) { r.Get().NormalColor = v.Value; }, "Its own once set; otherwise its theme's");
@@ -3239,17 +3239,17 @@ namespace Bellows::Scripting {
 			{
 				Entity resolved = e.Resolve();
 				Scene& scene = *resolved.GetScene();
-				const SceneGroup* group = scene.FindGroup(scene.GetEntityGroup(resolved));
-				return group ? std::optional<ScriptGroup>(Detail::MakeScriptGroup(scene, *group)) : std::nullopt;
+				const SceneGroup* sceneGroup = scene.FindGroup(scene.GetEntityGroup(resolved));
+				return sceneGroup ? std::optional<ScriptGroup>(Detail::MakeScriptGroup(scene, *sceneGroup)) : std::nullopt;
 			},
-			[](const ScriptEntity& e, const std::optional<ScriptGroup>& group) { Detail::SetEntityGroup(e, group); },
+			[](const ScriptEntity& e, const std::optional<ScriptGroup>& newGroup) { Detail::SetEntityGroup(e, newGroup); },
 			"The Hierarchy group the entity is in, or None. A child is in its top-level ancestor's group; only a top-level entity can be moved to another");
 		entity.Method("is_in_group", [](const ScriptEntity& e, const std::string& name)
 			{
 				Entity resolved = e.Resolve();
 				Scene& scene = *resolved.GetScene();
-				const SceneGroup* group = scene.FindGroup(name);
-				return group && scene.GetEntityGroup(resolved) == group->ID;
+				const SceneGroup* sceneGroup = scene.FindGroup(name);
+				return sceneGroup && scene.GetEntityGroup(resolved) == sceneGroup->ID;
 			}, "True when the entity, or its top-level ancestor, is in the group with this name (any letter case)", Arg("name"));
 		entity.ReadOnly("transform", [](const ScriptEntity& e) { e.Resolve(); return TransformRef { e }; }, "");
 		entity.Property("position", [](const ScriptEntity& e) { return GetWorldPosition(e); }, [](const ScriptEntity& e, const glm::vec3& v) { SetWorldPosition(e, v); }, "World-space position");
@@ -3548,8 +3548,8 @@ namespace Bellows::Scripting {
 			Arg("entity"), Arg("property"), Arg("amount"), Arg("seconds"), Arg("ease", std::string("in out")), Arg("delay", 0.0));
 		api.Function("stop_tweens", [](const ScriptEntity& target, const std::string& property)
 			{
-				Entity entity = target.Resolve();
-				SceneTweens* tweens = entity.GetScene()->GetTweens();
+				Entity resolved = target.Resolve();
+				SceneTweens* tweens = resolved.GetScene()->GetTweens();
 				return static_cast<int64_t>(tweens ? tweens->StopAll(target.ID, property) : 0);
 			}, "Stops an entity's tweens, or only those of one property, sending no 'tween finished'; returns how many it stopped",
 			Arg("entity"), Arg("property", std::string()));
@@ -3566,22 +3566,22 @@ namespace Bellows::Scripting {
 		api.Function("find_tagged", [](const std::string& tag)
 			{
 				std::vector<ScriptEntity> result;
-				for (Entity entity : EntityTags::FindTagged(RequireContextScene(), tag))
-					result.emplace_back(entity);
+				for (Entity tagged : EntityTags::FindTagged(RequireContextScene(), tag))
+					result.emplace_back(tagged);
 				return result;
 			}, "Every entity of the scene with the tag, parents before their children; an empty list when there are none", Arg("tag"));
 		api.Function("group", [](const std::string& name) -> std::optional<ScriptGroup>
 			{
 				Scene& scene = RequireContextScene();
-				const SceneGroup* group = scene.FindGroup(name);
-				return group ? std::optional<ScriptGroup>(Detail::MakeScriptGroup(scene, *group)) : std::nullopt;
+				const SceneGroup* sceneGroup = scene.FindGroup(name);
+				return sceneGroup ? std::optional<ScriptGroup>(Detail::MakeScriptGroup(scene, *sceneGroup)) : std::nullopt;
 			}, "The Hierarchy group with this name (any letter case), or None", Arg("name"));
 		api.Function("groups", []()
 			{
 				Scene& scene = RequireContextScene();
 				std::vector<ScriptGroup> result;
-				for (const SceneGroup& group : scene.GetGroups())
-					result.push_back(Detail::MakeScriptGroup(scene, group));
+				for (const SceneGroup& sceneGroup : scene.GetGroups())
+					result.push_back(Detail::MakeScriptGroup(scene, sceneGroup));
 				return result;
 			}, "Every Hierarchy group of the scene, in the order the Hierarchy shows them");
 		api.Function("create_group", [](const std::string& name, const std::string& icon)
@@ -3590,9 +3590,9 @@ namespace Bellows::Scripting {
 				const std::string checkedIcon = Detail::RequireGroupIcon(icon);
 				try
 				{
-					SceneGroup& group = scene.CreateGroup(name);
-					group.Icon = checkedIcon;
-					return Detail::MakeScriptGroup(scene, group);
+					SceneGroup& sceneGroup = scene.CreateGroup(name);
+					sceneGroup.Icon = checkedIcon;
+					return Detail::MakeScriptGroup(scene, sceneGroup);
 				}
 				catch (const std::invalid_argument& error)
 				{

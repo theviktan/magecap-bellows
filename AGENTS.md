@@ -60,6 +60,7 @@ The tests:
 | `ForgeScriptBenchmarks` | `forgescript --benchmark` on `ForgeScript/Benchmarks/*.forge`: each one's instruction count stays within 5% of `Benchmarks/instructions.txt` (times are printed, not tested). |
 | `ForgeScriptLspCommand` | `forgescript --lsp`, the language server, over standard input and output with a recorded session (`ForgeScript/Tests/LSP`). |
 | `ForgeScriptDocExamples` | Every ```` ```forge ```` example in `docs/ForgeScript`, `docs/ScriptingAPI.md` and `ForgeScript/README.md` passes `forgescript --check` with the engine API, and an example with `test` blocks (the Cookbook's) also passes `forgescript --test` (`ForgeScript/Tests/Docs`). Examples with a `use` line are left out. |
+| `ForgeScriptEngineNames` | Every `.forge` script in the repository (`Projects/`, `ForgeScript/Tests/Scripts`, `ForgeScript/Benchmarks`) is checked against the engine API: none may use a built-in or engine name for its own, so a new engine name shows up in the change that adds it. |
 | `BellowsUnitTests` | Core, math, meshes, scene, serialization, physics, audio, scripting, projects, export, Script Editor and Project Manager logic, editor settings, the agent server over loopback, and fuzz tests of every file loader (no GPU). |
 | `BellowsGpuTests` | `[gpu]` test cases: renderer output, picking, shadows, validation-clean frames. |
 | `BellowsEditorAutomationTests` | Headless editor driven by `BellowsTests/Scripts/EditorAutomationTest.py`. |
@@ -140,7 +141,8 @@ GPU tests run with Vulkan validation enabled and fail on any validation message.
    (and `docs/EditorAutomation.md`). Bug fixes get a regression test.
    All ctest suites must pass before committing.
 3. **Warnings are errors** (`BELLOWS_WARNINGS_AS_ERRORS`, on by default). Fix the cause; do not
-   silence warnings in first-party code.
+   silence warnings in first-party code. GCC builds add `-Wshadow=local`, so a local that hides
+   another local or a parameter (an error on Windows, MSVC's C4456 and C4457) fails on Linux too.
 4. **Review before committing.** Run the review checklist (`.claude/skills/bellows-code-review`)
    over the full diff. Commit messages: imperative summary line, then what and why.
 5. **Keep docs true.** README, AGENTS.md, docs/ and skills describe the code as it is.
