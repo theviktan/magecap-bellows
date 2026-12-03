@@ -147,6 +147,16 @@ Built by MageCap Games. AI tools assist with development; every change is direct
   byte that isn't readable text, so no script is called that. Type the name again, like: use
   "helpers"". And a path made from text with such bytes (a damaged URI or name) gets U+FFFD in their
   place, on every system, instead of throwing.
+- **`forgescript --settings <script>`** (part of "Proposal: proof and focus", approved by Ron at
+  12:32 AM CT Dec 3): lists the top-level settings an engine reads from a script for its Inspector,
+  one line each: `game.forge:2: speed = 2.5 (number)`, with the line's type after `as` when it has
+  one. It prints what `FindScriptVariables` returns, so anyone can check it in one command. It neither
+  runs nor checks the script. Exit codes: 0, 66 when the file can't be read, 64 with another option.
+- **`FindScriptVariables` reads settings that hold an entity** (MageCap Bellows' "Entity fields for
+  scripts", step 1; Ron, 12:32 AM CT Dec 3): `set target as Entity to nothing` is listed as
+  `ValueKind::Entity`, with no value, unless the script has its own kind named `Entity` (then the line
+  means that kind, as the checker already warns). MageCap Bellows leaves such a setting out of the
+  Inspector until its script fields can hold an entity, so nothing changes for scripts yet.
 
 ## 1.8.0 (2026-11-28)
 

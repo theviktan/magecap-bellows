@@ -176,6 +176,7 @@ TEST_CASE("ForgeScript script info lists top-level settings as Inspector fields"
 			"set jump as number to 2\n"
 			"set coins as list of number to 0\n"
 			"set name as text to \"Ace\"\n"
+			"set target as Entity to nothing\n"
 			"when update with delta\n\tset local to 1\nend\n" },
 		{ "Scripts/Broken.forge", "set to 5\n" } });
 
@@ -195,6 +196,8 @@ TEST_CASE("ForgeScript script info lists top-level settings as Inspector fields"
 	CHECK_EQ(std::get<double>(info.Fields[6].DefaultValue), 2.0);
 	CHECK_EQ(std::get<int64_t>(info.Fields[7].DefaultValue), 0);
 	CHECK_EQ(std::get<std::string>(info.Fields[8].DefaultValue), std::string("Ace"));
+	// A setting that holds an entity stays out until script fields can hold one.
+	CHECK(std::none_of(info.Fields.begin(), info.Fields.end(), [](const auto& field) { return field.Name == "target"; }));
 
 	CHECK_FALSE(ScriptEngine::GetClassInfo("Scripts/Broken.forge", "", info));
 	CHECK(ScriptEngine::GetLastError().find("line 1") != std::string::npos);

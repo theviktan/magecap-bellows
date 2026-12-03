@@ -105,6 +105,18 @@ expect_run("tests don't run on a plain run" 0 "" ARGS "${tests}")
 expect_run("no tests" 0 "Go team!\nNo tests in good.forge. Write one like:\ntest \"adding works\"\n\texpect 1 + 1 is 2\nend" ARGS --test "${good}")
 expect_run("test with check" 64 "--test runs on its own: use it without --check or --realtime." ARGS --test --check "${tests}")
 
+# --settings lists the top-level settings an engine reads for its Inspector, one per line, without
+# running or checking the script.
+expect_run("settings" 0
+	"settings.forge:2: speed = 2.5 (number)\nsettings.forge:3: lives = 3 (whole number, as number)\nsettings.forge:4: title = \"Hero \\\"one\\\"\" (text)\nsettings.forge:5: alive = true (boolean)\nsettings.forge:6: spawn = vector(1, -2, 3) (vector)\nsettings.forge:7: tint = [1, 0.5, 0, 1] (color)\nsettings.forge:8: target = nothing (Entity, as Entity)"
+	ARGS --settings "${FOLDER}/settings.forge")
+expect_run("settings none" 0 "good.forge: no settings found." ARGS --settings "${good}")
+expect_run("settings missing file" 66 "Could not open '${FOLDER}/missing.forge'." ARGS --settings "${FOLDER}/missing.forge")
+expect_run("settings with check" 64 "--settings takes one script and nothing else, like: forgescript --settings player.forge"
+	ARGS --settings --check "${good}")
+expect_run("settings with name" 64 "--settings takes one script and nothing else, like: forgescript --settings player.forge"
+	ARGS --settings "${FOLDER}/settings.forge" --name "${good}")
+
 # The version: tools and MageCap Forge read it from --version, and CHANGELOG.md's newest entry must
 # describe it, so a version bump without its changelog entry (or the other way round) fails here.
 execute_process(COMMAND "${FORGESCRIPT}" --version RESULT_VARIABLE code OUTPUT_VARIABLE out)

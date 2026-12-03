@@ -1,0 +1,12 @@
+# Settings for the forgescript --settings tests: what an engine's Inspector reads.
+set speed to 2.5
+set lives as number to 3
+set title to "Hero \"one\""
+set alive to yes
+set spawn to vector(1, -2, 3)
+set tint to [1, 0.5, 0]
+set target as Entity to nothing
+set _secret to 1
+when update with delta
+	set inside to 5
+end
