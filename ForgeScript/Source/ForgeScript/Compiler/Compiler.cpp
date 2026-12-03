@@ -197,6 +197,9 @@ namespace ForgeScript {
 			"the folder this script is in and the folders below it. Write the path from there, like: use \"Scripts/helpers\"";
 		if (path.empty())
 			return "Write the name of the script to use in the quotes, like: use \"helpers\"";
+		// A file's name is readable text. Windows can't even make a path from other bytes.
+		if (Utf8::FirstInvalid(path) != std::string::npos)
+			return "This name has a byte that isn't readable text, so no script is called that. Type the name again, like: use \"helpers\"";
 		if (path[0] == '/' || path[0] == '\\' || (path.size() > 1 && path[1] == ':'))
 			return inside;
 		std::string last;
@@ -754,6 +757,12 @@ namespace ForgeScript {
 			const int scopeDepth = state.ScopeDepth;
 			const int tryDepth = state.TryDepth;
 			const size_t stopWords = m_StopWords.size();
+			// Once the list is full, the mistake ends the compile, going up through every unit it's inside
+			// of. Each unit passes it on after its catch has ended: a throw inside the catch would run on top
+			// of the stack it came from on Windows, one handler on another for every nested unit, until a
+			// deeply nested script overflowed the stack. Checking before adding also keeps the list to its
+			// limit, with no mistake in it twice.
+			bool full = false;
 			try
 			{
 				unit();
@@ -762,23 +771,28 @@ namespace ForgeScript {
 			{
 				if (!m_AllErrors)
 					throw;
-				m_AllErrors->push_back(m_Error);
-				if (m_AllErrors->size() >= c_MaxCollectedErrors)
-					throw;
-				m_State = &state;
-				state.Locals.resize(locals);
-				state.Loops.resize(loops);
-				state.Finally.resize(finallies);
-				state.ScopeDepth = scopeDepth;
-				state.TryDepth = tryDepth;
-				m_StopWords.resize(stopWords);
-				m_NoInvoke = false;
-				m_NumberConstantAt = c_NoNumberConstant;
-				// A mistake that knows its block reaches further (a match with no 'is') says where to go on.
-				const size_t next = resume();
-				m_Pos = m_ResumeAfter != c_NoResume ? std::max(next, m_ResumeAfter) : next;
-				m_ResumeAfter = c_NoResume;
+				if (m_AllErrors->size() < c_MaxCollectedErrors)
+					m_AllErrors->push_back(m_Error);
+				full = m_AllErrors->size() >= c_MaxCollectedErrors;
+				if (!full)
+				{
+					m_State = &state;
+					state.Locals.resize(locals);
+					state.Loops.resize(loops);
+					state.Finally.resize(finallies);
+					state.ScopeDepth = scopeDepth;
+					state.TryDepth = tryDepth;
+					m_StopWords.resize(stopWords);
+					m_NoInvoke = false;
+					m_NumberConstantAt = c_NoNumberConstant;
+					// A mistake that knows its block reaches further (a match with no 'is') says where to go on.
+					const size_t next = resume();
+					m_Pos = m_ResumeAfter != c_NoResume ? std::max(next, m_ResumeAfter) : next;
+					m_ResumeAfter = c_NoResume;
+				}
 			}
+			if (full)
+				throw CompileAbort();
 		}
 
 		void RecordError(const Token& token, const std::string& message)

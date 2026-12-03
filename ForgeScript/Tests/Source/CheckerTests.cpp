@@ -142,6 +142,27 @@ TEST_CASE("FindMistakesStopsAfterOneHundred")
 	CHECK_EQ(vm.FindMistakes(source, "noise.forge").size(), static_cast<size_t>(100));
 }
 
+TEST_CASE("FindMistakesStopsAfterOneHundredInsideDeepBlocks")
+{
+	// 300 functions, each opened inside the one before and none closed: past 256 levels a mistake says
+	// so, and every function is missing its 'end'. When the list filled up, each enclosing block added
+	// the last mistake again and threw it on from inside its catch, so this gave 257 mistakes, the same
+	// one over and over, and on Windows the stacked handlers overflowed the stack (found by the fuzz test).
+	VM vm;
+	std::string source;
+	for (int i = 0; i < 300; i++)
+		source += "function f" + std::to_string(i) + "(x)\n";
+	const std::vector<CompileError> mistakes = vm.FindMistakes(source, "deep.forge");
+	CHECK_EQ(mistakes.size(), static_cast<size_t>(100));
+	for (size_t i = 1; i < mistakes.size(); i++)
+	{
+		INFO(Describe(mistakes));
+		const bool same = mistakes[i].Line == mistakes[i - 1].Line && mistakes[i].Column == mistakes[i - 1].Column &&
+			mistakes[i].Message == mistakes[i - 1].Message;
+		CHECK_FALSE(same);
+	}
+}
+
 TEST_CASE("FindMistakesAgreesWithCheckOnDamagedScripts")
 {
 	// Damage every test script in many ways (each line removed, each line repeated) and make sure the
