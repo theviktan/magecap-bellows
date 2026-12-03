@@ -14,6 +14,8 @@
 #include <Jolt/Physics/Body/BodyFilter.h>
 #include <Jolt/Physics/Character/CharacterVirtual.h>
 #include <Jolt/Physics/Collision/CastResult.h>
+#include <Jolt/Physics/Collision/CollideShape.h>
+#include <Jolt/Physics/Collision/CollisionCollectorImpl.h>
 #include <Jolt/Physics/Collision/GroupFilter.h>
 #include <Jolt/Physics/Collision/RayCast.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
@@ -22,6 +24,7 @@
 #include <Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h>
 #include <Jolt/Physics/Collision/Shape/SphereShape.h>
 #include <Jolt/Physics/Collision/Shape/StaticCompoundShape.h>
+#include <Jolt/Physics/Collision/ShapeCast.h>
 #include <Jolt/Physics/Constraints/DistanceConstraint.h>
 #include <Jolt/Physics/Constraints/FixedConstraint.h>
 #include <Jolt/Physics/Constraints/HingeConstraint.h>
@@ -848,6 +851,123 @@ namespace Bellows {
 		if (lock.Succeeded())
 			outHit.Normal = FromJolt(lock.GetBody().GetWorldSpaceSurfaceNormal(result.mSubShapeID2, point));
 		return true;
+	}
+
+	namespace {
+
+		// What a shape query passes through: the ignored entity's bodies (they carry its UUID: a character's
+		// inner body and a ragdoll's parts too) and, unless asked for, triggers.
+		class QueryBodyFilter final : public JPH::BodyFilter
+		{
+		public:
+			QueryBodyFilter(UUID ignore, bool triggers) : m_Ignore(ignore), m_Triggers(triggers) {}
+			bool ShouldCollideLocked(const JPH::Body& body) const override
+			{
+				return (m_Ignore == 0 || UUID(body.GetUserData()) != m_Ignore) && (m_Triggers || !body.IsSensor());
+			}
+		private:
+			UUID m_Ignore;
+			bool m_Triggers;
+		};
+
+		// The Jolt shape for a query, or null when its sizes aren't usable.
+		JPH::RefConst<JPH::Shape> MakeQueryShape(const QueryShape& shape)
+		{
+			const auto usable = [](float value) { return std::isfinite(value) && value > 0.0f && value < 1.0e5f; };
+			switch (shape.Type)
+			{
+				case QueryShape::Kind::Sphere:
+					return usable(shape.Radius) ? new JPH::SphereShape(shape.Radius) : nullptr;
+				case QueryShape::Kind::Box:
+				{
+					const glm::vec3& half = shape.HalfExtents;
+					if (!usable(half.x) || !usable(half.y) || !usable(half.z))
+						return nullptr;
+					// The rounded edges Jolt adds can't be wider than the box.
+					const float rounding = std::min(JPH::cDefaultConvexRadius, 0.5f * std::min({ half.x, half.y, half.z }));
+					return new JPH::BoxShape(ToJolt(half), rounding);
+				}
+				case QueryShape::Kind::Capsule:
+					if (!usable(shape.Radius) || !std::isfinite(shape.HalfHeight) || shape.HalfHeight < 0.0f)
+						return nullptr;
+					if (shape.HalfHeight == 0.0f)
+						return new JPH::SphereShape(shape.Radius);
+					return new JPH::CapsuleShape(shape.HalfHeight, shape.Radius);
+			}
+			return nullptr;
+		}
+
+		bool FiniteVector(const glm::vec3& v) { return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z); }
+
+	}
+
+	bool PhysicsWorld::ShapeCast(const QueryShape& shape, const glm::vec3& origin, const glm::vec3& direction, float maxDistance, RaycastHit& outHit,
+		UUID ignore, bool triggers) const
+	{
+		const float length = glm::length(direction);
+		if (!FiniteVector(origin) || !std::isfinite(length) || length < 1e-6f || !std::isfinite(maxDistance) || maxDistance <= 0.0f)
+			return false;
+		const JPH::RefConst<JPH::Shape> joltShape = MakeQueryShape(shape);
+		if (!joltShape)
+			return false;
+		const glm::vec3 sweep = direction / length * maxDistance;
+
+		const JPH::RVec3 start(origin.x, origin.y, origin.z);
+		const JPH::RShapeCast cast = JPH::RShapeCast::sFromWorldTransform(joltShape, JPH::Vec3::sReplicate(1.0f),
+			JPH::RMat44::sRotationTranslation(ToJolt(glm::normalize(shape.Rotation)), start), ToJolt(sweep));
+		JPH::ShapeCastSettings settings;
+		// A shape that starts inside something reports where it's deepest, at distance 0.
+		settings.mReturnDeepestPoint = true;
+		JPH::ClosestHitCollisionCollector<JPH::CastShapeCollector> collector;
+		m_Jolt->System.GetNarrowPhaseQuery().CastShape(cast, settings, start, collector, JPH::BroadPhaseLayerFilter(), JPH::ObjectLayerFilter(),
+			QueryBodyFilter(ignore, triggers));
+		if (!collector.HadHit())
+			return false;
+
+		const JPH::ShapeCastResult& result = collector.mHit;
+		const JPH::Vec3 point = result.mContactPointOn2;	// Relative to the start
+		outHit.Point = origin + glm::vec3(point.GetX(), point.GetY(), point.GetZ());
+		outHit.Distance = result.mFraction * maxDistance;
+		outHit.Entity = UUID(m_Jolt->System.GetBodyInterface().GetUserData(result.mBodyID2));
+		// The axis points from the cast shape into what it hit; the hit surface faces the other way.
+		const JPH::Vec3 axis = result.mPenetrationAxis;
+		outHit.Normal = axis.LengthSq() > 1e-12f ? -FromJolt(axis.Normalized()) : -glm::normalize(sweep);
+		return true;
+	}
+
+	std::vector<UUID> PhysicsWorld::Overlap(const QueryShape& shape, const glm::vec3& center, UUID ignore, bool triggers) const
+	{
+		std::vector<UUID> entities;
+		const JPH::RefConst<JPH::Shape> joltShape = MakeQueryShape(shape);
+		if (!joltShape || !FiniteVector(center))
+			return entities;
+
+		const JPH::RVec3 at(center.x, center.y, center.z);
+		JPH::CollideShapeSettings settings;
+		JPH::AllHitCollisionCollector<JPH::CollideShapeCollector> collector;
+		m_Jolt->System.GetNarrowPhaseQuery().CollideShape(joltShape, JPH::Vec3::sReplicate(1.0f),
+			JPH::RMat44::sRotationTranslation(ToJolt(glm::normalize(shape.Rotation)), at), settings, at, collector,
+			JPH::BroadPhaseLayerFilter(), JPH::ObjectLayerFilter(), QueryBodyFilter(ignore, triggers));
+
+		// One entry an entity (a compound or a ragdoll touches with several parts), nearest first.
+		std::unordered_map<UUID, float> nearest;
+		for (const JPH::CollideShapeResult& hit : collector.mHits)
+		{
+			const UUID entity(m_Jolt->System.GetBodyInterface().GetUserData(hit.mBodyID2));
+			const float distance = hit.mContactPointOn2.Length();	// From the center: points are relative to it
+			auto [it, added] = nearest.try_emplace(entity, distance);
+			if (!added)
+				it->second = std::min(it->second, distance);
+		}
+		entities.reserve(nearest.size());
+		for (const auto& [entity, distance] : nearest)
+			entities.push_back(entity);
+		std::sort(entities.begin(), entities.end(), [&](UUID a, UUID b)
+			{
+				const float da = nearest.at(a), db = nearest.at(b);
+				return da != db ? da < db : static_cast<uint64_t>(a) < static_cast<uint64_t>(b);
+			});
+		return entities;
 	}
 
 	void PhysicsWorld::SetGravity(const glm::vec3& gravity)

@@ -3462,6 +3462,127 @@ namespace Bellows::Scripting {
 			"through, usually the caster itself: a ray that starts inside a collider hits it at distance 0",
 			Arg("origin"), Arg("direction"), Arg("max_distance", 1000.0f), Arg("ignore", std::optional<ScriptEntity>()));
 
+		// Shape casts and overlaps: one way for every shape, so each language gets its three of each.
+		const auto runCast = [](const char* name, const QueryShape& shape, const glm::vec3& origin, const glm::vec3& direction, float maxDistance,
+			const std::optional<ScriptEntity>& ignore, bool triggers) -> std::optional<RaycastHit>
+		{
+			RequireFiniteNumbers(origin, std::string(name) + " origin");
+			RequireFiniteNumbers(direction, std::string(name) + " direction");
+			if (!std::isfinite(maxDistance) || maxDistance < 0.0f)
+				throw ScriptValueError(fmt::format("{}'s max_distance is 0 or more meters, not {}", name, maxDistance));
+			Scene& scene = RequireContextScene();
+			if (!scene.GetPhysicsWorld() || maxDistance == 0.0f || glm::length(direction) < 1e-6f)
+				return std::nullopt;
+			RaycastHit hit;
+			if (!scene.GetPhysicsWorld()->ShapeCast(shape, origin, direction, maxDistance, hit, ignore ? ignore->Resolve().GetUUID() : UUID(0), triggers))
+				return std::nullopt;
+			return hit;
+		};
+		const auto runOverlap = [](const char* name, const QueryShape& shape, const glm::vec3& center, const std::optional<ScriptEntity>& ignore,
+			bool triggers)
+		{
+			RequireFiniteNumbers(center, std::string(name) + " center");
+			std::vector<ScriptEntity> result;
+			Scene& scene = RequireContextScene();
+			if (!scene.GetPhysicsWorld())
+				return result;
+			for (UUID id : scene.GetPhysicsWorld()->Overlap(shape, center, ignore ? ignore->Resolve().GetUUID() : UUID(0), triggers))
+			{
+				if (Entity found = scene.TryGetEntityByUUID(id))
+					result.emplace_back(found);
+			}
+			return result;
+		};
+		const auto sizeCheck = [](const char* name, const char* what, float value)
+		{
+			if (!std::isfinite(value) || value <= 0.0f || value > 1.0e4f)
+				throw ScriptValueError(fmt::format("{}'s {} is more than 0 and at most 10000 meters, not {}", name, what, value));
+		};
+		const auto sphereShape = [=](const char* name, float radius)
+		{
+			sizeCheck(name, "radius", radius);
+			QueryShape shape;
+			shape.Type = QueryShape::Kind::Sphere;
+			shape.Radius = radius;
+			return shape;
+		};
+		const auto boxShape = [=](const char* name, const glm::vec3& halfExtents, const glm::vec3& rotation)
+		{
+			sizeCheck(name, "half_extents.x", halfExtents.x);
+			sizeCheck(name, "half_extents.y", halfExtents.y);
+			sizeCheck(name, "half_extents.z", halfExtents.z);
+			RequireFiniteNumbers(rotation, std::string(name) + " rotation");
+			QueryShape shape;
+			shape.Type = QueryShape::Kind::Box;
+			shape.HalfExtents = halfExtents;
+			shape.Rotation = glm::quat(glm::radians(rotation));
+			return shape;
+		};
+		const auto capsuleShape = [=](const char* name, float radius, float height)
+		{
+			sizeCheck(name, "radius", radius);
+			sizeCheck(name, "height", height);
+			if (height < 2.0f * radius)
+				throw ScriptValueError(fmt::format("{}'s height ({}) is the whole capsule's, at least twice its radius ({})", name, height, radius));
+			QueryShape shape;
+			shape.Type = QueryShape::Kind::Capsule;
+			shape.Radius = radius;
+			shape.HalfHeight = 0.5f * height - radius;
+			return shape;
+		};
+		static const std::string s_CastNote = "; returns RaycastHit (its point where the shape touched, its distance how far the shape went: 0 when it starts "
+			"touching) or None. Play mode only. 'ignore' is an entity it passes through, usually the caster; triggers are passed through unless "
+			"'triggers' is True";
+		static const std::string s_OverlapNote = "; a list, nearest first, empty when there are none. Play mode only. 'ignore' is an entity left out, usually "
+			"the caller; triggers count only when 'triggers' is True";
+		static const std::string s_SphereCastDoc = std::string("Sweeps a ball of 'radius' from 'origin' along 'direction' and finds the first physics collider it meets") + s_CastNote;
+		api.Function("sphere_cast", [=](const glm::vec3& origin, float radius, const glm::vec3& direction, float maxDistance,
+			const std::optional<ScriptEntity>& ignore, bool triggers)
+			{
+				return runCast("sphere_cast", sphereShape("sphere_cast", radius), origin, direction, maxDistance, ignore, triggers);
+			}, s_SphereCastDoc.c_str(),
+			Arg("origin"), Arg("radius"), Arg("direction"), Arg("max_distance", 1000.0f), Arg("ignore", std::optional<ScriptEntity>()), Arg("triggers", false));
+		static const std::string s_BoxCastDoc = std::string("Sweeps a box (half its size each way, turned by 'rotation' in degrees) from 'origin' along 'direction' and finds the "
+				"first physics collider it meets") + s_CastNote;
+		api.Function("box_cast", [=](const glm::vec3& origin, const glm::vec3& halfExtents, const glm::vec3& direction, float maxDistance,
+			const glm::vec3& rotation, const std::optional<ScriptEntity>& ignore, bool triggers)
+			{
+				return runCast("box_cast", boxShape("box_cast", halfExtents, rotation), origin, direction, maxDistance, ignore, triggers);
+			}, s_BoxCastDoc.c_str(),
+			Arg("origin"), Arg("half_extents"), Arg("direction"), Arg("max_distance", 1000.0f), Arg("rotation", glm::vec3(0.0f)),
+			Arg("ignore", std::optional<ScriptEntity>()), Arg("triggers", false));
+		static const std::string s_CapsuleCastDoc = std::string("Sweeps an upright capsule ('height' tall, its middle at 'origin', like a character's) along 'direction' and finds the "
+				"first physics collider it meets") + s_CastNote;
+		api.Function("capsule_cast", [=](const glm::vec3& origin, float radius, float height, const glm::vec3& direction, float maxDistance,
+			const std::optional<ScriptEntity>& ignore, bool triggers)
+			{
+				return runCast("capsule_cast", capsuleShape("capsule_cast", radius, height), origin, direction, maxDistance, ignore, triggers);
+			}, s_CapsuleCastDoc.c_str(),
+			Arg("origin"), Arg("radius"), Arg("height"), Arg("direction"), Arg("max_distance", 1000.0f), Arg("ignore", std::optional<ScriptEntity>()),
+			Arg("triggers", false));
+		static const std::string s_OverlapSphereDoc = std::string("Every entity whose physics collider is inside or touching a ball of 'radius' at 'center'") + s_OverlapNote;
+		api.Function("overlap_sphere", [=](const glm::vec3& center, float radius, const std::optional<ScriptEntity>& ignore, bool triggers)
+			{
+				return runOverlap("overlap_sphere", sphereShape("overlap_sphere", radius), center, ignore, triggers);
+			}, s_OverlapSphereDoc.c_str(),
+			Arg("center"), Arg("radius"), Arg("ignore", std::optional<ScriptEntity>()), Arg("triggers", false));
+		static const std::string s_OverlapBoxDoc = std::string("Every entity whose physics collider is inside or touching a box (half its size each way, turned by 'rotation' in "
+				"degrees) at 'center'") + s_OverlapNote;
+		api.Function("overlap_box", [=](const glm::vec3& center, const glm::vec3& halfExtents, const glm::vec3& rotation,
+			const std::optional<ScriptEntity>& ignore, bool triggers)
+			{
+				return runOverlap("overlap_box", boxShape("overlap_box", halfExtents, rotation), center, ignore, triggers);
+			}, s_OverlapBoxDoc.c_str(),
+			Arg("center"), Arg("half_extents"), Arg("rotation", glm::vec3(0.0f)), Arg("ignore", std::optional<ScriptEntity>()), Arg("triggers", false));
+		static const std::string s_OverlapCapsuleDoc = std::string("Every entity whose physics collider is inside or touching an upright capsule ('height' tall, its middle at "
+				"'center')") + s_OverlapNote;
+		api.Function("overlap_capsule", [=](const glm::vec3& center, float radius, float height, const std::optional<ScriptEntity>& ignore,
+			bool triggers)
+			{
+				return runOverlap("overlap_capsule", capsuleShape("overlap_capsule", radius, height), center, ignore, triggers);
+			}, s_OverlapCapsuleDoc.c_str(),
+			Arg("center"), Arg("radius"), Arg("height"), Arg("ignore", std::optional<ScriptEntity>()), Arg("triggers", false));
+
 		api.Function("raycast_2d", [](const glm::vec3& origin, const glm::vec3& direction, float maxDistance, const std::optional<ScriptEntity>& ignore)
 			-> std::optional<RaycastHit>
 			{
