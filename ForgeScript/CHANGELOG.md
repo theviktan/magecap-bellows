@@ -103,6 +103,13 @@ Built by MageCap Games. AI tools assist with development; every change is direct
   Only warnings and suggestions: scripts run as before. Without the API file, or outside a project,
   the language server stays as it was. The engine's check for event names now reads the same list, so
   the two can't disagree.
+- **Clearer messages for grids, queues and sets** (found by MFC, board seq 3257; Ron picked "Fix now,
+  MFC updates 2.75.0" at 4:52 PM CT Dec 2): a spot off the grid and `next()` on an empty queue or
+  priority queue gave their checks with "write:" and a made-up name, as if it were the script's own
+  line. They now say "To check first, use inside(), like: if board.inside(9, 1) then" and "use
+  is_empty(), like: ...". And `length` names everything it takes: "length needs text, a list, a map,
+  a queue, a priority queue or a set, but got a grid." (before: "... text, a list or a map, but got
+  grid.").
 - **Fixed: each property in a kind doubled the time to load or check its script** (found by fuzzing
   ForgeScript's tools; in ForgeScript since 1.8.0). Finding where a block ends asked, for each
   `property` line, whether every `property` line above it was a block too, and each of those asked the

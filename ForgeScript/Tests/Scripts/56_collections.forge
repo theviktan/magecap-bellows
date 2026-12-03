@@ -188,6 +188,7 @@ for each attempt in [
 	function() return set_of(5) end,
 	function() return set_of(nothing) end,
 	function() return set_of([1]).union([2]) end,
+	function() return length(grid(2, 2, 0)) end,
 ]
 	try
 		attempt()
@@ -195,7 +196,7 @@ for each attempt in [
 		say problem
 	end
 end
-# expect: (9, 1) is outside the grid, which is 8 wide and 8 tall. Spots count from (1, 1) at the top left. To check first, write: if board.inside(9, 1) then
+# expect: (9, 1) is outside the grid, which is 8 wide and 8 tall. Spots count from (1, 1) at the top left. To check first, use inside(), like: if board.inside(9, 1) then
 # expect: A grid's spots are whole numbers, like: board.at(3, 4). This spot is (2.5, 1).
 # expect: put needs a spot and a value, like: board.put(3, 4, "rook")
 # expect: A grid spot is two numbers, x and y, or a list of them like [3, 4]. This is [1].
@@ -204,12 +205,13 @@ end
 # expect: A grid's height is a whole number, like: grid(8, 8). This is text.
 # expect: A grid can have up to 1,000,000 spots, and 2000 by 2000 would be 4,000,000.
 # expect: grid needs a width and a height, and what every spot starts with, like: grid(8, 8, "empty")
-# expect: The queue is empty, so next() has nothing to take. To check first, write: if not turns.is_empty() then
-# expect: The priority queue is empty, so next() has nothing to take. To check first, write: if not open.is_empty() then
+# expect: The queue is empty, so next() has nothing to take. To check first, use is_empty(), like: if not turns.is_empty() then
+# expect: The priority queue is empty, so next() has nothing to take. To check first, use is_empty(), like: if not open.is_empty() then
 # expect: A priority is a number, and the lowest comes out first, like: open.add("near", 2). This priority is text.
 # expect: set_of needs a list of values, like: set_of([1, 2, 3]). This is a number.
 # expect: set_of needs a list of values, like: set_of([1, 2, 3]). This is nothing. For an empty set, write: set_of()
 # expect: union needs another set, like: seen.union(more). This is a list. Make a set from it with set_of(...).
+# expect: length needs text, a list, a map, a queue, a priority queue or a set, but got a grid.
 try
 	for each spot in board
 		say spot
