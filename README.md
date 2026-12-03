@@ -65,7 +65,7 @@ can drive end to end.
   **Templates**: the 2D Starter, or a finished little game scripted in ForgeScript: the **Platformer**,
   the **Top-Down** adventure or the falling-blocks **Puzzle**.
 * **Physics** (Jolt): static, dynamic and kinematic bodies; box, sphere, capsule, triangle-mesh and
-  compound colliders; triggers; collision callbacks; raycasts; joints (fixed, hinge, ball, slider,
+  compound colliders; triggers; collision callbacks; raycasts, shape casts and overlaps; joints (fixed, hinge, ball, slider,
   distance, spring and rope) with limits, motors and breaking; and a **Character Controller** for
   players and NPCs that walks by the velocity a script sets, slides along walls, climbs stairs and
   slopes, and rides moving platforms.

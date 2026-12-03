@@ -127,6 +127,7 @@ class FeatureTest(bellows.Script):
         yield from self.test_animation()
         yield from self.test_timeline()
         yield from self.test_character_controller()
+        yield from self.test_shape_queries()
 
     def test_forgescript(self):
         """FeatureTest.forge tests the API from ForgeScript first; it reports by renaming its entity."""
@@ -1651,6 +1652,50 @@ class FeatureTest(bellows.Script):
         yield
         self.check(car.local_position.y < 3.0 and not timeline.playing, "setting time shows that moment, still")
         lift.destroy()
+
+    def test_shape_queries(self):
+        """Sweeps and overlaps of a sphere, a box and a capsule, on bodies of their own away from the scene."""
+        floor = bellows.create_entity("Query Test Floor")
+        floor.position = Vec3(-80.0, -0.5, -80.0)
+        floor.add_component(bellows.RigidBody).type = "Static"
+        floor.add_component(bellows.BoxCollider).half_extents = Vec3(6.0, 0.5, 6.0)
+        wall = bellows.create_entity("Query Test Wall")
+        wall.position = Vec3(-74.5, 2.0, -80.0)
+        wall.add_component(bellows.RigidBody).type = "Static"
+        wall.add_component(bellows.BoxCollider).half_extents = Vec3(0.5, 2.0, 5.0)
+        zone = bellows.create_entity("Query Test Zone")
+        zone.position = Vec3(-77.0, 1.0, -80.0)
+        zone_body = zone.add_component(bellows.RigidBody)
+        zone_body.type, zone_body.is_trigger = "Static", True
+        zone.add_component(bellows.BoxCollider).half_extents = Vec3(0.25, 1.0, 5.0)
+        yield from self.wait_frames(2)
+
+        origin = Vec3(-80.0, 1.0, -80.0)
+        hit = bellows.sphere_cast(origin, 0.5, Vec3(1.0, 0.0, 0.0), 20.0)
+        self.check(hit is not None and hit.entity == wall and close(hit.distance, 4.5, 0.01) and close(hit.point.x, -75.0, 0.01)
+                   and close(hit.normal, (-1.0, 0.0, 0.0), 0.01), "sphere_cast stops where the ball meets the wall, passing the trigger")
+        hit = bellows.sphere_cast(origin, 0.5, Vec3(1.0, 0.0, 0.0), 20.0, triggers=True)
+        self.check(hit is not None and hit.entity == zone, "sphere_cast meets a trigger when asked")
+        self.check(bellows.sphere_cast(origin, 0.5, Vec3(1.0, 0.0, 0.0), 4.0) is None, "sphere_cast meets nothing out of reach")
+        hit = bellows.box_cast(origin, Vec3(0.5, 0.5, 0.5), Vec3(1.0, 0.0, 0.0), 20.0, rotation=Vec3(0.0, 45.0, 0.0))
+        self.check(hit is not None and hit.entity == wall and 4.28 < hit.distance < 4.33, "box_cast turned 45 degrees meets the wall with a corner")
+        hit = bellows.capsule_cast(Vec3(-80.0, 3.0, -80.0), 0.4, 2.0, Vec3(0.0, -1.0, 0.0), 10.0)
+        self.check(hit is not None and hit.entity == floor and close(hit.distance, 2.0, 0.01), "capsule_cast lands on the floor")
+        hit = bellows.sphere_cast(origin, 0.5, Vec3(1.0, 0.0, 0.0), 20.0, ignore=wall)
+        self.check(hit is None, "sphere_cast passes through the entity it ignores")
+
+        around = bellows.overlap_sphere(Vec3(-75.5, 1.5, -80.0), 1.0)
+        self.check(around == [wall], f"overlap_sphere finds the wall alone, not the trigger ({[e.name for e in around]})")
+        self.check(zone in bellows.overlap_sphere(Vec3(-77.0, 1.0, -80.0), 0.5, triggers=True)
+                   and bellows.overlap_sphere(Vec3(-77.0, 1.0, -80.0), 0.5) == [], "overlap_sphere counts triggers only when asked")
+        self.check(bellows.overlap_box(Vec3(-80.0, -0.2, -80.0), Vec3(1.0, 0.5, 1.0), ignore=floor) == []
+                   and bellows.overlap_box(Vec3(-80.0, -0.2, -80.0), Vec3(1.0, 0.5, 1.0)) == [floor], "overlap_box and ignore")
+        self.check(bellows.overlap_capsule(Vec3(-80.0, 2.0, -80.0), 0.3, 1.5) == [], "overlap_capsule finds nothing in empty air")
+        self.check(raises(lambda: bellows.sphere_cast(origin, 0.0, Vec3(1.0, 0.0, 0.0)), ValueError)
+                   and raises(lambda: bellows.capsule_cast(origin, 1.0, 1.0, Vec3(1.0, 0.0, 0.0)), ValueError)
+                   and raises(lambda: bellows.overlap_box(origin, Vec3(1.0, -1.0, 1.0)), ValueError), "shape queries reject bad sizes")
+        for thing in (zone, wall, floor):
+            thing.destroy()
 
     def test_character_controller(self):
         """A character controller on a floor of its own, away from the rest of the scene: it falls and lands,

@@ -37,6 +37,18 @@ namespace Bellows {
 		float Distance = 0.0f;
 	};
 
+	// A shape for a cast or an overlap query: a sphere, a box (half extents, turned by Rotation) or an
+	// upright capsule (its middle at the query point, HalfHeight being the straight part's half).
+	struct QueryShape
+	{
+		enum class Kind { Sphere, Box, Capsule };
+		Kind Type = Kind::Sphere;
+		float Radius = 0.5f;
+		glm::vec3 HalfExtents { 0.5f };
+		float HalfHeight = 0.5f;
+		glm::quat Rotation { 1.0f, 0.0f, 0.0f, 0.0f };
+	};
+
 	// One body of a ragdoll, and how it joins the part above it; all in the world.
 	struct RagdollPart
 	{
@@ -109,6 +121,15 @@ namespace Bellows {
 		// The same, hitting only the ground a navmesh is baked from: static bodies that aren't triggers,
 		// other than 'ignore''s.
 		bool RaycastStatic(const glm::vec3& origin, const glm::vec3& direction, float maxDistance, RaycastHit& outHit, UUID ignore = 0) const;
+		// Sweeps 'shape' from 'origin' along 'direction' for up to 'maxDistance' meters; the first thing it
+		// meets, other than 'ignore''s bodies (a character's or a ragdoll's included). Its Point is where it
+		// touched, its Normal faces back toward the sweep and its Distance is how far the shape went: 0 when
+		// it starts already touching. Triggers are passed through unless 'triggers'.
+		bool ShapeCast(const QueryShape& shape, const glm::vec3& origin, const glm::vec3& direction, float maxDistance, RaycastHit& outHit,
+			UUID ignore = 0, bool triggers = false) const;
+		// Every entity with a body overlapping 'shape' placed at 'center', nearest first, once each, other
+		// than 'ignore'. Triggers count only with 'triggers'.
+		std::vector<UUID> Overlap(const QueryShape& shape, const glm::vec3& center, UUID ignore = 0, bool triggers = false) const;
 
 		void SetGravity(const glm::vec3& gravity);
 		glm::vec3 GetGravity() const;

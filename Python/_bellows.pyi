@@ -3101,8 +3101,14 @@ def action_names() -> list[str]:
 def bake_navigation() -> None:
     """Bakes the scene's navmesh again from its static colliders, for worlds built while the game runs. A big world takes a moment; raises an error saying why when there's nothing to walk on"""
 
+def box_cast(origin: Vec3 | typing.Sequence[float], half_extents: Vec3 | typing.Sequence[float], direction: Vec3 | typing.Sequence[float], max_distance: float = 1000.0, rotation: Vec3 | typing.Sequence[float] = Vec3(0, 0, 0), ignore: Entity | None = None, triggers: bool = False) -> RaycastHit | None:
+    """Sweeps a box (half its size each way, turned by 'rotation' in degrees) from 'origin' along 'direction' and finds the first physics collider it meets; returns RaycastHit (its point where the shape touched, its distance how far the shape went: 0 when it starts touching) or None. Play mode only. 'ignore' is an entity it passes through, usually the caster; triggers are passed through unless 'triggers' is True"""
+
 def bus_names() -> list[str]:
     """The audio buses: Master, Music, Effects"""
+
+def capsule_cast(origin: Vec3 | typing.Sequence[float], radius: float, height: float, direction: Vec3 | typing.Sequence[float], max_distance: float = 1000.0, ignore: Entity | None = None, triggers: bool = False) -> RaycastHit | None:
+    """Sweeps an upright capsule ('height' tall, its middle at 'origin', like a character's) along 'direction' and finds the first physics collider it meets; returns RaycastHit (its point where the shape touched, its distance how far the shape went: 0 when it starts touching) or None. Play mode only. 'ignore' is an entity it passes through, usually the caster; triggers are passed through unless 'triggers' is True"""
 
 def clamp(value: float, low: float, high: float) -> float: ...
 
@@ -3236,6 +3242,15 @@ def mouse_position() -> Vec2:
 def nearest_navigable_point(point: Vec3 | typing.Sequence[float], search: float = 2.0) -> Vec3 | None:
     """The nearest point agents can stand on, within 'search' meters to the side, or None"""
 
+def overlap_box(center: Vec3 | typing.Sequence[float], half_extents: Vec3 | typing.Sequence[float], rotation: Vec3 | typing.Sequence[float] = Vec3(0, 0, 0), ignore: Entity | None = None, triggers: bool = False) -> list[Entity]:
+    """Every entity whose physics collider is inside or touching a box (half its size each way, turned by 'rotation' in degrees) at 'center'; a list, nearest first, empty when there are none. Play mode only. 'ignore' is an entity left out, usually the caller; triggers count only when 'triggers' is True"""
+
+def overlap_capsule(center: Vec3 | typing.Sequence[float], radius: float, height: float, ignore: Entity | None = None, triggers: bool = False) -> list[Entity]:
+    """Every entity whose physics collider is inside or touching an upright capsule ('height' tall, its middle at 'center'); a list, nearest first, empty when there are none. Play mode only. 'ignore' is an entity left out, usually the caller; triggers count only when 'triggers' is True"""
+
+def overlap_sphere(center: Vec3 | typing.Sequence[float], radius: float, ignore: Entity | None = None, triggers: bool = False) -> list[Entity]:
+    """Every entity whose physics collider is inside or touching a ball of 'radius' at 'center'; a list, nearest first, empty when there are none. Play mode only. 'ignore' is an entity left out, usually the caller; triggers count only when 'triggers' is True"""
+
 def play_sound(path: str, volume: float = 1.0, bus: str = 'Effects') -> bool:
     """Plays a one-shot 2D sound"""
 
@@ -3288,6 +3303,9 @@ def set_python_time_limit(seconds: float | None) -> None:
 
 def shake_camera(strength: float = 0.3, seconds: float = 0.4) -> None:
     """Shakes the game camera's view, fading out over 'seconds' (at most 10): strength 1 moves it up to 0.15 m and turns it up to 1.5 degrees (at most 10). Only the picture moves, not the camera's Transform; a stronger shake replaces a weaker one, and a paused game holds it"""
+
+def sphere_cast(origin: Vec3 | typing.Sequence[float], radius: float, direction: Vec3 | typing.Sequence[float], max_distance: float = 1000.0, ignore: Entity | None = None, triggers: bool = False) -> RaycastHit | None:
+    """Sweeps a ball of 'radius' from 'origin' along 'direction' and finds the first physics collider it meets; returns RaycastHit (its point where the shape touched, its distance how far the shape went: 0 when it starts touching) or None. Play mode only. 'ignore' is an entity it passes through, usually the caster; triggers are passed through unless 'triggers' is True"""
 
 def started_from_editor() -> bool:
     """True while the game plays in the editor (its viewport, or a game window it started); false in an exported game"""
