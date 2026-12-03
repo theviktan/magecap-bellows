@@ -178,3 +178,107 @@ end
 shadow("again")
 shadow("and again")
 say round                                   # expect: and again
+
+# 'add' and 'take' into a script variable are one step too: a number in place, anything else as before.
+set points to 10
+add 5 to points
+take 2.5 from points
+say points                                  # expect: 12.5
+set greeting to "Ready"
+add ", set" to greeting
+say greeting                                # expect: Ready, set
+set pack to ["rope"]
+add "lamp" to pack
+take "rope" from pack
+say pack                                    # expect: ["lamp"]
+set spot to vector(1, 2, 3)
+add vector(1, 1, 1) to spot
+say spot                                    # expect: (2, 3, 4)
+function add_points(amount)
+	add amount to points
+end
+add_points(0.5)
+add_points(2)
+say points                                  # expect: 15
+try
+	add 1 to never_given
+catch problem
+	say problem                             # expect: 'never_given' has not been given a value yet. Use: set never_given to ...
+end
+constant LIMIT is 3
+try
+	add 1 to LIMIT
+catch problem
+	say problem                             # expect: 'LIMIT' is a constant and cannot be changed.
+end
+say LIMIT                                   # expect: 3
+try
+	add 1 to max
+catch problem
+	say problem                             # expect: Cannot add function and number.
+end
+set blank to nothing
+try
+	take 1 from blank
+catch problem
+	say problem                             # expect: Cannot take from something that has no value yet. Set it first, like: set health to 100
+end
+
+# A counting loop's name reads the counter itself, unless the body changes the name or makes a
+# function that could keep it (passes() and makers() above): then each pass gets its own copy.
+function changes_by_add()
+	set seen to []
+	for i from 1 to 3 do
+		add i to seen
+		add 10 to i
+	end
+	return seen
+end
+say changes_by_add()                        # expect: [1, 2, 3]
+function changes_by_multiply()
+	set seen to []
+	for i from 1 to 3 do
+		multiply i by 10
+		add i to seen
+	end
+	return seen
+end
+say changes_by_multiply()                   # expect: [10, 20, 30]
+function changes_with_others()
+	set seen to []
+	for i from 1 to 2 do
+		set first, i to [0, 5]
+		add i to seen
+	end
+	return seen
+end
+say changes_with_others()                   # expect: [5, 5]
+function inner_loop_same_name()
+	set seen to []
+	for i from 1 to 2 do
+		for i from 10 to 11 do
+			add i to seen
+		end
+		add i to seen
+	end
+	return seen
+end
+say inner_loop_same_name()                  # expect: [10, 11, 1, 10, 11, 2]
+function skip_and_stop()
+	set seen to []
+	for i from 1 to 10 do
+		if i is 2 then skip end
+		if i > 4 then stop end
+		add i to seen
+	end
+	return seen
+end
+say skip_and_stop()                         # expect: [1, 3, 4]
+function down_by_two()
+	set seen to []
+	for i from 7 to 1 by -2 do
+		add i * 10 to seen
+	end
+	return seen
+end
+say down_by_two()                           # expect: [70, 50, 30, 10]

@@ -3,11 +3,11 @@
 # pull request: run forgescript --benchmark ForgeScript/Benchmarks/*.forge and copy the counts.
 calls.forge 1350448
 closures.forge 900126
-events.forge 540027
-lists.forge 710044
-loops.forge 1350049
-math.forge 1697086
+events.forge 340027
+lists.forge 450044
+loops.forge 850049
+math.forge 997086
 methods.forge 1800029
-numbers_to_text.forge 400017
-tasks.forge 61727
-text.forge 492035
+numbers_to_text.forge 260017
+tasks.forge 59227
+text.forge 332035

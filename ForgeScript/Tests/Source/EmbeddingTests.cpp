@@ -766,6 +766,32 @@ TEST_CASE("VMCountsInstructionsWhenAsked")
 	CHECK(failing.GetInstructionsRun() > 0);
 }
 
+TEST_CASE("CountingLoopsRunThreeInstructionsAPass")
+{
+	// A counting loop whose body only reads its name runs three instructions a pass: the loop step,
+	// reading the name (the counter itself), and one 'add' or 'take', into a script variable
+	// (AddToGlobal) or a local (AddToLocal). Each count is taken at 100 and 200 passes, so the work
+	// around the loop drops out.
+	const auto count = [](const std::string& source)
+	{
+		VMConfig config;
+		config.CountInstructions = true;
+		VM vm(config);
+		REQUIRE(vm.Load(source, "count.forge").Success);
+		return vm.GetInstructionsRun();
+	};
+	const auto perHundredPasses = [&count](const std::string& before, const std::string& after)
+	{
+		return count(before + "200" + after) - count(before + "100" + after);
+	};
+	CHECK_EQ(perHundredPasses("set total to 0\nfor i from 1 to ", " do\n\tadd i to total\nend\n"), 300u);
+	CHECK_EQ(perHundredPasses("set total to 1000000\nfor i from 1 to ", " do\n\ttake i from total\nend\n"), 300u);
+	CHECK_EQ(perHundredPasses("function sum_to(last)\n\tset total to 0\n\tfor i from 1 to last do\n\t\tadd i to total\n\tend\n"
+		"\treturn total\nend\nset result to sum_to(", ")\n"), 300u);
+	// A body that changes the name keeps a copy of the counter for each pass (and its Pop): seven.
+	CHECK_EQ(perHundredPasses("set seen to 0\nfor i from 1 to ", " do\n\tadd 1 to i\n\tadd i to seen\nend\n"), 700u);
+}
+
 TEST_CASE("VMProfilesWhereInstructionsGo")
 {
 	VM vm;
