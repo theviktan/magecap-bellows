@@ -274,6 +274,9 @@ TEST_CASE("LanguageServerKeepsPathsInUtf8")
 	CHECK_EQ(GenericPathToUtf8(path), name);
 	CHECK_EQ(LanguageServer::PathToUri(PathFromUtf8(name)), std::string("file:///C:/Users/Jos%C3%A9/Games/main.forge"));
 	CHECK_EQ(PathToUtf8(ResolveUsePath(PathFromUtf8("/games"), "Scripts/Caf\xC3\xA9").filename()), std::string("Caf\xC3\xA9.forge"));
+	// Bytes that aren't UTF-8 (a damaged URI or name) become U+FFFD instead of throwing, as Windows did.
+	CHECK_EQ(PathToUtf8(PathFromUtf8("a\xFF" "b\xE5")), std::string("a\xEF\xBF\xBD" "b\xEF\xBF\xBD"));
+	CHECK(ResolveUsePath(PathFromUtf8("/games"), "help\xE5\x10" "ers").empty());
 }
 
 TEST_CASE("LanguageServerPublishesDiagnosticsInUtf16")

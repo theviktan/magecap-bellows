@@ -1,5 +1,7 @@
 // Fuzz tests for every loader that reads a file a user or a download could hand the engine: images,
-// glTF models, fonts, audio, scenes, prefabs, materials, UI themes, import settings and project files.
+// glTF models, fonts, audio, scenes, prefabs, materials, UI themes, import settings and project files;
+// and for ForgeScript's tools, which read every script a user types: the compiler, the checker, the
+// formatter and the language server.
 // Each test mutates a valid file many times over (flipped bits, special values, cut and copied
 // ranges, and for JSON files, values swapped for huge numbers, long strings, deep nesting or the
 // wrong type) and loads every result. A loader may refuse a file; it must never crash, throw, trip
@@ -32,11 +34,17 @@
 #include "Bellows/Serialization/JsonUtils.h"
 #include "Bellows/Text/Font.h"
 #include "Bellows/UI/UITheme.h"
+#include "ForgeScript/Tools/Formatter.h"
+#include "ForgeScript/Tools/Json.h"
+#include "ForgeScript/Tools/LanguageServer.h"
+#include "ForgeScript/Tools/ProjectPaths.h"
+#include "ForgeScript/VM/VM.h"
 
 #include <miniaudio.h>
 #include <stb_image_write.h>
 #include <tinyexr.h>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
@@ -46,6 +54,7 @@
 #include <optional>
 #include <random>
 #include <string>
+#include <string_view>
 #include <vector>
 
 using namespace Bellows;
@@ -1027,4 +1036,350 @@ TEST_CASE("Fuzz: damaged timelines are read or refused, never crash, and what's 
 		}
 	});
 	AssetManager::SetAssetDirectory({});
+}
+
+namespace {
+
+	// Pieces of ForgeScript that open, close or join its blocks, brackets, text and comments, so a
+	// damaged script has an extra 'end', an 'if' with no 'then', or a bracket, quote or comment left open.
+	constexpr std::array<std::string_view, 56> c_ForgeScriptPieces = {
+		"end", "if", "then", "else", "else if", "otherwise", "function", "phrase", "kind", "when", "wait",
+		"wait for", "repeat", "times", "forever", "for each", "in", "do", "while", "until", "match", "is",
+		"try", "catch", "finally", "start", "trigger", "set", "to", "add", "every", "after", "property",
+		"keep", "contract", "follows", "choices", "test", "use", "return", "my", "(", ")", "[", "]", "{", "}",
+		",", ".", ":", "\"", "\"\"\"", "#[", "]#", "...", "\t"
+	};
+
+	constexpr size_t c_MaxScriptSize = 1024 * 1024;
+
+	std::vector<std::string> SplitLines(const std::string& text)
+	{
+		std::vector<std::string> lines;
+		size_t start = 0;
+		while (start <= text.size())
+		{
+			const size_t end = text.find('\n', start);
+			if (end == std::string::npos)
+			{
+				lines.push_back(text.substr(start));
+				break;
+			}
+			lines.push_back(text.substr(start, end - start));
+			start = end + 1;
+		}
+		return lines;
+	}
+
+	std::string JoinLines(const std::vector<std::string>& lines)
+	{
+		std::string text;
+		for (size_t i = 0; i < lines.size(); i++)
+		{
+			if (i > 0)
+				text += '\n';
+			text += lines[i];
+		}
+		return text;
+	}
+
+	std::string_view PickPiece(Mutator& mutator) { return c_ForgeScriptPieces[mutator.Below(c_ForgeScriptPieces.size())]; }
+
+	// Damages a script the way typing, a bad paste or a cut-off file would: lines lost, repeated, swapped
+	// or taken from another script, ForgeScript's own words and brackets put where they don't belong,
+	// nesting past the limits, and very long scripts. Then, sometimes, bytes too (bad UTF-8, a NUL).
+	std::string MutateScript(Mutator& mutator, const std::vector<std::string>& seeds, size_t seedIndex)
+	{
+		std::vector<std::string> lines = SplitLines(seeds[seedIndex]);
+		const size_t changes = 1 + mutator.Below(6);
+		for (size_t change = 0; change < changes; change++)
+		{
+			const size_t at = mutator.Below(lines.size());
+			switch (mutator.Below(9))
+			{
+				case 0:		// Lose a run of lines
+				{
+					const size_t count = std::min(lines.size() - at, 1 + mutator.Below(12));
+					lines.erase(lines.begin() + static_cast<std::ptrdiff_t>(at), lines.begin() + static_cast<std::ptrdiff_t>(at + count));
+					break;
+				}
+				case 1:		// Repeat a line
+					lines.insert(lines.begin() + static_cast<std::ptrdiff_t>(at), lines[at]);
+					break;
+				case 2:		// Swap two lines
+					std::swap(lines[at], lines[mutator.Below(lines.size())]);
+					break;
+				case 3:		// A line from another script
+				{
+					const std::vector<std::string> other = SplitLines(seeds[mutator.Below(seeds.size())]);
+					lines.insert(lines.begin() + static_cast<std::ptrdiff_t>(at), other[mutator.Below(other.size())]);
+					break;
+				}
+				case 4:		// A word or mark inside a line
+				{
+					std::string& line = lines[at];
+					const size_t column = mutator.Below(line.size() + 1);
+					line.insert(column, " " + std::string(PickPiece(mutator)) + " ");
+					break;
+				}
+				case 5:		// Cut a line short
+					lines[at].resize(mutator.Below(lines[at].size() + 1));
+					break;
+				case 6:		// Nesting past what the compiler allows (256 levels)
+				{
+					static constexpr std::array<std::string_view, 6> c_Openers = { "(", "[", "{", "-", "not ", "if true then\n" };
+					const std::string_view opener = c_Openers[mutator.Below(c_Openers.size())];
+					std::string nested = "set deep to ";
+					const size_t depth = 64 + mutator.Below(1200);
+					for (size_t i = 0; i < depth; i++)
+						nested += opener;
+					nested += "1";
+					lines.insert(lines.begin() + static_cast<std::ptrdiff_t>(at), nested);
+					break;
+				}
+				case 7:		// A very long script, or a very long line
+				{
+					if (mutator.OneIn(2))
+					{
+						const std::string line = lines[at];
+						const size_t copies = 100 + mutator.Below(2000);
+						lines.insert(lines.begin() + static_cast<std::ptrdiff_t>(at), copies, line);
+					}
+					else
+						lines[at] += " " + std::string(1 + mutator.Below(70000), 'x');
+					break;
+				}
+				default:	// A whole line of pieces
+				{
+					std::string line;
+					const size_t count = 1 + mutator.Below(8);
+					for (size_t i = 0; i < count; i++)
+						line += std::string(PickPiece(mutator)) + " ";
+					lines.insert(lines.begin() + static_cast<std::ptrdiff_t>(at), line);
+					break;
+				}
+			}
+			if (lines.empty())
+				lines.emplace_back();
+		}
+
+		std::string text = JoinLines(lines);
+		if (mutator.OneIn(3))
+		{
+			const Bytes bytes = mutator.MutateBytes(Bytes(text.begin(), text.end()));
+			text.assign(bytes.begin(), bytes.end());
+		}
+		// Changes can stack into a script of a hundred megabytes, which only makes a run slow. A megabyte
+		// is over 25 times the longest script in this repository (FeatureTest.forge, 39 KB).
+		if (text.size() > c_MaxScriptSize)
+			text.resize(c_MaxScriptSize);
+		return text;
+	}
+
+	// Sends one message to the language server. Whatever comes back must be JSON it can write out.
+	std::vector<ForgeScript::Json> SendToServer(ForgeScript::LanguageServer& server, const ForgeScript::Json& message)
+	{
+		std::vector<ForgeScript::Json> replies = server.Handle(message);
+		for (const ForgeScript::Json& reply : replies)
+			CHECK_FALSE(reply.Dump().empty());
+		return replies;
+	}
+
+	// A request with an id, or with id 0 a notification, which gets no reply.
+	ForgeScript::Json MakeMessage(int id, const char* method, ForgeScript::Json params)
+	{
+		ForgeScript::Json message;
+		message.Set("jsonrpc", "2.0");
+		if (id > 0)
+			message.Set("id", id);
+		message.Set("method", method);
+		message.Set("params", std::move(params));
+		return message;
+	}
+
+	// A place in the script: usually inside it, sometimes past its end, before its start or far away.
+	ForgeScript::Json MakePosition(Mutator& mutator, size_t lineCount)
+	{
+		ForgeScript::Json position;
+		switch (mutator.Below(8))
+		{
+			case 0:		position.Set("line", -1).Set("character", 0); break;
+			case 1:		position.Set("line", 1e12).Set("character", 1e12); break;
+			case 2:		position.Set("line", static_cast<int>(lineCount)).Set("character", 5); break;
+			default:	position.Set("line", static_cast<int>(mutator.Below(lineCount))).Set("character", static_cast<int>(mutator.Below(90))); break;
+		}
+		return position;
+	}
+
+	// One request of every kind an editor sends about a place in a script.
+	ForgeScript::Json MakeEditorRequest(Mutator& mutator, int id, const std::string& uri, size_t lineCount, const ForgeScript::Json& diagnostics)
+	{
+		static constexpr std::array<const char*, 10> c_Methods = {
+			"textDocument/completion", "textDocument/hover", "textDocument/definition", "textDocument/signatureHelp",
+			"textDocument/references", "textDocument/prepareRename", "textDocument/rename", "textDocument/documentSymbol",
+			"textDocument/formatting", "textDocument/codeAction"
+		};
+		static constexpr std::array<const char*, 6> c_NewNames = { "renamed", "", "end", "two words", "x(", "_hidden" };
+
+		const char* method = c_Methods[mutator.Below(c_Methods.size())];
+		ForgeScript::Json params;
+		params.Set("textDocument", ForgeScript::Json().Set("uri", uri));
+		params.Set("position", MakePosition(mutator, lineCount));
+		const std::string_view name = method;
+		if (name == "textDocument/references")
+			params.Set("context", ForgeScript::Json().Set("includeDeclaration", mutator.OneIn(2)));
+		else if (name == "textDocument/rename")
+			params.Set("newName", c_NewNames[mutator.Below(c_NewNames.size())]);
+		else if (name == "textDocument/formatting")
+			params.Set("options", ForgeScript::Json().Set("tabSize", 4).Set("insertSpaces", mutator.OneIn(2)));
+		else if (name == "textDocument/codeAction")
+		{
+			ForgeScript::Json range;
+			range.Set("start", MakePosition(mutator, lineCount)).Set("end", MakePosition(mutator, lineCount));
+			params.Set("range", std::move(range));
+			params.Set("context", ForgeScript::Json().Set("diagnostics", diagnostics));
+		}
+		return MakeMessage(id, method, std::move(params));
+	}
+
+	// The diagnostics the server published, so a code action asks for the quick fixes of real ones.
+	ForgeScript::Json CollectDiagnostics(const std::vector<ForgeScript::Json>& replies)
+	{
+		ForgeScript::Json diagnostics = ForgeScript::Json(ForgeScript::Json::Array());
+		for (const ForgeScript::Json& reply : replies)
+		{
+			if (reply.Get("method").IsString() && reply.GetString("method") == "textDocument/publishDiagnostics")
+			{
+				for (const ForgeScript::Json& diagnostic : reply.Get("params").Get("diagnostics").AsArray())
+					diagnostics.Add(diagnostic);
+			}
+		}
+		return diagnostics;
+	}
+
+	// Plays a short editor session on the damaged script: open, a few requests anywhere in it, an edit
+	// to another damaged script, a damaged message now and then, and close.
+	void RunLanguageServerSession(Mutator& mutator, const std::filesystem::path& apiFile, const std::filesystem::path& scriptPath,
+		const std::string& text, const std::string& editedText)
+	{
+		ForgeScript::LanguageServer server(ForgeScript::LanguageServer::Options { apiFile });
+		REQUIRE(server.GetApiError().empty());
+		const std::string uri = ForgeScript::LanguageServer::PathToUri(scriptPath);
+		int id = 1;
+
+		SendToServer(server, MakeMessage(id++, "initialize", ForgeScript::Json().Set("capabilities", ForgeScript::Json(ForgeScript::Json::Object()))));
+		SendToServer(server, MakeMessage(0, "initialized", ForgeScript::Json(ForgeScript::Json::Object())));
+
+		ForgeScript::Json document;
+		document.Set("uri", uri).Set("languageId", "forgescript").Set("version", 1).Set("text", text);
+		const ForgeScript::Json diagnostics = CollectDiagnostics(SendToServer(server, MakeMessage(0, "textDocument/didOpen", ForgeScript::Json().Set("textDocument", document))));
+		size_t lineCount = SplitLines(text).size();
+
+		const size_t requests = 2 + mutator.Below(5);
+		for (size_t i = 0; i < requests; i++)
+			SendToServer(server, MakeEditorRequest(mutator, id++, uri, lineCount, diagnostics));
+
+		ForgeScript::Json change;
+		change.Set("textDocument", ForgeScript::Json().Set("uri", uri).Set("version", 2));
+		change.Set("contentChanges", ForgeScript::Json(ForgeScript::Json::Array()).Add(ForgeScript::Json().Set("text", editedText)));
+		const ForgeScript::Json changedDiagnostics = CollectDiagnostics(SendToServer(server, MakeMessage(0, "textDocument/didChange", std::move(change))));
+		lineCount = SplitLines(editedText).size();
+		SendToServer(server, MakeEditorRequest(mutator, id++, uri, lineCount, changedDiagnostics));
+
+		// A damaged message: the server must answer a bad one with an error, never crash on it.
+		if (mutator.OneIn(3))
+		{
+			const std::string request = MakeEditorRequest(mutator, id++, uri, lineCount, changedDiagnostics).Dump();
+			const Bytes damaged = mutator.MutateBytes(Bytes(request.begin(), request.end()));
+			ForgeScript::Json message;
+			std::string error;
+			if (ForgeScript::Json::Parse(std::string_view(reinterpret_cast<const char*>(damaged.data()), damaged.size()), message, error))
+				SendToServer(server, message);
+		}
+
+		SendToServer(server, MakeMessage(0, "textDocument/didClose", ForgeScript::Json().Set("textDocument", ForgeScript::Json().Set("uri", uri))));
+		SendToServer(server, MakeMessage(id++, "shutdown", ForgeScript::Json(ForgeScript::Json::Object())));
+		SendToServer(server, MakeMessage(0, "exit", ForgeScript::Json(ForgeScript::Json::Object())));
+		CHECK(server.ExitRequested());
+	}
+
+}
+
+TEST_CASE("Fuzz: damaged ForgeScript scripts are checked, formatted and served to editors, never crash")
+{
+	const std::filesystem::path source = BellowsTests::GetSourceDirectory();
+	const std::filesystem::path folder = GetFuzzDirectory("ForgeScript");
+
+	// Every script in ForgeScript's own tests, its examples and the sample projects: together they use
+	// every statement, phrase and built-in the language has, and the engine's phrases with the API file.
+	// Sorted, since folders list in a different order on each system, and with Windows' line ends taken
+	// out, since Git may check scripts out with them: a seed must make the same inputs everywhere.
+	std::vector<std::filesystem::path> scripts;
+	for (const std::filesystem::path& directory : { source / "ForgeScript" / "Tests" / "Scripts", source / "ForgeScript" / "Examples" / "Scripts",
+		source / "Projects" / "FeatureTest" / "Assets" / "Scripts", source / "Projects" / "FeatureTest2D" / "Assets" / "Scripts" })
+	{
+		for (const std::filesystem::directory_entry& entry : std::filesystem::directory_iterator(directory))
+		{
+			if (entry.path().extension() == ".forge")
+				scripts.push_back(entry.path());
+		}
+	}
+	std::sort(scripts.begin(), scripts.end());
+	std::vector<std::string> seeds;
+	for (const std::filesystem::path& script : scripts)
+	{
+		std::optional<std::string> text = FileSystem::ReadTextFile(script);
+		REQUIRE(text);
+		text->erase(std::remove(text->begin(), text->end(), '\r'), text->end());
+		seeds.push_back(*text);
+	}
+	REQUIRE(seeds.size() >= 60);
+
+	// The scripts some tests 'use', next to the input, so 'use' finds them and reads them too.
+	REQUIRE(FileSystem::CreateDirectories(folder / "modules"));
+	for (const std::filesystem::directory_entry& entry : std::filesystem::directory_iterator(source / "ForgeScript" / "Tests" / "Scripts" / "modules"))
+	{
+		const std::optional<std::string> module = FileSystem::ReadTextFile(entry.path());
+		REQUIRE(module);
+		WriteInput(folder / "modules" / entry.path().filename(), module->data(), module->size());
+	}
+
+	const std::filesystem::path apiFile = source / "Resources" / "forgescript-api.json";
+	const std::filesystem::path scriptPath = folder / "Input.forge";
+	// Scripts name their files in UTF-8, so a user folder with accents reaches the compiler intact.
+	const std::string fileName = ForgeScript::GenericPathToUtf8(scriptPath);
+
+	RunFuzzer(0xF0E6u, 300, seeds.size(), [&](Mutator& mutator, size_t seedIndex)
+	{
+		const std::string text = MutateScript(mutator, seeds, seedIndex);
+		const std::string editedText = MutateScript(mutator, seeds, mutator.Below(seeds.size()));
+		WriteInput(scriptPath, text.data(), text.size());
+		WriteInput(folder / "Edited.forge", editedText.data(), editedText.size());
+
+		// The compiler, the way a game loads a script (stopping at the first mistake) and the way checkers
+		// read one (every mistake, then the warnings and which name each use means).
+		{
+			ForgeScript::VM vm;
+			ForgeScript::CompileError firstMistake;
+			const bool clean = vm.Check(text, fileName, firstMistake);
+			const std::vector<ForgeScript::CompileError> mistakes = vm.FindMistakes(text, fileName);
+			CHECK(clean == mistakes.empty());
+			vm.FindWarnings(text, fileName);
+			vm.FindNameUses(text, fileName);
+		}
+
+		// The formatter: it leaves a script it can't read alone, and formats any other script the same way
+		// twice. Formatting changes no meaning, so a script without mistakes has none afterwards.
+		const ForgeScript::FormatResult formatted = ForgeScript::FormatScript(text);
+		if (formatted.Error.empty())
+		{
+			CHECK_FALSE(ForgeScript::FormatScript(formatted.Text).Changed);
+			ForgeScript::VM vm;
+			if (vm.FindMistakes(text, fileName).empty())
+				CHECK(vm.FindMistakes(formatted.Text, fileName).empty());
+		}
+		else
+			CHECK(formatted.Text == text);
+
+		RunLanguageServerSession(mutator, apiFile, scriptPath, text, editedText);
+	});
 }

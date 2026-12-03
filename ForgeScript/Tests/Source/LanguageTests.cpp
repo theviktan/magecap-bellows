@@ -1366,6 +1366,12 @@ TEST_CASE("UseOnlyReachesScriptsInItsPlace")
 	}
 	CHECK_CONTAINS(CompileFails("use \"notes.txt\"\n").Message, "'use' only loads ForgeScript scripts: the name must end in .forge or have no extension");
 	CHECK_CONTAINS(CompileFails("use \"\"\n").Message, "Write the name of the script to use in the quotes");
+	// A name that isn't readable text: on Windows no path can be made from it, and making one threw
+	// (found by the fuzz test). Now it's a mistake before any loader or tool sees it.
+	CHECK_CONTAINS(CompileFails("use \"help\xE5\x10" "ers\"\n").Message,
+		"This name has a byte that isn't readable text, so no script is called that. Type the name again, like: use \"helpers\"");
+	CHECK_FALSE(CheckUsePath("help\xFF").empty());
+	CHECK(CheckUsePath("Caf\xC3\xA9").empty());
 	// Backslashes are escapes in ForgeScript text, so these are checked as the paths they become.
 	CHECK_FALSE(CheckUsePath("\\\\server\\share\\x").empty());
 	CHECK_FALSE(CheckUsePath("Scripts\\..\\..\\x").empty());
