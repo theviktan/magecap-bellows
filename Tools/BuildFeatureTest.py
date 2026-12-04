@@ -283,14 +283,15 @@ spot = spot_entity.add_component(bellows.SpotLight)
 spot.color, spot.intensity, spot.range = Vec3(1.0, 0.85, 0.6), 60.0, 14.0
 spot.inner_angle, spot.outer_angle = 18.0, 30.0
 
-# Orbiting colored lights with glowing orbs
+# Orbiting colored lights with glowing orbs, circling an empty entity (a script field that holds an entity)
+orbit_center = create("Orbit Center", position=(0.0, 0.0, 0.5))
 for index, path in enumerate(GLOWS):
     orb = create(f"Orbiting Light {index + 1}", "Builtin/Sphere", path, scale=(0.18, 0.18, 0.18))
     orb.get_component(bellows.MeshRenderer).cast_shadows = False
     point = orb.add_component(bellows.PointLight)
     point.color = Vec3(*[(0.95, 0.45, 0.1), (0.1, 0.7, 1.0), (1.0, 0.15, 0.7)][index])
     point.intensity, point.range = 12.0, 6.0
-    add_script(orb, "Scripts/Orbit.py", radius=4.0, speed=0.5, phase=index * 2.0944, height=1.4, center=Vec3(0.0, 0.0, 0.5))
+    add_script(orb, "Scripts/Orbit.py", radius=4.0, speed=0.5, phase=index * 2.0944, height=1.4, around=orbit_center)
     # A glowing trail in the light's color, tapering away behind it
     streak = orb.add_component(bellows.Trail)
     red, green, blue = [(0.95, 0.45, 0.1), (0.1, 0.7, 1.0), (1.0, 0.15, 0.7)][index]

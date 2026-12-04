@@ -64,6 +64,8 @@ namespace {
 		script.Fields["god_mode"] = true;
 		script.Fields["title"] = std::string("Hero");
 		script.Fields["spawn"] = glm::vec3(1.0f, 2.0f, 3.0f);
+		script.Fields["target"] = ScriptFieldEntity { UUID(0xF00DCAFE12345678ull) };	// IDs use all 64 bits
+		script.Fields["nobody"] = ScriptFieldEntity {};
 
 		auto& audio = entity.AddComponent<AudioSourceComponent>();
 		audio.ClipPath = "Audio/Theme.ogg";
@@ -304,6 +306,8 @@ TEST_CASE("Scene serialization round-trips every component")
 	CHECK(std::get<bool>(script.Fields.at("god_mode")));
 	CHECK(std::get<std::string>(script.Fields.at("title")) == "Hero");
 	CHECK(std::get<glm::vec3>(script.Fields.at("spawn")) == glm::vec3(1.0f, 2.0f, 3.0f));
+	CHECK(static_cast<uint64_t>(std::get<ScriptFieldEntity>(script.Fields.at("target")).ID) == 0xF00DCAFE12345678ull);
+	CHECK(static_cast<uint64_t>(std::get<ScriptFieldEntity>(script.Fields.at("nobody")).ID) == 0);
 	CHECK(Near(glm::degrees(loadedChild.GetTransform().GetRotationEuler()), { 10.0f, 20.0f, 30.0f }, 1e-3f));
 	CHECK(loadedChild.GetComponent<AudioSourceComponent>().Bus == "Music");
 	const TextComponent& text = loadedChild.GetComponent<TextComponent>();

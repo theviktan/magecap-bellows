@@ -285,11 +285,6 @@ namespace Bellows::Scripting {
 			return result;
 		}
 
-		py::object ScriptFieldToPython(const ScriptFieldValue& value)
-		{
-			return std::visit([](const auto& v) -> py::object { return py::cast(v); }, value);
-		}
-
 		// Python's own types and the scalar values have no class to name, so give them a readable one.
 		std::string PythonTypeName(const py::handle& value)
 		{
@@ -302,6 +297,20 @@ namespace Bellows::Scripting {
 			return instance ? py::reinterpret_borrow<py::object>(static_cast<PyObject*>(instance)) : py::none();
 		}
 
+	}
+
+	py::object ScriptFieldToPython(const ScriptFieldValue& value, Scene& scene)
+	{
+		return std::visit([&scene](const auto& v) -> py::object
+		{
+			if constexpr (std::is_same_v<std::decay_t<decltype(v)>, ScriptFieldEntity>)
+			{
+				Entity target = v.ID != 0 ? scene.TryGetEntityByUUID(v.ID) : Entity();
+				return target ? py::cast(ScriptEntity(target)) : py::object(py::none());
+			}
+			else
+				return py::cast(v);
+		}, value);
 	}
 
 	py::object ScriptValueToPython(const ScriptValue& value)
@@ -534,8 +543,10 @@ namespace Bellows::Scripting {
 			.def_property_readonly("fields", [](const ScriptRef& r)
 			{
 				py::dict fields;
-				for (const auto& [name, value] : r.Get().Fields)
-					fields[py::str(name)] = ScriptFieldToPython(value);
+				const ScriptComponent& component = r.Get();
+				Scene& scene = *r.GetEntity().GetScene();
+				for (const auto& [name, value] : component.Fields)
+					fields[py::str(name)] = ScriptFieldToPython(value, scene);
 				return fields;
 			})
 			.def("set_field", [](const ScriptRef& r, const std::string& name, const py::object& value)
@@ -548,9 +559,19 @@ namespace Bellows::Scripting {
 				else if (py::isinstance<glm::vec2>(value)) field = value.cast<glm::vec2>();
 				else if (py::isinstance<glm::vec3>(value)) field = value.cast<glm::vec3>();
 				else if (py::isinstance<glm::vec4>(value)) field = value.cast<glm::vec4>();
-				else throw py::type_error("Script fields must be bool, int, float, str, Vec2, Vec3 or Vec4");
+				else if (py::isinstance<ScriptEntity>(value))
+				{
+					// An entity field holds an entity of the script's own scene.
+					const ScriptEntity target = value.cast<ScriptEntity>();
+					Entity resolved = target.Resolve();
+					if (resolved.GetScene() != r.GetEntity().GetScene())
+						throw py::value_error("An entity field must hold an entity of the same scene");
+					field = ScriptFieldEntity { resolved.GetUUID() };
+				}
+				else if (value.is_none()) field = ScriptFieldEntity {};
+				else throw py::type_error("Script fields must be bool, int, float, str, Vec2, Vec3, Vec4, an Entity or None");
 				r.Get().Fields[name] = field;
-			}, py::arg("name"), py::arg("value"), "Overrides an exposed field (applies when the script instance is created)")
+			}, py::arg("name"), py::arg("value"), "Overrides an exposed field (applies when the script instance is created). None clears an entity field.")
 			.def_property_readonly("instance", [](const ScriptRef& r) { r.Get(); return ScriptInstanceOrNone(r.Owner.ID); },
 				"The running script object (play mode), or None");
 

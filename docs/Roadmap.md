@@ -300,7 +300,7 @@ Statuses: Planned, In progress, Done. Releases: a version (0.8, 1.0) or Later.
 | Root motion | A clip's own movement moving the entity, so feet don't slide | 0.8 | Done | Moved to 0.8 by Ron, November 28, 2026 ("I do want to get the 2D and Animation pipeline done as soon as possible"; "Sounds good"). Animation part 5: the root bone's movement along the ground and turn (and up and down when asked) moves the entity, by velocity for a dynamic body, while the model plays in place; in the Inspector and both script languages |
 | Animation events | Events at chosen frames of a clip: footstep sounds, the frame a hit lands | 0.8 | Done | Moved to 0.8 by Ron, November 28, 2026 ("I do want to get the 2D and Animation pipeline done as soon as possible"; "Sounds good"). Animation part 1: events on 3D model clips (the Animator's Inspector, saved in the model's .bimport) and on sprite frames (the Sprite Frames editor), sent to scripts by name in both languages |
 | Animation retargeting | One skeleton's animations played on another rig with different proportions | 0.8 | Done | Moved to 0.8 by Ron, November 28, 2026 ("I do want to get the 2D and Animation pipeline done as soon as possible"; "Sounds good"). Animation part 7: an Animator's Clips From Other Models, bones matched by name or a bone map, each bone's model-space turn carried over and the hips' movement scaled to the skeleton's height |
-| Entity fields for scripts | Script settings that hold an entity (or a ForgeScript kind or contract), picked in the Inspector | 0.8 | Planned | Needs a design with FSC |
+| Entity fields for scripts | Script settings that hold an entity, picked in the Inspector | 0.8 | Planned | Designed with FSC and approved by Ron, December 3, 2026 ("Row 92 - Yes for both"): plain Entity fields in 0.8, settings that hold a kind or contract later. Built on one branch: MCBellows' engine side, then FSC's ForgeScript cases |
 | Lighting and quality | Fog, screen-space reflections, area lights, TAA and upscaling, HDR output, global illumination | 0.9 | Planned | |
 | LOD and occlusion culling | Fewer triangles far away; nothing drawn that's hidden | 0.9 | Planned | |
 | Job system | Scene update, culling and asset loading on many threads | 0.9 | Planned | |
@@ -318,6 +318,7 @@ Statuses: Planned, In progress, Done. Releases: a version (0.8, 1.0) or Later.
 | Stable API and LTS | Migration guides, a long-term-support policy | 1.0 | Planned | |
 | macOS and iOS | Metal through MoltenVK | Later | Planned | |
 | Consoles | Partner-only branch under the console makers' agreements | Later | Planned | |
+| Kind and contract fields for scripts | Script settings that hold another entity's script by its ForgeScript kind or contract | Later | Planned | After 0.8 by Ron, December 3, 2026 ("Row 92 - Yes for both"). Needs FSC's design for how a script reaches another script's object |
 | Multiplayer | Networking and replication | Later | Planned | |
 | Multiple open scenes | Several scenes open in the editor at once | Later | Planned | |
 | Terrain | Heightmap terrain sculpted and painted in the editor, with texture layers, holes and collision | Later | Planned | Added by Ron, November 28, 2026; release not chosen yet |

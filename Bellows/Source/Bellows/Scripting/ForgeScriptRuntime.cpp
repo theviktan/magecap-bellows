@@ -105,6 +105,8 @@ namespace Bellows::Scripting {
 					return vm.MakeVector(v.x, v.y, 0.0);
 				else if constexpr (std::is_same_v<V, glm::vec3>)
 					return vm.MakeVector(v.x, v.y, v.z);
+				else if constexpr (std::is_same_v<V, ScriptFieldEntity>)
+					return ForgeScript::Value::MakeNothing();	// Placeholder until FSC's Entity case (row 92, step 2)
 				else
 					return vm.MakeList({ ForgeScript::Value::FromNumber(v.r), ForgeScript::Value::FromNumber(v.g),
 						ForgeScript::Value::FromNumber(v.b), ForgeScript::Value::FromNumber(v.a) });

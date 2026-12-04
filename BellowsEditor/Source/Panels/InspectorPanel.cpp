@@ -548,9 +548,10 @@ namespace Bellows {
 			}
 		}
 
-		bool DrawFieldValue(const char* name, ScriptFieldValue& value)
+		// 'entity' is the script's own entity: an entity field picks from its scene, and never picks it.
+		bool DrawFieldValue(const char* name, ScriptFieldValue& value, Entity entity)
 		{
-			return std::visit([name](auto& v) -> bool
+			return std::visit([name, entity](auto& v) -> bool
 			{
 				using V = std::decay_t<decltype(v)>;
 				if constexpr (std::is_same_v<V, bool>)
@@ -575,6 +576,8 @@ namespace Bellows {
 					return UI::PropertyVec2(name, v);
 				else if constexpr (std::is_same_v<V, glm::vec3>)
 					return UI::PropertyVec3(name, v);
+				else if constexpr (std::is_same_v<V, ScriptFieldEntity>)
+					return UI::PropertyEntity(name, v.ID, *entity.GetScene(), entity, "The entity the script reads in this setting; None leaves it empty");
 				else
 					return UI::PropertyColor(name, v);
 			}, value);
@@ -3652,7 +3655,7 @@ namespace Bellows {
 				auto it = c.Fields.find(field.Name);
 				ScriptFieldValue value = field.DefaultValue;
 				const bool overridden = it != c.Fields.end() && ConvertScriptFieldValue(it->second, field.DefaultValue, value);
-				if (DrawFieldValue(field.Name.c_str(), value))
+				if (DrawFieldValue(field.Name.c_str(), value, entity))
 					c.Fields[field.Name] = value;
 				if (overridden && ImGui::BeginPopupContextItem(field.Name.c_str()))
 				{

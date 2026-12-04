@@ -211,6 +211,7 @@ namespace Bellows {
 			case ScriptFieldType::Vec2:		return "Vec2";
 			case ScriptFieldType::Vec3:		return "Vec3";
 			case ScriptFieldType::Vec4:		return "Vec4";
+			case ScriptFieldType::Entity:	return "Entity";
 		}
 		return "float";
 	}
