@@ -178,6 +178,12 @@ Built by MageCap Games. AI tools assist with development; every change is direct
   comment was then one line, so a second format dropped the spaces at the end of its first line. Now
   the blank lines stay, and one format is enough. Closed comments, and the rest of the end-of-script
   tidying, are unchanged.
+- **Fixed: "nested too deeply" claimed 256 levels when the stack budget stopped a script sooner.**
+  Nesting stops at 256 levels, or sooner once reading it has used 512 KB of the program's stack, which
+  a build with big stack frames can reach first (the Linux AddressSanitizer build stops 1,000 `(` at
+  228). That stop now says "This is nested too deeply (too many brackets or blocks inside each
+  other). Split it into smaller pieces, like a function for the inner part." (MFC's look, Dec 4). The
+  256 stop's message is unchanged.
 
 ## 1.8.0 (2026-11-28)
 
