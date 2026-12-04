@@ -94,6 +94,10 @@ namespace {
 		size_t Below(size_t count) { return count == 0 ? 0 : static_cast<size_t>(m_Random()) % count; }
 		bool OneIn(size_t count) { return Below(count) == 0; }
 
+		// A mutator of its own, seeded from this one's next number, for a part of a test whose number
+		// of draws depends on more than the seed. Whatever that part does, this mutator moves on by one.
+		Mutator Fork() { return Mutator(static_cast<uint32_t>(m_Random())); }
+
 		// One to eight byte-level changes.
 		Bytes MutateBytes(Bytes bytes)
 		{
@@ -1318,6 +1322,24 @@ namespace {
 
 }
 
+// The damaged scripts must not depend on the language server session after each one. Two runs here
+// damage requests of different lengths, as two build folders make (the script's path is in each
+// request), so their sessions take different numbers of draws; the scripts' mutators stay together.
+TEST_CASE("ForgeScript fuzz: a session drawing more or less leaves the next scripts the same")
+{
+	constexpr uint32_t c_Seed = 0xF0E6u;
+	Mutator first(c_Seed), second(c_Seed);
+	const Bytes shorter(219, 'a'), longer(226, 'a');
+	for (int round = 0; round < 2000; round++)
+	{
+		Mutator firstSession = first.Fork();
+		Mutator secondSession = second.Fork();
+		firstSession.MutateBytes(shorter);
+		secondSession.MutateBytes(longer);
+		REQUIRE(first.Below(1u << 30) == second.Below(1u << 30));
+	}
+}
+
 TEST_CASE("Fuzz: damaged ForgeScript scripts are checked, formatted and served to editors, never crash")
 {
 	const std::filesystem::path source = BellowsTests::GetSourceDirectory();
@@ -1394,6 +1416,11 @@ TEST_CASE("Fuzz: damaged ForgeScript scripts are checked, formatted and served t
 		else
 			CHECK(formatted.Text == text);
 
-		RunLanguageServerSession(mutator, apiFile, scriptPath, text, editedText);
+		// The session draws from its own mutator. Its requests carry the script's path, which differs
+		// between build folders and systems, and the compiler's diagnostics, which differ where a build's
+		// bigger stack frames reach the stack limit sooner. Damaging a request then takes a different
+		// number of draws, which would change every script after it.
+		Mutator sessionMutator = mutator.Fork();
+		RunLanguageServerSession(sessionMutator, apiFile, scriptPath, text, editedText);
 	});
 }
