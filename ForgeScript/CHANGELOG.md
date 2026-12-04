@@ -171,6 +171,13 @@ Built by MageCap Games. AI tools assist with development; every change is direct
   Measured on Dec 3 against Godot 4.7.2's typed GDScript (medians of 15 runs): 10 million additions
   at the top of a script, 0.084 s against 0.106 s (0.217 s before); in a function, 0.083 s against
   0.104 s (0.109 s before); fib(30), 0.072 s against 0.234 s.
+- **Fixed: a script ending in a `#[` comment left open needed two formats to settle** (found by the
+  fuzz test's hour under AddressSanitizer, Dec 3; in the formatter since its first release, 1.6.0 in
+  Bellows 0.5.0). Such a comment runs to the end of the script, blank lines and all, and the formatter
+  keeps a comment as written, but the end-of-script tidying dropped those blank lines anyway. The
+  comment was then one line, so a second format dropped the spaces at the end of its first line. Now
+  the blank lines stay, and one format is enough. Closed comments, and the rest of the end-of-script
+  tidying, are unchanged.
 
 ## 1.8.0 (2026-11-28)
 
