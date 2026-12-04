@@ -6441,9 +6441,14 @@ namespace ForgeScript {
 		public:
 			explicit Nested(Compiler& compiler) : m_Compiler(compiler)
 			{
-				if (m_Compiler.m_Nesting >= c_MaxNesting || m_Compiler.StackIsDeep())
+				// The stack can run out first, at fewer levels, in a build with big frames (AddressSanitizer's,
+				// say), so that stop doesn't claim the level count.
+				if (m_Compiler.m_Nesting >= c_MaxNesting)
 					m_Compiler.ErrorAtCurrent("This is nested too deeply (more than " + std::to_string(c_MaxNesting) +
 						" levels of brackets or blocks). Split it into smaller pieces, like a function for the inner part.");
+				else if (m_Compiler.StackIsDeep())
+					m_Compiler.ErrorAtCurrent("This is nested too deeply (too many brackets or blocks inside each other). "
+						"Split it into smaller pieces, like a function for the inner part.");
 				m_Compiler.m_Nesting++;
 			}
 			~Nested() { m_Compiler.m_Nesting--; }
