@@ -13,6 +13,7 @@
 #include "ForgeScript/Compiler/Phrase.h"
 
 #include <fstream>
+#include <regex>
 #include <set>
 #include <sstream>
 
@@ -697,4 +698,93 @@ TEST_CASE("The animation phrases drive a 2D sprite's SpriteAnimator, and 'drop .
 		"false\n"
 		"'drop through platforms' needs an entity with a RigidBody2D, and 'Rock' has none.\n"
 		"'drop through platforms' needs an entity, like: drop hero through platforms. This is a number.\n"));
+}
+
+// MageCap Forge's Chisel reads hover help from ScriptingAPI.md's tables (the Contracts' "ScriptingAPI.md
+// function tables" row; MFC gave the rule in seq 3517, from Forge's bellows.js). It reads a row only with
+// exactly two cells, no '|' inside them, and the first cell starting with a backtick span; each span in it
+// that starts with a call is one entry. After a dot it shows only the entries under the heading "Entity".
+TEST_CASE("ScriptingAPI.md's Function and Member tables keep the row form MageCap Forge reads")
+{
+	std::ifstream file(std::filesystem::path(BELLOWS_SOURCE_DIR) / "docs/ScriptingAPI.md");
+	REQUIRE(file);
+
+	// Forge's own patterns, from bellows.js at Forge 2.75.0.
+	const std::regex row(R"(^\|\s*(`[^|]+`(?:[^|]*))\|\s*([^|]+?)\s*\|\s*$)");
+	const std::regex span("`([^`]*)`");
+	const std::regex call(R"(^(?:[A-Za-z_]\w*\.)?([A-Za-z_]\w*)\s*\()");
+	const std::regex callAnywhere(R"([A-Za-z_]\w*\s*\()");
+
+	std::string heading;
+	bool inTable = false, entityTable = false, inCode = false;
+	int tables = 0, rows = 0, entries = 0, entityEntries = 0;
+	std::string line;
+	int lineNumber = 0;
+	while (std::getline(file, line))
+	{
+		lineNumber++;
+		if (!line.empty() && line.back() == '\r')
+			line.pop_back();
+		// A heading is "## " to "#### " outside code blocks, where a "#" line is a comment.
+		if (line.rfind("```", 0) == 0)
+			inCode = !inCode;
+		if (inCode)
+			continue;
+		const size_t hashes = line.find_first_not_of('#');
+		if (hashes >= 2 && hashes <= 4 && hashes != std::string::npos && line[hashes] == ' ')
+		{
+			heading = line.substr(hashes);
+			std::erase(heading, '`');
+			heading.erase(0, heading.find_first_not_of(' '));
+			inTable = false;
+			continue;
+		}
+		if (line == "| Function | Description |" || line == "| Member | Description |")
+		{
+			inTable = true;
+			entityTable = heading == "Entity" && line == "| Member | Description |";
+			tables++;
+			continue;
+		}
+		if (!inTable)
+			continue;
+		if (line.rfind("|", 0) != 0)
+		{
+			inTable = false;
+			continue;
+		}
+		if (line.rfind("|---", 0) == 0)
+			continue;
+
+		INFO("docs/ScriptingAPI.md line " << lineNumber << ": " << line);
+		rows++;
+		// Two cells and no '|' inside them: an escaped \| breaks Forge's reading too.
+		CHECK(std::count(line.begin(), line.end(), '|') == 3);
+		const std::string firstCell = line.substr(1, line.find('|', 1) - 1);
+		if (!std::regex_search(firstCell, callAnywhere))
+			continue;
+		// A row that names a call is one Forge reads: its first cell starts with a backtick span, and each
+		// span that starts with a call is an entry.
+		std::smatch match;
+		REQUIRE(std::regex_match(line, match, row));
+		const std::string cell = match[1].str();
+		int rowEntries = 0;
+		for (auto it = std::sregex_iterator(cell.begin(), cell.end(), span); it != std::sregex_iterator(); ++it)
+		{
+			std::smatch name;
+			const std::string text = (*it)[1].str();
+			if (std::regex_search(text, name, call))
+				rowEntries++;
+		}
+		CHECK(rowEntries > 0);
+		entries += rowEntries;
+		if (entityTable)
+			entityEntries += rowEntries;
+	}
+	CHECK(tables > 0);
+	CHECK(rows > 0);
+	CHECK(entries > 0);
+	// The Entity methods stay under a heading that reads "Entity", which Forge shows after a dot.
+	CHECK(entityEntries > 0);
+	MESSAGE(tables << " tables, " << rows << " rows, " << entries << " entries (" << entityEntries << " Entity)");
 }
