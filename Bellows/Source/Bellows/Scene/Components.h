@@ -28,6 +28,7 @@
 #include <map>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace Bellows {
@@ -101,18 +102,64 @@ namespace Bellows {
 	// -------------------------------------------------------------------------
 
 	// Mesh paths are project-relative ("Models/Ship.glb") or built-in ("Builtin/Cube").
+	// A color given to one of a mesh's own materials, by its name, for one entity.
+	struct MeshMaterialColor
+	{
+		std::string Material;				// The material's name in the mesh ("Skin")
+		glm::vec4 Color { 1.0f };			// Replaces its base color (still multiplied by its texture)
+	};
+
+	// An entity's own copies of the mesh materials it colors. A copied component (a duplicate, the play
+	// copy of the scene) starts without them and makes its own, so changing one entity's color never
+	// changes another's.
+	struct MeshMaterialCopies
+	{
+		std::vector<Ref<Material>> Materials;	// Per mesh material: the copy, or null
+		Ref<Mesh> ForMesh;						// The mesh they were made for
+
+		MeshMaterialCopies() = default;
+		MeshMaterialCopies(const MeshMaterialCopies&) {}
+		MeshMaterialCopies(MeshMaterialCopies&&) = default;
+		MeshMaterialCopies& operator=(const MeshMaterialCopies& other)
+		{
+			if (this != &other)
+			{
+				Materials.clear();
+				ForMesh.reset();
+			}
+			return *this;
+		}
+		MeshMaterialCopies& operator=(MeshMaterialCopies&&) = default;
+	};
+
 	struct MeshRendererComponent
 	{
 		std::string MeshPath = "Builtin/Cube";
 		std::string MaterialPath;	// Optional .bmat override for every submesh; empty = the mesh's own materials
 		bool CastShadows = true;
 		bool Visible = true;
+		// Colors for some of the mesh's own materials, for this entity only (a goblin's skin): the mesh's
+		// other materials, and other entities with the mesh, keep theirs. Unused while MaterialPath is set.
+		std::vector<MeshMaterialColor> MaterialColors;
+		static constexpr size_t MaxMaterialColors = 256;
 
 		// Runtime cache (not serialized)
 		Ref<Mesh> RuntimeMesh;
 		Ref<Material> RuntimeMaterial;
 		std::string LoadedMeshPath;
 		std::string LoadedMaterialPath;
+		MeshMaterialCopies RuntimeMeshMaterials;
+
+		// The color for a mesh material, if this entity gives it one.
+		const glm::vec4* FindMaterialColor(std::string_view material) const
+		{
+			for (const MeshMaterialColor& entry : MaterialColors)
+			{
+				if (entry.Material == material)
+					return &entry.Color;
+			}
+			return nullptr;
+		}
 	};
 
 	enum class AnimatorParameterType : uint8_t

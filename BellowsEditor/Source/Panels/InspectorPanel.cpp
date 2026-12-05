@@ -3400,8 +3400,50 @@ namespace Bellows {
 		{
 			const auto& materials = c.RuntimeMesh->GetMaterials();
 			ImGui::PushFont(Theme::GetFonts().Regular, 0.0f);
-			ImGui::TextDisabled("%zu submesh(es), %zu material(s) from the mesh", c.RuntimeMesh->GetSubmeshes().size(), materials.size());
+			ImGui::TextDisabled("%zu submesh(es), %zu material(s) from the mesh", c.RuntimeMesh->GetSubmeshes().size(), c.RuntimeMesh->GetUsedMaterials().size());
 			ImGui::PopFont();
+
+			// This entity's own color for each mesh material (a goblin's skin); right-click gives one back
+			// the mesh's color. Open to start with when the entity has colors of its own, so they show.
+			const ImGuiTreeNodeFlags colorFlags = ImGuiTreeNodeFlags_SpanAvailWidth | (c.MaterialColors.empty() ? 0 : ImGuiTreeNodeFlags_DefaultOpen);
+			if (!materials.empty() && ImGui::TreeNodeEx("Material Colors", colorFlags))
+			{
+				if (UI::BeginPropertyGrid("MaterialColors"))
+				{
+					std::vector<std::string> shown;
+					for (const Ref<Material>& material : c.RuntimeMesh->GetUsedMaterials())
+					{
+						if (std::find(shown.begin(), shown.end(), material->GetName()) != shown.end())
+							continue;
+						const std::string& name = material->GetName();
+						shown.push_back(name);
+						const glm::vec4* own = c.FindMaterialColor(name);
+						glm::vec4 color = own ? *own : material->GetProperties().AlbedoColor;
+						ImGui::PushID(name.c_str());
+						if (UI::PropertyColor(name.c_str(), color, false, "This entity's color for the material; other entities with the mesh keep theirs. Right-click to use the mesh's color"))
+						{
+							auto it = std::find_if(c.MaterialColors.begin(), c.MaterialColors.end(), [&name](const MeshMaterialColor& entry) { return entry.Material == name; });
+							if (it != c.MaterialColors.end())
+								it->Color = color;
+							else
+								c.MaterialColors.push_back({ name, color });
+						}
+						if (own && ImGui::BeginPopupContextItem("MaterialColorMenu"))
+						{
+							if (ImGui::MenuItem(ICON_REFRESH_CW "  Use the mesh's color"))
+							{
+								std::erase_if(c.MaterialColors, [&name](const MeshMaterialColor& entry) { return entry.Material == name; });
+								m_Editor.CommitChange("Reset material color");
+							}
+							ImGui::EndPopup();
+						}
+						ImGui::PopID();
+					}
+					UI::EndPropertyGrid();
+				}
+				ImGui::TreePop();
+			}
+
 			if (ImGui::Button(ICON_PALETTE "  Create Material Override", ImVec2(-FLT_MIN, 0.0f)))
 			{
 				Ref<Material> material = materials.empty() ? CreateRef<Material>("Material") : materials.front()->Clone();

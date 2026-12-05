@@ -78,6 +78,8 @@ namespace Bellows {
 		const std::vector<uint32_t>& GetIndices() const { return m_Indices; }
 		const std::vector<Submesh>& GetSubmeshes() const { return m_Submeshes; }
 		const std::vector<Ref<Material>>& GetMaterials() const { return m_Materials; }
+		// The materials its submeshes draw with, in material order; an importer's unused fallback is left out.
+		std::vector<Ref<Material>> GetUsedMaterials() const;
 		const AABB& GetBoundingBox() const { return m_BoundingBox; }
 
 		// The skeleton, weights and clips of a skinned model, or null for a static mesh.

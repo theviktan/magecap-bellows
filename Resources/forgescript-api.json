@@ -944,6 +944,35 @@
 			"doc": "True while the game is paused (set_paused)"
 		},
 		{
+			"name": "step_paused",
+			"params": [
+				{
+					"name": "frames",
+					"type": "int",
+					"default": 1
+				}
+			],
+			"returns": "None",
+			"doc": "While the game is paused, runs that many frames of one physics step each, starting next frame: physics, animation, scripts and time() move, then it stays paused"
+		},
+		{
+			"name": "set_time_scale",
+			"params": [
+				{
+					"name": "scale",
+					"type": "float"
+				}
+			],
+			"returns": "None",
+			"doc": "Sets the game's speed: 2 runs twice as fast, 0.5 at half speed. Physics, animation, navigation, effects, tweens, delta_time() and time() follow it; the UI, sound and real_time() don't. 1 when play starts"
+		},
+		{
+			"name": "time_scale",
+			"params": [],
+			"returns": "float",
+			"doc": "The game's speed (set_time_scale); 1 is normal"
+		},
+		{
 			"name": "quit",
 			"params": [
 				{
@@ -1602,6 +1631,41 @@
 					"kind": "property",
 					"type": "Vec4 | list[float]",
 					"doc": "Albedo color; setting it gives the entity its own material"
+				},
+				{
+					"name": "material_names",
+					"kind": "property",
+					"type": "list[str]",
+					"readonly": true,
+					"doc": "The names of the mesh's own materials, for set_material_color"
+				},
+				{
+					"name": "set_material_color",
+					"kind": "method",
+					"params": [
+						{
+							"name": "material",
+							"type": "str"
+						},
+						{
+							"name": "color",
+							"type": "Vec4 | list[float] | None"
+						}
+					],
+					"returns": "None",
+					"doc": "Colors one of the mesh's own materials (by name, see material_names) for this entity only: the mesh's other materials, and other entities with the mesh, keep theirs. Saved with the scene. None gives it back the mesh's color. Unused while material is set"
+				},
+				{
+					"name": "material_color",
+					"kind": "method",
+					"params": [
+						{
+							"name": "material",
+							"type": "str"
+						}
+					],
+					"returns": "Vec4 | list[float]",
+					"doc": "The color one of the mesh's own materials has on this entity: its set_material_color color, or the mesh's"
 				},
 				{
 					"name": "cast_shadows",

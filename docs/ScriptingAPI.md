@@ -167,6 +167,8 @@ Members: `w x y z`, `q1 * q2`, `q * vec3` (rotates the vector), `to_euler()`,
 | `time()` | Seconds of game time since play started; it stops while the game is paused. |
 | `frame()` | Frames since play started. |
 | `set_paused(paused=True)` / `is_paused()` | Pauses or resumes the game. While it is paused, physics, `time()` and scripts stop, except scripts marked **Run While Paused** (`ScriptComponent.run_while_paused`), whose `delta_time()` is the real frame time. The UI still answers and every script still gets UI events like `clicked`, so a pause menu works; turn on Run While Paused on its script if it waits or animates (the Inspector warns about a ForgeScript script whose UI handlers wait). ForgeScript waits hold the same way and carry on with the time they had left; a marked script's waits count down in real time. Audio keeps playing. A new scene (`load_scene`) starts unpaused. This is the game's own pause, separate from the editor's Pause button. |
+| `set_time_scale(scale)` / `time_scale()` | The game's speed: `2` runs twice as fast, `0.5` at half speed, from `0.05` to `32` (`1` is normal; others raise `ValueError`, and `set_paused` stops the game). Physics, animation, navigation, particles and other effects, tweens, `delta_time()`, `time()` and ForgeScript waits all follow it, so a sped-up game plays out as it would at normal speed, in fewer frames. The UI, sound and `real_time()` keep real time. Each frame takes at most 5 physics steps for each 1x of speed (50 at 10x), so a PC that can't keep up falls behind instead of slowing to a crawl. It's `1` when play starts, and stays as it is across `load_scene`. |
+| `step_paused(frames=1)` | While the game is paused (`set_paused`), runs that many frames of one physics step each (1/60 s of game time by default), starting next frame: physics, animation, scripts and `time()` move, then it stays paused. For stepping through what happens, a frame at a time. Raises `ValueError` when the game isn't paused, or for fewer than 1 or more than 10,000 frames. |
 | `is_key_down(key)` / `is_key_pressed(key)` / `is_key_released(key)` | Held / went down this frame / went up this frame. `key` is a `Key` value (`Key.W`, `Key.Space`, `Key.LeftShift`, `Key.F1`, `Key.D0`…`Key.D9`, `Key.Up`, …) or its name as a string (`"W"`). |
 | `is_mouse_down(button=MouseButton.Left)` / `is_mouse_pressed(...)` / `is_mouse_released(...)` | Mouse buttons: `MouseButton.Left`, `Right`, `Middle`, `Button3`, `Button4`. |
 | `mouse_position()` | `Vec2` in viewport pixels, top-left origin. |
@@ -317,7 +319,22 @@ than storing components for a long time.
 ### `MeshRenderer`
 `mesh` (asset path: `.gltf`/`.glb` or `Builtin/...`), `material` (asset path, `Material` object or
 `None` for the mesh's own materials), `color` (`Vec4`; setting it gives the entity its own material
-instance), `cast_shadows`, `visible`.
+instance, used for every part of the mesh), `cast_shadows`, `visible`.
+
+To color one part of a model for one entity (a goblin's skin, while its clothes and eyes keep theirs),
+name the material: `material_names` lists the mesh's own materials, `set_material_color(material, color)`
+sets that material's color on this entity (`None` gives back the mesh's color) and
+`material_color(material)` reads it. Other entities with the same mesh keep their colors, the color is
+saved with the scene, and the Inspector's **Material Colors** list under the Mesh Renderer edits the same
+colors (right-click one for **Use the mesh's color**). The color replaces the material's base color and is
+still multiplied by its texture, so a white or gray base texture takes it best. It applies to the mesh's
+own materials, so it isn't used while `material` is set. A name the mesh doesn't have raises `ValueError`
+listing the ones it has.
+
+```python
+skin = bellows.Vec4(0.45, 0.7, 0.35, 1.0)
+self.entity.get_component(bellows.MeshRenderer).set_material_color("Skin", skin)
+```
 
 ### `Animator`
 Plays the animation clips of the entity's skinned model (its `MeshRenderer`'s `.gltf`/`.glb` mesh,

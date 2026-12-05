@@ -181,8 +181,19 @@ namespace Bellows {
 		// The game's own pause (set_paused): physics, time() and scripts stop, except scripts marked Run
 		// While Paused, which get real frame times; the UI still answers, so a pause menu works. A scene
 		// starts unpaused, including one loaded while paused.
-		bool IsGamePaused() const { return m_GamePaused; }
+		bool IsGamePaused() const { return m_GamePaused && !m_GameStepping; }
 		void SetGamePaused(bool paused) { m_GamePaused = paused; }
+		// While the game is paused (set_paused), run that many frames of one physics step each, as if
+		// it weren't: scripts, animation, physics and time() all move one step.
+		void StepGame(uint32_t frames = 1) { m_GameStepFrames += frames; }
+		// The game's speed (set_time_scale): game time runs this many times as fast as real time, so
+		// physics, animation, navigation, effects, tweens, scripts' frame time and time() all speed up or
+		// slow down together. The UI, sound and real_time() keep real time. 1 when play starts; kept
+		// across load_scene.
+		float GetTimeScale() const { return m_TimeScale; }
+		void SetTimeScale(float scale) { m_TimeScale = scale; }
+		static constexpr float c_MinTimeScale = 0.05f;
+		static constexpr float c_MaxTimeScale = 32.0f;
 		// While paused, advance the given number of frames.
 		void Step(uint32_t frames = 1) { m_StepFrames += frames; }
 
@@ -412,6 +423,9 @@ namespace Bellows {
 		bool m_IsRunning = false;
 		bool m_IsPaused = false;
 		bool m_GamePaused = false;
+		bool m_GameStepping = false;			// This frame runs as one step of a paused game
+		uint32_t m_GameStepFrames = 0;
+		float m_TimeScale = 1.0f;
 		uint32_t m_StepFrames = 0;
 		float m_Time = 0.0f;
 		double m_TileClock = 0.0;

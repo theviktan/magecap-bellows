@@ -262,9 +262,11 @@ namespace Bellows {
 		// Submits every submesh of 'mesh'. 'materialOverride' replaces all of the mesh's own materials.
 		// A skinned mesh's skinned submeshes are drawn in the pose 'skinMatrices' gives (one per joint,
 		// from Skeleton::ComputeSkinMatrices), or in its rest pose without them.
+		// 'materialOverride' replaces every submesh's material; otherwise 'meshMaterials', when given,
+		// replaces the mesh's material at each index that isn't null (an entity's own copy of one).
 		void SubmitMesh(const Ref<Mesh>& mesh, const glm::mat4& transform, uint32_t entityID = 0,
 			const Ref<Material>& materialOverride = nullptr, bool castShadows = true,
-			const std::vector<glm::mat4>* skinMatrices = nullptr);
+			const std::vector<glm::mat4>* skinMatrices = nullptr, const std::vector<Ref<Material>>* meshMaterials = nullptr);
 
 		// Overlay lines (drawn after tonemapping, depth-tested against the scene).
 		void SubmitLine(const glm::vec3& from, const glm::vec3& to, const glm::vec4& color);

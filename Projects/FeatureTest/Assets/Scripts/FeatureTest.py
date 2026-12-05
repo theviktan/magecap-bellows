@@ -192,6 +192,24 @@ class FeatureTest(bellows.Script):
         paused = bellows.is_paused()
         bellows.set_paused(False)
         self.check(paused and not bellows.is_paused(), "set_paused and is_paused")
+
+        # The game's speed: physics, animation and time() follow it; 0 and past 32 are refused.
+        self.check(bellows.time_scale() == 1.0, "the game starts at normal speed")
+        bellows.set_time_scale(4.0)
+        sped_up = bellows.time_scale()
+        bellows.set_time_scale(1.0)
+        self.check(sped_up == 4.0 and bellows.time_scale() == 1.0, "set_time_scale and time_scale")
+        for bad in (0.0, 33.0):
+            try:
+                bellows.set_time_scale(bad)
+                self.check(False, f"set_time_scale({bad}) is refused")
+            except ValueError:
+                self.check(True, f"set_time_scale({bad}) is refused")
+        try:
+            bellows.step_paused()
+            self.check(False, "step_paused needs a paused game")
+        except ValueError:
+            self.check(True, "step_paused needs a paused game")
         # The editor's runs have a 10-second limit and a shipped game none; a game can set its own.
         limit = bellows.python_time_limit()
         self.check(limit in (0.0, 10.0), f"python_time_limit ({limit})")
@@ -977,6 +995,20 @@ class FeatureTest(bellows.Script):
         renderer.material = None
         renderer.color = Vec4(0.0, 1.0, 0.0, 1.0)
         self.check(close(renderer.color, (0.0, 1.0, 0.0, 1.0)), "MeshRenderer color creates a per-entity material")
+
+        # One material's color for one entity: the lantern's post turns red, then back to the model's own.
+        lantern = bellows.find_entity("Lantern").get_component(bellows.MeshRenderer)
+        self.check(lantern.material_names == ["LanternPost_Mat"], f"material_names lists the mesh's materials ({lantern.material_names})")
+        own_color = lantern.material_color("LanternPost_Mat")
+        lantern.set_material_color("LanternPost_Mat", Vec4(1.0, 0.0, 0.0, 1.0))
+        self.check(close(lantern.material_color("LanternPost_Mat"), (1.0, 0.0, 0.0, 1.0)), "set_material_color colors one material")
+        lantern.set_material_color("LanternPost_Mat", None)
+        self.check(close(lantern.material_color("LanternPost_Mat"), own_color), "set_material_color(None) gives back the model's color")
+        try:
+            lantern.set_material_color("Skin", Vec4(1.0, 1.0, 1.0, 1.0))
+            self.check(False, "an unknown material name is refused")
+        except ValueError:
+            self.check(True, "an unknown material name is refused")
 
         gold = bellows.Material.load("Materials/Gold.bmat")
         self.check(gold.path == "Materials/Gold.bmat" and gold.metallic > 0.9, "Material.load")
