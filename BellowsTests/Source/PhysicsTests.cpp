@@ -59,9 +59,10 @@ TEST_CASE("Collision and trigger events fire once per contact pair")
 {
 	Ref<Scene> scene = CreateRef<Scene>();
 	Entity ground = CreateGround(*scene);
-	Entity box = CreateBox(*scene, "Box", { 0.0f, 2.0f, 0.0f });
+	// The box falls through the trigger and comes to rest on the ground, below it (its top at 1).
+	Entity box = CreateBox(*scene, "Box", { 0.0f, 4.0f, 0.0f });
 	Entity trigger = scene->CreateEntity("Trigger");
-	trigger.GetTransform().Translation = { 0.0f, 1.0f, 0.0f };
+	trigger.GetTransform().Translation = { 0.0f, 2.5f, 0.0f };
 	auto& triggerBody = trigger.AddComponent<RigidBodyComponent>();
 	triggerBody.Type = RigidBodyType::Static;
 	triggerBody.IsTrigger = true;
