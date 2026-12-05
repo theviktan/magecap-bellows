@@ -1015,6 +1015,18 @@ class FeatureTest(bellows.Script):
             self.check(True, "invalid field types are rejected")
         self.check(self.entity.script is self, "a script can find itself")
 
+        # An entity field: stored by ID in the scene, read as the Entity (or None) by the instance.
+        orb = bellows.find_entity("Orbiting Light 1")
+        orbit_center = bellows.find_entity("Orbit Center")
+        orbit = orb.get_component(bellows.ScriptComponent)
+        self.check(orbit.fields.get("around") == orbit_center, f"entity fields are stored in the scene ({orbit.fields})")
+        self.check(orb.script.around == orbit_center, "entity fields are applied to the instance as the Entity")
+        self.check(close(orb.position.y, orbit_center.position.y + 1.4, 1e-3), "the orbit follows the entity it holds")
+        orbit.set_field("around", None)
+        self.check(orbit.fields["around"] is None, "set_field(None) clears an entity field")
+        orbit.set_field("around", orbit_center)
+        self.check(orbit.fields["around"] == orbit_center, "set_field takes an Entity")
+
     def test_camera_projection(self):
         size = bellows.viewport_size()
         center = bellows.world_to_screen(Vec3(0.0, 0.5, 0.0))

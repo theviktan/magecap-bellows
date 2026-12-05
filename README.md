@@ -87,9 +87,9 @@ can drive end to end.
   the editor, and let **Organize** suggest groups for the lights, cameras, UI and sound. Runs of
   numbered names (`Crate 1` to `Crate 40`) fold into one row.
 * **Scripting** in **MageCap ForgeScript** or **Python 3**, with the same API in both: behavior scripts
-  with lifecycle and physics events, Inspector-editable fields, entity creation/destruction,
-  prefabs, input, physics, audio, and tweens that move any number or vector property smoothly over
-  time. See [docs/ScriptingAPI.md](docs/ScriptingAPI.md).
+  with lifecycle and physics events, Inspector-editable fields (numbers, text, vectors, colors and
+  other entities), entity creation/destruction, prefabs, input, physics, audio, and tweens that move
+  any number or vector property smoothly over time. See [docs/ScriptingAPI.md](docs/ScriptingAPI.md).
 * **MageCap ForgeScript**: Bellows' own natural-language scripting language and its flagship way to
   write game logic (`set speed to 5`, `when collided with other`, `wait 2 seconds`). The language, its
   `forgescript` tool and its tests are in `ForgeScript/` (guide:

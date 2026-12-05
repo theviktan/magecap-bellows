@@ -1904,6 +1904,8 @@ Each entity gets its own copy of the script's variables, so two doors using `doo
 
 Top-level lines that set a plain value, like `set is_open to false` or `set speed to 2.5`, appear in the Bellows Inspector as settings you can change for each entity without editing the script. Start a name with `_` (`set _timer to 0`) to keep it out of the Inspector. Write `4.0` instead of `4` when a setting should take decimals in the Inspector: `set speed to 4.0` gives a decimal field, `set lives to 3` a whole-number field.
 
+A setting can also hold another entity of the scene, like a door's key or a turret's target. Write it with the type and no value: `set key as Entity to nothing`. The Inspector then shows a picker: choose the entity from the list, or drop it there from the Hierarchy. The script reads `key` as that entity, so `key.name` and `key.translate(...)` work, and as `nothing` when no entity is picked or the picked one was deleted, so check with `if key is nothing then` before using it. Duplicating a door together with its key, or placing them as a prefab, gives the copy its own copied key.
+
 **Changing a script while the game runs.** Save a script during play and Bellows swaps in the new version right away (hot reload). The script's variables keep their current values, so a door stays open and a score stays where it was. Waiting tasks from the old version stop, and the script receives `when reloaded`, which is the place to start them again:
 
 ```forge

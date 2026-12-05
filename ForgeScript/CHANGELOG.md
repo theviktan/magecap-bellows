@@ -155,8 +155,9 @@ Built by MageCap Games. AI tools assist with development; every change is direct
 - **`FindScriptVariables` reads settings that hold an entity** (MageCap Bellows' "Entity fields for
   scripts", step 1; Ron, 12:32 AM CT Dec 3): `set target as Entity to nothing` is listed as
   `ValueKind::Entity`, with no value, unless the script has its own kind named `Entity` (then the line
-  means that kind, as the checker already warns). MageCap Bellows leaves such a setting out of the
-  Inspector until its script fields can hold an entity, so nothing changes for scripts yet.
+  means that kind, as the checker already warns). MageCap Bellows 0.8.0 shows such a setting in the
+  Inspector as an entity picker (row 92, step 2), and the script reads it as the picked entity of its
+  own scene, or `nothing` when none is picked or it was deleted.
 - **Faster loops, to meet the speed target** (Ready to sell, section 6; Ron, 2:15 PM CT Dec 3: "no
   slower than typed GDScript on all three test"; design approved at 2:43 PM CT): `add` and `take` into
   a script variable are one instruction, as they already were for a function's own variables, and a
