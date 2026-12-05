@@ -17,6 +17,18 @@ namespace Bellows {
 		return nullptr;
 	}
 
+	std::vector<Ref<Material>> Mesh::GetUsedMaterials() const
+	{
+		std::vector<Ref<Material>> used;
+		for (size_t index = 0; index < m_Materials.size(); index++)
+		{
+			const bool drawn = std::any_of(m_Submeshes.begin(), m_Submeshes.end(), [index](const Submesh& submesh) { return submesh.MaterialIndex == index; });
+			if (drawn && m_Materials[index])
+				used.push_back(m_Materials[index]);
+		}
+		return used;
+	}
+
 	void Mesh::SetSkin(MeshSkin skin)
 	{
 		BW_CORE_ASSERT(skin.Rig && skin.Vertices.size() == m_Vertices.size(), "A skin needs a skeleton and a SkinVertex per vertex");

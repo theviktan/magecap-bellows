@@ -299,6 +299,21 @@ namespace Bellows {
 				JsonRead(*it, "Material", component.MaterialPath);
 				JsonRead(*it, "CastShadows", component.CastShadows);
 				JsonRead(*it, "Visible", component.Visible);
+				// A material named twice keeps its first color; entries without a name are skipped.
+				if (auto colors = it->find("MaterialColors"); colors != it->end() && colors->is_array())
+				{
+					for (const Json& entry : *colors)
+					{
+						if (!entry.is_object())
+							continue;
+						MeshMaterialColor color;
+						JsonRead(entry, "Material", color.Material);
+						if (color.Material.empty() || component.FindMaterialColor(color.Material) || component.MaterialColors.size() >= MeshRendererComponent::MaxMaterialColors)
+							continue;
+						JsonRead(entry, "Color", color.Color);
+						component.MaterialColors.push_back(color);
+					}
+				}
 			}
 
 			if (auto it = json.find("Camera"); it != json.end())
@@ -1381,6 +1396,13 @@ namespace Bellows {
 			j["Material"] = c->MaterialPath;
 			j["CastShadows"] = c->CastShadows;
 			j["Visible"] = c->Visible;
+			if (!c->MaterialColors.empty())
+			{
+				Json colors = Json::array();
+				for (const MeshMaterialColor& color : c->MaterialColors)
+					colors.push_back({ { "Material", color.Material }, { "Color", color.Color } });
+				j["MaterialColors"] = colors;
+			}
 		}
 
 		if (const auto* c = entity.TryGetComponent<CameraComponent>())

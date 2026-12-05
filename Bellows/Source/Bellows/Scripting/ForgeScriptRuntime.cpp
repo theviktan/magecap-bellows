@@ -228,6 +228,10 @@ namespace Bellows::Scripting {
 
 	void ForgeScriptRuntime::Start()
 	{
+		// Starting again without a Stop (a second scene starting play while one plays) replaces the
+		// listener; left registered, the old one would hand every later event to ForgeScript once more.
+		RemoveScriptEventListener(m_EventListener);
+		m_EventListener = 0;
 		m_Instances.clear();
 		m_InstanceByModule.clear();
 		m_WarnedFields.clear();

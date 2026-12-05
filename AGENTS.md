@@ -102,8 +102,9 @@ the font tests read, is written by `Tools/GenerateTestFonts.py` (needs `pip inst
 `BellowsTests/Data/SkinnedColumn.glb`, the skinned and animated model the import, animation and fuzz
 tests read, `BellowsTests/Data/SkinnedLeg.glb`, the three-joint leg the IK tests read, and
 `BellowsTests/Data/SkinnedLegShort.glb`, a half-size leg rigged another way for the retargeting tests, and
-`BellowsTests/Data/SkinnedImportCases.glb`, the column with the rigging mistakes the importer reports, are written by
-`Tools/GenerateTestModels.py` (standard library only).
+`BellowsTests/Data/SkinnedImportCases.glb`, the column with the rigging mistakes the importer reports, and
+`BellowsTests/Data/TwoMaterials.glb`, two squares with the materials "Skin" and "Cloth" for per-entity material
+colors, are written by `Tools/GenerateTestModels.py` (standard library only).
 `BellowsTests/Data/FoundryStarterHouse.glb` is a copy of MageCap Forge's
 `tests/fixtures/foundry/foundry-starter-house.glb` (Forge 2.66.0, commit `48bab47`, Starter
 1.1.1), a real Foundry export the import and GPU tests read; copy it again from Forge when

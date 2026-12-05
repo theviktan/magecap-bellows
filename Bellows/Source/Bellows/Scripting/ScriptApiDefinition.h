@@ -653,6 +653,35 @@ namespace Bellows::Scripting {
 			return text.empty() ? "none" : text;
 		}
 
+		// The names of a MeshRenderer's own mesh materials that its parts use, each once, in the mesh's order.
+		inline std::vector<std::string> MeshMaterialNames(const MeshRendererRef& r)
+		{
+			std::vector<std::string> names;
+			if (const Ref<Mesh> mesh = AssetManager::GetMesh(r.Get().MeshPath))
+			{
+				for (const Ref<Material>& material : mesh->GetUsedMaterials())
+				{
+					if (std::find(names.begin(), names.end(), material->GetName()) == names.end())
+						names.push_back(material->GetName());
+				}
+			}
+			return names;
+		}
+
+		// The mesh material named 'name', or a ScriptValueError naming the ones there are.
+		inline Ref<Material> RequireMeshMaterial(const MeshRendererRef& r, const std::string& name)
+		{
+			if (const Ref<Mesh> mesh = AssetManager::GetMesh(r.Get().MeshPath))
+			{
+				for (const Ref<Material>& material : mesh->GetUsedMaterials())
+				{
+					if (material->GetName() == name)
+						return material;
+				}
+			}
+			throw ScriptValueError("The mesh of '" + r.GetEntity().GetName() + "' has no material '" + name + "'; it has: " + ListNames(MeshMaterialNames(r)));
+		}
+
 		inline std::vector<std::string> AnimatorClips(const AnimatorRef& r)
 		{
 			std::vector<std::string> names;
@@ -1645,6 +1674,32 @@ namespace Bellows::Scripting {
 				}
 				c.RuntimeMaterial->EditProperties().AlbedoColor = v.Value;
 			}, "Albedo color; setting it gives the entity its own material");
+		meshRenderer.ReadOnly("material_names", [](const MeshRendererRef& r) { return Detail::MeshMaterialNames(r); },
+			"The names of the mesh's own materials, for set_material_color");
+		meshRenderer.Method("set_material_color", [](const MeshRendererRef& r, const std::string& name, const std::optional<ColorValue>& color)
+			{
+				Detail::RequireMeshMaterial(r, name);
+				MeshRendererComponent& c = r.Get();
+				auto it = std::find_if(c.MaterialColors.begin(), c.MaterialColors.end(), [&name](const MeshMaterialColor& entry) { return entry.Material == name; });
+				if (!color)
+				{
+					if (it != c.MaterialColors.end())
+						c.MaterialColors.erase(it);
+				}
+				else if (it != c.MaterialColors.end())
+					it->Color = color->Value;
+				else
+					c.MaterialColors.push_back({ name, color->Value });
+			}, "Colors one of the mesh's own materials (by name, see material_names) for this entity only: the mesh's other materials, "
+			"and other entities with the mesh, keep theirs. Saved with the scene. None gives it back the mesh's color. Unused while material is set",
+			Arg("material"), Arg("color"));
+		meshRenderer.Method("material_color", [](const MeshRendererRef& r, const std::string& name)
+			{
+				const Ref<Material> meshMaterial = Detail::RequireMeshMaterial(r, name);
+				if (const glm::vec4* color = r.Get().FindMaterialColor(name))
+					return ColorValue { *color };
+				return ColorValue { meshMaterial->GetProperties().AlbedoColor };
+			}, "The color one of the mesh's own materials has on this entity: its set_material_color color, or the mesh's", Arg("material"));
 		meshRenderer.Property("cast_shadows", [](const MeshRendererRef& r) { return r.Get().CastShadows; }, [](const MeshRendererRef& r, bool v) { r.Get().CastShadows = v; }, "");
 		meshRenderer.Property("visible", [](const MeshRendererRef& r) { return r.Get().Visible; }, [](const MeshRendererRef& r, bool v) { r.Get().Visible = v; }, "");
 
@@ -3867,6 +3922,24 @@ namespace Bellows::Scripting {
 			"Pauses or resumes the game: physics, time() and scripts stop, except scripts marked Run While Paused; the UI still answers. A new scene starts unpaused",
 			Arg("paused", true));
 		api.Function("is_paused", []() { return RequireContextScene().IsGamePaused(); }, "True while the game is paused (set_paused)");
+		api.Function("step_paused", [](int frames)
+			{
+				if (frames < 1 || frames > 10000)
+					throw ScriptValueError("step_paused takes 1 to 10000 frames, not " + std::to_string(frames));
+				Scene& scene = RequireContextScene();
+				if (!scene.IsGamePaused())
+					throw ScriptValueError("step_paused works while the game is paused (set_paused)");
+				scene.StepGame(static_cast<uint32_t>(frames));
+			}, "While the game is paused, runs that many frames of one physics step each, starting next frame: physics, animation, scripts and time() move, then it stays paused",
+			Arg("frames", 1));
+		api.Function("set_time_scale", [](float scale)
+			{
+				if (!(scale >= Scene::c_MinTimeScale && scale <= Scene::c_MaxTimeScale))
+					throw ScriptValueError("set_time_scale takes 0.05 to 32 (1 is normal speed); use set_paused to stop the game");
+				RequireContextScene().SetTimeScale(scale);
+			}, "Sets the game's speed: 2 runs twice as fast, 0.5 at half speed. Physics, animation, navigation, effects, tweens, delta_time() and time() follow it; the UI, sound and real_time() don't. 1 when play starts",
+			Arg("scale"));
+		api.Function("time_scale", []() { return RequireContextScene().GetTimeScale(); }, "The game's speed (set_time_scale); 1 is normal");
 		api.Function("quit", [](int exitCode) { RequestQuit(exitCode); }, "Quits the game (stops play mode in the editor)", Arg("exit_code", 0));
 		api.Function("started_from_editor", []() { return IsStartedFromEditor(); },
 			"True while the game plays in the editor (its viewport, or a game window it started); false in an exported game");

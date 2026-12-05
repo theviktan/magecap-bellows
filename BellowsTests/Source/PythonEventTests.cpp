@@ -184,3 +184,39 @@ TEST_CASE("UI events reach a widget's own script first, then its parents', acros
 	AssetManager::SetAssetDirectory({});
 	ScriptEngine::ResetErrorCount();
 }
+
+TEST_CASE("Two scenes playing at once leave ForgeScript one listener, so a later event reaches a handler once")
+{
+	REQUIRE(ScriptEngine::IsInitialized());
+	ScriptEngine::ResetErrorCount();
+	{
+		// A scene starting play while another plays (the game speed tests run two side by side).
+		Ref<Scene> first = CreateRef<Scene>("First");
+		Ref<Scene> second = CreateRef<Scene>("Second");
+		first->OnRuntimeStart();
+		second->OnRuntimeStart();
+		second->OnRuntimeStop();
+		first->OnRuntimeStop();
+	}
+
+	const std::filesystem::path assets = BellowsTests::GetTestOutputDirectory() / "OneListener";
+	REQUIRE(FileSystem::WriteTextFile(assets / "Scripts" / "Menu.forge", c_ForgeMenu));
+	AssetManager::SetAssetDirectory(assets);
+	Ref<Scene> scene = CreateRef<Scene>();
+	Entity log = scene->CreateEntity("Lines");
+	scene->SetParent(log, scene->CreateEntity("Log"));
+	scene->CreateEntity("Menu").AddComponent<ScriptComponent>().ScriptPath = "Scripts/Menu.forge";
+	scene->OnRuntimeStart();
+	ScriptEngine::SetContextScene(scene.get());
+	scene->OnUpdateRuntime(1.0f / 60.0f);
+
+	log.GetComponent<TagComponent>().Tag = "";
+	Scripting::EmitScriptEvent("clicked", {});
+	CHECK_EQ(log.GetName(), std::string("forge any nothing; "));
+	CHECK(ScriptEngine::GetErrorCount() == 0);
+
+	scene->OnRuntimeStop();
+	ScriptEngine::SetContextScene(nullptr);
+	AssetManager::SetAssetDirectory({});
+	ScriptEngine::ResetErrorCount();
+}

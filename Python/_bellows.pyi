@@ -1451,6 +1451,13 @@ class MeshRenderer:
     @color.setter
     def color(self, value: Vec4 | typing.Sequence[float]) -> None: ...
     @property
+    def material_names(self) -> list[str]:
+        """The names of the mesh's own materials, for set_material_color"""
+    def set_material_color(self, material: str, color: Vec4 | typing.Sequence[float] | None) -> None:
+        """Colors one of the mesh's own materials (by name, see material_names) for this entity only: the mesh's other materials, and other entities with the mesh, keep theirs. Saved with the scene. None gives it back the mesh's color. Unused while material is set"""
+    def material_color(self, material: str) -> Vec4 | typing.Sequence[float]:
+        """The color one of the mesh's own materials has on this entity: its set_material_color color, or the mesh's"""
+    @property
     def cast_shadows(self) -> bool: ...
     @cast_shadows.setter
     def cast_shadows(self, value: bool) -> None: ...
@@ -3301,6 +3308,9 @@ def set_paused(paused: bool = True) -> None:
 def set_python_time_limit(seconds: float | None) -> None:
     """Sets how long Python may run without returning before it is stopped with KeyboardInterrupt, for the rest of this play: 0 or None turns the limit off. It is 10 seconds in the editor, and off in a shipped game"""
 
+def set_time_scale(scale: float) -> None:
+    """Sets the game's speed: 2 runs twice as fast, 0.5 at half speed. Physics, animation, navigation, effects, tweens, delta_time() and time() follow it; the UI, sound and real_time() don't. 1 when play starts"""
+
 def shake_camera(strength: float = 0.3, seconds: float = 0.4) -> None:
     """Shakes the game camera's view, fading out over 'seconds' (at most 10): strength 1 moves it up to 0.15 m and turns it up to 1.5 degrees (at most 10). Only the picture moves, not the camera's Transform; a stronger shake replaces a weaker one, and a paused game holds it"""
 
@@ -3310,11 +3320,17 @@ def sphere_cast(origin: Vec3 | typing.Sequence[float], radius: float, direction:
 def started_from_editor() -> bool:
     """True while the game plays in the editor (its viewport, or a game window it started); false in an exported game"""
 
+def step_paused(frames: int = 1) -> None:
+    """While the game is paused, runs that many frames of one physics step each, starting next frame: physics, animation, scripts and time() move, then it stays paused"""
+
 def stop_tweens(entity: Entity, property: str = '') -> int:
     """Stops an entity's tweens, or only those of one property, sending no 'tween finished'; returns how many it stopped"""
 
 def time() -> float:
     """Seconds since play started"""
+
+def time_scale() -> float:
+    """The game's speed (set_time_scale); 1 is normal"""
 
 def tween(entity: Entity, property: str, to: typing.Any, seconds: float, ease: str = 'in out', delay: float = 0.0) -> Tween:
     """Moves a property smoothly from where it is to 'to' over 'seconds': an entity's position, local_position, rotation or scale, or a component's number or vector property as "Component.property" ("UIImage.color", "AudioSource.volume"). A new tween of the same property replaces the running one"""

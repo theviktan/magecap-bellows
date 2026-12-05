@@ -32,6 +32,39 @@ namespace Bellows {
 
 	namespace {
 
+		// Gives the entity its own copy of each mesh material it colors, made once per mesh and kept, so
+		// a color that changes every frame (a tween) only changes the copy's color.
+		void UpdateMeshMaterialColors(MeshRendererComponent& meshRenderer)
+		{
+			MeshMaterialCopies& copies = meshRenderer.RuntimeMeshMaterials;
+			if (meshRenderer.MaterialColors.empty() || !meshRenderer.RuntimeMesh)
+			{
+				copies.Materials.clear();
+				copies.ForMesh.reset();
+				return;
+			}
+			const auto& materials = meshRenderer.RuntimeMesh->GetMaterials();
+			if (copies.ForMesh != meshRenderer.RuntimeMesh)
+			{
+				copies.Materials.assign(materials.size(), nullptr);
+				copies.ForMesh = meshRenderer.RuntimeMesh;
+			}
+			for (size_t index = 0; index < materials.size(); index++)
+			{
+				Ref<Material>& copy = copies.Materials[index];
+				const glm::vec4* color = materials[index] ? meshRenderer.FindMaterialColor(materials[index]->GetName()) : nullptr;
+				if (!color)
+				{
+					copy.reset();
+					continue;
+				}
+				if (!copy)
+					copy = materials[index]->Clone();
+				if (copy->GetProperties().AlbedoColor != *color)
+					copy->EditProperties().AlbedoColor = *color;
+			}
+		}
+
 		std::unordered_map<uint64_t, Scene*>& GetSceneRegistry()
 		{
 			static std::unordered_map<uint64_t, Scene*> s_Scenes;
@@ -705,6 +738,9 @@ namespace Bellows {
 		m_IsRunning = true;
 		m_IsPaused = false;
 		m_GamePaused = false;
+		m_GameStepping = false;
+		m_GameStepFrames = 0;
+		m_TimeScale = 1.0f;
 		m_Time = 0.0f;
 		m_FrameCount = 0;
 		m_PhysicsAccumulator = 0.0f;
@@ -874,6 +910,7 @@ namespace Bellows {
 		}
 
 		m_GamePaused = false;
+		m_GameStepFrames = 0;
 		ResetUIInput();
 		UpdateRuntimeCaches();
 		if (m_PhysicsWorld)
@@ -898,16 +935,27 @@ namespace Bellows {
 		BW_PROFILE_SCOPE("Scene Update");
 		UpdateRuntimeCaches();
 
+		// A step of the editor's pause, or of the game's (step_paused), is one physics step of game time
+		// whatever the game's speed; otherwise game time is real time times the speed (set_time_scale).
+		// While the game is paused, what still runs (the UI, Run While Paused scripts and tweens) gets
+		// real time.
+		bool step = false;
 		if (m_IsPaused)
 		{
 			if (m_StepFrames == 0)
 				return;
 			m_StepFrames--;
-			timestep = Timestep(m_Settings.FixedTimestep);
+			step = true;
+		}
+		m_GameStepping = m_GamePaused && m_GameStepFrames > 0;
+		if (m_GameStepping)
+		{
+			m_GameStepFrames--;
+			step = true;
 		}
 
 		s_ActiveScene = this;
-		const float deltaTime = timestep.GetSeconds();
+		const float deltaTime = step ? m_Settings.FixedTimestep : IsGamePaused() ? timestep.GetSeconds() : timestep.GetSeconds() * m_TimeScale;
 
 		// The UI goes first, so scripts see this frame's UI events and only the input it left the game.
 		{
@@ -916,7 +964,7 @@ namespace Bellows {
 		}
 
 		// A camera shake and animations run in game time, so a paused game holds them.
-		if (!m_GamePaused)
+		if (!IsGamePaused())
 		{
 			BW_PROFILE_SCOPE("Animation");
 			m_CameraShake.Update(deltaTime);
@@ -930,7 +978,7 @@ namespace Bellows {
 		// to run while paused move.
 		{
 			BW_PROFILE_SCOPE("Tweens");
-			for (const FinishedTween& finished : m_Tweens->Update(*this, deltaTime, m_GamePaused))
+			for (const FinishedTween& finished : m_Tweens->Update(*this, deltaTime, IsGamePaused()))
 			{
 				Scripting::ScriptEntity entity;
 				entity.SceneID = m_SceneID;
@@ -952,23 +1000,30 @@ namespace Bellows {
 
 		// Agents walk after scripts, so a destination set this frame is used, and before physics, so
 		// a kinematic body goes where its agent went.
-		if (!m_GamePaused && m_NavAgents)
+		if (!IsGamePaused() && m_NavAgents)
 		{
 			BW_PROFILE_SCOPE("Navigation");
-			for (const NavAgentArrival& arrival : m_NavAgents->Update(*this, deltaTime))
+			// In steps of at most a 30th of a second, so a sped-up game's agents still steer and stop
+			// where they would at normal speed.
+			const int navSteps = std::max(1, static_cast<int>(std::ceil(deltaTime * 30.0f - 1e-4f)));
+			for (int navStep = 0; navStep < navSteps; navStep++)
 			{
-				Scripting::ScriptEntity entity;
-				entity.SceneID = m_SceneID;
-				entity.ID = arrival.Entity;
-				Scripting::EmitScriptEventAbout(entity, "destination reached", { entity, arrival.Reached });
+				for (const NavAgentArrival& arrival : m_NavAgents->Update(*this, deltaTime / static_cast<float>(navSteps)))
+				{
+					Scripting::ScriptEntity entity;
+					entity.SceneID = m_SceneID;
+					entity.ID = arrival.Entity;
+					Scripting::EmitScriptEventAbout(entity, "destination reached", { entity, arrival.Reached });
+				}
 			}
 		}
 
-		// Fixed-step physics. At most a few steps per frame so a slow frame cannot spiral. The game's
-		// pause holds it (and fixed updates) where it is.
+		// Fixed-step physics. At most a few steps per frame (more when the game runs faster) so a slow
+		// frame cannot spiral: past that, game time falls behind instead. The game's pause holds it (and
+		// fixed updates) where it is.
 		const float fixedTimestep = std::clamp(m_Settings.FixedTimestep, 1.0f / 480.0f, 1.0f / 15.0f);
-		if (!m_GamePaused)
-			m_PhysicsAccumulator = std::min(m_PhysicsAccumulator + deltaTime, fixedTimestep * 5.0f);
+		if (!IsGamePaused())
+			m_PhysicsAccumulator = std::min(m_PhysicsAccumulator + deltaTime, fixedTimestep * 5.0f * std::max(1.0f, m_TimeScale));
 		// Bodies shown between steps go back to physics' own pose for the steps, fixed updates and contacts.
 		const bool interpolate = m_Settings.PhysicsInterpolation;
 		if (interpolate)
@@ -976,7 +1031,7 @@ namespace Bellows {
 			m_PhysicsWorld->RestoreSimulatedPoses();
 			m_Physics2DWorld->RestoreSimulatedPoses();
 		}
-		while (!m_GamePaused && m_PhysicsAccumulator >= fixedTimestep)
+		while (!IsGamePaused() && m_PhysicsAccumulator >= fixedTimestep)
 		{
 			BW_PROFILE_SCOPE("Physics");
 			m_PhysicsWorld->SetGravity(m_Settings.Gravity);
@@ -1015,12 +1070,12 @@ namespace Bellows {
 		}
 		{
 			BW_PROFILE_SCOPE("Ragdolls");
-			UpdateRagdolls(m_GamePaused ? 0.0f : deltaTime);
+			UpdateRagdolls(IsGamePaused() ? 0.0f : deltaTime);
 		}
 
 		// Particles and trails after physics, so they leave from where their entity ended up this frame;
 		// 2D cameras too, so they follow where their target is shown.
-		if (!m_GamePaused)
+		if (!IsGamePaused())
 		{
 			UpdateCameras2D(deltaTime);
 			UpdateParticles(deltaTime);
@@ -1039,12 +1094,13 @@ namespace Bellows {
 		FlushPendingDestroys();
 
 		// time() is game time, so it stops while the game is paused; real_time() keeps going.
-		if (!m_GamePaused)
+		if (!IsGamePaused())
 		{
 			m_Time += deltaTime;
 			m_TileClock += deltaTime;
 		}
 		m_FrameCount++;
+		m_GameStepping = false;
 	}
 
 	namespace {
@@ -2151,6 +2207,7 @@ namespace Bellows {
 				meshRenderer.RuntimeMaterial = AssetManager::GetMaterial(meshRenderer.MaterialPath);
 				meshRenderer.LoadedMaterialPath = meshRenderer.MaterialPath;
 			}
+			UpdateMeshMaterialColors(meshRenderer);
 		}
 
 		// The procedural sky follows the scene's sun.
@@ -2426,7 +2483,8 @@ namespace Bellows {
 			const AnimatorComponent* animator = m_Registry.try_get<AnimatorComponent>(handle);
 			const bool posed = animator && animator->RuntimeMesh == meshRenderer.RuntimeMesh && !animator->RuntimeSkinMatrices.empty();
 			renderer.SubmitMesh(meshRenderer.RuntimeMesh, GetWorldTransform(entity), entity.GetRenderID(),
-				meshRenderer.RuntimeMaterial, meshRenderer.CastShadows, posed ? &animator->RuntimeSkinMatrices : nullptr);
+				meshRenderer.RuntimeMaterial, meshRenderer.CastShadows, posed ? &animator->RuntimeSkinMatrices : nullptr,
+				meshRenderer.RuntimeMeshMaterials.Materials.empty() ? nullptr : &meshRenderer.RuntimeMeshMaterials.Materials);
 		}
 
 		// Decals, each filling its box scaled by its size.

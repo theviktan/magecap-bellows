@@ -760,7 +760,8 @@ namespace Bellows {
 	}
 
 	void SceneRenderer::SubmitMesh(const Ref<Mesh>& mesh, const glm::mat4& transform, uint32_t entityID,
-		const Ref<Material>& materialOverride, bool castShadows, const std::vector<glm::mat4>* skinMatrices)
+		const Ref<Material>& materialOverride, bool castShadows, const std::vector<glm::mat4>* skinMatrices,
+		const std::vector<Ref<Material>>* meshMaterials)
 	{
 		if (!mesh || !mesh->GetVertexBuffer())
 			return;
@@ -768,6 +769,14 @@ namespace Bellows {
 		m_FrameMeshes.push_back(mesh);
 		if (materialOverride)
 			m_FrameMaterials.push_back(materialOverride);
+		else if (meshMaterials)
+		{
+			for (const Ref<Material>& material : *meshMaterials)
+			{
+				if (material)
+					m_FrameMaterials.push_back(material);
+			}
+		}
 
 		// A skinned mesh's pose goes into the frame's joint matrices once, in world space, shared by its
 		// skinned submeshes (which all share one transform, the model's turn).
@@ -797,6 +806,8 @@ namespace Bellows {
 			draw.MeshPtr = mesh.get();
 			draw.SubmeshIndex = i;
 			draw.MaterialPtr = materialOverride ? materialOverride.get() : materials[submesh.MaterialIndex].get();
+			if (!materialOverride && meshMaterials && submesh.MaterialIndex < meshMaterials->size() && (*meshMaterials)[submesh.MaterialIndex])
+				draw.MaterialPtr = (*meshMaterials)[submesh.MaterialIndex].get();
 			draw.Transform = transform * submesh.Transform;
 			draw.Mirrored = glm::determinant(glm::mat3(draw.Transform)) < 0.0f;
 			draw.EntityID = entityID;
