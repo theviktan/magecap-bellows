@@ -93,6 +93,68 @@ TEST_CASE("Collision and trigger events fire once per contact pair")
 	scene->OnRuntimeStop();
 }
 
+TEST_CASE("A body that comes to rest keeps its contacts while it sleeps, and ends them when it leaves")
+{
+	// Jolt removes a body's contacts when it goes to sleep (half a second at rest) and adds them back when
+	// it wakes. Scripts must still hear one enter while it rests, and one exit only when it really leaves.
+	Ref<Scene> scene = CreateRef<Scene>();
+	Entity ground = CreateGround(*scene);
+	Entity box = CreateBox(*scene, "Box", { 0.0f, 1.0f, 0.0f });
+	Entity zone = scene->CreateEntity("Zone");
+	auto& zoneBody = zone.AddComponent<RigidBodyComponent>();
+	zoneBody.Type = RigidBodyType::Static;
+	zoneBody.IsTrigger = true;
+	zone.AddComponent<BoxColliderComponent>().HalfExtents = { 2.0f, 1.0f, 2.0f };
+
+	scene->OnRuntimeStart();
+	PhysicsWorld& physics = *scene->GetPhysicsWorld();
+	int groundEnters = 0, groundExits = 0, zoneEnters = 0, zoneExits = 0;
+	const float timestep = scene->GetSettings().FixedTimestep;
+	auto step = [&](int steps)
+	{
+		for (int i = 0; i < steps; i++)
+		{
+			scene->OnUpdateRuntime(timestep);
+			for (const ContactEvent& event : physics.GetContactEvents())
+			{
+				const bool withGround = event.EntityA == ground.GetUUID() || event.EntityB == ground.GetUUID();
+				const bool withZone = event.EntityA == zone.GetUUID() || event.EntityB == zone.GetUUID();
+				groundEnters += event.Type == ContactEventType::CollisionEnter && withGround ? 1 : 0;
+				groundExits += event.Type == ContactEventType::CollisionExit && withGround ? 1 : 0;
+				zoneEnters += event.Type == ContactEventType::TriggerEnter && withZone ? 1 : 0;
+				zoneExits += event.Type == ContactEventType::TriggerExit && withZone ? 1 : 0;
+			}
+		}
+	};
+
+	// Lands and sleeps for several seconds, well past Jolt's half second.
+	step(300);
+	CHECK(box.GetTransform().Translation.y == doctest::Approx(0.5f).epsilon(0.02));
+	CHECK(groundEnters == 1);
+	CHECK(groundExits == 0);
+	CHECK(zoneEnters == 1);
+	CHECK(zoneExits == 0);
+
+	// Woken by a small push, it slides but stays on the ground and in the zone: nothing new.
+	physics.SetLinearVelocity(box, { 0.5f, 0.0f, 0.0f });
+	step(120);
+	CHECK(groundEnters == 1);
+	CHECK(groundExits == 0);
+	CHECK(zoneExits == 0);
+
+	// Thrown up out of the zone, it leaves the ground once, and the zone once; it lands again later.
+	physics.SetLinearVelocity(box, { 0.0f, 12.0f, 0.0f });
+	step(20);
+	CHECK(groundExits == 1);
+	CHECK(zoneExits == 1);
+	step(240);
+	CHECK(groundEnters == 2);
+	CHECK(groundExits == 1);
+	CHECK(zoneEnters == 2);
+	CHECK(zoneExits == 1);
+	scene->OnRuntimeStop();
+}
+
 TEST_CASE("Raycasts report the closest hit")
 {
 	Ref<Scene> scene = CreateRef<Scene>();
