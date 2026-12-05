@@ -2011,7 +2011,7 @@ class ScriptComponent:
     @property
     def fields(self) -> dict[str, typing.Any]: ...
     def set_field(self, name: str, value: typing.Any) -> None:
-        """Overrides an exposed field (applies when the script instance is created)"""
+        """Overrides an exposed field (applies when the script instance is created). None clears an entity field."""
     @property
     def instance(self) -> typing.Any:
         """The running script object (play mode), or None"""

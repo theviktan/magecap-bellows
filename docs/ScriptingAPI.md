@@ -96,8 +96,12 @@ class CrashReporter(bellows.Script):
 ```
 
 **Exposed fields.** Class attributes with a type annotation of `bool`, `int`, `float`, `str`,
-`Vec2`, `Vec3` or `Vec4` appear in the Inspector. Values edited there are saved with the scene and
-assigned to the instance before `on_create`. After `on_create`, a field that gets a different value
+`Vec2`, `Vec3`, `Vec4` or `Entity` appear in the Inspector. Values edited there are saved with the scene and
+assigned to the instance before `on_create`. An `Entity` field (`target: bellows.Entity = None`) holds
+another entity of the same scene, picked in the Inspector from a list or dropped there from the
+Hierarchy. The instance reads it as that `Entity`, or `None` when it's empty or the entity was deleted
+(the Inspector then shows "Missing entity"). Duplicating, pasting or placing a prefab points a field
+at the copy when the entity it holds was copied with it; one outside the copy stays as it was. After `on_create`, a field that gets a different value
 (from any script, or the Inspector during play) sends [`field changed`](#script-lifecycle) to every
 script.
 
@@ -1432,8 +1436,9 @@ body.add_impulse(Vec3(3.0, 5.0, 0.0))
 
 ### `ScriptComponent`
 `path`, `class_name` (empty = first `bellows.Script` subclass in the file), `run_while_paused`
-(keeps updating while the game is paused), `fields` (dict of overridden values),
-`set_field(name, value)`, `instance` (the running object or `None`).
+(keeps updating while the game is paused), `fields` (dict of overridden values; an entity field gives
+the `Entity`, or `None`), `set_field(name, value)` (an `Entity` of the same scene, or `None` to empty an
+entity field), `instance` (the running object or `None`).
 (The Python class is named `ScriptComponent` because `bellows.Script` is the script base class;
 `"Script"` also works as a component name.)
 

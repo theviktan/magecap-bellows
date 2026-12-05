@@ -183,7 +183,7 @@ TEST_CASE("ForgeScript script info lists top-level settings as Inspector fields"
 	ScriptClassInfo info;
 	REQUIRE(ScriptEngine::GetClassInfo("Scripts/Player.forge", "", info));
 	CHECK_EQ(info.ClassName, std::string("Player"));
-	REQUIRE_EQ(info.Fields.size(), static_cast<size_t>(9));
+	REQUIRE_EQ(info.Fields.size(), static_cast<size_t>(10));
 	CHECK_EQ(info.Fields[0].Name, std::string("speed"));
 	CHECK_EQ(std::get<double>(info.Fields[0].DefaultValue), 4.5);
 	CHECK_EQ(std::get<int64_t>(info.Fields[1].DefaultValue), 3);
@@ -196,12 +196,54 @@ TEST_CASE("ForgeScript script info lists top-level settings as Inspector fields"
 	CHECK_EQ(std::get<double>(info.Fields[6].DefaultValue), 2.0);
 	CHECK_EQ(std::get<int64_t>(info.Fields[7].DefaultValue), 0);
 	CHECK_EQ(std::get<std::string>(info.Fields[8].DefaultValue), std::string("Ace"));
-	// A setting that holds an entity stays out until script fields can hold one.
-	CHECK(std::none_of(info.Fields.begin(), info.Fields.end(), [](const auto& field) { return field.Name == "target"; }));
+	// A setting that holds an entity is an entity field, empty to start.
+	CHECK_EQ(info.Fields[9].Name, std::string("target"));
+	REQUIRE(std::holds_alternative<ScriptFieldEntity>(info.Fields[9].DefaultValue));
+	CHECK_EQ(static_cast<uint64_t>(std::get<ScriptFieldEntity>(info.Fields[9].DefaultValue).ID), 0u);
 
 	CHECK_FALSE(ScriptEngine::GetClassInfo("Scripts/Broken.forge", "", info));
 	CHECK(ScriptEngine::GetLastError().find("line 1") != std::string::npos);
 	CHECK_FALSE(ScriptEngine::GetClassInfo("Scripts/Nowhere.forge", "", info));
+	AssetManager::SetAssetDirectory({});
+}
+
+TEST_CASE("ForgeScript entity settings read the entity picked in the Inspector")
+{
+	ScriptEngine::ResetErrorCount();
+	MakeForgeProject("ForgeEntityFields", { { "Scripts/Door.forge",
+		"set key as Entity to nothing\n"
+		"set spare as Entity to nothing\n"
+		"set lost as Entity to nothing\n"
+		"set unset as Entity to nothing\n"
+		"function describe(e)\n"
+		"\tif e is nothing then\n"
+		"\t\treturn \"none\"\n"
+		"\tend\n"
+		"\treturn e.name\n"
+		"end\n"
+		"when created\n"
+		"\tset my name to \"{describe(key)} {describe(spare)} {describe(lost)} {describe(unset)}\"\n"
+		"\tkey.translate(vector(1, 0, 0))\n"
+		"end\n" } });
+
+	Ref<Scene> scene = CreateRef<Scene>();
+	Entity key = scene->CreateEntity("Gold Key");
+	Entity gone = scene->CreateEntity("Gone");
+	const UUID goneID = gone.GetUUID();
+	scene->DestroyEntity(gone);
+	Entity door = AddScripted(*scene, "Door", "Scripts/Door.forge");
+	ScriptComponent& script = door.GetComponent<ScriptComponent>();
+	script.Fields["key"] = ScriptFieldEntity { key.GetUUID() };
+	script.Fields["spare"] = ScriptFieldEntity {};
+	script.Fields["lost"] = ScriptFieldEntity { goneID };
+
+	scene->OnRuntimeStart();
+	// The field is the entity itself: the script reads its name and moves it. Empty, deleted and unset
+	// fields read as nothing.
+	CHECK_EQ(door.GetName(), std::string("Gold Key none none none"));
+	CHECK(key.GetTransform().Translation.x == doctest::Approx(1.0f));
+	scene->OnRuntimeStop();
+	CHECK_EQ(ScriptEngine::GetErrorCount(), 0u);
 	AssetManager::SetAssetDirectory({});
 }
 

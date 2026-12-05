@@ -67,7 +67,13 @@ namespace Bellows {
 		{
 			Json json;
 			json["Type"] = ScriptFieldTypeToString(GetScriptFieldType(value));
-			std::visit([&json](const auto& v) { json["Value"] = v; }, value);
+			std::visit([&json](const auto& v)
+			{
+				if constexpr (std::is_same_v<std::decay_t<decltype(v)>, ScriptFieldEntity>)
+					json["Value"] = static_cast<uint64_t>(v.ID);
+				else
+					json["Value"] = v;
+			}, value);
 			return json;
 		}
 
@@ -86,6 +92,7 @@ namespace Bellows {
 				else if (type == "Vec2") outValue = value.get<glm::vec2>();
 				else if (type == "Vec3") outValue = value.get<glm::vec3>();
 				else if (type == "Vec4") outValue = value.get<glm::vec4>();
+				else if (type == "Entity") outValue = ScriptFieldEntity { UUID(value.get<uint64_t>()) };
 				else return false;
 			}
 			catch (const Json::exception&)
@@ -2102,8 +2109,8 @@ namespace Bellows {
 			if (newParent)
 				scene.SetParent(entity, newParent, false);
 		}
-		// A beam aimed at (or a 2D camera following, an IK chain reaching for, or a joint joined to) an entity
-		// of the same tree does so under its new ID.
+		// A beam aimed at (or a 2D camera following, an IK chain reaching for, a joint joined to, or a script
+		// field holding) an entity of the same tree does so under its new ID.
 		for (const auto& entry : created)
 		{
 			if (BeamComponent* beam = Entity(entry.first).TryGetComponent<BeamComponent>())
@@ -2131,6 +2138,17 @@ namespace Bellows {
 			{
 				if (auto it = remap.find(static_cast<uint64_t>(joint->ConnectedEntity)); joint->ConnectedEntity != 0 && it != remap.end())
 					joint->ConnectedEntity = it->second;
+			}
+			if (ScriptComponent* script = Entity(entry.first).TryGetComponent<ScriptComponent>())
+			{
+				for (auto& [name, value] : script->Fields)
+				{
+					ScriptFieldEntity* reference = std::get_if<ScriptFieldEntity>(&value);
+					if (!reference || reference->ID == 0)
+						continue;
+					if (auto it = remap.find(static_cast<uint64_t>(reference->ID)); it != remap.end())
+						reference->ID = it->second;
+				}
 			}
 		}
 		// The tree's top entity keeps its group when the scene has it (a prefab placed in the scene it was

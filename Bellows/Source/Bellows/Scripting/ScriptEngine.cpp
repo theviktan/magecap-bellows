@@ -245,11 +245,6 @@ namespace Bellows {
 			return !cls.attr(method).is(s_Data->ScriptBaseClass.attr(method));
 		}
 
-		py::object FieldToPython(const ScriptFieldValue& value)
-		{
-			return std::visit([](const auto& v) -> py::object { return py::cast(v); }, value);
-		}
-
 		// Converts a class default/annotation into a field value. Returns false for unsupported types.
 		bool PythonToField(const py::object& annotation, const py::object& value, ScriptFieldValue& outValue)
 		{
@@ -274,6 +269,8 @@ namespace Bellows {
 				if (typeName == "Vec2") { outValue = value.is_none() ? glm::vec2(0.0f) : value.cast<glm::vec2>(); return true; }
 				if (typeName == "Vec3") { outValue = value.is_none() ? glm::vec3(0.0f) : value.cast<glm::vec3>(); return true; }
 				if (typeName == "Vec4") { outValue = value.is_none() ? glm::vec4(1.0f) : value.cast<glm::vec4>(); return true; }
+				// An entity can't be a class default (there is no scene yet), so the default is always none.
+				if (typeName == "Entity") { outValue = ScriptFieldEntity {}; return true; }
 			}
 			catch (const py::cast_error&)
 			{
@@ -509,7 +506,7 @@ namespace Bellows {
 				for (const auto& [name, value] : component.Fields)
 				{
 					if (py::hasattr(cls, name.c_str()) || py::hasattr(object, name.c_str()))
-						object.attr(name.c_str()) = FieldToPython(value);
+						object.attr(name.c_str()) = Scripting::ScriptFieldToPython(value, *entity.GetScene());
 					else
 						BW_WARN("Script '{}' has no field '{}' (set on '{}')", component.ScriptPath, name, entity.GetName());
 				}
