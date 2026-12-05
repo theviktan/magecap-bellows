@@ -1,5 +1,6 @@
 #include "TestFramework.h"
 
+#include "ForgeScript/ForgeScript.h"
 #include "ForgeScript/Tools/LanguageServer.h"
 #include "ForgeScript/Tools/ProjectPaths.h"
 
@@ -187,6 +188,10 @@ TEST_CASE("LanguageServerFollowsTheLifecycle")
 	CHECK(capabilities.Get("definitionProvider").AsBool());
 	CHECK_EQ(capabilities.Get("completionProvider").Get("triggerCharacters").AsArray()[0].AsString(), std::string("."));
 	CHECK_EQ(init[0].Get("result").Get("serverInfo").GetString("name"), std::string("forgescript"));
+	// Editors and MageCap Forge read these (the Contracts' "forgescript --lsp" and "ForgeScript version" rows):
+	// positions count UTF-16 code units, and the version is the one --version prints.
+	CHECK_EQ(capabilities.GetString("positionEncoding"), std::string("utf-16"));
+	CHECK_EQ(init[0].Get("result").Get("serverInfo").GetString("version"), std::string(FORGESCRIPT_VERSION));
 
 	CHECK(send(R"({"jsonrpc":"2.0","method":"initialized","params":{}})").empty());
 	CHECK(send(R"({"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":4}})").empty());

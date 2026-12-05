@@ -57,6 +57,15 @@ expect_run("strict mistakes" 65
 	"mistakes.forge:2:5: 'to' is a ForgeScript keyword and cannot be used as a variable name.\nmistakes.forge:4:9: Expected a value here, but found '*'."
 	ARGS --check --strict "${mistakes}")
 expect_run("strict alone" 64 "--strict works together with --check, like: forgescript --check --strict game.forge" ARGS --strict "${good}")
+# Running a script (no --check): 70 when it can't load or fails while running (the Contracts' "check
+# exit codes" row), after what it printed so far.
+expect_run("run mistakes" 70
+	"Error: 'to' is a ForgeScript keyword and cannot be used as a variable name.\n    in mistakes.forge line 2, column 5"
+	ARGS "${mistakes}")
+expect_run("run fails" 70
+	"before\nError: Cannot divide number and nothing.\n    in fails.forge line 3"
+	ARGS "${FOLDER}/fails.forge")
+expect_run("run good" 0 "Go team!" ARGS "${good}")
 # A mistake whose message names the change carries it as "fix", for editors that read the JSON.
 set(fixable "${FOLDER}/fixable.forge")
 expect_run("json fix" 65
