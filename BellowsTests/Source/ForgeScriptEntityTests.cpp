@@ -241,6 +241,61 @@ TEST_CASE("ForgeScript scripts receive physics events")
 	AssetManager::SetAssetDirectory({});
 }
 
+TEST_CASE("ForgeScript scripts hear when a collision ends")
+{
+	// 'when collision ends with other' (the Contracts' entity script events): the ball lands on the
+	// ground, and 10 steps later the script lifts it away, which ends the contact. (A body that comes to
+	// rest goes to sleep about half a second later, and that ends its contacts too, so the lift comes
+	// well before.)
+	ScriptEngine::ResetErrorCount();
+	MakeForgeProject("ForgeCollisionEnds", { { "Scripts/Ball.forge",
+		"set steps to 0\n"
+		"set landed_at to 0\n"
+		"set lifted_at to 0\n"
+		"set ended to []\n"
+		"when physics update with delta\n"
+		"\tadd 1 to steps\n"
+		"\tif landed_at is above 0 and lifted_at is 0 and steps is landed_at + 10 then\n"
+		"\t\tset lifted_at to steps\n"
+		"\t\tset my position to vector(0, 50, 0)\n"
+		"\tend\n"
+		"end\n"
+		"when collided with other\n"
+		"\tif landed_at is 0 then set landed_at to steps end\n"
+		"end\n"
+		"when collision ends with other\n"
+		"\tif lifted_at is above 0 then add other.name to ended end\n"
+		"end\n"
+		"when destroyed\n"
+		"\tcreate_entity(\"Landed {landed_at is above 0}, lifted {lifted_at is above 0}, ended {ended}\")\n"
+		"end\n" } });
+
+	Ref<Scene> scene = CreateRef<Scene>();
+	Entity ground = scene->CreateEntity("Ground");
+	ground.GetTransform().Translation = { 0.0f, -0.5f, 0.0f };
+	ground.AddComponent<RigidBodyComponent>().Type = RigidBodyType::Static;
+	ground.AddComponent<BoxColliderComponent>().HalfExtents = { 10.0f, 0.5f, 10.0f };
+	Entity ball = AddScripted(*scene, "Ball", "Scripts/Ball.forge");
+	ball.GetTransform().Translation = { 0.0f, 2.0f, 0.0f };
+	ball.AddComponent<RigidBodyComponent>();
+	ball.AddComponent<SphereColliderComponent>();
+
+	scene->OnRuntimeStart();
+	RunFrames(*scene, 120);
+	scene->OnRuntimeStop();
+
+	std::string report;
+	for (entt::entity handle : scene->GetAllEntitiesWith<TagComponent>())
+	{
+		const std::string name = Entity(handle, scene.get()).GetName();
+		if (name.rfind("Landed ", 0) == 0)
+			report = name;
+	}
+	CHECK_EQ(report, std::string("Landed true, lifted true, ended [\"Ground\"]"));
+	CHECK_EQ(ScriptEngine::GetErrorCount(), 0u);
+	AssetManager::SetAssetDirectory({});
+}
+
 TEST_CASE("ForgeScript sees frame timing as numbers")
 {
 	// Regression: frame() returned an unsigned 64-bit value, which ForgeScript shows as text (like IDs).

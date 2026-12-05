@@ -1,0 +1,4 @@
+# Fails while running, for the exit code test: dividing by nothing is a runtime error.
+say "before"
+say 1 / nothing
+say "after"
