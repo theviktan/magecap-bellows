@@ -788,3 +788,57 @@ TEST_CASE("ScriptingAPI.md's Function and Member tables keep the row form MageCa
 	CHECK(entityEntries > 0);
 	MESSAGE(tables << " tables, " << rows << " rows, " << entries << " entries (" << entityEntries << " Entity)");
 }
+
+// Forge 2.76.0 also reads the engine phrases from ScriptingAPI.md (MFC, seq 3532): a table headed exactly
+// "| Phrase | Same as |", its rows indented or not, each with two cells and a first cell that is one
+// backtick span starting with a word, with its holes in brackets ("pause animation on (entity)").
+TEST_CASE("ScriptingAPI.md's engine phrase table keeps the row form MageCap Forge reads")
+{
+	std::ifstream file(std::filesystem::path(BELLOWS_SOURCE_DIR) / "docs/ScriptingAPI.md");
+	REQUIRE(file);
+
+	const std::regex phrase(R"(^`[A-Za-z][^`]*`$)");
+	auto trim = [](std::string text)
+	{
+		text.erase(0, text.find_first_not_of(" \t"));
+		text.erase(text.find_last_not_of(" \t") + 1);
+		return text;
+	};
+
+	bool inTable = false;
+	int tables = 0, rows = 0;
+	std::string line;
+	int lineNumber = 0;
+	while (std::getline(file, line))
+	{
+		lineNumber++;
+		if (!line.empty() && line.back() == '\r')
+			line.pop_back();
+		const std::string text = trim(line);
+		if (text == "| Phrase | Same as |")
+		{
+			inTable = true;
+			tables++;
+			continue;
+		}
+		if (!inTable)
+			continue;
+		if (text.rfind("|", 0) != 0)
+		{
+			inTable = false;
+			continue;
+		}
+		if (text.rfind("|---", 0) == 0)
+			continue;
+
+		INFO("docs/ScriptingAPI.md line " << lineNumber << ": " << line);
+		rows++;
+		REQUIRE(std::count(text.begin(), text.end(), '|') == 3);
+		const size_t middle = text.find('|', 1);
+		CHECK(std::regex_match(trim(text.substr(1, middle - 1)), phrase));
+		CHECK_FALSE(trim(text.substr(middle + 1, text.size() - middle - 2)).empty());
+	}
+	CHECK(tables == 1);
+	CHECK(rows > 0);
+	MESSAGE(rows << " engine phrases");
+}
