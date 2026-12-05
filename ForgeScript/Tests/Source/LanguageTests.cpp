@@ -1350,7 +1350,8 @@ TEST_CASE("NestingTooDeepIsAMistakeNotACrash")
 			out += text;
 		return out;
 	};
-	const char* tooDeep = "This is nested too deeply (more than 256 levels of brackets or blocks).";
+	// The level count or the stack budget stops it, whichever comes first (see the next test).
+	const char* tooDeep = "This is nested too deeply (";
 
 	const std::vector<std::string> hostile = {
 		"set x to " + repeated("(", 100000) + "1" + repeated(")", 100000) + "\n",
@@ -1389,6 +1390,26 @@ TEST_CASE("NestingTooDeepIsAMistakeNotACrash")
 	const std::vector<CompileError> mistakes = vm.FindMistakes("set x to " + repeated("(", 1000) + "1" + repeated(")", 1000) + "\nset to 5\n", "deep.forge");
 	REQUIRE(mistakes.size() == 2);
 	CHECK(mistakes[1].Line == 2);
+}
+
+TEST_CASE("NestingTooDeepSaysWhichLimitStoppedIt")
+{
+	// 256 levels stop a script in any build. A build with big stack frames (AddressSanitizer's, say)
+	// can use up the compiler's stack budget first, at fewer levels, and that stop must not claim 256.
+	const std::string start = "set x to ";
+	const std::string source = start + std::string(1000, '(') + "1\n";
+	VM vm;
+	const std::vector<CompileError> mistakes = vm.FindMistakes(source, "deep.forge");
+	REQUIRE(mistakes.size() == 1);
+	// The mistake is on the bracket that would have gone one level too deep.
+	const int levels = mistakes[0].Column - 1 - static_cast<int>(start.size());
+	REQUIRE(levels > 0);
+	REQUIRE(levels <= 256);
+	const std::string split = "Split it into smaller pieces, like a function for the inner part.";
+	if (levels == 256)
+		CHECK(mistakes[0].Message == "This is nested too deeply (more than 256 levels of brackets or blocks). " + split);
+	else
+		CHECK(mistakes[0].Message == "This is nested too deeply (too many brackets or blocks inside each other). " + split);
 }
 
 TEST_CASE("UseOnlyReachesScriptsInItsPlace")
