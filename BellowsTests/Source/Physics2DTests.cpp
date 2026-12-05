@@ -118,7 +118,7 @@ TEST_CASE("2D contacts enter and exit once per pair of entities, and triggers re
 
 	const std::vector<ContactEvent> events = world.RunCollecting(3.0f);
 	// The box with both shapes on the ground: one enter. The ball through the zone: in and out, and onto the ground.
-	int boxGround = 0, ballZoneEnter = 0, ballZoneExit = 0;
+	int boxGround = 0, boxGroundExit = 0, ballZoneEnter = 0, ballZoneExit = 0;
 	for (const ContactEvent& event : events)
 	{
 		const bool boxAndGround = (event.EntityA == box.GetUUID() && event.EntityB == world.Ground.GetUUID())
@@ -126,11 +126,13 @@ TEST_CASE("2D contacts enter and exit once per pair of entities, and triggers re
 		const bool ballAndZone = (event.EntityA == ball.GetUUID() && event.EntityB == zone.GetUUID())
 			|| (event.EntityB == ball.GetUUID() && event.EntityA == zone.GetUUID());
 		boxGround += boxAndGround && event.Type == ContactEventType::CollisionEnter;
+		boxGroundExit += boxAndGround && event.Type == ContactEventType::CollisionExit;
 		ballZoneEnter += ballAndZone && event.Type == ContactEventType::TriggerEnter;
 		ballZoneExit += ballAndZone && event.Type == ContactEventType::TriggerExit;
 		CHECK_FALSE((ballAndZone && (event.Type == ContactEventType::CollisionEnter || event.Type == ContactEventType::CollisionExit)));
 	}
 	CHECK(boxGround == 1);
+	CHECK(boxGroundExit == 0);	// Resting long enough to fall asleep, it still touches
 	CHECK(ballZoneEnter == 1);
 	CHECK(ballZoneExit == 1);
 	CHECK(ball.GetTransform().Translation.y == doctest::Approx(0.25f).epsilon(0.02));	// Passed through the zone

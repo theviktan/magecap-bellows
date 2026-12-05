@@ -97,6 +97,11 @@ namespace Bellows {
 
 		// Collects contact begin/end notifications from Jolt's worker threads and
 		// reduces them to one enter/exit per body pair.
+		//
+		// Jolt also removes every contact of a body that goes to sleep, and adds them again when it wakes
+		// (ContactListener.h). Bodies resting on each other haven't stopped touching, so a pair that loses
+		// its last contact only ends once the step is over and ResolveEnds sees no dynamic body of it asleep.
+		// A resting pair stays without an event, and ends when its bodies wake and don't touch again.
 		class ContactListener final : public JPH::ContactListener
 		{
 		public:
@@ -113,9 +118,14 @@ namespace Bellows {
 				std::scoped_lock lock(m_Mutex);
 				const uint64_t key = MakeKey(body1.GetID(), body2.GetID());
 				PairState& state = m_Pairs[key];
+				state.BodyA = body1.GetID();
+				state.BodyB = body2.GetID();
 				state.IsTrigger = body1.IsSensor() || body2.IsSensor();
-				if (++state.Count == 1)
+				state.Ending = false;
+				if (++state.Count == 1 && !state.Resting)
 					m_Events.push_back({ true, body1.GetID(), body2.GetID(), state.IsTrigger });
+				state.Resting = false;
+				state.AwakeSteps = 0;
 			}
 
 			void OnContactRemoved(const JPH::SubShapeIDPair& pair) override
@@ -127,8 +137,49 @@ namespace Bellows {
 					return;
 				if (--it->second.Count <= 0)
 				{
-					m_Events.push_back({ false, pair.GetBody1ID(), pair.GetBody2ID(), it->second.IsTrigger });
-					m_Pairs.erase(it);
+					it->second.Count = 0;
+					it->second.Ending = true;
+				}
+			}
+
+			// Decides, after a step, which pairs that lost their last contact really stopped touching. Jolt
+			// says a body is asleep only once the step is over, so this can't happen in OnContactRemoved.
+			void ResolveEnds(JPH::BodyInterface& bodies)
+			{
+				std::scoped_lock lock(m_Mutex);
+				const auto asleep = [&bodies](JPH::BodyID body)
+				{
+					return bodies.IsAdded(body) && bodies.GetMotionType(body) == JPH::EMotionType::Dynamic && !bodies.IsActive(body);
+				};
+				for (auto it = m_Pairs.begin(); it != m_Pairs.end();)
+				{
+					PairState& state = it->second;
+					if (state.Count > 0)
+					{
+						++it;
+						continue;
+					}
+					const bool resting = asleep(state.BodyA) || asleep(state.BodyB);
+					bool ended = false;
+					if (state.Ending)
+					{
+						state.Ending = false;
+						state.Resting = resting;
+						ended = !resting;
+					}
+					else if (state.Resting && !resting)
+					{
+						// Woken, and not touching again. A body woken during a step may only find its
+						// contacts in the next one, so give it that step first.
+						ended = ++state.AwakeSteps > 1;
+					}
+					if (ended)
+					{
+						m_Events.push_back({ false, state.BodyA, state.BodyB, state.IsTrigger });
+						it = m_Pairs.erase(it);
+					}
+					else
+						++it;
 				}
 			}
 
@@ -158,8 +209,13 @@ namespace Bellows {
 		private:
 			struct PairState
 			{
+				JPH::BodyID BodyA;
+				JPH::BodyID BodyB;
 				int Count = 0;
 				bool IsTrigger = false;
+				bool Ending = false;		// Lost its last contact this step; ResolveEnds decides why
+				bool Resting = false;		// Touching, with Jolt's contacts gone while a body sleeps
+				int AwakeSteps = 0;			// Steps a resting pair has been awake without touching again
 			};
 
 			static uint64_t MakeKey(JPH::BodyID a, JPH::BodyID b)
@@ -715,6 +771,7 @@ namespace Bellows {
 		if (error != JPH::EPhysicsUpdateError::None)
 			BW_CORE_WARN("Physics: update reported error flags {}", static_cast<uint32_t>(error));
 		BreakOverloadedJoints(timestep);
+		m_Jolt->Contacts.ResolveEnds(bodies);
 
 		// Write simulated transforms back to the entities.
 		for (const auto& [uuid, bodyID] : m_Jolt->Bodies)
