@@ -7,7 +7,7 @@ with new language or tool features, the patch number with fixes.
 
 Built by MageCap Games. AI tools assist with development; every change is directed, reviewed and tested by a human developer before release.
 
-## 1.9.0 (not released yet)
+## 1.9.0 (2026-12-05)
 
 - **Grids, queues, priority queues and sets** (Roadmap 3.0, item 8; Ron, 9:26 PM Nov 28), four new
   kinds of value, each made by a built-in, with no new words or symbols:
