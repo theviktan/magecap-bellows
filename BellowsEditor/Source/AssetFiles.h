@@ -25,6 +25,16 @@ namespace Bellows {
 		// ("Scripts/Enemies/Bat.forge"), with either slash between them.
 		std::optional<std::string> CheckNewPath(std::string_view relativePath);
 
+		// The file type an asset keeps when it is renamed: its extension (".bmat"), or nothing for a folder
+		// or a file without one. The Content panel shows it fixed beside the name box.
+		std::string GetKeptFileType(const std::filesystem::path& asset);
+		// What the name box starts with: the name without its kept file type ("Wood" for Wood.bmat).
+		std::string GetEditableName(const std::filesystem::path& asset);
+		// Turns a typed name into the asset's whole new file name, with its file type kept ("Wood" and
+		// "Wood.bmat" both give "Wood.bmat"), or says why it can't be used: among other reasons, a typed
+		// name ending in another file type ("Wood.png" for a material) is refused rather than changing it.
+		std::optional<std::string> MakeNewName(const std::filesystem::path& asset, const std::string& typedName, std::string& outName);
+
 		// Each returns false and sets 'outError' to why when it changes nothing.
 		bool Rename(const std::filesystem::path& asset, const std::string& newName, std::string& outError);
 		// Moves an asset (a file or a folder) into another folder of the project's assets.

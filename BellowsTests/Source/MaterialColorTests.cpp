@@ -125,6 +125,42 @@ TEST_CASE("Python colors one material of a mesh by name: material_names, set_mat
 	AssetManager::SetAssetDirectory({});
 }
 
+TEST_CASE("[gpu] A one-material mesh's color is its material color: the Inspector's Color row and MeshRenderer.color agree")
+{
+	// Built-in shapes come from the renderer.
+	Application& application = BellowsTests::GetTestApplication();
+	REQUIRE(application.IsValid());
+	ScriptEngine::ResetErrorCount();
+	Ref<Scene> scene = CreateRef<Scene>();
+	Entity cube = scene->CreateEntity("Cube");
+	MeshRendererComponent& renderer = cube.AddComponent<MeshRendererComponent>();
+	renderer.MeshPath = "Builtin/Cube";
+	scene->OnRuntimeStart();
+	ScriptEngine::SetContextScene(scene.get());
+
+	// What the Inspector's Color row writes: this entity's color for the cube's one material.
+	std::string output;
+	REQUIRE(ScriptEngine::ExecuteSource(
+		"r = bellows.find_entity('Cube').get_component(bellows.MeshRenderer)\n"
+		"print(r.material_names)\n", output));
+	INFO(output);
+	REQUIRE(output.find("['Default']") != std::string::npos);
+	renderer.MaterialColors.push_back({ "Default", glm::vec4(0.2f, 0.4f, 0.6f, 1.0f) });
+	REQUIRE(ScriptEngine::ExecuteSource("print(tuple(round(c, 2) for c in r.color))", output));
+	CHECK(output.find("(0.2, 0.4, 0.6, 1.0)") != std::string::npos);
+
+	// Without it, color is the mesh's own.
+	renderer.MaterialColors.clear();
+	const glm::vec4 own = AssetManager::GetMesh("Builtin/Cube")->GetUsedMaterials().front()->GetProperties().AlbedoColor;
+	const std::string expected = "(" + std::to_string(own.x) + ", " + std::to_string(own.y) + ", " + std::to_string(own.z) + ", " + std::to_string(own.w) + ")";
+	REQUIRE(ScriptEngine::ExecuteSource("print('OWN' if all(abs(a - b) < 1e-4 for a, b in zip(r.color, " + expected + ")) else 'OTHER')", output));
+	CHECK(output.find("OWN") != std::string::npos);
+	CHECK(ScriptEngine::GetErrorCount() == 0);
+
+	scene->OnRuntimeStop();
+	ScriptEngine::SetContextScene(nullptr);
+}
+
 TEST_CASE("[gpu] A material color changes that material on that entity only")
 {
 	Application& application = BellowsTests::GetTestApplication();
