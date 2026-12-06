@@ -1653,7 +1653,17 @@ namespace Bellows::Scripting {
 			{
 				MeshRendererComponent& c = r.Get();
 				if (c.RuntimeMaterial) return ColorValue { c.RuntimeMaterial->GetProperties().AlbedoColor };
-				if (c.RuntimeMesh && !c.RuntimeMesh->GetMaterials().empty()) return ColorValue { c.RuntimeMesh->GetMaterials()[0]->GetProperties().AlbedoColor };
+				if (c.RuntimeMesh)
+				{
+					// The color the first material is drawn in: this entity's own (the Inspector's Color) or the mesh's.
+					const std::vector<Ref<Material>> used = c.RuntimeMesh->GetUsedMaterials();
+					if (!used.empty())
+					{
+						if (const glm::vec4* own = c.FindMaterialColor(used.front()->GetName()))
+							return ColorValue { *own };
+						return ColorValue { used.front()->GetProperties().AlbedoColor };
+					}
+				}
 				return ColorValue { glm::vec4(1.0f) };
 			},
 			[](const MeshRendererRef& r, const ColorValue& v)

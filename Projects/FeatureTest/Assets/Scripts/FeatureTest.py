@@ -1002,6 +1002,7 @@ class FeatureTest(bellows.Script):
         own_color = lantern.material_color("LanternPost_Mat")
         lantern.set_material_color("LanternPost_Mat", Vec4(1.0, 0.0, 0.0, 1.0))
         self.check(close(lantern.material_color("LanternPost_Mat"), (1.0, 0.0, 0.0, 1.0)), "set_material_color colors one material")
+        self.check(close(lantern.color, (1.0, 0.0, 0.0, 1.0)), "color reads a one-material mesh's own color (the Inspector's Color row)")
         lantern.set_material_color("LanternPost_Mat", None)
         self.check(close(lantern.material_color("LanternPost_Mat"), own_color), "set_material_color(None) gives back the model's color")
         try:

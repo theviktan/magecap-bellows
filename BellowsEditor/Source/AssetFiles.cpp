@@ -122,6 +122,72 @@ namespace Bellows::AssetFiles {
 		return std::nullopt;
 	}
 
+	namespace {
+
+		bool EndsWithIgnoringCase(const std::string& text, const std::string& ending)
+		{
+			return text.size() >= ending.size() && std::equal(ending.rbegin(), ending.rend(), text.rbegin(),
+				[](char a, char b) { return std::tolower(static_cast<unsigned char>(a)) == std::tolower(static_cast<unsigned char>(b)); });
+		}
+
+		// Extensions that mean a kind of file to Bellows, so a name ending in one would read as that file
+		// type ("Wood.png") rather than as a name with a dot in it ("Wood.v2").
+		bool IsKnownFileType(const std::string& extension)
+		{
+			std::string lower = extension;
+			std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+			if (AssetManager::GetAssetType(std::filesystem::path("name" + lower)) != AssetType::None)
+				return true;
+			for (const char* known : { ".forge", ".bimport", ".bnav", ".bproject", ".json", ".txt", ".md" })
+			{
+				if (lower == known)
+					return true;
+			}
+			return false;
+		}
+
+	}
+
+	std::string GetKeptFileType(const std::filesystem::path& asset)
+	{
+		std::error_code error;
+		if (std::filesystem::is_directory(asset, error))
+			return {};
+		return asset.extension().string();
+	}
+
+	std::string GetEditableName(const std::filesystem::path& asset)
+	{
+		const std::string name = asset.filename().string();
+		const std::string type = GetKeptFileType(asset);
+		return name.substr(0, name.size() - type.size());
+	}
+
+	std::optional<std::string> MakeNewName(const std::filesystem::path& asset, const std::string& typedName, std::string& outName)
+	{
+		const std::string type = GetKeptFileType(asset);
+		std::string name = typedName;
+		if (!type.empty())
+		{
+			// The type typed anyway is the same file type, not a second one ("Wood.bmat", not "Wood.bmat.bmat").
+			if (EndsWithIgnoringCase(name, type))
+				name.resize(name.size() - type.size());
+			if (name.empty())
+				return "a name can't be empty";
+			const std::string typedType = std::filesystem::path(name).extension().string();
+			if (!typedType.empty() && IsKnownFileType(typedType))
+				return "'" + typedType + "' is another file type; a " + type + " file keeps its type, so leave it off";
+			// The name itself follows the rules too, so "Wood." can't become "Wood..bmat".
+			if (const std::optional<std::string> problem = CheckNewName(name))
+				return problem;
+			name += type;
+		}
+		if (const std::optional<std::string> problem = CheckNewName(name))
+			return problem;
+		outName = name;
+		return std::nullopt;
+	}
+
 	bool Rename(const std::filesystem::path& asset, const std::string& newName, std::string& outError)
 	{
 		if (const std::optional<std::string> problem = CheckNewName(newName))

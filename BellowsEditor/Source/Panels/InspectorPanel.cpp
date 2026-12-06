@@ -3378,16 +3378,61 @@ namespace Bellows {
 
 	void InspectorPanel::DrawMeshRenderer(Entity entity, MeshRendererComponent& c)
 	{
+		const bool hasMaterialOverride = !c.MaterialPath.empty() && AssetManager::GetAssetType(c.MaterialPath) == AssetType::Material;
+
+		// The mesh's own materials, each name once, with the color this entity draws it in. A mesh with one
+		// material (a cube, a one-material model) gets a plain Color row; a model with several gets a list.
+		struct MeshColorRow { std::string Name; glm::vec4 Color; bool Own; };
+		std::vector<MeshColorRow> colorRows;
+		if (!hasMaterialOverride && c.RuntimeMesh)
+		{
+			for (const Ref<Material>& material : c.RuntimeMesh->GetUsedMaterials())
+			{
+				const std::string& name = material->GetName();
+				if (std::any_of(colorRows.begin(), colorRows.end(), [&name](const MeshColorRow& row) { return row.Name == name; }))
+					continue;
+				const glm::vec4* own = c.FindMaterialColor(name);
+				colorRows.push_back({ name, own ? *own : material->GetProperties().AlbedoColor, own != nullptr });
+			}
+		}
+
+		// Edits one row: stores this entity's color for the material, and right-click gives the mesh's back.
+		auto drawColorRow = [&](const char* label, const MeshColorRow& row, const char* tooltip)
+		{
+			glm::vec4 color = row.Color;
+			ImGui::PushID(row.Name.c_str());
+			if (UI::PropertyColor(label, color, false, tooltip))
+			{
+				auto it = std::find_if(c.MaterialColors.begin(), c.MaterialColors.end(), [&row](const MeshMaterialColor& entry) { return entry.Material == row.Name; });
+				if (it != c.MaterialColors.end())
+					it->Color = color;
+				else
+					c.MaterialColors.push_back({ row.Name, color });
+			}
+			if (row.Own && ImGui::BeginPopupContextItem("MaterialColorMenu"))
+			{
+				if (ImGui::MenuItem(ICON_REFRESH_CW "  Use the mesh's color"))
+				{
+					std::erase_if(c.MaterialColors, [&row](const MeshMaterialColor& entry) { return entry.Material == row.Name; });
+					m_Editor.CommitChange("Reset material color");
+				}
+				ImGui::EndPopup();
+			}
+			ImGui::PopID();
+		};
+
 		if (UI::BeginPropertyGrid("MeshRenderer"))
 		{
 			UI::PropertyAsset("Mesh", c.MeshPath, AssetType::Mesh, "A glTF model or a built-in shape", true);
 			UI::PropertyAsset("Material", c.MaterialPath, AssetType::Material, "Overrides every submesh's material");
 			UI::Property("Cast Shadows", c.CastShadows);
 			UI::Property("Visible", c.Visible);
+			if (colorRows.size() == 1)
+				drawColorRow("Color", colorRows.front(), "This entity's color; other entities with the mesh keep theirs. Right-click to use the mesh's color");
 			UI::EndPropertyGrid();
 		}
 
-		if (!c.MaterialPath.empty() && AssetManager::GetAssetType(c.MaterialPath) == AssetType::Material)
+		if (hasMaterialOverride)
 		{
 			if (ImGui::TreeNodeEx("Material Properties", ImGuiTreeNodeFlags_SpanAvailWidth))
 			{
@@ -3400,45 +3445,16 @@ namespace Bellows {
 		{
 			const auto& materials = c.RuntimeMesh->GetMaterials();
 			ImGui::PushFont(Theme::GetFonts().Regular, 0.0f);
-			ImGui::TextDisabled("%zu submesh(es), %zu material(s) from the mesh", c.RuntimeMesh->GetSubmeshes().size(), c.RuntimeMesh->GetUsedMaterials().size());
+			ImGui::TextDisabled("%zu submesh(es), %zu material(s) from the mesh", c.RuntimeMesh->GetSubmeshes().size(), colorRows.size());
 			ImGui::PopFont();
 
-			// This entity's own color for each mesh material (a goblin's skin); right-click gives one back
-			// the mesh's color. Open to start with when the entity has colors of its own, so they show.
-			const ImGuiTreeNodeFlags colorFlags = ImGuiTreeNodeFlags_SpanAvailWidth | (c.MaterialColors.empty() ? 0 : ImGuiTreeNodeFlags_DefaultOpen);
-			if (!materials.empty() && ImGui::TreeNodeEx("Material Colors", colorFlags))
+			// A model with several materials (a goblin's skin and clothes): one color each, for this entity.
+			if (colorRows.size() > 1 && ImGui::TreeNodeEx("Material Colors", ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_DefaultOpen))
 			{
 				if (UI::BeginPropertyGrid("MaterialColors"))
 				{
-					std::vector<std::string> shown;
-					for (const Ref<Material>& material : c.RuntimeMesh->GetUsedMaterials())
-					{
-						if (std::find(shown.begin(), shown.end(), material->GetName()) != shown.end())
-							continue;
-						const std::string& name = material->GetName();
-						shown.push_back(name);
-						const glm::vec4* own = c.FindMaterialColor(name);
-						glm::vec4 color = own ? *own : material->GetProperties().AlbedoColor;
-						ImGui::PushID(name.c_str());
-						if (UI::PropertyColor(name.c_str(), color, false, "This entity's color for the material; other entities with the mesh keep theirs. Right-click to use the mesh's color"))
-						{
-							auto it = std::find_if(c.MaterialColors.begin(), c.MaterialColors.end(), [&name](const MeshMaterialColor& entry) { return entry.Material == name; });
-							if (it != c.MaterialColors.end())
-								it->Color = color;
-							else
-								c.MaterialColors.push_back({ name, color });
-						}
-						if (own && ImGui::BeginPopupContextItem("MaterialColorMenu"))
-						{
-							if (ImGui::MenuItem(ICON_REFRESH_CW "  Use the mesh's color"))
-							{
-								std::erase_if(c.MaterialColors, [&name](const MeshMaterialColor& entry) { return entry.Material == name; });
-								m_Editor.CommitChange("Reset material color");
-							}
-							ImGui::EndPopup();
-						}
-						ImGui::PopID();
-					}
+					for (const MeshColorRow& row : colorRows)
+						drawColorRow(row.Name.c_str(), row, "This entity's color for the material; other entities with the mesh keep theirs. Right-click to use the mesh's color");
 					UI::EndPropertyGrid();
 				}
 				ImGui::TreePop();
@@ -3446,7 +3462,11 @@ namespace Bellows {
 
 			if (ImGui::Button(ICON_PALETTE "  Create Material Override", ImVec2(-FLT_MIN, 0.0f)))
 			{
-				Ref<Material> material = materials.empty() ? CreateRef<Material>("Material") : materials.front()->Clone();
+				// Starts from the material the mesh draws with, in this entity's color, so the look stays the same.
+				const std::vector<Ref<Material>> used = c.RuntimeMesh->GetUsedMaterials();
+				Ref<Material> material = !used.empty() ? used.front()->Clone() : materials.empty() ? CreateRef<Material>("Material") : materials.front()->Clone();
+				if (!colorRows.empty() && colorRows.front().Own)
+					material->EditProperties().AlbedoColor = colorRows.front().Color;
 				material->SetName(entity.GetName());
 				std::string path = "Materials/" + entity.GetName() + ".bmat";
 				for (int suffix = 1; AssetManager::Exists(path); suffix++)

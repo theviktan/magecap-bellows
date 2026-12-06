@@ -567,7 +567,7 @@ namespace Bellows {
 			if (ImGui::MenuItem(ICON_PENCIL "  Rename"))
 			{
 				m_RenamePath = item.Path;
-				m_RenameBuffer = item.Name;
+				m_RenameBuffer = AssetFiles::GetEditableName(item.Path);
 				m_OpenRename = true;
 			}
 			if (ImGui::MenuItem(ICON_COPY "  Copy Path"))
@@ -767,12 +767,22 @@ namespace Bellows {
 		{
 			if (ImGui::IsWindowAppearing())
 				ImGui::SetKeyboardFocusHere();
-			ImGui::SetNextItemWidth(-FLT_MIN);
+			// The box edits the name only; the file type stays, shown fixed beside it, so renaming a material
+			// to "Wood" gives Wood.bmat rather than a file Bellows can't open.
+			const std::string fileType = AssetFiles::GetKeptFileType(m_RenamePath);
+			const float typeWidth = fileType.empty() ? 0.0f : ImGui::CalcTextSize(fileType.c_str()).x + ImGui::GetStyle().ItemSpacing.x;
+			ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - typeWidth);
 			const bool enter = ImGui::InputText("##name", &m_RenameBuffer, ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);
+			if (!fileType.empty())
+			{
+				ImGui::SameLine();
+				ImGui::TextDisabled("%s", fileType.c_str());
+			}
 
 			// Why a name can't be used is shown here, as it is typed, and the dialog stays open.
-			const std::optional<std::string> problem = AssetFiles::CheckNewName(m_RenameBuffer);
-			const std::string reason = problem ? *problem : m_RenameBuffer == m_RenameFailedName ? m_RenameError : std::string();
+			std::string newName;
+			const std::optional<std::string> problem = AssetFiles::MakeNewName(m_RenamePath, m_RenameBuffer, newName);
+			const std::string reason = problem ? *problem : newName == m_RenameFailedName ? m_RenameError : std::string();
 			if (!reason.empty())
 			{
 				ImGui::PushStyleColor(ImGuiCol_Text, Theme::ToVec4(Theme::Error));
@@ -786,16 +796,16 @@ namespace Bellows {
 			if (confirmed)
 			{
 				bool renamed = true;
-				if (m_RenameBuffer != m_RenamePath.filename().string())
+				if (newName != m_RenamePath.filename().string())
 				{
 					AssetManager::Invalidate(AssetManager::GetAssetPath(m_RenamePath));
 					std::string error;
-					renamed = AssetFiles::Rename(m_RenamePath, m_RenameBuffer, error);
+					renamed = AssetFiles::Rename(m_RenamePath, newName, error);
 					if (!renamed)
 					{
 						BW_ERROR("Could not rename '{}': {}", m_RenamePath.filename().string(), error);
 						m_RenameError = error;
-						m_RenameFailedName = m_RenameBuffer;
+						m_RenameFailedName = newName;
 					}
 				}
 				m_LastRefreshTime = -1.0;

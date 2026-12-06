@@ -319,14 +319,16 @@ than storing components for a long time.
 ### `MeshRenderer`
 `mesh` (asset path: `.gltf`/`.glb` or `Builtin/...`), `material` (asset path, `Material` object or
 `None` for the mesh's own materials), `color` (`Vec4`; setting it gives the entity its own material
-instance, used for every part of the mesh), `cast_shadows`, `visible`.
+instance, used for every part of the mesh; reading it gives the color the mesh's first material is drawn
+in, including one set with `set_material_color` or the Inspector), `cast_shadows`, `visible`.
 
 To color one part of a model for one entity (a goblin's skin, while its clothes and eyes keep theirs),
 name the material: `material_names` lists the mesh's own materials, `set_material_color(material, color)`
 sets that material's color on this entity (`None` gives back the mesh's color) and
 `material_color(material)` reads it. Other entities with the same mesh keep their colors, the color is
-saved with the scene, and the Inspector's **Material Colors** list under the Mesh Renderer edits the same
-colors (right-click one for **Use the mesh's color**). The color replaces the material's base color and is
+saved with the scene, and the Inspector edits the same colors: a mesh with one material (a built-in shape,
+a one-material model) has a **Color** row under **Visible**, and a model with several has a **Material
+Colors** list (right-click a color for **Use the mesh's color**). The color replaces the material's base color and is
 still multiplied by its texture, so a white or gray base texture takes it best. It applies to the mesh's
 own materials, so it isn't used while `material` is set. A name the mesh doesn't have raises `ValueError`
 listing the ones it has.
