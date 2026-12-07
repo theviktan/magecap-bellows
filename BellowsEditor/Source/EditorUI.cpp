@@ -778,6 +778,9 @@ namespace Bellows::UI {
 		const ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_Framed | ImGuiTreeNodeFlags_SpanAvailWidth
 			| ImGuiTreeNodeFlags_AllowOverlap | ImGuiTreeNodeFlags_FramePadding;
 		const float rightEdge = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x;
+		// Open or closed is kept per component type, not per entity: the Inspector gives each entity its own
+		// widget IDs, and folding Transform still folds it on every entity.
+		ImGui::SetNextItemStorageID(ImHashStr(name, 0, ImHashStr("ComponentHeader")));
 		const bool open = ImGui::TreeNodeEx("##component", flags, "%s", title.c_str());
 
 		ImGui::PopFont();

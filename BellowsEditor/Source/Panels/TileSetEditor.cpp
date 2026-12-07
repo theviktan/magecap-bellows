@@ -300,7 +300,10 @@ namespace Bellows {
 				else
 					m_AnimatedTile = grid.Clicked == m_AnimatedTile ? -1 : grid.Clicked;
 			}
+			// Each tile's animation gets its own widget IDs, so an edit in progress doesn't carry over to the next tile.
+			ImGui::PushID(m_AnimatedTile);
 			changed |= DrawAnimation(tileSet, count);
+			ImGui::PopID();
 		}
 		return changed;
 	}
