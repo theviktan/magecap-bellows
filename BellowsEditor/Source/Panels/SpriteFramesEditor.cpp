@@ -120,10 +120,14 @@ namespace Bellows {
 		m_Clip = std::clamp(m_Clip, 0, static_cast<int>(clips.size()) - 1);
 
 		SpriteClip clip = clips[m_Clip];
+		// Each clip gets its own widget IDs, so a field still being typed in when another clip is picked
+		// doesn't carry its text over to it.
+		ImGui::PushID(m_Clip);
 		bool changed = DrawClipSettings(*frames, clip);
 		DrawPreview(clip);
 		changed |= DrawFrameStrip(clip);
 		changed |= DrawSheet(clip);
+		ImGui::PopID();
 		if (changed && !frames->SetClip(static_cast<size_t>(m_Clip), clip))
 			BW_ERROR("The clip '{}' could not be changed", clip.Name);
 		if (frames->GetVersion() != versionBefore)
@@ -422,6 +426,7 @@ namespace Bellows {
 		if (m_Frame >= 0)
 		{
 			SpriteFrame& frame = clip.Frames[m_Frame];
+			ImGui::PushID(m_Frame);	// Each frame's own widget IDs, as for clips
 			if (UI::BeginPropertyGrid("SpriteFrame"))
 			{
 				changed |= UI::Property("Duration", frame.Duration, 0.05f, SpriteFrame::MinDuration, SpriteFrame::MaxDuration, "%.3g",
@@ -450,6 +455,7 @@ namespace Bellows {
 					changed |= UI::PropertyAsset("Image", frame.Texture, AssetType::Texture, "The frame's own image, shown whole");
 				UI::EndPropertyGrid();
 			}
+			ImGui::PopID();
 			if (!m_EventProblem.empty())
 				UI::TextMutedWrapped(m_EventProblem.c_str());
 			ImGui::BeginDisabled(m_Frame == 0);

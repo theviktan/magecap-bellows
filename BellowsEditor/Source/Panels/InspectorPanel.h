@@ -4,6 +4,7 @@
 #include "SpriteRegionEditor.h"
 #include "TileSetEditor.h"
 
+#include "Bellows/Asset/AssetManager.h"
 #include "Bellows/Renderer/Material.h"
 #include "Bellows/Scene/Entity.h"
 #include "Bellows/Scripting/ScriptEngine.h"
@@ -29,6 +30,8 @@ namespace Bellows {
 	private:
 		void FlushMaterialSave();
 		void FlushTileSetSave();
+		// What the Inspector shows for an asset picked in the Content panel (a material, tileset or sprite frames).
+		void DrawAsset(const std::string& asset, AssetType assetType);
 		void DrawEntity(Entity entity);
 		void DrawAddComponentMenu(Entity entity);
 		void DrawTags(Entity entity);

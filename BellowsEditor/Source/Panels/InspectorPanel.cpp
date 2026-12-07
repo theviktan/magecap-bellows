@@ -27,6 +27,7 @@
 #include "Bellows/UI/UIWidgets.h"
 
 #include <imgui.h>
+#include <imgui_internal.h>
 #include <imgui_stdlib.h>
 
 #include <fstream>
@@ -669,11 +670,28 @@ namespace Bellows {
 		// A copy: the editors below may change the Content panel's selection.
 		const std::string asset = m_Editor.m_ContentBrowserPanel->GetSelectedAsset();
 		const AssetType assetType = AssetManager::GetAssetType(asset);
+		// Every entity and asset gets its own widget IDs. With shared ones, a field still being typed in when
+		// the selection changed carried its text over: the next entity got the last one's name or text.
 		if (entity)
 		{
+			const std::string id = std::to_string(static_cast<uint64_t>(entity.GetUUID()));
+			ImGui::PushID(id.c_str());
 			DrawEntity(entity);
+			ImGui::PopID();
 		}
-		else if (assetType == AssetType::Material)
+		else
+		{
+			ImGui::PushID(asset.c_str());
+			DrawAsset(asset, assetType);
+			ImGui::PopID();
+		}
+
+		ImGui::End();
+	}
+
+	void InspectorPanel::DrawAsset(const std::string& asset, AssetType assetType)
+	{
+		if (assetType == AssetType::Material)
 		{
 			ImGui::PushFont(Theme::GetFonts().SemiBold, 0.0f);
 			ImGui::Text(ICON_PALETTE "  %s", asset.c_str());
@@ -708,8 +726,6 @@ namespace Bellows {
 		{
 			UI::CenteredText("Select an entity to see its components.");
 		}
-
-		ImGui::End();
 	}
 
 	void InspectorPanel::DrawEntity(Entity entity)
@@ -789,7 +805,12 @@ namespace Bellows {
 		ImGui::PopFont();
 		ImGui::Spacing();
 
-		ImGui::BeginChild("##Components");
+		// One components area for every entity, so its scroll and which sections are folded stay as they were
+		// when another entity is picked. Inside it, the entity's own ID keeps each entity's fields apart (see
+		// OnImGuiRender), since a child window starts its widget IDs afresh.
+		ImGui::BeginChild(ImHashStr("InspectorComponents"));
+		const std::string entityID = std::to_string(static_cast<uint64_t>(entity.GetUUID()));
+		ImGui::PushID(entityID.c_str());
 
 		DrawComponent<TransformComponent>(m_Editor, entity, ICON_MOVE, "Transform", [&](TransformComponent& c)
 		{
@@ -2119,6 +2140,7 @@ namespace Bellows {
 		}
 
 		ImGui::Spacing();
+		ImGui::PopID();
 		ImGui::EndChild();
 	}
 
@@ -3254,8 +3276,9 @@ namespace Bellows {
 
 	void InspectorPanel::DrawClipEvents(const std::string& meshPath, AnimatorComponent& c, const Ref<AnimationClip>& clip)
 	{
-		ImGui::PushID("ClipEvents");
 		const std::string key = meshPath + "|" + clip->GetName();
+		ImGui::PushID("ClipEvents");
+		ImGui::PushID(key.c_str());	// Each clip's own widget IDs, so an edit in progress doesn't carry over to another clip
 		if (!m_ClipEventsEditing || m_ClipEventsKey != key)
 		{
 			m_ClipEventsDraft = clip->GetEvents();
@@ -3373,6 +3396,7 @@ namespace Bellows {
 			m_Editor.SetClipEvents(meshPath, clip->GetName(), events);
 			m_ClipEventsEditing = false;
 		}
+		ImGui::PopID();
 		ImGui::PopID();
 	}
 
