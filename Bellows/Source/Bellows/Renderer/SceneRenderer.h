@@ -359,6 +359,10 @@ namespace Bellows {
 			bool CastShadows = true;
 			float SortKey = 0.0f;
 			nvrhi::IBindingSet* TerrainSet = nullptr;	// A terrain chunk: its layers, for the lighting pass
+			uint32_t Lod = 0;			// Level of detail: 0 is the full submesh, n is its Lods[n - 1]
+
+			// The triangles it draws: its submesh's, or a simpler level's.
+			void GetIndexRange(uint32_t& baseIndex, uint32_t& indexCount) const;
 		};
 
 		// Draw commands drawn with one draw call: a run of static copies of the same submesh with the same
