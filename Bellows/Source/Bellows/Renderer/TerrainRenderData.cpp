@@ -15,6 +15,7 @@
 #include <array>
 #include <cmath>
 #include <cstring>
+#include <limits>
 #include <optional>
 
 namespace Bellows {
@@ -210,6 +211,7 @@ namespace Bellows {
 				for (int x = firstX; x <= lastX; x++)
 					BuildChunk(data, static_cast<uint32_t>(x), static_cast<uint32_t>(z), terrain.Size);
 			UploadWeights(data);
+			m_HasHoles = data.HasHoles();
 		}
 
 		UpdateLayers(terrain);
@@ -278,6 +280,92 @@ namespace Bellows {
 		chunk.ChunkMesh = CreateRef<Mesh>("TerrainChunk", std::move(vertices), std::move(indices), std::vector<Submesh> {},
 			std::vector<Ref<Material>> { m_BaseMaterial });
 		chunk.Bounds = chunk.ChunkMesh->GetBoundingBox();
+
+		// The low surface: each low cell's lowest and highest ground, then each corner at the lowest of
+		// the low cells around it (within this chunk), so the surface stays at or below the ground.
+		const uint32_t lowX = (cellsX + c_LowCells - 1) / c_LowCells, lowZ = (cellsZ + c_LowCells - 1) / c_LowCells;
+		std::vector<float> cellBottoms(static_cast<size_t>(lowX) * lowZ);
+		chunk.LowCellTops.assign(static_cast<size_t>(lowX) * lowZ, 0.0f);
+		chunk.LowCellsX = lowX;
+		for (uint32_t cz = 0; cz < lowZ; cz++)
+		{
+			for (uint32_t cx = 0; cx < lowX; cx++)
+			{
+				float bottom = std::numeric_limits<float>::max();
+				float top = std::numeric_limits<float>::lowest();
+				for (uint32_t z = cz * c_LowCells; z <= std::min((cz + 1) * c_LowCells, cellsZ); z++)
+				{
+					for (uint32_t x = cx * c_LowCells; x <= std::min((cx + 1) * c_LowCells, cellsX); x++)
+					{
+						const float height = data.GetHeight(firstX + x, firstZ + z);
+						bottom = std::min(bottom, height);
+						top = std::max(top, height);
+					}
+				}
+				cellBottoms[static_cast<size_t>(cz) * lowX + cx] = bottom;
+				chunk.LowCellTops[static_cast<size_t>(cz) * lowX + cx] = top;
+			}
+		}
+		chunk.LowVertices.clear();
+		chunk.LowIndices.clear();
+		for (uint32_t z = 0; z <= lowZ; z++)
+		{
+			for (uint32_t x = 0; x <= lowX; x++)
+			{
+				float lowest = std::numeric_limits<float>::max();
+				for (uint32_t cz = (z > 0 ? z - 1 : 0); cz <= std::min(z, lowZ - 1); cz++)
+				{
+					for (uint32_t cx = (x > 0 ? x - 1 : 0); cx <= std::min(x, lowX - 1); cx++)
+						lowest = std::min(lowest, cellBottoms[static_cast<size_t>(cz) * lowX + cx]);
+				}
+				const uint32_t sx = firstX + std::min(x * c_LowCells, cellsX), sz = firstZ + std::min(z * c_LowCells, cellsZ);
+				Vertex vertex;
+				vertex.Position = { static_cast<float>(sx) * cellSize - half, lowest, static_cast<float>(sz) * cellSize - half };
+				chunk.LowVertices.push_back(vertex);
+			}
+		}
+		const uint32_t lowStride = lowX + 1;
+		for (uint32_t z = 0; z < lowZ; z++)
+		{
+			for (uint32_t x = 0; x < lowX; x++)
+			{
+				const uint32_t a = z * lowStride + x;
+				const uint32_t b = a + lowStride;
+				chunk.LowIndices.insert(chunk.LowIndices.end(), { a, b, b + 1, a, b + 1, a + 1 });
+			}
+		}
+	}
+
+	bool TerrainRenderData::CanHideWithLowSurfaces(const glm::vec3& localEye, float clearance) const
+	{
+		if (m_HasHoles || m_BuiltResolution == 0 || m_BuiltSize <= 0.0f)
+			return false;
+		const float cellSize = m_BuiltSize / static_cast<float>(m_BuiltResolution);
+		const float half = m_BuiltSize * 0.5f;
+		const float cellX = (localEye.x + half) / cellSize;
+		const float cellZ = (localEye.z + half) / cellSize;
+		if (!(cellX >= 0.0f && cellZ >= 0.0f && cellX <= static_cast<float>(m_BuiltResolution) && cellZ <= static_cast<float>(m_BuiltResolution)))
+			return false;
+		// The low cell under the camera and those around it: the ground there must be lower than the
+		// camera by more than its near plane's distance, or the GPU could cut away ground a sight line
+		// goes down through.
+		const int lastCell = static_cast<int>(m_BuiltResolution) - 1;
+		const int span = static_cast<int>(c_LowCells);
+		float top = std::numeric_limits<float>::lowest();
+		for (int dz = -span; dz <= span; dz += span)
+		{
+			for (int dx = -span; dx <= span; dx += span)
+			{
+				const int groundX = std::clamp(static_cast<int>(std::floor(cellX)) + dx, 0, lastCell);
+				const int groundZ = std::clamp(static_cast<int>(std::floor(cellZ)) + dz, 0, lastCell);
+				const Chunk& chunk = m_Chunks[static_cast<size_t>(groundZ / static_cast<int>(c_ChunkCells)) * m_ChunksPerSide + groundX / static_cast<int>(c_ChunkCells)];
+				if (chunk.LowCellTops.empty())
+					return false;
+				const size_t lowCell = static_cast<size_t>((groundZ % c_ChunkCells) / c_LowCells) * chunk.LowCellsX + (groundX % c_ChunkCells) / c_LowCells;
+				top = std::max(top, chunk.LowCellTops[lowCell]);
+			}
+		}
+		return localEye.y > top + clearance;
 	}
 
 	void TerrainRenderData::UploadWeights(const TerrainData& data)

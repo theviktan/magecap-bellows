@@ -140,6 +140,13 @@ namespace Bellows {
 			UI::PropertySlider("Radius", rendering.BloomRadius, 0.1f, 3.0f);
 			UI::EndPropertyGrid();
 		}
+
+		if (ImGui::CollapsingHeader(ICON_GAUGE "  Performance") && UI::BeginPropertyGrid("Performance"))
+		{
+			UI::Property("Occlusion Culling", rendering.OcclusionCulling,
+				"Skip drawing what the biggest things in view hide (buildings behind buildings, say). The picture stays the same.");
+			UI::EndPropertyGrid();
+		}
 		ImGui::EndChild();
 	}
 

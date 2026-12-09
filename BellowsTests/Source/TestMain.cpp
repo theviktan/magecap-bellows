@@ -7,6 +7,30 @@
 #include "Bellows/Core/Log.h"
 #include "Bellows/Scripting/ScriptEngine.h"
 
+namespace {
+
+	// After each test case, the GPU memory its resources held is freed, as a frame would free it.
+	struct GpuGarbageListener : doctest::IReporter
+	{
+		explicit GpuGarbageListener(const doctest::ContextOptions&) {}
+		void report_query(const doctest::QueryData&) override {}
+		void test_run_start() override {}
+		void test_run_end(const doctest::TestRunStats&) override {}
+		void test_case_start(const doctest::TestCaseData&) override {}
+		void test_case_reenter(const doctest::TestCaseData&) override {}
+		void test_case_end(const doctest::CurrentTestCaseStats&) override { BellowsTests::CollectGpuGarbage(); }
+		void test_case_exception(const doctest::TestCaseException&) override {}
+		void subcase_start(const doctest::SubcaseSignature&) override {}
+		void subcase_end() override {}
+		void log_assert(const doctest::AssertData&) override {}
+		void log_message(const doctest::MessageData&) override {}
+		void test_case_skipped(const doctest::TestCaseData&) override {}
+	};
+
+	REGISTER_LISTENER("gpu-garbage", 1, GpuGarbageListener);
+
+}
+
 int main(int argc, char** argv)
 {
 	Bellows::Log::Specification logSpecification;

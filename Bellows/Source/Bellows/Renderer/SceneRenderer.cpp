@@ -6,6 +6,7 @@
 #include "Bellows/Renderer/GpuTimer.h"
 #include "Bellows/Core/JobSystem.h"
 #include "Bellows/Renderer/MeshLods.h"
+#include "Bellows/Renderer/OcclusionBuffer.h"
 #include "Bellows/Renderer/Renderer.h"
 
 #include <glm/gtc/constants.hpp>
@@ -946,6 +947,8 @@ namespace Bellows {
 			draw.CastShadows = castShadows;
 			draw.Bounds = chunk.Bounds.Transformed(transform);
 			draw.TerrainSet = terrain->GetBindingSet();
+			draw.TerrainChunk = &chunk;
+			draw.Terrain = terrain.get();
 			AddDraw(draw);
 		}
 		m_Statistics.Meshes++;
@@ -956,6 +959,99 @@ namespace Bellows {
 		glm::mat4 relative = world;
 		relative[3] -= glm::vec4(m_RenderOrigin, 0.0f);
 		return relative;
+	}
+
+	bool SceneRenderer::BuildOcclusionBuffer()
+	{
+		// Below this many draws in view, drawing occluders would cost more than it saves.
+		static constexpr size_t c_MinDraws = 64;
+		// A part's bounds must span this much of the view's height (from its center) to hide others.
+		static constexpr float c_MinOccluderSize = 0.04f;
+		static constexpr uint32_t c_MaxTriangles = 32000;
+
+		if (m_OpaqueDraws.size() + m_TransparentDraws.size() < c_MinDraws || m_ViewportWidth == 0 || m_ViewportHeight == 0)
+			return false;
+		BW_PROFILE_SCOPE("Occlusion Buffer");
+
+		// Opaque, unposed parts, biggest in view first. What a part draws this frame (its level of detail)
+		// is what it hides with, so the buffer never holds more than the GPU draws.
+		struct Candidate
+		{
+			const DrawCommand* Draw;
+			float Size;
+			std::span<const Vertex> Vertices;
+			std::span<const uint32_t> Indices;
+			uint32_t BaseVertex;
+			const TerrainRenderData::Chunk* LowSurface;	// A terrain chunk's cheaper stand-in, when it's exact here
+		};
+		// A terrain chunk can hide with its low surface (512 triangles instead of 8192) where that is exact:
+		// seen from a perspective camera's eye above the ground. It hides less than the ground itself, so
+		// the ground goes in while there's room.
+		const bool perspective = m_Camera.Projection[3][3] == 0.0f;
+		std::vector<std::pair<const TerrainRenderData*, bool>> lowSurfaces;
+		const auto useLowSurface = [&](const DrawCommand& draw)
+		{
+			for (const auto& [terrain, usable] : lowSurfaces)
+			{
+				if (terrain == draw.Terrain)
+					return usable;
+			}
+			const glm::mat4 toLocal = glm::inverse(draw.Transform);
+			const glm::vec3 localEye = glm::vec3(toLocal * glm::vec4(m_Camera.Position, 1.0f));
+			const glm::mat3 linear(draw.Transform);
+			const float scale = std::min({ glm::length(linear[0]), glm::length(linear[1]), glm::length(linear[2]) });
+			const bool usable = perspective && scale > 0.0f && draw.Terrain->CanHideWithLowSurfaces(localEye, m_Camera.NearClip / scale);
+			lowSurfaces.emplace_back(draw.Terrain, usable);
+			return usable;
+		};
+		const float viewScale = std::abs(m_Camera.Projection[1][1]);
+		std::vector<Candidate> candidates;
+		for (const DrawCommand& draw : m_OpaqueDraws)
+		{
+			if (draw.Skinned || draw.MaterialPtr->GetProperties().Mode != AlphaMode::Opaque)
+				continue;
+			const float radius = glm::length(draw.Bounds.GetExtents());
+			const float distance = glm::length(draw.Bounds.GetCenter() - m_Camera.Position);
+			const float size = !perspective ? radius * viewScale
+				: distance <= radius ? std::numeric_limits<float>::max() : radius / distance * viewScale;
+			if (size < c_MinOccluderSize)
+				continue;
+			uint32_t baseIndex = 0, indexCount = 0;
+			draw.GetIndexRange(baseIndex, indexCount);
+			const std::vector<uint32_t>& indices = draw.MeshPtr->GetIndices();
+			if (static_cast<size_t>(baseIndex) + indexCount > indices.size())
+				continue;
+			candidates.push_back({ &draw, size, draw.MeshPtr->GetVertices(), std::span(indices).subspan(baseIndex, indexCount),
+				draw.MeshPtr->GetSubmeshes()[draw.SubmeshIndex].BaseVertex, draw.TerrainChunk && useLowSurface(draw) ? draw.TerrainChunk : nullptr });
+		}
+		if (candidates.empty())
+			return false;
+		std::sort(candidates.begin(), candidates.end(), [](const Candidate& a, const Candidate& b) { return a.Size > b.Size; });
+
+		if (!m_Occlusion)
+			m_Occlusion = CreateScope<OcclusionBuffer>();
+		m_Occlusion->Begin(m_ViewportWidth, m_ViewportHeight, m_RelativeViewProjection);
+		uint32_t triangles = 0;
+		for (const Candidate& candidate : candidates)
+		{
+			const DrawCommand& draw = *candidate.Draw;
+			const bool doubleSided = draw.MaterialPtr->GetProperties().DoubleSided;
+			const uint32_t count = static_cast<uint32_t>(candidate.Indices.size() / 3);
+			if (triangles + count <= c_MaxTriangles)
+			{
+				triangles += count;
+				m_Occlusion->AddOccluder(candidate.Vertices, candidate.Indices, candidate.BaseVertex, ToRelative(draw.Transform), draw.Mirrored, doubleSided);
+			}
+			else if (candidate.LowSurface && triangles + candidate.LowSurface->LowIndices.size() / 3 <= c_MaxTriangles)
+			{
+				triangles += static_cast<uint32_t>(candidate.LowSurface->LowIndices.size() / 3);
+				m_Occlusion->AddOccluder(candidate.LowSurface->LowVertices, candidate.LowSurface->LowIndices, 0, ToRelative(draw.Transform),
+					draw.Mirrored, doubleSided);
+			}
+		}
+		m_Occlusion->Finish();
+		m_Statistics.OccluderTriangles = m_Occlusion->GetTriangleCount();
+		return m_Occlusion->GetTriangleCount() > 0;
 	}
 
 	void SceneRenderer::DrawCommand::GetIndexRange(uint32_t& baseIndex, uint32_t& indexCount) const
@@ -1298,13 +1394,13 @@ namespace Bellows {
 				m_ShadowCasters.push_back(draw);
 		}
 		// Each draw is tested on the job system; the ones in view are then kept in order.
-		const auto cull = [&](std::vector<DrawCommand>& draws)
+		const auto cull = [](std::vector<DrawCommand>& draws, const auto& leaveOut)
 		{
 			std::vector<uint8_t> outside(draws.size());
 			JobSystem::ParallelFor(draws.size(), 4096, [&](size_t begin, size_t end)
 			{
 				for (size_t i = begin; i < end; i++)
-					outside[i] = culled(draws[i]) ? 1 : 0;
+					outside[i] = leaveOut(draws[i]) ? 1 : 0;
 			});
 			size_t kept = 0;
 			for (size_t i = 0; i < draws.size(); i++)
@@ -1318,8 +1414,27 @@ namespace Bellows {
 			}
 			draws.resize(kept);
 		};
-		cull(m_OpaqueDraws);
-		cull(m_TransparentDraws);
+		cull(m_OpaqueDraws, culled);
+		cull(m_TransparentDraws, culled);
+		// Then what the biggest opaque things in view hide, transparent draws too.
+		if (m_Settings.OcclusionCulling && BuildOcclusionBuffer())
+		{
+			const size_t before = m_OpaqueDraws.size() + m_TransparentDraws.size();
+			const auto hidden = [this](const DrawCommand& draw)
+			{
+				// Bounds are in world space and the buffer is relative to the camera; the subtraction
+				// rounds, so the box grows by more than it could move.
+				AABB box(ToRelative(draw.Bounds.Min), ToRelative(draw.Bounds.Max));
+				const glm::vec3 reach = glm::max(glm::abs(draw.Bounds.Min), glm::abs(draw.Bounds.Max));
+				const float rounding = std::max({ reach.x, reach.y, reach.z, 1.0f }) * 1e-6f;
+				box.Min -= glm::vec3(rounding);
+				box.Max += glm::vec3(rounding);
+				return m_Occlusion->IsOccluded(box);
+			};
+			cull(m_OpaqueDraws, hidden);
+			cull(m_TransparentDraws, hidden);
+			m_Statistics.OccludedDraws = static_cast<uint32_t>(before - m_OpaqueDraws.size() - m_TransparentDraws.size());
+		}
 
 		// Copies of the same submesh with the same material end up side by side, so they draw as one
 		// instanced batch; near to far after that. Shadows don't cull faces, so winding doesn't split them.
