@@ -500,7 +500,8 @@ namespace Bellows {
 			return false;
 		}
 		const NavMesh& navMesh = *m_EditorScene->GetNavMesh();
-		BW_INFO("Baked navigation for '{}': {} tiles, {} polygons", m_ScenePath, navMesh.GetTileCount(), navMesh.GetPolygonCount());
+		BW_INFO("Baked navigation for '{}': {} tiles, {} polygons, {} links", m_ScenePath, navMesh.GetTileCount(), navMesh.GetPolygonCount(),
+			navMesh.GetLinkCount());
 		return true;
 	}
 
@@ -1684,6 +1685,42 @@ namespace Bellows {
 				}
 				if (agent->RuntimeDestination)
 					renderer.SubmitLine(feet, *agent->RuntimeDestination, agentColor);
+			}
+
+			if (auto* link = entity.TryGetComponent<NavLinkComponent>())
+			{
+				// The way across, as agents take it: an arc for a jump, a ladder's corner for a climb, and a
+				// head at each end they cross toward.
+				const glm::vec3 end = glm::vec3(world * glm::vec4(link->End, 1.0f));
+				const auto pointAt = [&](float u)
+				{
+					if (link->Kind == NavLinkKind::Jump)
+					{
+						const float across = glm::length(glm::vec2(end.x - position.x, end.z - position.z));
+						return glm::mix(position, end, u) + glm::vec3(0.0f, 4.0f * (0.35f + 0.25f * across) * u * (1.0f - u), 0.0f);
+					}
+					const bool up = end.y >= position.y;
+					const glm::vec3 lower = up ? position : end;
+					const glm::vec3 corner(lower.x, up ? end.y : position.y, lower.z);
+					return u < 0.5f ? glm::mix(position, corner, u * 2.0f) : glm::mix(corner, end, u * 2.0f - 1.0f);
+				};
+				constexpr int segments = 16;
+				for (int i = 0; i < segments; i++)
+					renderer.SubmitLine(pointAt(static_cast<float>(i) / segments), pointAt(static_cast<float>(i + 1) / segments), agentColor);
+				const auto arrowHead = [&](const glm::vec3& tip, const glm::vec3& from)
+				{
+					glm::vec3 back = from - tip;
+					if (glm::length(back) < 1e-4f)
+						return;
+					back = glm::normalize(back) * 0.3f;
+					const glm::vec3 side = glm::length(glm::cross(back, glm::vec3(0.0f, 1.0f, 0.0f))) > 1e-4f
+						? glm::normalize(glm::cross(back, glm::vec3(0.0f, 1.0f, 0.0f))) * 0.15f : glm::vec3(0.15f, 0.0f, 0.0f);
+					renderer.SubmitLine(tip, tip + back + side, agentColor);
+					renderer.SubmitLine(tip, tip + back - side, agentColor);
+				};
+				arrowHead(end, pointAt(1.0f - 1.0f / segments));
+				if (link->TwoWay)
+					arrowHead(position, pointAt(1.0f / segments));
 			}
 
 			RenderCamera cameraView;

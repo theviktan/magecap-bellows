@@ -894,6 +894,26 @@ namespace Bellows {
 			}
 		});
 
+		DrawComponent<NavLinkComponent>(m_Editor, entity, ICON_LINK, "Nav Link", [&](NavLinkComponent& c)
+		{
+			if (UI::BeginPropertyGrid("NavLink"))
+			{
+				UI::PropertyVec3("End", c.End, 0.0f, 0.05f, "Where it ends, in the entity's own space; it starts at the entity. Both ends go on the "
+					"ground, within half a meter (past the agents' radius) of the navmesh, at most 32 m apart");
+				const char* kinds[] = { "Jump", "Climb" };
+				int kind = static_cast<int>(c.Kind);
+				if (UI::PropertyCombo("Kind", kind, kinds, 2, "Jump: agents cross in an arc through the air. Climb: straight up or down at the "
+					"lower end (a ladder), then across"))
+					c.Kind = static_cast<NavLinkKind>(kind);
+				UI::Property("Two Way", c.TwoWay, "Agents also cross from the end back to the start");
+				c.Clamp();
+				UI::EndPropertyGrid();
+			}
+			ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+			ImGui::TextWrapped("Agents use it once the navigation is baked again (Scene Settings > Navigation).");
+			ImGui::PopStyleColor();
+		});
+
 		DrawComponent<CameraComponent>(m_Editor, entity, ICON_CAMERA, "Camera", [&](CameraComponent& c)
 		{
 			if (UI::BeginPropertyGrid("Camera"))
@@ -4084,6 +4104,7 @@ namespace Bellows {
 			UI::SectionHeader("Behavior");
 		entry.operator()<ScriptComponent>(ICON_FILE_CODE, "Script", "Behavior");
 		entry.operator()<NavAgentComponent>(ICON_FOOTPRINTS, "Nav Agent", "Behavior");
+		entry.operator()<NavLinkComponent>(ICON_LINK, "Nav Link", "Behavior");
 		entry.operator()<AudioSourceComponent>(ICON_VOLUME_2, "Audio Source", "Audio");
 		entry.operator()<AudioListenerComponent>(ICON_MUSIC, "Audio Listener", "Audio");
 		if (m_ComponentFilter.empty())

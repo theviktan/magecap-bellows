@@ -165,7 +165,7 @@ namespace Bellows {
 		}
 
 		// Whether the navmesh still matches the scene, worked out at most twice a second (it reads
-		// every static collider).
+		// every static collider and terrain).
 		const Ref<NavMesh>& navMesh = scene.GetNavMesh();
 		const double now = ImGui::GetTime();
 		if (navMesh && (now - m_NavigationCheckTime > 0.5 || m_NavigationCheckedMesh != navMesh.get()))
@@ -179,9 +179,9 @@ namespace Bellows {
 			ImGui::TextDisabled("Not baked: agents have nothing to walk on yet.");
 		else
 		{
-			ImGui::TextDisabled("%d tiles, %d polygons", navMesh->GetTileCount(), navMesh->GetPolygonCount());
+			ImGui::TextDisabled("%d tiles, %d polygons, %d links", navMesh->GetTileCount(), navMesh->GetPolygonCount(), navMesh->GetLinkCount());
 			if (!m_NavigationUpToDate)
-				ImGui::TextColored(Theme::ToVec4(Theme::Warning), ICON_TRIANGLE_ALERT "  Out of date: the static colliders or settings changed.");
+				ImGui::TextColored(Theme::ToVec4(Theme::Warning), ICON_TRIANGLE_ALERT "  Out of date: the static colliders, terrains, links or settings changed.");
 		}
 		ImGui::PopFont();
 		if (ImGui::Button(ICON_ROUTE "  Bake Navigation", ImVec2(-FLT_MIN, 0.0f)))
@@ -190,7 +190,7 @@ namespace Bellows {
 			m_NavigationMessage = m_Editor.BakeNavigation(error) ? std::string() : error;
 			m_NavigationCheckedMesh = nullptr;
 		}
-		UI::Tooltip("Builds what agents walk on from the static colliders, and saves it beside the scene");
+		UI::Tooltip("Builds what agents walk on from the static colliders, terrains and Nav Links, and saves it beside the scene");
 		if (!m_NavigationMessage.empty())
 			ImGui::TextWrapped("%s", m_NavigationMessage.c_str());
 	}

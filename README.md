@@ -37,10 +37,12 @@ can drive end to end.
   blend back to the animation. **Timelines**, keyframed in the Animation workspace, move any
   property, play clips and send events to scripts: doors, lifts, camera moves, cutscenes. **Retargeting** plays another model's clips (an animation pack) on a
   skeleton of different proportions.
-* **Navigation** (Recast/Detour): bake a navmesh from the scene's static colliders in **Scene
-  Settings**, and **Nav Agent** characters walk it, steering around walls and each other
-  (`walk guard to gate.position`, then `when destination reached`). Scripts can also find paths
-  (`find_path`) and check where agents can stand.
+* **Navigation** (Recast/Detour): bake a navmesh from the scene's static colliders and terrains in
+  **Scene Settings**, and **Nav Agent** characters walk it, steering around walls and each other
+  (`walk guard to gate.position`, then `when destination reached`). **Nav Links** let them jump gaps
+  and climb ladders, and scripts hear when they do. While the game runs, `bake_navigation` rebakes
+  just the area a new building changed, on worker threads. Scripts can also find paths (`find_path`)
+  and check where agents can stand.
 * **Particles**: a **Particle Emitter** sends particles (fire, sparks, smoke, dust, magic, streaks,
   shockwaves) at a rate or in bursts, from a point, sphere, box, ring or line, up or outward, with
   gravity, drag and swirling noise; size curves and color gradients over each particle's life;

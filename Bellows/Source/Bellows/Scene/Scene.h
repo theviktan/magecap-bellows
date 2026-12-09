@@ -17,6 +17,7 @@
 
 #include <chrono>
 #include <functional>
+#include <optional>
 #include <string_view>
 #include <string>
 #include <unordered_map>
@@ -303,9 +304,22 @@ namespace Bellows {
 		// with copies (Play), and replaced by BakeNavigation.
 		const Ref<NavMesh>& GetNavMesh() const { return m_NavMesh; }
 		void SetNavMesh(Ref<NavMesh> navMesh) { m_NavMesh = std::move(navMesh); }
-		// Bakes a navmesh from the static colliders with the scene's Navigation settings. False, with the
-		// reason in 'error' and the old navmesh kept, when nothing could be baked.
+		// Bakes a navmesh from the static colliders, terrains and links with the scene's Navigation
+		// settings, right away. False, with the reason in 'error' and the old navmesh kept, when nothing
+		// could be baked.
 		bool BakeNavigation(std::string& error);
+		// Bakes the navmesh's tiles under 'area' again (sideways; its height doesn't matter) on the job
+		// system's workers while the game goes on: the new navmesh takes over in a later update, and
+		// agents walk on, finding new paths. Areas asked for while one bakes are baked together after it.
+		// With no navmesh yet, the whole scene bakes this way. False, with the reason in 'error', for an
+		// area that isn't a box of numbers.
+		bool BakeNavigationArea(const AABB& area, std::string& error);
+		// True while a BakeNavigationArea is baking or waiting to.
+		bool IsNavigationBaking() const;
+		// Waits for the area bakes asked for so far (and any they queue) and puts the result in place.
+		void FinishNavigationBakes();
+		// Puts a finished area bake in place and starts the queued one: each update calls it.
+		void UpdateNavigationBakes();
 		// The NavAgents being moved during play; null while the game isn't running.
 		SceneNavAgents* GetNavAgents() const { return m_NavAgents.get(); }
 		float GetTime() const { return m_Time; }
@@ -451,6 +465,9 @@ namespace Bellows {
 		CameraShake m_CameraShake;
 		Ref<NavMesh> m_NavMesh;
 		Scope<SceneNavAgents> m_NavAgents;
+		struct NavMeshBake;
+		Scope<NavMeshBake> m_NavMeshBake;		// The area bake under way, if any
+		std::optional<AABB> m_NavMeshBakeQueued;	// Areas asked for since it started
 
 		static Scene* s_ActiveScene;
 
