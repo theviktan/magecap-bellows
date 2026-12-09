@@ -187,6 +187,10 @@ namespace Bellows {
 		static void ShutdownGlobals();
 	private:
 		bool CastRay(const glm::vec3& origin, const glm::vec3& direction, float maxDistance, bool staticOnly, UUID ignore, RaycastHit& outHit) const;
+		// A static height-field body for each active Terrain with Collision on, rebuilt when its data, size
+		// or transform changes and dropped when it goes. Called by SyncBodies.
+		void SyncTerrains();
+		void DestroyTerrainBody(UUID owner);
 		void CreateBody(Entity entity);
 		void CreateCharacter(Entity entity);
 		void DestroyCharacter(UUID owner);

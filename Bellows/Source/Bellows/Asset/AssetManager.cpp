@@ -21,6 +21,7 @@ namespace Bellows {
 			std::unordered_map<std::string, Ref<Font>> Fonts;
 			std::unordered_map<std::string, Ref<const UITheme>> Themes;
 			std::unordered_map<std::string, Ref<TileSet>> TileSets;
+			std::unordered_map<std::string, Ref<TerrainData>> Terrains;
 			std::unordered_map<std::string, Ref<SpriteFrames>> SpriteFrameSets;
 			std::unordered_map<std::string, Ref<Timeline>> Timelines;
 			std::unordered_set<std::string> ReportedMissing;
@@ -67,6 +68,7 @@ namespace Bellows {
 			case AssetType::TileSet:		return "TileSet";
 			case AssetType::SpriteFrames:	return "SpriteFrames";
 			case AssetType::Timeline:		return "Timeline";
+			case AssetType::Terrain:		return "Terrain";
 		}
 		return "None";
 	}
@@ -128,6 +130,7 @@ namespace Bellows {
 		if (extension == ".btileset") return AssetType::TileSet;
 		if (extension == ".bspriteframes") return AssetType::SpriteFrames;
 		if (extension == ".btimeline") return AssetType::Timeline;
+		if (extension == ".bterrain") return AssetType::Terrain;
 		return AssetType::None;
 	}
 
@@ -507,6 +510,60 @@ namespace Bellows {
 		return tileSet;
 	}
 
+	Ref<TerrainData> AssetManager::GetTerrain(const std::string& assetPath)
+	{
+		if (assetPath.empty())
+			return nullptr;
+
+		AssetCache& cache = GetCache();
+		auto it = cache.Terrains.find(assetPath);
+		if (it != cache.Terrains.end())
+			return it->second;
+
+		Ref<TerrainData> terrain = LoadTerrainFile(GetAbsolutePath(assetPath));
+		if (!terrain)
+		{
+			ReportMissing(assetPath, "Terrain");
+			return nullptr;
+		}
+		cache.Terrains[assetPath] = terrain;
+		return terrain;
+	}
+
+	Ref<TerrainData> AssetManager::FindLoadedTerrain(const std::string& assetPath)
+	{
+		const AssetCache& cache = GetCache();
+		auto it = cache.Terrains.find(assetPath);
+		return it != cache.Terrains.end() ? it->second : nullptr;
+	}
+
+	bool AssetManager::SaveTerrain(const Ref<TerrainData>& terrain, const std::string& assetPath)
+	{
+		if (!terrain || assetPath.empty() || IsBuiltinPath(assetPath))
+			return false;
+		const std::vector<uint8_t> bytes = terrain->Serialize();
+		if (!FileSystem::WriteBinaryFile(GetAbsolutePath(assetPath), bytes.data(), bytes.size()))
+		{
+			BW_CORE_ERROR("Failed to save terrain '{}'", assetPath);
+			return false;
+		}
+		GetCache().Terrains[assetPath] = terrain;
+		GetCache().ReportedMissing.erase(assetPath);
+		return true;
+	}
+
+	Ref<TerrainData> AssetManager::LoadTerrainFile(const std::filesystem::path& absolutePath)
+	{
+		const Buffer file = FileSystem::ReadBinaryFile(absolutePath);
+		if (!file)
+			return nullptr;
+		std::string error;
+		Ref<TerrainData> terrain = TerrainData::Deserialize(std::span<const uint8_t>(file.Data(), file.Size()), error);
+		if (!terrain)
+			BW_CORE_ERROR("Terrain file '{}' can't be loaded: {}", absolutePath.filename().string(), error);
+		return terrain;
+	}
+
 	Ref<SpriteFrames> AssetManager::GetSpriteFrames(const std::string& assetPath)
 	{
 		if (assetPath.empty())
@@ -639,6 +696,7 @@ namespace Bellows {
 	{
 		AssetCache& cache = GetCache();
 		cache.TileSets.erase(assetPath);
+		cache.Terrains.erase(assetPath);
 		cache.SpriteFrameSets.erase(assetPath);
 		cache.Timelines.erase(assetPath);
 		cache.Fonts.erase(assetPath);
@@ -661,6 +719,7 @@ namespace Bellows {
 		cache.Fonts.clear();
 		cache.Themes.clear();
 		cache.TileSets.clear();
+		cache.Terrains.clear();
 		cache.SpriteFrameSets.clear();
 		cache.Timelines.clear();
 		cache.ReportedMissing.clear();

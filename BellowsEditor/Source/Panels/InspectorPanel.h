@@ -34,6 +34,7 @@ namespace Bellows {
 		void DrawAsset(const std::string& asset, AssetType assetType);
 		void DrawEntity(Entity entity);
 		void DrawMeshInstances(MeshInstancesComponent& c);
+		void DrawTerrain(TerrainComponent& c);
 		void DrawAddComponentMenu(Entity entity);
 		void DrawTags(Entity entity);
 		void DrawScriptComponent(Entity entity, ScriptComponent& component);

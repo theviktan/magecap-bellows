@@ -133,6 +133,7 @@ namespace Bellows {
 		if (entity.HasComponent<AnimatorComponent>()) return ICON_PERSON_STANDING;
 		if (entity.HasComponent<MeshRendererComponent>()) return ICON_BOX;
 		if (entity.HasComponent<MeshInstancesComponent>()) return ICON_BOXES;
+		if (entity.HasComponent<TerrainComponent>()) return ICON_MAP;
 		if (entity.HasComponent<SpriteAnimatorComponent>()) return ICON_FILM;
 		if (entity.HasComponent<SpriteRendererComponent>()) return ICON_IMAGE;
 		if (entity.HasComponent<TileMapComponent>()) return ICON_BRICK_WALL;
@@ -167,6 +168,7 @@ namespace Bellows {
 		if (entity.HasComponent<SkyLightComponent>()) return IM_COL32(140, 190, 245, 255);
 		if (entity.HasComponent<PrefabComponent>()) return Theme::Info;
 		if (entity.HasComponent<MeshRendererComponent>() || entity.HasComponent<MeshInstancesComponent>()) return IM_COL32(150, 200, 255, 255);
+		if (entity.HasComponent<TerrainComponent>()) return IM_COL32(150, 190, 110, 255);
 		return Theme::TextMuted;
 	}
 

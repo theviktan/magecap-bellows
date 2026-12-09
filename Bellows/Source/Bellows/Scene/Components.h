@@ -13,6 +13,7 @@
 #include "Bellows/Renderer/Mesh.h"
 #include "Bellows/Scene/ScriptField.h"
 #include "Bellows/Scene/SpriteFrames.h"
+#include "Bellows/Scene/TerrainData.h"
 #include "Bellows/Scene/TileCells.h"
 #include "Bellows/Scene/TileSet.h"
 #include "Bellows/Text/Font.h"
@@ -190,6 +191,49 @@ namespace Bellows {
 		Ref<Material> RuntimeMaterial;
 		std::string LoadedMeshPath;
 		std::string LoadedMaterialPath;
+	};
+
+	class TerrainRenderData;
+
+	// One of a terrain's texture layers (grass, rock, sand), painted on with the terrain's weights.
+	struct TerrainLayer
+	{
+		std::string AlbedoPath;			// Optional image; without one the layer is its tint
+		std::string NormalPath;			// Optional normal map
+		glm::vec3 Tint { 1.0f };
+		float TileSize = 4.0f;			// Meters one repeat of the textures covers
+		float Roughness = 0.9f;
+		float Metallic = 0.0f;
+		float NormalStrength = 1.0f;
+
+		bool operator==(const TerrainLayer&) const = default;
+	};
+
+	// A heightmap terrain: a square of ground 'Size' meters across, centered on the entity, its shape,
+	// painted layers and holes in a .bterrain file (TerrainData). It draws in chunks, casts and takes
+	// shadows, and collides as a static height field without a RigidBody.
+	struct TerrainComponent
+	{
+		std::string TerrainPath;		// The .bterrain file; empty = a flat terrain that lives only while it runs
+		float Size = 256.0f;			// Meters along each side
+		std::vector<TerrainLayer> Layers { TerrainLayer { {}, {}, { 0.32f, 0.42f, 0.2f } } };
+		bool CastShadows = true;
+		bool Visible = true;
+		bool Collision = true;
+		static constexpr size_t MaxLayers = 8;
+		static constexpr float MinSize = 1.0f;
+		static constexpr float MaxSize = 100000.0f;
+
+		// Meters between two height samples.
+		float GetCellSize(uint32_t resolution) const { return Size / static_cast<float>(resolution); }
+
+		// Runtime cache (not serialized). The data is the shared asset until a playing scene changes it;
+		// that scene then works on its own copy (RuntimeDataOwner), so play never changes what the edited
+		// scene shows or saves.
+		Ref<TerrainData> RuntimeData;
+		std::string LoadedTerrainPath;
+		const void* RuntimeDataOwner = nullptr;
+		Ref<TerrainRenderData> RuntimeRender;
 	};
 
 	enum class AnimatorParameterType : uint8_t
@@ -1352,7 +1396,7 @@ namespace Bellows {
 	{
 	};
 
-	using AllComponents = ComponentGroup<TransformComponent, RelationshipComponent, MeshRendererComponent, MeshInstancesComponent, AnimatorComponent, NavAgentComponent, CameraComponent, Camera2DComponent,
+	using AllComponents = ComponentGroup<TransformComponent, RelationshipComponent, MeshRendererComponent, MeshInstancesComponent, TerrainComponent, AnimatorComponent, NavAgentComponent, CameraComponent, Camera2DComponent,
 		SpriteRendererComponent, SpriteAnimatorComponent, TimelineComponent, TileMapComponent, DirectionalLightComponent, PointLightComponent, SpotLightComponent, SkyLightComponent,
 		RigidBodyComponent, BoxColliderComponent, SphereColliderComponent, CapsuleColliderComponent, MeshColliderComponent, JointComponent, RagdollComponent, CharacterControllerComponent,
 		RigidBody2DComponent, BoxCollider2DComponent, CircleCollider2DComponent, CapsuleCollider2DComponent,

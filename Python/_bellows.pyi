@@ -927,6 +927,8 @@ class Entity:
     @typing.overload
     def get_component(self, component: typing.Literal['MeshInstances']) -> MeshInstances | None: ...
     @typing.overload
+    def get_component(self, component: typing.Literal['Terrain']) -> Terrain | None: ...
+    @typing.overload
     def get_component(self, component: typing.Literal['Camera']) -> Camera | None: ...
     @typing.overload
     def get_component(self, component: typing.Literal['Camera2D']) -> Camera2D | None: ...
@@ -1024,6 +1026,8 @@ class Entity:
     def add_component(self, component: typing.Literal['MeshRenderer']) -> MeshRenderer: ...
     @typing.overload
     def add_component(self, component: typing.Literal['MeshInstances']) -> MeshInstances: ...
+    @typing.overload
+    def add_component(self, component: typing.Literal['Terrain']) -> Terrain: ...
     @typing.overload
     def add_component(self, component: typing.Literal['Camera']) -> Camera: ...
     @typing.overload
@@ -2257,6 +2261,73 @@ class SpriteRenderer:
     def visible(self) -> bool: ...
     @visible.setter
     def visible(self, value: bool) -> None: ...
+
+
+class Terrain:
+    """Heightmap ground, 'size' meters across and centered on the entity: its shape, painted layers and holes come from a .bterrain file. It draws in chunks, casts and takes shadows, and collides as static ground without a RigidBody. Positions are in the world; changes made while the game runs stay in the running game"""
+    @property
+    def terrain(self) -> str:
+        """The .bterrain file it shows; empty for a flat terrain that lasts while the game runs"""
+    @terrain.setter
+    def terrain(self, value: str) -> None: ...
+    @property
+    def size(self) -> float:
+        """Meters along each side"""
+    @size.setter
+    def size(self, value: float) -> None: ...
+    @property
+    def cast_shadows(self) -> bool: ...
+    @cast_shadows.setter
+    def cast_shadows(self, value: bool) -> None: ...
+    @property
+    def visible(self) -> bool: ...
+    @visible.setter
+    def visible(self, value: bool) -> None: ...
+    @property
+    def collision(self) -> bool:
+        """Whether bodies and characters stand on it"""
+    @collision.setter
+    def collision(self, value: bool) -> None: ...
+    @property
+    def resolution(self) -> int:
+        """Cells along each side; its grid has one more height than that along each side"""
+    def height_at(self, position: Vec3 | typing.Sequence[float]) -> float:
+        """The ground's height (world y) under a world position (its y is ignored); past an edge, the edge's"""
+    def normal_at(self, position: Vec3 | typing.Sequence[float]) -> Vec3:
+        """The ground's up direction (world space) at the height nearest a world position"""
+    def sculpt(self, position: Vec3 | typing.Sequence[float], radius: float, amount: float) -> None:
+        """Raises the ground by 'amount' meters at a world position, less towards 'radius' meters out (a negative amount lowers it)"""
+    def smooth(self, position: Vec3 | typing.Sequence[float], radius: float, strength: float = 0.5) -> None:
+        """Evens out bumps within 'radius' meters, 'strength' (0 to 1) of the way at the center"""
+    def flatten(self, position: Vec3 | typing.Sequence[float], radius: float, height: float, strength: float = 1.0) -> None:
+        """Moves the ground within 'radius' meters towards a world height, 'strength' (0 to 1) of the way at the center"""
+    def paint(self, layer: int, position: Vec3 | typing.Sequence[float], radius: float, strength: float = 1.0) -> None:
+        """Paints a layer within 'radius' meters of a world position, 'strength' (0 to 1) of the way at the center"""
+    def set_hole(self, position: Vec3 | typing.Sequence[float], radius: float, hole: bool = True) -> None:
+        """Cuts a hole (or fills one, hole=False) in every cell within 'radius' meters: nothing is drawn there and nothing stands on it"""
+    def grid_height(self, column: int, row: int) -> float:
+        """The height (meters, on the terrain's own scale) of one grid point; column and row are from 0 to 'resolution'"""
+    def set_grid_height(self, column: int, row: int, height: float) -> None:
+        """Sets one grid point's height, for making ground from code (column and row from 0 to 'resolution')"""
+    @property
+    def layer_count(self) -> int:
+        """How many texture layers it has (up to 8)"""
+    def add_layer(self, albedo: str = '', tint: Vec4 | typing.Sequence[float] = Vec4(1, 1, 1, 1), tile_size: float = 4.0, normal: str = '') -> int:
+        """Adds a texture layer (an image, or just a tint) whose textures repeat every 'tile_size' meters; returns its index for paint()"""
+    def set_layer(self, index: int, albedo: str = '', tint: Vec4 | typing.Sequence[float] = Vec4(1, 1, 1, 1), tile_size: float = 4.0, normal: str = '') -> None:
+        """Changes layer 'index''s image, tint, tile size and normal map"""
+    def layer_albedo(self, index: int) -> str:
+        """Layer 'index''s image"""
+    def layer_tint(self, index: int) -> Vec4 | typing.Sequence[float]:
+        """Layer 'index''s tint"""
+    def layer_tile_size(self, index: int) -> float:
+        """Meters one repeat of layer 'index''s textures covers"""
+    def remove_layer(self, index: int) -> None:
+        """Removes layer 'index'; the layers after it move down one, and what was painted with them shows the next one's paint"""
+    def save(self) -> None:
+        """Saves its shape, paint and holes to its .bterrain file (in the editor, not while the game runs)"""
+    def create_file(self, path: str, resolution: int = 256) -> None:
+        """Makes a new flat .bterrain file (cells along a side: 16 to 4096) and shows it (in the editor, not while the game runs)"""
 
 
 class Text:

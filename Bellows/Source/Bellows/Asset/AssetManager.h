@@ -8,6 +8,7 @@
 #include "Bellows/Renderer/Mesh.h"
 #include "Bellows/Renderer/Texture.h"
 #include "Bellows/Scene/SpriteFrames.h"
+#include "Bellows/Scene/TerrainData.h"
 #include "Bellows/Scene/TileSet.h"
 #include "Bellows/Text/Font.h"
 #include "Bellows/UI/UITheme.h"
@@ -34,6 +35,7 @@ namespace Bellows {
 		TileSet,		// .btileset
 		SpriteFrames,	// .bspriteframes
 		Timeline,		// .btimeline
+		Terrain,		// .bterrain
 	};
 
 	const char* AssetTypeToString(AssetType type);
@@ -95,6 +97,14 @@ namespace Bellows {
 		static Ref<Timeline> FindLoadedTimeline(const std::string& assetPath);
 		static bool SaveTimeline(const Ref<Timeline>& timeline, const std::string& assetPath);
 		static Ref<Timeline> LoadTimelineFile(const std::filesystem::path& absolutePath);
+
+		// A terrain's heights, layer weights and holes (.bterrain), shared by every Terrain that names it;
+		// play works on a copy (TerrainComponent). Reading it needs no GPU.
+		static Ref<TerrainData> GetTerrain(const std::string& assetPath);
+		// The terrain loaded (or saved) under a path, without reading the file; null when there's none.
+		static Ref<TerrainData> FindLoadedTerrain(const std::string& assetPath);
+		static bool SaveTerrain(const Ref<TerrainData>& terrain, const std::string& assetPath);
+		static Ref<TerrainData> LoadTerrainFile(const std::filesystem::path& absolutePath);
 
 		// Registers an in-memory material under a path (e.g. materials created by scripts at runtime).
 		static void RegisterMaterial(const std::string& assetPath, const Ref<Material>& material);

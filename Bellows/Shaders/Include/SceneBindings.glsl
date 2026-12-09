@@ -52,6 +52,8 @@ struct MaterialData
 #define TEXTURE_ROUGHNESS	32u
 #define TEXTURE_METALLIC	64u
 
+// Terrain.frag binds its own set 1 (layer textures) and defines BELLOWS_TERRAIN_MATERIAL to leave this out.
+#ifndef BELLOWS_TERRAIN_MATERIAL
 layout(set = 1, binding = 0, std140) uniform MaterialBlock { MaterialData u_Material; };
 layout(set = 1, binding = 1) uniform texture2D u_AlbedoMap;
 layout(set = 1, binding = 2) uniform texture2D u_NormalMap;
@@ -74,5 +76,7 @@ vec4 SampleAlbedo(vec2 uv)
 		albedo *= texture(sampler2D(u_AlbedoMap, s_Material), uv);
 	return albedo;
 }
+
+#endif
 
 #endif

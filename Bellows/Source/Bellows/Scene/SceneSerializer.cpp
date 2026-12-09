@@ -342,6 +342,38 @@ namespace Bellows {
 				}
 			}
 
+			if (auto it = json.find("Terrain"); it != json.end())
+			{
+				auto& component = entity.AddOrReplaceComponent<TerrainComponent>();
+				JsonRead(*it, "Path", component.TerrainPath);
+				JsonRead(*it, "Size", component.Size);
+				component.Size = std::clamp(component.Size, TerrainComponent::MinSize, TerrainComponent::MaxSize);
+				JsonRead(*it, "CastShadows", component.CastShadows);
+				JsonRead(*it, "Visible", component.Visible);
+				JsonRead(*it, "Collision", component.Collision);
+				if (auto layers = it->find("Layers"); layers != it->end() && layers->is_array())
+				{
+					component.Layers.clear();
+					for (const Json& entry : *layers)
+					{
+						if (component.Layers.size() >= TerrainComponent::MaxLayers)
+							break;
+						if (!entry.is_object())
+							continue;
+						TerrainLayer layer;
+						JsonRead(entry, "Albedo", layer.AlbedoPath);
+						JsonRead(entry, "Normal", layer.NormalPath);
+						JsonRead(entry, "Tint", layer.Tint);
+						JsonRead(entry, "TileSize", layer.TileSize);
+						JsonRead(entry, "Roughness", layer.Roughness);
+						JsonRead(entry, "Metallic", layer.Metallic);
+						JsonRead(entry, "NormalStrength", layer.NormalStrength);
+						layer.TileSize = std::max(layer.TileSize, 0.01f);
+						component.Layers.push_back(std::move(layer));
+					}
+				}
+			}
+
 			if (auto it = json.find("Camera"); it != json.end())
 			{
 				auto& component = entity.AddOrReplaceComponent<CameraComponent>();
@@ -1445,6 +1477,30 @@ namespace Bellows {
 					instance.Rotation.z, instance.Scale.x, instance.Scale.y, instance.Scale.z });
 			}
 			j["Instances"] = std::move(instances);
+		}
+
+		if (const auto* c = entity.TryGetComponent<TerrainComponent>())
+		{
+			Json& j = json["Terrain"];
+			j["Path"] = c->TerrainPath;
+			j["Size"] = c->Size;
+			j["CastShadows"] = c->CastShadows;
+			j["Visible"] = c->Visible;
+			j["Collision"] = c->Collision;
+			Json layers = Json::array();
+			for (const TerrainLayer& layer : c->Layers)
+			{
+				Json entry;
+				entry["Albedo"] = layer.AlbedoPath;
+				entry["Normal"] = layer.NormalPath;
+				entry["Tint"] = layer.Tint;
+				entry["TileSize"] = layer.TileSize;
+				entry["Roughness"] = layer.Roughness;
+				entry["Metallic"] = layer.Metallic;
+				entry["NormalStrength"] = layer.NormalStrength;
+				layers.push_back(std::move(entry));
+			}
+			j["Layers"] = std::move(layers);
 		}
 
 		if (const auto* c = entity.TryGetComponent<CameraComponent>())

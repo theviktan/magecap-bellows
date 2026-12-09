@@ -227,6 +227,63 @@ namespace Bellows::Scripting {
 			return instances[static_cast<size_t>(index)];
 		}
 
+		// A Terrain's data and where it lies, for the Terrain class's methods.
+		struct TerrainPlace
+		{
+			Entity Owner;
+			TerrainComponent* Component = nullptr;
+			TerrainData* Data = nullptr;
+			glm::mat4 World { 1.0f };
+			float CellSize = 1.0f;
+
+			// A world position on the terrain's grid (fractions of a sample), and a distance in meters as samples.
+			glm::vec2 ToGrid(const glm::vec3& position) const
+			{
+				const glm::vec3 local = glm::vec3(glm::inverse(World) * glm::vec4(position, 1.0f));
+				const float half = Component->Size * 0.5f;
+				return (glm::vec2(local.x, local.z) + half) / CellSize;
+			}
+			float ToSamples(float meters) const { return meters / (CellSize * std::max(glm::length(glm::vec3(World[0])), 1e-6f)); }
+			float ToLocalHeight(float meters) const { return meters / std::max(glm::length(glm::vec3(World[1])), 1e-6f); }
+		};
+
+		// 'editable': the data to change, which a playing scene first copies (play never changes the file).
+		inline TerrainPlace GetTerrainPlace(const TerrainRef& r, bool editable)
+		{
+			TerrainPlace place;
+			place.Owner = r.GetEntity();
+			place.Component = &r.Get();
+			Scene* scene = place.Owner.GetScene();
+			place.Data = editable ? scene->GetEditableTerrainData(place.Owner) : scene->GetTerrainData(place.Owner);
+			place.World = scene->GetWorldTransform(place.Owner);
+			place.CellSize = place.Component->GetCellSize(place.Data->GetResolution());
+			return place;
+		}
+
+		inline TerrainLayer& TerrainLayerAt(const TerrainRef& r, int index)
+		{
+			std::vector<TerrainLayer>& layers = r.Get().Layers;
+			if (index < 0 || static_cast<size_t>(index) >= layers.size())
+				throw ScriptValueError("Terrain has no layer " + std::to_string(index) + "; it has " + std::to_string(layers.size())
+					+ (layers.empty() ? "" : " (0 to " + std::to_string(layers.size() - 1) + ")"));
+			return layers[static_cast<size_t>(index)];
+		}
+
+		inline uint32_t TerrainGridIndex(const TerrainPlace& place, int value, const char* what)
+		{
+			const int last = static_cast<int>(place.Data->GetResolution());
+			if (value < 0 || value > last)
+				throw ScriptValueError(std::string("Terrain ") + what + " is from 0 to " + std::to_string(last) + ", not " + std::to_string(value));
+			return static_cast<uint32_t>(value);
+		}
+
+		inline std::string RequireTerrainPath(const std::string& path)
+		{
+			if (!path.empty() && AssetManager::GetAssetType(path) != AssetType::Terrain)
+				throw ScriptValueError("A Terrain reads a .bterrain file, not '" + path + "'");
+			return path;
+		}
+
 		// A copy's place from a script's values, rotation in degrees. (The binders already refuse NaN and infinity.)
 		inline MeshInstance MakeInstance(const glm::vec3& position, const glm::vec3& rotation, const glm::vec3& scale)
 		{
@@ -1693,6 +1750,143 @@ namespace Bellows::Scripting {
 				instances.erase(instances.begin() + index);
 			}, "Removes copy 'index'; the copies after it move down one", Arg("index"));
 		meshInstances.Method("clear_instances", [](const MeshInstancesRef& r) { r.Get().Instances.clear(); }, "Removes every copy");
+
+		auto terrainClass = api.template Class<TerrainRef>("Terrain",
+			"Heightmap ground, 'size' meters across and centered on the entity: its shape, painted layers and holes come from a "
+			".bterrain file. It draws in chunks, casts and takes shadows, and collides as static ground without a RigidBody. "
+			"Positions are in the world; changes made while the game runs stay in the running game");
+		terrainClass.Property("terrain", [](const TerrainRef& r) { return r.Get().TerrainPath; },
+			[](const TerrainRef& r, const std::string& v) { r.Get().TerrainPath = Detail::RequireTerrainPath(v); },
+			"The .bterrain file it shows; empty for a flat terrain that lasts while the game runs");
+		terrainClass.Property("size", [](const TerrainRef& r) { return r.Get().Size; },
+			[](const TerrainRef& r, float v) { r.Get().Size = Detail::RangeValue("A Terrain's size", v, TerrainComponent::MinSize, TerrainComponent::MaxSize, "1 to 100000 meters"); },
+			"Meters along each side");
+		terrainClass.Property("cast_shadows", [](const TerrainRef& r) { return r.Get().CastShadows; }, [](const TerrainRef& r, bool v) { r.Get().CastShadows = v; }, "");
+		terrainClass.Property("visible", [](const TerrainRef& r) { return r.Get().Visible; }, [](const TerrainRef& r, bool v) { r.Get().Visible = v; }, "");
+		terrainClass.Property("collision", [](const TerrainRef& r) { return r.Get().Collision; }, [](const TerrainRef& r, bool v) { r.Get().Collision = v; },
+			"Whether bodies and characters stand on it");
+		terrainClass.ReadOnly("resolution", [](const TerrainRef& r) { return static_cast<int>(Detail::GetTerrainPlace(r, false).Data->GetResolution()); },
+			"Cells along each side; its grid has one more height than that along each side");
+		terrainClass.Method("height_at", [](const TerrainRef& r, const glm::vec3& position)
+			{
+				const Detail::TerrainPlace place = Detail::GetTerrainPlace(r, false);
+				const glm::vec2 grid = place.ToGrid(position);
+				const float local = place.Data->SampleHeight(grid.x, grid.y);
+				const glm::vec3 localPoint((grid.x * place.CellSize) - place.Component->Size * 0.5f, local, (grid.y * place.CellSize) - place.Component->Size * 0.5f);
+				return (place.World * glm::vec4(localPoint, 1.0f)).y;
+			}, "The ground's height (world y) under a world position (its y is ignored); past an edge, the edge's", Arg("position"));
+		terrainClass.Method("normal_at", [](const TerrainRef& r, const glm::vec3& position)
+			{
+				const Detail::TerrainPlace place = Detail::GetTerrainPlace(r, false);
+				const glm::vec2 grid = glm::clamp(glm::round(place.ToGrid(position)), glm::vec2(0.0f), glm::vec2(static_cast<float>(place.Data->GetResolution())));
+				const glm::vec3 normal = place.Data->SampleNormal(static_cast<uint32_t>(grid.x), static_cast<uint32_t>(grid.y), place.CellSize);
+				return glm::normalize(glm::transpose(glm::inverse(glm::mat3(place.World))) * normal);
+			}, "The ground's up direction (world space) at the height nearest a world position", Arg("position"));
+		terrainClass.Method("sculpt", [](const TerrainRef& r, const glm::vec3& position, float radius, float amount)
+			{
+				const Detail::TerrainPlace place = Detail::GetTerrainPlace(r, true);
+				place.Data->ApplyBrush(TerrainBrush::Raise, place.ToGrid(position), place.ToSamples(radius), place.ToLocalHeight(amount));
+			}, "Raises the ground by 'amount' meters at a world position, less towards 'radius' meters out (a negative amount lowers it)",
+			Arg("position"), Arg("radius"), Arg("amount"));
+		terrainClass.Method("smooth", [](const TerrainRef& r, const glm::vec3& position, float radius, float strength)
+			{
+				const Detail::TerrainPlace place = Detail::GetTerrainPlace(r, true);
+				place.Data->ApplyBrush(TerrainBrush::Smooth, place.ToGrid(position), place.ToSamples(radius), strength);
+			}, "Evens out bumps within 'radius' meters, 'strength' (0 to 1) of the way at the center", Arg("position"), Arg("radius"), Arg("strength", 0.5f));
+		terrainClass.Method("flatten", [](const TerrainRef& r, const glm::vec3& position, float radius, float height, float strength)
+			{
+				const Detail::TerrainPlace place = Detail::GetTerrainPlace(r, true);
+				const float local = (glm::inverse(place.World) * glm::vec4(position.x, height, position.z, 1.0f)).y;
+				place.Data->ApplyBrush(TerrainBrush::Flatten, place.ToGrid(position), place.ToSamples(radius), strength, local);
+			}, "Moves the ground within 'radius' meters towards a world height, 'strength' (0 to 1) of the way at the center",
+			Arg("position"), Arg("radius"), Arg("height"), Arg("strength", 1.0f));
+		terrainClass.Method("paint", [](const TerrainRef& r, int layer, const glm::vec3& position, float radius, float strength)
+			{
+				Detail::TerrainLayerAt(r, layer);
+				const Detail::TerrainPlace place = Detail::GetTerrainPlace(r, true);
+				place.Data->Paint(static_cast<uint32_t>(layer), place.ToGrid(position), place.ToSamples(radius), strength);
+			}, "Paints a layer within 'radius' meters of a world position, 'strength' (0 to 1) of the way at the center",
+			Arg("layer"), Arg("position"), Arg("radius"), Arg("strength", 1.0f));
+		terrainClass.Method("set_hole", [](const TerrainRef& r, const glm::vec3& position, float radius, bool hole)
+			{
+				const Detail::TerrainPlace place = Detail::GetTerrainPlace(r, true);
+				place.Data->SetHoles(place.ToGrid(position), place.ToSamples(radius), hole);
+			}, "Cuts a hole (or fills one, hole=False) in every cell within 'radius' meters: nothing is drawn there and nothing stands on it",
+			Arg("position"), Arg("radius"), Arg("hole", true));
+		terrainClass.Method("grid_height", [](const TerrainRef& r, int column, int row)
+			{
+				const Detail::TerrainPlace place = Detail::GetTerrainPlace(r, false);
+				return place.Data->GetHeight(Detail::TerrainGridIndex(place, column, "column"), Detail::TerrainGridIndex(place, row, "row"));
+			}, "The height (meters, on the terrain's own scale) of one grid point; column and row are from 0 to 'resolution'",
+			Arg("column"), Arg("row"));
+		terrainClass.Method("set_grid_height", [](const TerrainRef& r, int column, int row, float height)
+			{
+				const Detail::TerrainPlace place = Detail::GetTerrainPlace(r, true);
+				place.Data->SetHeight(Detail::TerrainGridIndex(place, column, "column"), Detail::TerrainGridIndex(place, row, "row"),
+					Detail::RangeValue("A Terrain's height", height, -100000.0f, 100000.0f, "-100000 to 100000 meters"));
+			}, "Sets one grid point's height, for making ground from code (column and row from 0 to 'resolution')",
+			Arg("column"), Arg("row"), Arg("height"));
+		terrainClass.ReadOnly("layer_count", [](const TerrainRef& r) { return static_cast<int>(r.Get().Layers.size()); }, "How many texture layers it has (up to 8)");
+		terrainClass.Method("add_layer", [](const TerrainRef& r, const std::string& albedo, const ColorValue& tint, float tileSize, const std::string& normal)
+			{
+				std::vector<TerrainLayer>& layers = r.Get().Layers;
+				if (layers.size() >= TerrainComponent::MaxLayers)
+					throw ScriptValueError("A Terrain has at most " + std::to_string(TerrainComponent::MaxLayers) + " layers");
+				TerrainLayer layer;
+				layer.AlbedoPath = albedo;
+				layer.NormalPath = normal;
+				layer.Tint = glm::vec3(Detail::EffectColor("Terrain", "add_layer's tint", tint));
+				layer.TileSize = Detail::RangeValue("A Terrain layer's tile_size", tileSize, 0.01f, 100000.0f, "0.01 to 100000 meters");
+				layers.push_back(std::move(layer));
+				return static_cast<int>(layers.size() - 1);
+			}, "Adds a texture layer (an image, or just a tint) whose textures repeat every 'tile_size' meters; returns its index for paint()",
+			Arg("albedo", std::string()), Arg("tint", ColorValue {}), Arg("tile_size", 4.0f), Arg("normal", std::string()));
+		terrainClass.Method("set_layer", [](const TerrainRef& r, int index, const std::string& albedo, const ColorValue& tint, float tileSize, const std::string& normal)
+			{
+				TerrainLayer& layer = Detail::TerrainLayerAt(r, index);
+				layer.AlbedoPath = albedo;
+				layer.NormalPath = normal;
+				layer.Tint = glm::vec3(Detail::EffectColor("Terrain", "set_layer's tint", tint));
+				layer.TileSize = Detail::RangeValue("A Terrain layer's tile_size", tileSize, 0.01f, 100000.0f, "0.01 to 100000 meters");
+			}, "Changes layer 'index''s image, tint, tile size and normal map",
+			Arg("index"), Arg("albedo", std::string()), Arg("tint", ColorValue {}), Arg("tile_size", 4.0f), Arg("normal", std::string()));
+		terrainClass.Method("layer_albedo", [](const TerrainRef& r, int index) { return Detail::TerrainLayerAt(r, index).AlbedoPath; }, "Layer 'index''s image", Arg("index"));
+		terrainClass.Method("layer_tint", [](const TerrainRef& r, int index) { return ColorValue { glm::vec4(Detail::TerrainLayerAt(r, index).Tint, 1.0f) }; },
+			"Layer 'index''s tint", Arg("index"));
+		terrainClass.Method("layer_tile_size", [](const TerrainRef& r, int index) { return Detail::TerrainLayerAt(r, index).TileSize; },
+			"Meters one repeat of layer 'index''s textures covers", Arg("index"));
+		terrainClass.Method("remove_layer", [](const TerrainRef& r, int index)
+			{
+				Detail::TerrainLayerAt(r, index);
+				std::vector<TerrainLayer>& layers = r.Get().Layers;
+				layers.erase(layers.begin() + index);
+			}, "Removes layer 'index'; the layers after it move down one, and what was painted with them shows the next one's paint", Arg("index"));
+		terrainClass.Method("save", [](const TerrainRef& r)
+			{
+				Entity owner = r.GetEntity();
+				if (owner.GetScene()->IsRunning())
+					throw ScriptValueError("A Terrain can't be saved while the game runs: changes made in play stay in play");
+				const std::string& path = r.Get().TerrainPath;
+				if (path.empty())
+					throw ScriptValueError("This Terrain has no .bterrain file to save to; set 'terrain' to one first");
+				owner.GetScene()->GetTerrainData(owner);
+				if (!AssetManager::SaveTerrain(r.Get().RuntimeData, path))
+					throw ScriptValueError("The terrain could not be saved to '" + path + "'");
+			}, "Saves its shape, paint and holes to its .bterrain file (in the editor, not while the game runs)");
+		terrainClass.Method("create_file", [](const TerrainRef& r, const std::string& path, int resolution)
+			{
+				Entity owner = r.GetEntity();
+				if (owner.GetScene()->IsRunning())
+					throw ScriptValueError("A terrain file can't be made while the game runs");
+				if (AssetManager::GetAssetType(path) != AssetType::Terrain)
+					throw ScriptValueError("A terrain file's name ends in .bterrain, not '" + path + "'");
+				const int clamped = static_cast<int>(Detail::RangeValue("A terrain's resolution", static_cast<float>(resolution),
+					static_cast<float>(TerrainData::c_MinResolution), static_cast<float>(TerrainData::c_MaxResolution), "16 to 4096"));
+				if (!AssetManager::SaveTerrain(CreateRef<TerrainData>(static_cast<uint32_t>(clamped)), path))
+					throw ScriptValueError("The terrain file '" + path + "' could not be written");
+				r.Get().TerrainPath = path;
+			}, "Makes a new flat .bterrain file (cells along a side: 16 to 4096) and shows it (in the editor, not while the game runs)",
+			Arg("path"), Arg("resolution", static_cast<int>(TerrainData::c_DefaultResolution)));
 
 		auto meshRenderer = api.template Class<MeshRendererRef>("MeshRenderer", "Draws a mesh (glTF file or Builtin/Cube, Sphere, Plane, Capsule, Cylinder, Cone, Quad)");
 		meshRenderer.Property("mesh", [](const MeshRendererRef& r) { return r.Get().MeshPath; }, [](const MeshRendererRef& r, const std::string& v) { r.Get().MeshPath = v; }, "");

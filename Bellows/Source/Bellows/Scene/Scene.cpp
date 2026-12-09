@@ -10,6 +10,7 @@
 #include "Bellows/Physics/Physics2DWorld.h"
 #include "Bellows/Physics/PhysicsWorld.h"
 #include "Bellows/Renderer/Renderer.h"
+#include "Bellows/Renderer/TerrainRenderData.h"
 #include "Bellows/Scene/AnimatorSystem.h"
 #include "Bellows/Scene/Entity.h"
 #include "Bellows/Scene/ParticleSystem.h"
@@ -2187,6 +2188,42 @@ namespace Bellows {
 		}
 	}
 
+	TerrainData* Scene::GetTerrainData(Entity entity)
+	{
+		TerrainComponent* terrain = entity ? entity.TryGetComponent<TerrainComponent>() : nullptr;
+		if (!terrain)
+			return nullptr;
+		if (!terrain->RuntimeData || terrain->LoadedTerrainPath != terrain->TerrainPath)
+		{
+			terrain->RuntimeData = terrain->TerrainPath.empty() ? nullptr : AssetManager::GetTerrain(terrain->TerrainPath);
+			terrain->RuntimeDataOwner = nullptr;
+			if (!terrain->RuntimeData)
+			{
+				// No file (or one that can't be read, already logged): a flat terrain of this scene's own.
+				terrain->RuntimeData = CreateRef<TerrainData>();
+				terrain->RuntimeDataOwner = this;
+			}
+			terrain->LoadedTerrainPath = terrain->TerrainPath;
+		}
+		return terrain->RuntimeData.get();
+	}
+
+	TerrainData* Scene::GetEditableTerrainData(Entity entity)
+	{
+		TerrainData* data = GetTerrainData(entity);
+		if (!data)
+			return nullptr;
+		TerrainComponent& terrain = entity.GetComponent<TerrainComponent>();
+		if (m_IsRunning && terrain.RuntimeDataOwner != this)
+		{
+			terrain.RuntimeData = data->Clone();
+			terrain.RuntimeDataOwner = this;
+			// The renderer's chunks belong to the shared data (and maybe the edited scene); start afresh.
+			terrain.RuntimeRender = nullptr;
+		}
+		return terrain.RuntimeData.get();
+	}
+
 	void Scene::UpdateRuntimeCaches()
 	{
 		// Without a GPU (dedicated servers, unit tests) there is nothing to load.
@@ -2501,6 +2538,20 @@ namespace Bellows {
 			renderer.SubmitMesh(meshRenderer.RuntimeMesh, GetWorldTransform(entity), entity.GetRenderID(),
 				meshRenderer.RuntimeMaterial, meshRenderer.CastShadows, posed ? &animator->RuntimeSkinMatrices : nullptr,
 				meshRenderer.RuntimeMeshMaterials.Materials.empty() ? nullptr : &meshRenderer.RuntimeMeshMaterials.Materials);
+		}
+
+		// Terrains, brought up to date with what changed in their data since the last frame.
+		for (entt::entity handle : m_Registry.view<TerrainComponent>())
+		{
+			Entity entity(handle, this);
+			TerrainComponent& terrain = entity.GetComponent<TerrainComponent>();
+			if (!terrain.Visible || skip(handle))
+				continue;
+			TerrainData* data = GetTerrainData(entity);
+			if (!terrain.RuntimeRender)
+				terrain.RuntimeRender = CreateRef<TerrainRenderData>();
+			terrain.RuntimeRender->Update(*data, terrain);
+			renderer.SubmitTerrain(terrain.RuntimeRender, GetWorldTransform(entity), entity.GetRenderID(), terrain.CastShadows);
 		}
 
 		// Mesh Instances: every copy placed under its entity's transform, drawn in instanced batches.

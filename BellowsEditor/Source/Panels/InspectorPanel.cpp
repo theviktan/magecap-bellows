@@ -834,6 +834,7 @@ namespace Bellows {
 		DrawComponent<MeshRendererComponent>(m_Editor, entity, ICON_BOX, "Mesh Renderer", [&](MeshRendererComponent& c) { DrawMeshRenderer(entity, c); });
 
 		DrawComponent<MeshInstancesComponent>(m_Editor, entity, ICON_BOXES, "Mesh Instances", [&](MeshInstancesComponent& c) { DrawMeshInstances(c); });
+		DrawComponent<TerrainComponent>(m_Editor, entity, ICON_MAP, "Terrain", [&](TerrainComponent& c) { DrawTerrain(c); });
 		DrawComponent<AnimatorComponent>(m_Editor, entity, ICON_PERSON_STANDING, "Animator", [&](AnimatorComponent& c) { DrawAnimator(entity, c); });
 
 		DrawComponent<TimelineComponent>(m_Editor, entity, ICON_CHART_GANTT, "Timeline", [&](TimelineComponent& c)
@@ -3472,6 +3473,67 @@ namespace Bellows {
 		}
 	}
 
+	void InspectorPanel::DrawTerrain(TerrainComponent& c)
+	{
+		if (UI::BeginPropertyGrid("Terrain"))
+		{
+			UI::PropertyAsset("Terrain File", c.TerrainPath, AssetType::Terrain,
+				"The .bterrain file with its shape, painted layers and holes. Empty: a flat terrain that lasts while the game runs");
+			UI::Property("Size", c.Size, 1.0f, TerrainComponent::MinSize, TerrainComponent::MaxSize, "%.1f m", "Meters along each side, centered on the entity");
+			UI::Property("Cast Shadows", c.CastShadows);
+			UI::Property("Visible", c.Visible);
+			UI::Property("Collision", c.Collision, "Static ground for bodies and characters, without a RigidBody");
+			UI::EndPropertyGrid();
+		}
+
+		ImGui::PushFont(Theme::GetFonts().Regular, 0.0f);
+		if (c.RuntimeData)
+			ImGui::TextDisabled("%u x %u cells, %.2f m each", c.RuntimeData->GetResolution(), c.RuntimeData->GetResolution(), c.GetCellSize(c.RuntimeData->GetResolution()));
+		ImGui::TextDisabled("Layers, painted on with the terrain's weights");
+		ImGui::PopFont();
+
+		std::optional<size_t> removed;
+		for (size_t i = 0; i < c.Layers.size(); i++)
+		{
+			TerrainLayer& layer = c.Layers[i];
+			ImGui::PushID(static_cast<int>(i));
+			const std::string label = "Layer " + std::to_string(i) + (layer.AlbedoPath.empty() ? "" : "  " + std::filesystem::path(layer.AlbedoPath).stem().string());
+			const bool open = ImGui::TreeNodeEx(label.c_str(), ImGuiTreeNodeFlags_SpanAvailWidth | (i == 0 ? ImGuiTreeNodeFlags_DefaultOpen : 0));
+			if (ImGui::BeginPopupContextItem("LayerMenu"))
+			{
+				if (ImGui::MenuItem(ICON_TRASH_2 "  Remove Layer", nullptr, false, c.Layers.size() > 1))
+					removed = i;
+				ImGui::EndPopup();
+			}
+			if (open)
+			{
+				if (UI::BeginPropertyGrid("Layer"))
+				{
+					UI::PropertyAsset("Albedo", layer.AlbedoPath, AssetType::Texture, "The layer's image; without one it's its tint");
+					UI::PropertyAsset("Normal Map", layer.NormalPath, AssetType::Texture);
+					UI::PropertyColor("Tint", layer.Tint);
+					UI::Property("Tile Size", layer.TileSize, 0.05f, 0.01f, 100000.0f, "%.2f m", "Meters one repeat of the layer's textures covers");
+					UI::PropertySlider("Roughness", layer.Roughness, 0.0f, 1.0f);
+					UI::PropertySlider("Metallic", layer.Metallic, 0.0f, 1.0f);
+					UI::PropertySlider("Normal Strength", layer.NormalStrength, 0.0f, 4.0f);
+					UI::EndPropertyGrid();
+				}
+				ImGui::TreePop();
+			}
+			ImGui::PopID();
+		}
+		if (removed)
+		{
+			c.Layers.erase(c.Layers.begin() + static_cast<std::ptrdiff_t>(*removed));
+			m_Editor.CommitChange("Remove terrain layer");
+		}
+		if (c.Layers.size() < TerrainComponent::MaxLayers && ImGui::Button(ICON_PLUS "  Add Layer", ImVec2(-FLT_MIN, 0.0f)))
+		{
+			c.Layers.push_back(TerrainLayer {});
+			m_Editor.CommitChange("Add terrain layer");
+		}
+	}
+
 	void InspectorPanel::DrawMeshRenderer(Entity entity, MeshRendererComponent& c)
 	{
 		const bool hasMaterialOverride = !c.MaterialPath.empty() && AssetManager::GetAssetType(c.MaterialPath) == AssetType::Material;
@@ -3893,6 +3955,7 @@ namespace Bellows {
 			UI::SectionHeader("Rendering");
 		entry.operator()<MeshRendererComponent>(ICON_BOX, "Mesh Renderer", "Rendering");
 		entry.operator()<MeshInstancesComponent>(ICON_BOXES, "Mesh Instances", "Rendering");
+		entry.operator()<TerrainComponent>(ICON_MAP, "Terrain", "Rendering");
 		entry.operator()<AnimatorComponent>(ICON_PERSON_STANDING, "Animator", "Rendering");
 		entry.operator()<TimelineComponent>(ICON_CHART_GANTT, "Timeline", "Rendering");
 		entry.operator()<CameraComponent>(ICON_CAMERA, "Camera", "Rendering");

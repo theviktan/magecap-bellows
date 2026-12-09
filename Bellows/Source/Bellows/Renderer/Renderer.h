@@ -36,6 +36,7 @@ namespace Bellows {
 		// Shared binding layouts (see the GLSL include files for the matching declarations).
 		static nvrhi::IBindingLayout* GetSceneBindingLayout();		// set 0 of mesh passes
 		static nvrhi::IBindingLayout* GetMaterialBindingLayout();	// set 1 of mesh passes
+		static nvrhi::IBindingLayout* GetTerrainBindingLayout();	// set 1 of a terrain's lighting pass
 		static nvrhi::IBindingLayout* GetShadowBindingLayout();		// set 0 of the shadow pass
 		static nvrhi::IBindingLayout* GetSkinBindingLayout();		// set 2 of skinned mesh passes: joint matrices
 		static nvrhi::IBindingLayout* GetPostProcessBindingLayout();	// fullscreen passes

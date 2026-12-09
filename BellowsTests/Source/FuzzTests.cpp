@@ -27,6 +27,7 @@
 #include "Bellows/Project/Project.h"
 #include "Bellows/Renderer/Mesh.h"
 #include "Bellows/Renderer/Texture.h"
+#include "Bellows/Scene/TerrainData.h"
 #include "Bellows/Scene/Scene.h"
 #include "Bellows/Scene/SceneSerializer.h"
 #include "Bellows/Scene/TileMapSystem.h"
@@ -680,6 +681,37 @@ TEST_CASE("Fuzz: damaged navmesh files are loaded or refused, never crash")
 		std::vector<glm::vec3> triangles;
 		navMesh->GetTriangles(triangles);
 		REQUIRE(triangles.size() % 3 == 0);
+	});
+}
+
+TEST_CASE("Fuzz: damaged terrain files are loaded or refused, never crash, and what loads samples and sculpts")
+{
+	TerrainData terrain(16);
+	terrain.ApplyBrush(TerrainBrush::Raise, { 8.0f, 8.0f }, 5.0f, 3.0f);
+	terrain.Paint(4, { 4.0f, 4.0f }, 3.0f, 1.0f);
+	terrain.SetHoles({ 12.0f, 12.0f }, 2.0f, true);
+	const std::vector<uint8_t> saved = terrain.Serialize();
+	const Bytes seed(saved.begin(), saved.end());
+	const std::filesystem::path folder = GetFuzzDirectory("Terrains");
+	const std::filesystem::path path = folder / "Ground.bterrain";
+
+	RunFuzzer(0x7E44u, 600, 1, [&](Mutator& mutator, size_t)
+	{
+		const Bytes bytes = mutator.MutateBytes(seed);
+		WriteInput(path, bytes.data(), bytes.size());
+		const Ref<TerrainData> read = AssetManager::LoadTerrainFile(path);
+		if (!read)
+			return;
+		// Whatever loads has ordinary heights everywhere and takes every brush.
+		REQUIRE(read->GetResolution() >= TerrainData::c_MinResolution);
+		REQUIRE(read->GetResolution() <= TerrainData::c_MaxResolution);
+		const float last = static_cast<float>(read->GetResolution());
+		for (const glm::vec2& at : { glm::vec2(0.0f), glm::vec2(last), glm::vec2(3.3f, 7.9f), glm::vec2(-9.0f, 1e9f) })
+			CHECK(std::isfinite(read->SampleHeight(at.x, at.y)));
+		read->ApplyBrush(TerrainBrush::Smooth, { 5.0f, 5.0f }, 4.0f, 1.0f);
+		read->Paint(7, { 9.0f, 9.0f }, 4.0f, 1.0f);
+		read->SetHoles({ 2.0f, 2.0f }, 3.0f, true);
+		CHECK(std::isfinite(read->GetHeightRange().x));
 	});
 }
 
