@@ -316,6 +316,32 @@ namespace Bellows {
 				}
 			}
 
+			if (auto it = json.find("MeshInstances"); it != json.end())
+			{
+				auto& component = entity.AddOrReplaceComponent<MeshInstancesComponent>();
+				JsonRead(*it, "Mesh", component.MeshPath);
+				JsonRead(*it, "Material", component.MaterialPath);
+				JsonRead(*it, "CastShadows", component.CastShadows);
+				JsonRead(*it, "Visible", component.Visible);
+				// Each copy is nine numbers: position, rotation (radians) and scale. Anything else is skipped.
+				if (auto instances = it->find("Instances"); instances != it->end() && instances->is_array())
+				{
+					component.Instances.reserve(std::min(instances->size(), MeshInstancesComponent::MaxInstances));
+					for (const Json& entry : *instances)
+					{
+						if (component.Instances.size() >= MeshInstancesComponent::MaxInstances)
+							break;
+						if (!entry.is_array() || entry.size() != 9
+							|| !std::all_of(entry.begin(), entry.end(), [](const Json& value) { return value.is_number(); }))
+							continue;
+						float v[9];
+						for (int i = 0; i < 9; i++)
+							v[i] = entry[static_cast<size_t>(i)].get<float>();
+						component.Instances.push_back({ { v[0], v[1], v[2] }, { v[3], v[4], v[5] }, { v[6], v[7], v[8] } });
+					}
+				}
+			}
+
 			if (auto it = json.find("Camera"); it != json.end())
 			{
 				auto& component = entity.AddOrReplaceComponent<CameraComponent>();
@@ -1403,6 +1429,22 @@ namespace Bellows {
 					colors.push_back({ { "Material", color.Material }, { "Color", color.Color } });
 				j["MaterialColors"] = colors;
 			}
+		}
+
+		if (const auto* c = entity.TryGetComponent<MeshInstancesComponent>())
+		{
+			Json& j = json["MeshInstances"];
+			j["Mesh"] = c->MeshPath;
+			j["Material"] = c->MaterialPath;
+			j["CastShadows"] = c->CastShadows;
+			j["Visible"] = c->Visible;
+			Json instances = Json::array();
+			for (const MeshInstance& instance : c->Instances)
+			{
+				instances.push_back({ instance.Position.x, instance.Position.y, instance.Position.z, instance.Rotation.x, instance.Rotation.y,
+					instance.Rotation.z, instance.Scale.x, instance.Scale.y, instance.Scale.z });
+			}
+			j["Instances"] = std::move(instances);
 		}
 
 		if (const auto* c = entity.TryGetComponent<CameraComponent>())

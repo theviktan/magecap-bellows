@@ -26,14 +26,13 @@ layout(set = 0, binding = 10, std140) uniform DecalBlock
 };
 layout(set = 0, binding = 11) uniform texture2DArray u_DecalAtlas;
 
+// A skinned draw's push constants. Static meshes are instanced: Mesh.vert reads each copy's transform and
+// entity ID from its instance stream instead.
 layout(push_constant) uniform ObjectBlock
 {
-	mat4 Model;
-	vec4 NormalMatrix[3];
 	uint EntityID;
-	uint ObjectFlags;
-	uint JointOffset;		// Skinned draws: the first of the draw's joint matrices in u_Joints
-	uint Padding1;
+	uint JointOffset;		// The first of the draw's joint matrices in u_Joints
+	uvec2 Padding;
 } u_Object;
 
 struct MaterialData

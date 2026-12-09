@@ -1011,6 +1011,29 @@ class FeatureTest(bellows.Script):
         except ValueError:
             self.check(True, "an unknown material name is refused")
 
+        # Many copies of one mesh from one entity, placed relative to it.
+        crates = bellows.create_entity("Crate Stack")
+        stack = crates.add_component(bellows.MeshInstances)
+        self.check(stack.mesh == "Builtin/Cube" and stack.instance_count == 0 and stack.cast_shadows, "MeshInstances defaults")
+        for i in range(5):
+            stack.add_instance(Vec3(0.0, i * 1.1, 0.0), Vec3(0.0, i * 15.0, 0.0))
+        last = stack.add_instance(Vec3(2.0, 0.0, 0.0), scale=Vec3(0.5, 0.5, 0.5))
+        self.check(stack.instance_count == 6 and last == 5, "add_instance returns each copy's index")
+        self.check(close(stack.instance_rotation(4), (0.0, 60.0, 0.0)), "instance_rotation is in degrees")
+        self.check(close(stack.instance_scale(last), (0.5, 0.5, 0.5)), "instance_scale")
+        stack.set_instance(0, Vec3(0.0, -1.0, 0.0))
+        self.check(close(stack.instance_position(0), (0.0, -1.0, 0.0)), "set_instance places a copy again")
+        stack.remove_instance(0)
+        self.check(stack.instance_count == 5 and close(stack.instance_position(0), (0.0, 1.1, 0.0)), "remove_instance moves the later copies down")
+        try:
+            stack.instance_position(5)
+            self.check(False, "a copy past the end is refused")
+        except ValueError:
+            self.check(True, "a copy past the end is refused")
+        stack.clear_instances()
+        self.check(stack.instance_count == 0, "clear_instances")
+        crates.destroy()
+
         gold = bellows.Material.load("Materials/Gold.bmat")
         self.check(gold.path == "Materials/Gold.bmat" and gold.metallic > 0.9, "Material.load")
         try:

@@ -33,6 +33,7 @@ namespace Bellows {
 		// What the Inspector shows for an asset picked in the Content panel (a material, tileset or sprite frames).
 		void DrawAsset(const std::string& asset, AssetType assetType);
 		void DrawEntity(Entity entity);
+		void DrawMeshInstances(MeshInstancesComponent& c);
 		void DrawAddComponentMenu(Entity entity);
 		void DrawTags(Entity entity);
 		void DrawScriptComponent(Entity entity, ScriptComponent& component);

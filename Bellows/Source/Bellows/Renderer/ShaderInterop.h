@@ -74,29 +74,27 @@ namespace Bellows::ShaderInterop {
 		Decal Decals[MaxDecals];
 	};
 
+	// A skinned draw's push constants in the mesh passes. Static meshes take theirs from InstanceData.
 	struct ObjectData
 	{
-		glm::mat4 Model;
-		glm::vec4 NormalMatrix[3];
 		uint32_t EntityID;
-		uint32_t ObjectFlags;
-		uint32_t JointOffset;	// Skinned draws: the first of the draw's joint matrices
-		uint32_t Padding1;
+		uint32_t JointOffset;	// The first of the draw's joint matrices
+		uint32_t Padding[2];
 	};
 
-	struct ShadowObjectData
+	// One copy of a static mesh in an instanced draw: the per-instance vertex stream (buffer 1) of
+	// Mesh.vert and Shadow.vert.
+	struct InstanceData
 	{
 		glm::mat4 Model;
-		glm::mat4 LightViewProjection;
+		glm::uvec4 Params;		// x = entity ID (render ID, 0 = none)
 	};
 
-	// ShadowSkinned.vert's push constants. The joint matrices are already in world space, so there's no
-	// model matrix; the padding keeps it the size of ShadowObjectData, so one binding set serves both.
-	struct ShadowSkinnedData
+	// The shadow pass's push constants, for static and skinned casters alike.
+	struct ShadowData
 	{
 		glm::mat4 LightViewProjection;
-		glm::uvec4 Skin;		// x = the first of the draw's joint matrices
-		glm::vec4 Padding[3];
+		glm::uvec4 Skin;		// Skinned casters: x = the first of the draw's joint matrices
 	};
 
 	struct MaterialData
@@ -134,9 +132,9 @@ namespace Bellows::ShaderInterop {
 	static_assert(sizeof(LightData) == MaxPointLights * 32 + MaxSpotLights * 64, "LightData layout mismatch");
 	static_assert(sizeof(Decal) == 112, "Decal layout mismatch");
 	static_assert(sizeof(DecalData) == 16 + MaxDecals * 112, "DecalData layout mismatch");
-	static_assert(sizeof(ObjectData) == 128, "ObjectData must fit the 128-byte push constant minimum");
-	static_assert(sizeof(ShadowObjectData) == 128, "ShadowObjectData must fit the 128-byte push constant minimum");
-	static_assert(sizeof(ShadowSkinnedData) == sizeof(ShadowObjectData), "ShadowSkinnedData shares the shadow pass's push constants");
+	static_assert(sizeof(ObjectData) == 16, "ObjectData layout mismatch");
+	static_assert(sizeof(InstanceData) == 80, "InstanceData layout mismatch");
+	static_assert(sizeof(ShadowData) == 80, "ShadowData layout mismatch");
 	static_assert(sizeof(MaterialData) == 80, "MaterialData layout mismatch");
 	static_assert(sizeof(TextData) == 128, "TextData layout mismatch");	// The most push constants every GPU takes
 

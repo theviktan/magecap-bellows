@@ -14,6 +14,7 @@
 #include <nvrhi/nvrhi.h>
 
 #include <memory>
+#include <span>
 #include <unordered_map>
 #include <vector>
 
@@ -267,6 +268,11 @@ namespace Bellows {
 		void SubmitMesh(const Ref<Mesh>& mesh, const glm::mat4& transform, uint32_t entityID = 0,
 			const Ref<Material>& materialOverride = nullptr, bool castShadows = true,
 			const std::vector<glm::mat4>* skinMatrices = nullptr, const std::vector<Ref<Material>>* meshMaterials = nullptr);
+		// Many copies of a mesh, one per world transform, all with one entity ID and material: each is
+		// culled on its own, and copies that survive are drawn in instanced batches. A skinned mesh is
+		// drawn as made.
+		void SubmitMeshInstances(const Ref<Mesh>& mesh, std::span<const glm::mat4> transforms, uint32_t entityID = 0,
+			const Ref<Material>& materialOverride = nullptr, bool castShadows = true);
 
 		// Overlay lines (drawn after tonemapping, depth-tested against the scene).
 		void SubmitLine(const glm::vec3& from, const glm::vec3& to, const glm::vec4& color);
@@ -348,6 +354,15 @@ namespace Bellows {
 			bool Mirrored = false;			// Its transform turns space inside out (a negative scale), so its triangles wind clockwise
 			bool CastShadows = true;
 			float SortKey = 0.0f;
+		};
+
+		// Draw commands drawn with one draw call: a run of static copies of the same submesh with the same
+		// material (and winding), instanced, or a single skinned draw.
+		struct DrawBatch
+		{
+			uint32_t First = 0;			// Into the pass's draw list
+			uint32_t Count = 0;			// Copies; always 1 for a skinned draw
+			uint32_t FirstInstance = 0;	// Into m_Instances, for a static batch
 		};
 
 		// The pipelines of one mesh pass: static or skinned, for one- or two-sided materials, drawn
@@ -464,7 +479,7 @@ namespace Bellows {
 		void UpdateFrameConstants(nvrhi::ICommandList* commandList);
 		void ComputeCascades(ShaderInterop::FrameData& frame);
 
-		void RenderShadows(nvrhi::ICommandList* commandList, const std::vector<DrawCommand>& casters);
+		void RenderShadows(nvrhi::ICommandList* commandList);
 		void RenderPrepass(nvrhi::ICommandList* commandList);
 		void RenderSSAO(nvrhi::ICommandList* commandList);
 		void RenderOpaque(nvrhi::ICommandList* commandList);
@@ -489,10 +504,17 @@ namespace Bellows {
 		nvrhi::IBindingSet* GetPointTextureBindingSet(nvrhi::ITexture* texture, std::shared_ptr<const void> owner);
 		void AddUIQuad(nvrhi::IBindingSet* set, float distanceRange, const glm::vec4* clipRect, const UIVertex (&corners)[4]);
 
+		// Files a draw command in the opaque or transparent list, with its sort key, and widens the scene's bounds.
+		void AddDraw(DrawCommand& draw);
 		void DrawFullscreen(nvrhi::ICommandList* commandList, nvrhi::IGraphicsPipeline* pipeline, nvrhi::IFramebuffer* framebuffer,
 			nvrhi::IBindingSet* bindingSet, uint32_t width, uint32_t height);
-		void DrawMeshes(nvrhi::ICommandList* commandList, const std::vector<DrawCommand>& draws, nvrhi::IFramebuffer* framebuffer,
-			const MeshPassPipelines& pipelines);
+		void DrawMeshes(nvrhi::ICommandList* commandList, const std::vector<DrawCommand>& draws, const std::vector<DrawBatch>& batches,
+			nvrhi::IFramebuffer* framebuffer, const MeshPassPipelines& pipelines);
+		// Groups a sorted draw list into batches, writing each static batch's copies to m_Instances.
+		// 'sameWinding' keeps mirrored copies apart, for passes that cull back faces.
+		void BuildBatches(const std::vector<DrawCommand>& draws, std::vector<DrawBatch>& batches, bool sameWinding);
+		void BuildInstanceBatches();
+		void UploadInstances(nvrhi::ICommandList* commandList);
 		void UploadJointMatrices(nvrhi::ICommandList* commandList);
 
 		nvrhi::BindingSetHandle CreatePostProcessSet(nvrhi::IBuffer* constants, std::initializer_list<nvrhi::ITexture*> textures,
@@ -517,6 +539,12 @@ namespace Bellows {
 		std::vector<SpotLightData> m_SpotLights;
 		std::vector<DrawCommand> m_OpaqueDraws;
 		std::vector<DrawCommand> m_TransparentDraws;
+		std::vector<DrawCommand> m_ShadowCasters;
+		std::vector<DrawBatch> m_OpaqueBatches;		// Of m_OpaqueDraws, for the prepass and the opaque pass
+		std::vector<DrawBatch> m_TransparentBatches;
+		std::vector<std::vector<DrawCommand>> m_CascadeCasters;	// m_ShadowCasters inside each cascade
+		std::vector<std::vector<DrawBatch>> m_CascadeBatches;
+		std::vector<ShaderInterop::InstanceData> m_Instances;	// Every static batch's copies this frame
 		std::vector<glm::mat4> m_JointMatrices;		// World space, of every skinned draw this frame
 		bool m_WarnedJointLimit = false;
 		std::vector<LineVertex> m_LineVertices;
@@ -627,6 +655,7 @@ namespace Bellows {
 		nvrhi::BindingSetHandle m_SceneSet;
 		nvrhi::BindingSetHandle m_ShadowSet;
 		nvrhi::BufferHandle m_JointBuffer;			// m_JointMatrices on the GPU; grows as needed
+		nvrhi::BufferHandle m_InstanceBuffer;		// m_Instances on the GPU, the instance stream; grows as needed
 		nvrhi::BindingSetHandle m_SkinSet;
 		nvrhi::BindingSetHandle m_LineSet;
 		nvrhi::BindingSetHandle m_SSAOSet, m_SSAOBlurSetH, m_SSAOBlurSetV;

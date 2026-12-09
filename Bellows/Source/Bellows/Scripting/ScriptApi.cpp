@@ -225,6 +225,7 @@ namespace Bellows::Scripting {
 		static const std::vector<ComponentInfo> s_Infos = {
 			MakeComponentInfo<TransformComponent>("Transform"),
 			MakeComponentInfo<MeshRendererComponent>("MeshRenderer"),
+			MakeComponentInfo<MeshInstancesComponent>("MeshInstances"),
 			// A 2D camera rides on a Camera: adding one adds a Camera, and removing the Camera removes it.
 			ComponentInfo {
 				"Camera",
@@ -324,6 +325,7 @@ namespace Bellows::Scripting {
 	{
 		if (type == typeid(TransformComponent)) return "Transform";
 		if (type == typeid(MeshRendererComponent)) return "MeshRenderer";
+		if (type == typeid(MeshInstancesComponent)) return "MeshInstances";
 		if (type == typeid(CameraComponent)) return "Camera";
 		if (type == typeid(Camera2DComponent)) return "Camera2D";
 		if (type == typeid(SpriteRendererComponent)) return "SpriteRenderer";

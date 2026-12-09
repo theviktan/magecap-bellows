@@ -2210,6 +2210,22 @@ namespace Bellows {
 			UpdateMeshMaterialColors(meshRenderer);
 		}
 
+		auto instanced = m_Registry.view<MeshInstancesComponent>();
+		for (entt::entity entity : instanced)
+		{
+			MeshInstancesComponent& instances = instanced.get<MeshInstancesComponent>(entity);
+			if (instances.LoadedMeshPath != instances.MeshPath)
+			{
+				instances.RuntimeMesh = AssetManager::GetMesh(instances.MeshPath);
+				instances.LoadedMeshPath = instances.MeshPath;
+			}
+			if (instances.LoadedMaterialPath != instances.MaterialPath)
+			{
+				instances.RuntimeMaterial = AssetManager::GetMaterial(instances.MaterialPath);
+				instances.LoadedMaterialPath = instances.MaterialPath;
+			}
+		}
+
 		// The procedural sky follows the scene's sun.
 		glm::vec3 sunDirection(0.0f);
 		bool hasSun = false;
@@ -2485,6 +2501,23 @@ namespace Bellows {
 			renderer.SubmitMesh(meshRenderer.RuntimeMesh, GetWorldTransform(entity), entity.GetRenderID(),
 				meshRenderer.RuntimeMaterial, meshRenderer.CastShadows, posed ? &animator->RuntimeSkinMatrices : nullptr,
 				meshRenderer.RuntimeMeshMaterials.Materials.empty() ? nullptr : &meshRenderer.RuntimeMeshMaterials.Materials);
+		}
+
+		// Mesh Instances: every copy placed under its entity's transform, drawn in instanced batches.
+		auto instanced = m_Registry.view<MeshInstancesComponent>();
+		std::vector<glm::mat4> instanceTransforms;
+		for (entt::entity handle : instanced)
+		{
+			const MeshInstancesComponent& instances = instanced.get<MeshInstancesComponent>(handle);
+			if (!instances.Visible || !instances.RuntimeMesh || instances.Instances.empty() || skip(handle))
+				continue;
+			Entity entity(handle, this);
+			const glm::mat4 world = GetWorldTransform(entity);
+			instanceTransforms.clear();
+			instanceTransforms.reserve(instances.Instances.size());
+			for (const MeshInstance& instance : instances.Instances)
+				instanceTransforms.push_back(world * instance.GetTransform());
+			renderer.SubmitMeshInstances(instances.RuntimeMesh, instanceTransforms, entity.GetRenderID(), instances.RuntimeMaterial, instances.CastShadows);
 		}
 
 		// Decals, each filling its box scaled by its size.

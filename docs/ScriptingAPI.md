@@ -338,6 +338,32 @@ skin = bellows.Vec4(0.45, 0.7, 0.35, 1.0)
 self.entity.get_component(bellows.MeshRenderer).set_material_color("Skin", skin)
 ```
 
+Mesh Renderers that show the same mesh with the same material are drawn together, in one instanced draw
+call per part, so a thousand identical crates cost about as much to draw as a few. An entity with its own
+material (from `color`, `set_material_color` or its own `material`) is drawn in a batch of its own.
+
+### `MeshInstances`
+Draws many copies of one mesh from one entity: props, trees, a city's buildings. Each copy is placed
+relative to the entity, all copies share `mesh` and `material`, every copy is culled on its own, and the
+ones in view are drawn in instanced batches. Copies are only drawn: they have no colliders, and clicking
+one picks the entity.
+
+`mesh`, `material` (as for `MeshRenderer`; one material for every copy), `cast_shadows`, `visible`, and
+read-only `instance_count`. `add_instance(position, rotation=Vec3(0, 0, 0), scale=Vec3(1, 1, 1))` adds a
+copy (rotation in degrees) and returns its index; `set_instance(index, position, rotation, scale)` places it
+again; `instance_position(index)`, `instance_rotation(index)` (degrees) and `instance_scale(index)` read it;
+`remove_instance(index)` removes it (the copies after it move down one) and `clear_instances()` removes them
+all. An index past the end raises `ValueError` saying how many copies there are. One entity holds up to a
+million copies; they're saved with the scene. The Inspector lists the first 50 to place by hand, with
+**Add Copy** and right-click **Remove Copy**.
+
+```python
+trees = self.entity.get_component(bellows.MeshInstances)
+for x in range(100):
+    for z in range(100):
+        trees.add_instance(bellows.Vec3(x * 4.0, 0.0, z * 4.0), bellows.Vec3(0.0, (x * 37 + z * 11) % 360, 0.0))
+```
+
 ### `Animator`
 Plays the animation clips of the entity's skinned model (its `MeshRenderer`'s `.gltf`/`.glb` mesh,
 with a skeleton), one at a time. Clips run in game time, so `set_paused(True)` holds them.

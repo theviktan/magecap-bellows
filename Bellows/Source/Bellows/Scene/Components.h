@@ -162,6 +162,36 @@ namespace Bellows {
 		}
 	};
 
+	// One copy a MeshInstancesComponent draws, placed relative to its entity.
+	struct MeshInstance
+	{
+		glm::vec3 Position { 0.0f };
+		glm::vec3 Rotation { 0.0f };	// Euler angles in radians (XYZ order), as TransformComponent's
+		glm::vec3 Scale { 1.0f };
+
+		glm::mat4 GetTransform() const;
+		bool operator==(const MeshInstance&) const = default;
+	};
+
+	// Many copies of one mesh drawn by one entity: props, trees, a city's buildings. Each copy has its
+	// own place; they share the mesh and material, and are culled one by one and drawn in instanced
+	// batches. Copies are only drawn: they have no colliders and are picked as the entity.
+	struct MeshInstancesComponent
+	{
+		std::string MeshPath = "Builtin/Cube";
+		std::string MaterialPath;	// Optional .bmat for every copy; empty = the mesh's own materials
+		bool CastShadows = true;
+		bool Visible = true;
+		std::vector<MeshInstance> Instances;
+		static constexpr size_t MaxInstances = 1000000;
+
+		// Runtime cache (not serialized)
+		Ref<Mesh> RuntimeMesh;
+		Ref<Material> RuntimeMaterial;
+		std::string LoadedMeshPath;
+		std::string LoadedMaterialPath;
+	};
+
 	enum class AnimatorParameterType : uint8_t
 	{
 		Number = 0,		// Any number (speed, direction)
@@ -1322,7 +1352,7 @@ namespace Bellows {
 	{
 	};
 
-	using AllComponents = ComponentGroup<TransformComponent, RelationshipComponent, MeshRendererComponent, AnimatorComponent, NavAgentComponent, CameraComponent, Camera2DComponent,
+	using AllComponents = ComponentGroup<TransformComponent, RelationshipComponent, MeshRendererComponent, MeshInstancesComponent, AnimatorComponent, NavAgentComponent, CameraComponent, Camera2DComponent,
 		SpriteRendererComponent, SpriteAnimatorComponent, TimelineComponent, TileMapComponent, DirectionalLightComponent, PointLightComponent, SpotLightComponent, SkyLightComponent,
 		RigidBodyComponent, BoxColliderComponent, SphereColliderComponent, CapsuleColliderComponent, MeshColliderComponent, JointComponent, RagdollComponent, CharacterControllerComponent,
 		RigidBody2DComponent, BoxCollider2DComponent, CircleCollider2DComponent, CapsuleCollider2DComponent,

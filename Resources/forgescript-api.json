@@ -1611,6 +1611,162 @@
 			]
 		},
 		{
+			"name": "MeshInstances",
+			"doc": "Draws many copies of one mesh from one entity (props, trees, a city's buildings), each placed relative to the entity. Copies share the mesh and material and draw in instanced batches; they have no colliders and are picked as the entity",
+			"members": [
+				{
+					"name": "mesh",
+					"kind": "property",
+					"type": "str",
+					"doc": ""
+				},
+				{
+					"name": "material",
+					"kind": "property",
+					"type": "str",
+					"doc": "Material path (.bmat or runtime material) for every copy; None uses the mesh's own materials"
+				},
+				{
+					"name": "cast_shadows",
+					"kind": "property",
+					"type": "bool",
+					"doc": ""
+				},
+				{
+					"name": "visible",
+					"kind": "property",
+					"type": "bool",
+					"doc": ""
+				},
+				{
+					"name": "instance_count",
+					"kind": "property",
+					"type": "int",
+					"readonly": true,
+					"doc": "How many copies it draws"
+				},
+				{
+					"name": "add_instance",
+					"kind": "method",
+					"params": [
+						{
+							"name": "position",
+							"type": "Vec3"
+						},
+						{
+							"name": "rotation",
+							"type": "Vec3",
+							"default": [
+								0.0,
+								0.0,
+								0.0
+							]
+						},
+						{
+							"name": "scale",
+							"type": "Vec3",
+							"default": [
+								1.0,
+								1.0,
+								1.0
+							]
+						}
+					],
+					"returns": "int",
+					"doc": "Adds a copy at a position relative to the entity, turned by 'rotation' (degrees) and scaled; returns its index"
+				},
+				{
+					"name": "set_instance",
+					"kind": "method",
+					"params": [
+						{
+							"name": "index",
+							"type": "int"
+						},
+						{
+							"name": "position",
+							"type": "Vec3"
+						},
+						{
+							"name": "rotation",
+							"type": "Vec3",
+							"default": [
+								0.0,
+								0.0,
+								0.0
+							]
+						},
+						{
+							"name": "scale",
+							"type": "Vec3",
+							"default": [
+								1.0,
+								1.0,
+								1.0
+							]
+						}
+					],
+					"returns": "None",
+					"doc": "Places copy 'index' again: position, rotation (degrees) and scale"
+				},
+				{
+					"name": "instance_position",
+					"kind": "method",
+					"params": [
+						{
+							"name": "index",
+							"type": "int"
+						}
+					],
+					"returns": "Vec3",
+					"doc": "Copy 'index''s position, relative to the entity"
+				},
+				{
+					"name": "instance_rotation",
+					"kind": "method",
+					"params": [
+						{
+							"name": "index",
+							"type": "int"
+						}
+					],
+					"returns": "Vec3",
+					"doc": "Copy 'index''s rotation in degrees"
+				},
+				{
+					"name": "instance_scale",
+					"kind": "method",
+					"params": [
+						{
+							"name": "index",
+							"type": "int"
+						}
+					],
+					"returns": "Vec3",
+					"doc": "Copy 'index''s scale"
+				},
+				{
+					"name": "remove_instance",
+					"kind": "method",
+					"params": [
+						{
+							"name": "index",
+							"type": "int"
+						}
+					],
+					"returns": "None",
+					"doc": "Removes copy 'index'; the copies after it move down one"
+				},
+				{
+					"name": "clear_instances",
+					"kind": "method",
+					"params": [],
+					"returns": "None",
+					"doc": "Removes every copy"
+				}
+			]
+		},
+		{
 			"name": "MeshRenderer",
 			"doc": "Draws a mesh (glTF file or Builtin/Cube, Sphere, Plane, Capsule, Cylinder, Cone, Quad)",
 			"members": [

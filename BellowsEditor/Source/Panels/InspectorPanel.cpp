@@ -31,6 +31,7 @@
 #include <imgui_stdlib.h>
 
 #include <fstream>
+#include <optional>
 #include <vector>
 
 namespace Bellows {
@@ -831,6 +832,8 @@ namespace Bellows {
 		}());
 
 		DrawComponent<MeshRendererComponent>(m_Editor, entity, ICON_BOX, "Mesh Renderer", [&](MeshRendererComponent& c) { DrawMeshRenderer(entity, c); });
+
+		DrawComponent<MeshInstancesComponent>(m_Editor, entity, ICON_BOXES, "Mesh Instances", [&](MeshInstancesComponent& c) { DrawMeshInstances(c); });
 		DrawComponent<AnimatorComponent>(m_Editor, entity, ICON_PERSON_STANDING, "Animator", [&](AnimatorComponent& c) { DrawAnimator(entity, c); });
 
 		DrawComponent<TimelineComponent>(m_Editor, entity, ICON_CHART_GANTT, "Timeline", [&](TimelineComponent& c)
@@ -3400,6 +3403,75 @@ namespace Bellows {
 		ImGui::PopID();
 	}
 
+	void InspectorPanel::DrawMeshInstances(MeshInstancesComponent& c)
+	{
+		if (UI::BeginPropertyGrid("MeshInstances"))
+		{
+			UI::PropertyAsset("Mesh", c.MeshPath, AssetType::Mesh, "A glTF model or a built-in shape, drawn once per copy", true);
+			UI::PropertyAsset("Material", c.MaterialPath, AssetType::Material, "Overrides every copy's material");
+			UI::Property("Cast Shadows", c.CastShadows);
+			UI::Property("Visible", c.Visible);
+			UI::EndPropertyGrid();
+		}
+
+		// A city can hold many thousands of copies: the first ones are listed to place by hand, and scripts
+		// (add_instance, set_instance) place any number.
+		constexpr size_t c_ListedCopies = 50;
+		ImGui::PushFont(Theme::GetFonts().Regular, 0.0f);
+		ImGui::TextDisabled("%zu %s, placed relative to the entity", c.Instances.size(), c.Instances.size() == 1 ? "copy" : "copies");
+		ImGui::PopFont();
+
+		std::optional<size_t> removed;
+		for (size_t i = 0; i < std::min(c.Instances.size(), c_ListedCopies); i++)
+		{
+			MeshInstance& instance = c.Instances[i];
+			ImGui::PushID(static_cast<int>(i));
+			const std::string label = "Copy " + std::to_string(i);
+			const bool open = ImGui::TreeNodeEx(label.c_str(), ImGuiTreeNodeFlags_SpanAvailWidth);
+			if (ImGui::BeginPopupContextItem("CopyMenu"))
+			{
+				if (ImGui::MenuItem(ICON_TRASH_2 "  Remove Copy"))
+					removed = i;
+				ImGui::EndPopup();
+			}
+			if (open)
+			{
+				if (UI::BeginPropertyGrid("Copy"))
+				{
+					UI::PropertyVec3("Position", instance.Position);
+					glm::vec3 degrees = glm::degrees(instance.Rotation);
+					if (UI::PropertyVec3("Rotation", degrees, 0.0f, 0.5f))
+						instance.Rotation = glm::radians(degrees);
+					UI::PropertyVec3("Scale", instance.Scale, 1.0f);
+					UI::EndPropertyGrid();
+				}
+				ImGui::TreePop();
+			}
+			ImGui::PopID();
+		}
+		if (c.Instances.size() > c_ListedCopies)
+		{
+			ImGui::PushFont(Theme::GetFonts().Regular, 0.0f);
+			ImGui::TextDisabled("and %zu more (scripts place them all)", c.Instances.size() - c_ListedCopies);
+			ImGui::PopFont();
+		}
+		if (removed)
+		{
+			c.Instances.erase(c.Instances.begin() + static_cast<std::ptrdiff_t>(*removed));
+			m_Editor.CommitChange("Remove copy");
+		}
+
+		// A new copy goes a little past the last one, so it can be seen; the first goes on the entity.
+		if (c.Instances.size() < MeshInstancesComponent::MaxInstances && ImGui::Button(ICON_PLUS "  Add Copy", ImVec2(-FLT_MIN, 0.0f)))
+		{
+			MeshInstance instance = c.Instances.empty() ? MeshInstance {} : c.Instances.back();
+			if (!c.Instances.empty())
+				instance.Position.x += 2.0f;
+			c.Instances.push_back(instance);
+			m_Editor.CommitChange("Add copy");
+		}
+	}
+
 	void InspectorPanel::DrawMeshRenderer(Entity entity, MeshRendererComponent& c)
 	{
 		const bool hasMaterialOverride = !c.MaterialPath.empty() && AssetManager::GetAssetType(c.MaterialPath) == AssetType::Material;
@@ -3820,6 +3892,7 @@ namespace Bellows {
 		if (m_ComponentFilter.empty())
 			UI::SectionHeader("Rendering");
 		entry.operator()<MeshRendererComponent>(ICON_BOX, "Mesh Renderer", "Rendering");
+		entry.operator()<MeshInstancesComponent>(ICON_BOXES, "Mesh Instances", "Rendering");
 		entry.operator()<AnimatorComponent>(ICON_PERSON_STANDING, "Animator", "Rendering");
 		entry.operator()<TimelineComponent>(ICON_CHART_GANTT, "Timeline", "Rendering");
 		entry.operator()<CameraComponent>(ICON_CAMERA, "Camera", "Rendering");

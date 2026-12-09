@@ -236,6 +236,11 @@ namespace Bellows {
 		return false;
 	}
 
+	glm::mat4 MeshInstance::GetTransform() const
+	{
+		return Math::ComposeTransform(Position, glm::quat(Rotation), Scale);
+	}
+
 	glm::mat4 TransformComponent::GetTransform() const
 	{
 		return Math::ComposeTransform(Translation, m_Rotation, Scale);

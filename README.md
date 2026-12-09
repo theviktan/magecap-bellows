@@ -16,7 +16,8 @@ can drive end to end.
   (e.g. [Poly Haven](https://polyhaven.com/hdris)) or a procedural sky, cascaded soft shadows (PCSS),
   SSAO, HDR bloom, ACES/AgX tonemapping, FXAA, alpha blending and masking, glTF 2.0 models with
   their materials and textures (models made facing +Z, as Blender exports them, can be turned to
-  face forward: right-click the model, **Front Faces**).
+  face forward: right-click the model, **Front Faces**). Copies of a mesh are drawn together in
+  instanced batches, and a **Mesh Instances** component draws thousands of copies from one entity.
 * **Skeletal animation**: rigged, animated glTF models play their clips (walk, run, wave) through
   an **Animator** component, skinned on the GPU, with crossfades between clips and shadows that
   follow the pose. Scripts play clips (`play animation "Run" on hero`) and can find where a bone is. Pick the clip, speed and looping in the Inspector, and **Preview** it in the
