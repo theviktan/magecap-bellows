@@ -407,10 +407,14 @@ house.transform.translation = bellows.Vec3(10, ground.height_at(bellows.Vec3(10,
 Plays the animation clips of the entity's skinned model (its `MeshRenderer`'s `.gltf`/`.glb` mesh,
 with a skeleton), one at a time. Clips run in game time, so `set_paused(True)` holds them.
 
+A model with no skin whose clips move its parts (MageCap Forge's Foundry doors, sails and wheels, or
+any glTF that animates its nodes) plays the same way: each part a clip moves acts as a bone named
+after its node, and the parts under it move with it. Parts nothing moves stay where they are.
+
 | Member | Description |
 |--------|-------------|
 | `start_clip`, `play_on_start` | The clip or [blend space](#blend-spaces) played when the game starts (empty plays the model's first clip). |
-| `loop` | When off, a clip stops at its end, holds its last pose and sends `animation finished`. |
+| `loop` | When off, a clip stops at its end, holds its last pose and sends `animation finished`. A clip whose file says whether it loops plays as its file says, whatever `loop`, a layer's or a state's Loop are: a glTF animation's `extras.magecapFoundry.loop` (`true` or `false`, as Foundry writes it), or a name ending in `-loop` (Godot's convention; the `-loop` is dropped, so `"Spin-loop"` is played as `"Spin"`). |
 | `speed` | Times as fast, from -10 to 10; negative plays backward. Other values raise `ValueError`. |
 | `time` | Seconds into the clip, held to its length. Set it to 0 to start the clip over. |
 | `root_motion`, `root_bone`, `vertical_root_motion` | [Root motion](#root-motion): the root bone's movement moves and turns the entity, and the model plays in place. `root_bone` is the bone it follows (`""`: the skeleton's first root bone); `vertical_root_motion` takes up and down too. |

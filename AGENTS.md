@@ -90,11 +90,11 @@ cmake -S . -B build/asan -G Ninja -DCMAKE_BUILD_TYPE=Debug -DBELLOWS_BUILD_EDITO
   -DCMAKE_C_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer" \
   -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined"
 cmake --build build/asan -j3 --target BellowsTests   # More jobs can run out of memory
-cd build/asan/bin && ASAN_OPTIONS=detect_leaks=0 BELLOWS_FUZZ_MINUTES=5 ./BellowsTests -tc="Fuzz:*"
+cd build/asan/bin && ASAN_OPTIONS=detect_leaks=0 BELLOWS_FUZZ_MINUTES=4 ./BellowsTests -tc="Fuzz:*"
 ```
 
-A long run is capped at one hour (Ron, Dec 2 2026): `BELLOWS_FUZZ_MINUTES=5` gives each of the 13 fuzz
-tests five minutes, and one test run alone (`-tc="Fuzz: damaged ForgeScript*"`, say) gets
+A long run is capped at one hour (Ron, Dec 2 2026): `BELLOWS_FUZZ_MINUTES=4` gives each of the 14 fuzz
+tests four minutes (56 in all), and one test run alone (`-tc="Fuzz: damaged ForgeScript*"`, say) gets
 `BELLOWS_FUZZ_MINUTES=60`. Each timed test says how many inputs it tried; post that count with the
 result. `BELLOWS_FUZZ_ITERATIONS=<number>` runs a set number of inputs instead, and
 `BELLOWS_FUZZ_SEED=<number>` tries different mutations. `BellowsTests/Data/CFFTest.otf`, the CFF font
@@ -109,6 +109,9 @@ colors, are written by `Tools/GenerateTestModels.py` (standard library only).
 `tests/fixtures/foundry/foundry-starter-house.glb` (Forge 2.66.0, commit `48bab47`, Starter
 1.1.1), a real Foundry export the import and GPU tests read; copy it again from Forge when
 Foundry's export changes, and update the commit here and in the tests.
+`BellowsTests/Data/FoundryMovingParts.glb` is a copy of Forge's `tests/fixtures/foundry/foundry-moving-parts.glb`
+(Forge 2.79.0, commit `332fdab`): a model with no skin whose clips move its parts (a door, sails, a wheel, a
+lamp), with Foundry's loop marks, which the moving-parts and fuzz tests read.
 GPU tests run with Vulkan validation enabled and fail on any validation message. They draw without frames,
 so the test runner frees the GPU memory each test case released when it ends (`CollectGpuGarbage`).
 

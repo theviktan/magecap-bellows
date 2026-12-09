@@ -3452,7 +3452,7 @@
 		},
 		{
 			"name": "Animator",
-			"doc": "Plays the animation clips of the entity's skinned model (its MeshRenderer's mesh), one at a time, crossfading between them",
+			"doc": "Plays the animation clips of the entity's skinned model, or a model whose clips move its parts (its MeshRenderer's mesh), one at a time, crossfading between them",
 			"members": [
 				{
 					"name": "start_clip",
@@ -3470,7 +3470,7 @@
 					"name": "loop",
 					"kind": "property",
 					"type": "bool",
-					"doc": "When off, a clip stops at its end, holds its last pose and sends 'animation finished'"
+					"doc": "When off, a clip stops at its end, holds its last pose and sends 'animation finished'. A clip whose file says whether it loops (a glTF animation's extras.magecapFoundry.loop, or a name ending in -loop) plays as its file says"
 				},
 				{
 					"name": "speed",
