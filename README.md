@@ -46,7 +46,7 @@ can drive end to end.
   gravity, drag and swirling noise; size curves and color gradients over each particle's life;
   particles that face the camera, stretch along their motion or lie flat; rotation and spin;
   flipbook textures; additive or alpha blending. Bright ones bloom, and they play in the editor
-  while you tune them.
+  while you tune them. **Simulate on GPU** moves and draws them on the GPU, up to a million per emitter.
 * **Trails**: a **Trail** leaves a glowing or textured ribbon behind a moving entity (sword slashes,
   comet tails, spell streaks, tire marks), with width and color along it.
 * **Beams**: a **Beam** draws a glowing line to a point, to another entity, or until it hits a

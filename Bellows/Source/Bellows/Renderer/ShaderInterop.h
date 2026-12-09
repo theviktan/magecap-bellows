@@ -130,6 +130,31 @@ namespace Bellows::ShaderInterop {
 		glm::vec4 Params4;
 	};
 
+	// One GPU particle emitter's settings for its compute passes and its draw (Include/GpuParticles.glsl).
+	constexpr uint32_t MaxGpuParticleKeys = 8;
+
+	struct GpuParticleData
+	{
+		glm::mat4 EmitterToWorld;
+		glm::vec4 Pull;			// xyz: gravity's pull (m/s², in the particles' space); w: speed kept over the step (drag)
+		glm::vec4 Noise;		// x: strength, y: frequency, z: clock, w: phase
+		glm::uvec4 Counts;		// x: particles to send, y: capacity, z: serial of the first, w: seed
+		glm::vec4 Step;			// x: seconds; yzw unused
+		glm::vec4 Shape;		// xyz: shape size; w: shape (0 point, 1 sphere, 2 box, 3 ring, 4 line)
+		glm::vec4 Spawn;		// x: speed, y: speed variation, z: cosine of the spread angle, w: 1 = outward
+		glm::vec4 Life;			// x: lifetime, y: lifetime variation, z: 1 = world space, w: minimum lifetime
+		glm::vec4 Turning;		// Radians: x start rotation, y its variation; per second: z spin, w its variation
+		glm::vec4 Size;			// x: start size, y: end size, z: size curve keys, w: color gradient keys
+		glm::vec4 SizeKeys[MaxGpuParticleKeys];	// x: time, y: value
+		glm::vec4 ColorKeys[MaxGpuParticleKeys];
+		glm::vec4 ColorTimes[MaxGpuParticleKeys / 4];
+		glm::vec4 StartColor;
+		glm::vec4 EndColor;
+		glm::vec4 Look;			// x: intensity, y: facing (0 camera, 1 stretched, 2 flat), z: stretch seconds, w: flipbook fps
+		glm::vec4 Flipbook;		// x: columns, y: rows, z: 1 = random start frame
+		glm::vec4 FlatNormal;	// xyz: the plane flat particles lie in (the emitter's +Y, world)
+	};
+
 	enum MaterialTextureBits : uint32_t
 	{
 		TextureAlbedo = 1u << 0,
@@ -151,6 +176,7 @@ namespace Bellows::ShaderInterop {
 	static_assert(sizeof(ShadowData) == 80, "ShadowData layout mismatch");
 	static_assert(sizeof(MaterialData) == 80, "MaterialData layout mismatch");
 	static_assert(sizeof(TerrainShaderData) == 288, "TerrainShaderData layout mismatch");
+	static_assert(sizeof(GpuParticleData) == 64 + 16 * 14 + 16 * 2 * MaxGpuParticleKeys + 16 * (MaxGpuParticleKeys / 4), "GpuParticleData layout mismatch");
 	static_assert(sizeof(TextData) == 128, "TextData layout mismatch");	// The most push constants every GPU takes
 
 }
