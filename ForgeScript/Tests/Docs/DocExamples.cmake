@@ -4,7 +4,8 @@
 #         -DDOCS=<file|file|...> -P DocExamples.cmake
 #
 # An example is a block that starts with a ```forge line and ends with a ``` line. Examples with a
-# 'use' line are left out: the scripts they use exist only in the reader's project. An example with
+# 'use' line, or a 'start worker' line, are left out: the scripts they use exist only in the reader's
+# project. An example with
 # its own tests (a 'test "..."' line, as in the Cookbook) is also run with 'forgescript --test', so
 # what it teaches is what it does, and every example must already be laid out as 'forgescript
 # --format' lays it out.
@@ -51,7 +52,7 @@ foreach(doc IN LISTS DOCS)
 		string(SUBSTRING "${rest}" ${skip} -1 rest)
 		math(EXPR offset "${offset} + ${skip}")
 
-		if(code MATCHES "(^|\n)[ \t]*use \"")
+		if(code MATCHES "(^|\n)[ \t]*use \"" OR code MATCHES "start worker \"")
 			continue()
 		endif()
 		set(file "${OUT}/${docStem}_${line}.forge")

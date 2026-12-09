@@ -39,7 +39,8 @@ namespace ForgeScript {
 		Grid,
 		Queue,
 		PriorityQueue,
-		ValueSet
+		ValueSet,
+		Worker
 	};
 
 	// Base class of everything that lives on the ForgeScript heap.

@@ -299,6 +299,8 @@ namespace ForgeScript {
 
 	VM::~VM()
 	{
+		// The workers' own threads may still be running a message; they see the stop and end.
+		StopWorkers(nullptr);
 		Object* object = m_Objects;
 		while (object)
 		{
@@ -575,6 +577,7 @@ namespace ForgeScript {
 	void VM::UnloadModule(Module* module)
 	{
 		CancelTasks(module);
+		StopWorkers(module);
 		m_Modules.erase(std::remove(m_Modules.begin(), m_Modules.end(), module), m_Modules.end());
 	}
 
@@ -742,8 +745,16 @@ namespace ForgeScript {
 
 	bool VM::Emit(Module* module, const std::string& event, const std::vector<Value>& values, const std::string& source)
 	{
+		return EmitMatching(module, event, values, [&source](const std::string& wanted)
+		{
+			return wanted.empty() || (!source.empty() && SameTextIgnoringCase(wanted, source));
+		});
+	}
+
+	bool VM::EmitMatching(Module* module, const std::string& event, const std::vector<Value>& values,
+		const std::function<bool(const std::string&)>& fits)
+	{
 		String* name = Intern(event);
-		auto fits = [&source](const std::string& wanted) { return wanted.empty() || (!source.empty() && SameTextIgnoringCase(wanted, source)); };
 
 		// The tasks waiting for this event are found before any handler runs, so a handler (or a woken task)
 		// that starts waiting for the same event waits for the next one.
@@ -1042,6 +1053,7 @@ namespace ForgeScript {
 		if (deltaSeconds > 0)
 			m_Time += deltaSeconds;
 		m_Frame++;
+		DeliverWorkerReports();
 		ResumeFinishedWaits(nullptr);
 	}
 
@@ -2208,6 +2220,7 @@ namespace ForgeScript {
 			case ObjectType::Queue:         return callBuiltin(QueueMethods, "queue", { "length", "size" });
 			case ObjectType::PriorityQueue: return callBuiltin(PriorityQueueMethods, "priority queue", { "length", "size" });
 			case ObjectType::ValueSet:      return callBuiltin(SetMethods, "set", { "length", "size" });
+			case ObjectType::Worker:        return callBuiltin(WorkerMethods, "worker", {});
 			case ObjectType::Module:
 			{
 				Module* module = As<Module>(receiver);
@@ -2264,6 +2277,7 @@ namespace ForgeScript {
 			case ObjectType::Queue:         table = &QueueMethods; break;
 			case ObjectType::PriorityQueue: table = &PriorityQueueMethods; break;
 			case ObjectType::ValueSet:      table = &SetMethods; break;
+			case ObjectType::Worker:        table = &WorkerMethods; break;
 			case ObjectType::NativeObject:
 			{
 				NativeObject* object = As<NativeObject>(receiver);
@@ -2964,6 +2978,11 @@ namespace ForgeScript {
 		{
 			// A name from another language ('True', 'len') gets the ForgeScript for it; otherwise a typo of
 			// a known name is far more likely than a forgotten 'set', so name the match.
+			if (std::string unavailable = WorkerUnavailableMessage(name->Text); !unavailable.empty())
+			{
+				m_ErrorMessage = unavailable;
+				return false;
+			}
 			std::string hint = OtherLanguageNameHint(name->Text);
 			if (hint.empty())
 				hint = DidYouMean(name->Text, GlobalNameCandidates(fn));
@@ -3553,6 +3572,8 @@ namespace ForgeScript {
 					DropFrames(task);
 					return;
 				}
+				if ((m_DispatchChecks & c_CheckWorkerStop) && m_AsWorker->Stopping.load(std::memory_order_relaxed))
+					FORGESCRIPT_FAIL("This worker was stopped.");
 				if ((m_DispatchChecks & c_CheckCollect) && m_GCPaused == 0)
 					CollectGarbage();
 				if (m_WatchEachInstruction)
@@ -4251,6 +4272,52 @@ namespace ForgeScript {
 					}
 					break;
 				}
+				case OpCode::StartWorker:
+				{
+					String* path = FORGESCRIPT_READ_STRING();
+					Value worker;
+					try
+					{
+						worker = StartWorker(frame->Function->Fn->Owner, path->Text);
+					}
+					catch (const RuntimeError& error)
+					{
+						FORGESCRIPT_FAIL(error.what());
+					}
+					stack.push_back(worker);
+					break;
+				}
+				case OpCode::Tell:
+				case OpCode::Reply:
+				{
+					String* event = FORGESCRIPT_READ_STRING();
+					const size_t count = FORGESCRIPT_READ_BYTE();
+					const std::vector<Value> values(stack.end() - static_cast<std::ptrdiff_t>(count), stack.end());
+					try
+					{
+						if (op == OpCode::Tell)
+						{
+							const Value target = stack[stack.size() - count - 1];
+							if (!IsObjectType(target, ObjectType::Worker))
+							{
+								FORGESCRIPT_FAIL("'tell' needs a worker, like: set planner to start worker \"Planner.forge\", "
+									"then tell planner new day. This is " + WithArticle(TypeOf(target)) + ".");
+							}
+							Tell(As<WorkerObject>(target), event->Text, values);
+							stack.resize(stack.size() - count - 1);
+						}
+						else
+						{
+							Reply(event->Text, values);
+							stack.resize(stack.size() - count);
+						}
+					}
+					catch (const RuntimeError& error)
+					{
+						FORGESCRIPT_FAIL(error.what());
+					}
+					break;
+				}
 				case OpCode::OverFrames:
 				{
 					const size_t slot = frame->Base + FORGESCRIPT_READ_BYTE();
@@ -4262,6 +4329,8 @@ namespace ForgeScript {
 						const Value frames = stack[slot + 2];
 						if (!frames.IsNumber() || !(frames.AsNumber() >= 1.0))
 							FORGESCRIPT_FAIL("'over ... frames' needs a number of frames, 1 or more, like: for each citizen in citizens over 15 frames do");
+						if (m_AsWorker)
+							FORGESCRIPT_FAIL(c_WorkerCantWait);
 						if (!task->CanYield)
 							FORGESCRIPT_FAIL("'over ... frames' waits for the next frame between its shares, so it can't be used here, "
 								"because this code must finish right away. Use 'start' to run it as its own task.");
@@ -4702,6 +4771,8 @@ namespace ForgeScript {
 					stack.pop_back();
 					if (!amount.IsNumber())
 						FORGESCRIPT_FAIL("'wait' needs a number, like: wait 2 seconds");
+					if (m_AsWorker)
+						FORGESCRIPT_FAIL(c_WorkerCantWait);
 					if (!task->CanYield)
 						FORGESCRIPT_FAIL("'wait' cannot be used here, because this code must finish right away. Use 'start' to run it as its own task.");
 					task->Mode = mode;
@@ -4718,6 +4789,8 @@ namespace ForgeScript {
 					String* event = FORGESCRIPT_READ_STRING();
 					String* source = FORGESCRIPT_READ_STRING();
 					uint8_t count = FORGESCRIPT_READ_BYTE();
+					if (m_AsWorker)
+						FORGESCRIPT_FAIL(c_WorkerCantWait);
 					if (!task->CanYield)
 						FORGESCRIPT_FAIL("'wait for' cannot be used here, because this code must finish right away. Use 'start' to run it as its own task.");
 					if (!task->Owner)
@@ -4856,6 +4929,9 @@ namespace ForgeScript {
 		markTable(QueueMethods);
 		markTable(PriorityQueueMethods);
 		markTable(SetMethods);
+		markTable(WorkerMethods);
+		for (WorkerObject* worker : m_Workers)
+			MarkObject(worker);
 		for (auto& [info, fn] : m_NativeMethodCache)
 			MarkObject(fn);
 		for (Task* task : m_Tasks)
@@ -4883,6 +4959,9 @@ namespace ForgeScript {
 			case ObjectType::String:
 			case ObjectType::Vector:
 			case ObjectType::NativeObject:
+				break;
+			case ObjectType::Worker:
+				MarkObject(static_cast<WorkerObject*>(object)->Owner);
 				break;
 			case ObjectType::NativeFunction:
 				for (const auto& [name, member] : static_cast<NativeFunction*>(object)->Members)

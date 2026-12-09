@@ -467,3 +467,44 @@ TEST_CASE("Setting an entity's position keeps its rotation, so a script can move
 	CHECK(child.GetTransform().Scale.z == doctest::Approx(3.0f));
 	AssetManager::SetAssetDirectory({});
 }
+
+TEST_CASE("ForgeScript worker scripts answer an entity's script, and can't use the engine")
+{
+	// 'start worker' (ForgeScript 1.10.0): the planner adds up what it's told on its own VM (here the job
+	// system runs it on this thread, as tests have no worker threads), and the entity's script uses the
+	// answer. Its engine call is a mistake that names the rule.
+	ScriptEngine::ResetErrorCount();
+	MakeForgeProject("ForgeWorkers", {
+		{ "Scripts/Mayor.forge",
+			"set planner to start worker \"Scripts/Planner.forge\"\n"
+			"tell planner count with [1, 2, 3, 4]\n"
+			"tell planner build\n"
+			"when planner says counted with total\n"
+			"\tset my position to vector(total, 0, 0)\n"
+			"end\n" },
+		{ "Scripts/Planner.forge",
+			"when count with numbers\n"
+			"\tset total to 0\n"
+			"\tfor each n in numbers do\n"
+			"\t\tadd n to total\n"
+			"\tend\n"
+			"\treply counted with total\n"
+			"end\n"
+			"when build\n"
+			"\tcreate_entity(\"Town Hall\")\n"
+			"end\n" } });
+
+	Ref<Scene> scene = CreateRef<Scene>();
+	Entity mayor = AddScripted(*scene, "Mayor", "Scripts/Mayor.forge");
+	scene->OnRuntimeStart();
+	RunFrames(*scene, 3);
+	CHECK_EQ(mayor.GetTransform().Translation.x, doctest::Approx(10.0f));
+	bool built = false;
+	for (entt::entity handle : scene->GetAllEntitiesWith<TagComponent>())
+		built = built || Entity(handle, scene.get()).GetName() == "Town Hall";
+	CHECK_FALSE(built);
+	CHECK_EQ(ScriptEngine::GetErrorCount(), 1u);
+	CHECK(ScriptEngine::GetLastError().find("'create_entity' can't be used in a worker: it's part of the game engine") != std::string::npos);
+	scene->OnRuntimeStop();
+	AssetManager::SetAssetDirectory({});
+}

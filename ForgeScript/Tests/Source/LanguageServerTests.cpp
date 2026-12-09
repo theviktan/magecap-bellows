@@ -3,6 +3,7 @@
 #include "ForgeScript/ForgeScript.h"
 #include "ForgeScript/Tools/LanguageServer.h"
 #include "ForgeScript/Tools/ProjectPaths.h"
+#include "ForgeScript/Tools/ScriptEvents.h"
 
 #include <filesystem>
 #include <fstream>
@@ -1639,6 +1640,43 @@ TEST_CASE("WarnsWhenNothingInTheProjectListensForAnEvent")
 	found = server.FindWarningsIn(main, "trigger hatch open\n");
 	REQUIRE_EQ(found.size(), static_cast<size_t>(1));
 	CHECK_EQ(found[0].FixText, std::string("\"hatch-open\""));
+}
+
+TEST_CASE("WorkerMessagesCountAsSentAndHeardEvents")
+{
+	// 'tell planner new day' sends 'new day' to the worker's 'when new day'; its 'reply plans ready' is
+	// heard by 'when planner says plans ready' (1.10.0). Neither side is "nothing listens" or a typo.
+	TempFolder folder("workers");
+	folder.Write("Game.bproject", "{ \"Name\": \"Game\" }");
+	const std::filesystem::path main = folder.Path / "Assets/Scripts/mayor.forge";
+	const std::filesystem::path worker = folder.Path / "Assets/Scripts/planner.forge";
+	const std::string mainText = "set planner to start worker \"Scripts/planner.forge\"\ntell planner new day with 7\n"
+		"when planner says plans ready with plans\nend\ntell planner new dya\n";
+	const std::string workerText = "when new day with hour\n\treply plans ready with []\nend\nreply plans redy\n";
+	folder.Write("Assets/Scripts/mayor.forge", mainText);
+	folder.Write("Assets/Scripts/planner.forge", workerText);
+
+	const ScriptEvents events = FindScriptEvents(mainText);
+	REQUIRE_EQ(events.Listeners.size(), static_cast<size_t>(1));
+	CHECK_EQ(events.Listeners[0].Name, std::string("plans ready"));
+	CHECK_EQ(events.Listeners[0].ValueNames, std::vector<std::string> { "plans" });
+	REQUIRE_EQ(events.Triggers.size(), static_cast<size_t>(2));
+	CHECK_EQ(events.Triggers[0].Name, std::string("new day"));
+	CHECK_EQ(events.Triggers[0].Column, 14);
+
+	const LanguageServer server(LanguageServer::Options {});
+	std::vector<CompileError> found = server.FindWarningsIn(main, mainText);
+	REQUIRE_EQ(found.size(), static_cast<size_t>(1));
+	CHECK_EQ(found[0].Line, 5);
+	CHECK_CONTAINS(found[0].Message, "Nothing listens for 'new dya'.");
+	CHECK_CONTAINS(found[0].Message, "Did you mean 'new day'?");
+	found = server.FindWarningsIn(worker, workerText);
+	REQUIRE_EQ(found.size(), static_cast<size_t>(1));
+	CHECK_EQ(found[0].Line, 4);
+	CHECK_CONTAINS(found[0].Message, "Nothing listens for 'plans redy'.");
+
+	// Without a worker started into the name, 'when bob says hi' is the event "bob says hi", as before.
+	CHECK_EQ(FindScriptEvents("when bob says hi\nend\n").Listeners[0].Name, std::string("bob says hi"));
 }
 
 TEST_CASE("LanguageServerDoesNotOfferAnotherScriptsUnderscoreNames")

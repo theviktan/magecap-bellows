@@ -1329,6 +1329,17 @@ namespace ForgeScript {
 			outName = PathToUtf8(file.filename());
 			return ReadScriptForUse(file, outSource);
 		});
+		// A worker's script ('start worker') can't use the engine, as in MageCap Bellows' own VMs.
+		if (!m_ApiFunctions.empty() || !m_ApiTypes.empty())
+		{
+			std::vector<std::string> engineNames;
+			for (const ApiFunction& function : m_ApiFunctions)
+				engineNames.push_back(function.Name);
+			for (const ApiType& type : m_ApiTypes)
+				engineNames.push_back(type.Name);
+			engineNames.push_back("self");
+			vm.SetWorkerUnavailableNames(std::move(engineNames), "it's part of the game engine, which only scripts on the main thread can use.");
+		}
 	}
 
 	std::vector<CompileError> LanguageServer::FindMistakesIn(const std::filesystem::path& path, const std::string& text) const
@@ -1510,7 +1521,8 @@ namespace ForgeScript {
 			return true;
 		}
 
-		// Not in a project: 'forgescript' runs this script and the ones it uses, so only they can hear.
+		// Not in a project: 'forgescript' runs this script, the ones it uses and the workers it starts, so
+		// only they can hear.
 		const std::filesystem::path useFolder = FindUseFolder(self);
 		std::set<std::filesystem::path> seen { self };
 		std::vector<std::string> waiting { text };
@@ -1518,11 +1530,17 @@ namespace ForgeScript {
 		{
 			const std::string source = std::move(waiting.back());
 			waiting.pop_back();
+			std::vector<std::string> reached;
 			for (const Symbol& symbol : FindScriptSymbols(source))
 			{
-				if (symbol.SymbolKind != Symbol::Kind::Module)
-					continue;
-				const std::filesystem::path file = ResolveUsePath(useFolder, symbol.File).lexically_normal();
+				if (symbol.SymbolKind == Symbol::Kind::Module)
+					reached.push_back(symbol.File);
+			}
+			for (const std::string& worker : FindScriptEvents(source).Workers)
+				reached.push_back(worker);
+			for (const std::string& name : reached)
+			{
+				const std::filesystem::path file = ResolveUsePath(useFolder, name).lexically_normal();
 				if (file.empty() || !seen.insert(file).second)
 					continue;
 				std::string used;

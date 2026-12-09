@@ -40,6 +40,7 @@ namespace ForgeScript {
 		std::set<std::string> Listened;
 		std::vector<EventListener> Listeners;  // each 'when' and 'wait for', in order
 		std::vector<EventTrigger> Triggers;
+		std::vector<std::string> Workers;      // the scripts 'start worker "..."' starts, as written (1.10.0)
 	};
 
 	ScriptEvents FindScriptEvents(const std::string& source);

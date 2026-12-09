@@ -42,6 +42,7 @@ Everything in the language on one page. For explanations and examples, see the [
 | Wait for an event | `wait for door opened`, `wait for hit with damage, source`, `wait for "Start" is clicked` (the script's `when` blocks run first; a wait begun during the event waits for the next one) |
 | Timers | `every 3 seconds ... end` (waits, runs, again; `stop` ends it), `after 2 seconds ... end` (once). Same units as `wait`; the line after runs right away |
 | Run as a task | `start patrol()`, `start guard.patrol(3)`; keep it: `set p to start patrol()`, then `p.running`, `p.done`, `p.failed`, `p.cancelled`, `p.result`, `p.problem`, `p.cancel()`, `wait until p.done` |
+| Worker (another core) | `set planner to start worker "Scripts/Planner.forge"` (1.10.0); `tell planner new day with hour, people`; in the worker, `when new day with hour, people ... reply plans ready with plans ... end`; in the main script, `when planner says plans ready with plans ... end` (main thread, a later frame); `planner.stop()`. Messages carry copies of data only (no functions, tasks or entities); a worker can't use the engine or `self`, and can't `wait`, `wait for`, use `over ... frames` or timers; it handles messages one at a time, in order |
 | Errors | `try ... catch problem ... end`, `fail "message"`, cleanup that always runs: `try ... catch problem ... finally ... end` (without `catch`, the error goes on after the finally code) |
 | Tests | `test "name" ... end` at the top level (runs only with `forgescript --test file.forge`); `expect x is 5` anywhere: an error naming what was found unless it's true |
 | Use another script | `use "helpers"`, `use "helpers" as h`; names that start with `_` stay that script's own, and reaching them from another script is a warning (1.9.0) |
@@ -133,7 +134,7 @@ These cannot be used as variable or function names (they can be used as property
 
 `add` `and` `by` `catch` `constant` `contains` `divide` `do` `each` `else` `end` `extends` `fail` `false` `for` `from` `function` `if` `in` `is` `kind` `multiply` `my` `new` `no` `not` `nothing` `of` `or` `otherwise` `parent` `phrase` `repeat` `return` `self` `set` `skip` `start` `stop` `take` `then` `to` `trigger` `true` `try` `until` `use` `wait` `when` `while` `with` `yes`
 
-Words such as `times`, `forever`, `over`, `seconds`, `frames`, `above`, `below`, `least`, `most`, `than`, `empty`, `match`, `every`, `after`, `a`, `an` and `as` only have a special meaning in their own spot, so you can still use them as names.
+Words such as `times`, `forever`, `over`, `tell`, `reply`, `says`, `worker`, `seconds`, `frames`, `above`, `below`, `least`, `most`, `than`, `empty`, `match`, `every`, `after`, `a`, `an` and `as` only have a special meaning in their own spot, so you can still use them as names.
 
 ## Scope rules
 

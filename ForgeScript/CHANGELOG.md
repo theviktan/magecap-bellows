@@ -20,6 +20,28 @@ Built by MageCap Games. AI tools assist with development; every change is direct
     must be 1 or more.
   - `over` isn't a reserved word: a script's own `over` and `frames` keep working. Hover help on
     `each`, the guide, the reference and the VS Code grammar describe it.
+- **Worker scripts: heavy work on other cores** (Ron, 12:47 PM CT Dec 9, the second thread step;
+  its details 2:27 PM CT): `set planner to start worker "Scripts/Planner.forge"` runs a script on a
+  VM of its own, `tell planner new day with hour` sends it a message, `reply plans ready with plans`
+  in the worker answers, and `when planner says plans ready with plans` hears the answer on the main
+  thread, on a later frame. `planner.stop()` ends a worker.
+  - Messages carry copies of data: numbers, text, true and false, `nothing`, vectors, lists, maps,
+    grids, queues, priority queues, sets, and objects made from kinds (matched by the kind's name).
+    Functions, tasks, workers and engine values can't go, and the line that tries says so.
+  - A worker handles each message straight through, one at a time, in order: `wait`, `wait for`,
+    `over ... frames` and timers are mistakes in a worker's script, as are the engine's functions and
+    `self` in MageCap Bellows. A worker can't start another worker.
+  - A mistake in a worker's script is an error on its `start worker` line, at run time and for the
+    checkers (`forgescript --check`, the language server, the Bellows editor). Its run-time errors
+    and `say` lines reach the host like the main script's.
+  - Hosts give workers threads with `VM::SetWorkerHost`; without one (the `forgescript` tool,
+    tests), workers run on the calling thread during `Update`. `VM::HasWorkerWork` tells a host
+    that runs until scripts are done to keep calling `Update`. MageCap Bellows runs them on its job
+    system. A worker has no limit on running without a wait, since that limit guards the frame.
+  - `tell`, `reply`, `says` and `worker` aren't reserved words: a script's own names keep working,
+    and `when bob says hi` stays an event called "bob says hi" unless the script starts a worker
+    into `bob`. Event warnings, hover help, the guide and the reference know them, and the VS Code
+    grammar colors `tell`, `reply` and `start worker`.
 
 ## 1.9.0 (2026-12-05)
 

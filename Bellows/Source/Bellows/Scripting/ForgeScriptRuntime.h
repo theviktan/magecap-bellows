@@ -100,6 +100,13 @@ namespace Bellows::Scripting {
 			std::vector<std::string> Fields;	// Its Inspector fields, watched for 'field changed' once created
 		};
 
+		// Runs worker scripts' messages ('start worker') on the job system's threads.
+		class JobWorkerHost : public ForgeScript::WorkerHost
+		{
+		public:
+			void Run(std::function<void()> work) override;
+		};
+
 		Scope<ForgeScript::VM> CreateMachine();
 		// The names of a script's Inspector fields, as GetClassInfo lists them.
 		static std::vector<std::string> FieldNames(const std::string& source);
@@ -125,6 +132,8 @@ namespace Bellows::Scripting {
 
 	private:
 		ErrorReporter m_Reporter;
+		// Before m_VM, so it outlives the VM, whose end stops the workers.
+		JobWorkerHost m_WorkerHost;
 		Scope<ForgeScript::VM> m_VM;
 		// Checks scripts for the Inspector outside play mode; never runs them.
 		Scope<ForgeScript::VM> m_CheckVM;
