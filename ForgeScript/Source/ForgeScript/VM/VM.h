@@ -458,6 +458,9 @@ namespace ForgeScript {
 		void RemovePending(Task* task);
 		// A task's 'wait for' ended (the event came, or the task was cancelled): it no longer counts.
 		void EndEventWait(Task* task);
+		// How many items 'for each' takes from a value: a list's items, a map's keys, text's characters,
+		// an object's fields, a queue's or a set's members. 0 for what 'for each' can't go through.
+		static size_t CountForEachItems(const Value& iterable);
 		// Runs the waiting tasks whose wait is over; with 'only', just those of the modules it accepts.
 		void ResumeFinishedWaits(const std::function<bool(const Module*)>* only);
 		NativeFunction* NativeMethod(const NativeType::MethodInfo& info, const std::string& name);
