@@ -169,6 +169,9 @@ editor.set_breakpoint("Scripts/Player.forge", 20, log_message="hit for {amount}"
 | `select(entity, additive=False)`, `selection()`, `clear_selection()`, `focus(entity=None)` | Selection and framing in the viewport. |
 | `commit(description="Script")` | Records an undo step. Each Console/agent/script command already records one automatically. |
 | `undo()`, `redo()`, `can_undo()`, `can_redo()` | Undo history (edit mode). |
+| `create_terrain_file(entity, resolution=256)` | Makes a flat `.bterrain` under `Assets/Terrains` (named after the entity) for its Terrain and shows it, as the Inspector's **Create Terrain File** does. `resolution` is cells along a side, 16 to 4096. |
+| `terrain_stroke(entity, tool, points, radius=6, strength=0.5, layer=0)` | One stroke of a terrain tool through world points, a frame of brushing at each, as one undo step, the way a drag in the viewport makes one. `tool` is `"raise"`, `"lower"`, `"smooth"`, `"flatten"` (to the height under the first point), `"paint"` (`layer`), `"holes"` or `"fill_holes"`. True when it changed the ground; the Terrain needs a file. |
+| `unsaved_terrains()` | Terrain files changed since they were saved. Saving the scene saves them; opening another scene without saving lets the changes go. |
 | `save_prefab(entity, path)` | Saves an entity and its children as a `.bprefab`. |
 | `import_asset(source, folder="")` | Copies an external file into the project; returns its asset path. |
 | `reload_asset(path)` | Reloads an asset you changed on disk. |

@@ -1502,6 +1502,16 @@ namespace Bellows {
 			if (ImGui::MenuItem(ICON_CONE "  Cone")) createMesh("Builtin/Cone", "Cone");
 			if (ImGui::MenuItem(ICON_CIRCLE "  Capsule")) createMesh("Builtin/Capsule", "Capsule");
 			if (ImGui::MenuItem(ICON_SQUARE "  Quad")) createMesh("Builtin/Quad", "Quad");
+			ImGui::Separator();
+			if (ImGui::MenuItem(ICON_MAP "  Terrain"))
+			{
+				// Ground to shape with the Inspector's tools, its own .bterrain file made with it.
+				Entity entity = create("Terrain");
+				entity.AddComponent<TerrainComponent>();
+				m_Editor.Select(entity);
+				if (!m_Editor.CreateTerrainFile(entity, TerrainData::c_DefaultResolution))
+					m_Editor.CommitChange("Create terrain");
+			}
 			ImGui::EndMenu();
 		}
 

@@ -34,7 +34,8 @@ namespace Bellows {
 		void DrawAsset(const std::string& asset, AssetType assetType);
 		void DrawEntity(Entity entity);
 		void DrawMeshInstances(MeshInstancesComponent& c);
-		void DrawTerrain(TerrainComponent& c);
+		void DrawTerrain(Entity entity, TerrainComponent& c);
+		void DrawTerrainTools(Entity entity, TerrainComponent& c);
 		void DrawAddComponentMenu(Entity entity);
 		void DrawTags(Entity entity);
 		void DrawScriptComponent(Entity entity, ScriptComponent& component);
@@ -56,6 +57,7 @@ namespace Bellows {
 		// The first lines of a script's code, for its card: re-read only when the file changes.
 		const std::vector<std::string>& GetScriptPreview(const std::string& scriptPath);
 	private:
+		int m_NewTerrainResolution = 1;	// Index into the Create Terrain File choices (256 cells)
 		struct CachedScriptInfo
 		{
 			ScriptClassInfo Info;
