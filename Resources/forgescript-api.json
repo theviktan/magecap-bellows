@@ -3988,19 +3988,25 @@
 					"name": "rate",
 					"kind": "property",
 					"type": "float",
-					"doc": "Particles per second while playing, from 0 to 10000"
+					"doc": "Particles per second while playing, from 0 to 10000 (1000000 on the GPU)"
 				},
 				{
 					"name": "burst",
 					"kind": "property",
 					"type": "int",
-					"doc": "Particles sent at once when each cycle starts, from 0 to 10000"
+					"doc": "Particles sent at once when each cycle starts, from 0 to 10000 (1000000 on the GPU)"
 				},
 				{
 					"name": "max_particles",
 					"kind": "property",
 					"type": "int",
-					"doc": "The most alive at once, from 0 to 10000; past it no more are born"
+					"doc": "The most alive at once, from 0 to 10000 (1000000 on the GPU); past it no more are born"
+				},
+				{
+					"name": "simulate_on_gpu",
+					"kind": "property",
+					"type": "bool",
+					"doc": "The GPU moves and draws the particles: up to 1000000 alive. particle_count is then a few frames late"
 				},
 				{
 					"name": "lifetime",
@@ -4230,7 +4236,7 @@
 						}
 					],
 					"returns": "None",
-					"doc": "Sends 'count' particles at once (up to 10000), playing or not"
+					"doc": "Sends 'count' particles at once (up to 10000, or 1000000 on the GPU), playing or not"
 				},
 				{
 					"name": "is_playing",
@@ -4244,7 +4250,7 @@
 					"kind": "property",
 					"type": "int",
 					"readonly": true,
-					"doc": "How many are alive now"
+					"doc": "How many are alive now (on the GPU, as it reported a few frames ago)"
 				}
 			]
 		},

@@ -35,6 +35,8 @@ namespace {
 	std::string Evaluate(const std::string& expression)
 	{
 		std::string output;
+		// A failure shows what Python printed (its error).
+		INFO("Python output: " << output);
 		REQUIRE(ScriptEngine::ExecuteSource(expression, output));
 		while (!output.empty() && (output.back() == '\n' || output.back() == '\r'))
 			output.pop_back();

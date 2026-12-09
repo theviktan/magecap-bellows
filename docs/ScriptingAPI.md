@@ -1014,6 +1014,10 @@ while you edit; play starts each one afresh.
 * Flipbooks (an animated texture sheet): `flipbook_columns` and `flipbook_rows` (1 to 16; frames
   go left to right, then top to bottom), `flipbook_fps` (0 plays the sheet once over each
   particle's life) and `flipbook_random_start`.
+* GPU particles: `simulate_on_gpu` has the GPU move and draw them, so one emitter can keep up to
+  1000000 alive; `rate`, `burst`, `max_particles` and `emit` then go up to 1000000. Everything above
+  works the same, but scripts can't see the particles themselves, and `particle_count` is what the
+  GPU reported a few frames ago. Turning it off brings counts above the CPU's limits down to them.
 * `play()` starts a cycle and its burst, `stop(clear=False)` stops new ones (`clear=True` also
   removes the live ones), `emit(count)` sends `count` at once; read-only `is_playing` and
   `particle_count`.

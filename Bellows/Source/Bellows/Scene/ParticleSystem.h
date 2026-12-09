@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Bellows/Renderer/ShaderInterop.h"
 #include "Bellows/Scene/Components.h"
 
 #include <glm/glm.hpp>
@@ -40,6 +41,10 @@ namespace Bellows {
 		// Ages and moves the live particles by 'seconds', removes the ones that died and sends new
 		// ones. 'transform' is the emitter's world transform; 'gravity' the scene's (m/s²).
 		void Update(ParticleEmitterComponent& emitter, const glm::mat4& transform, const glm::vec3& gravity, float seconds);
+
+		// An emitter that SimulateOnGpu as its next GPU step needs it: where it is, the step's time and
+		// particles to send (from Update), and every setting of how they move and look.
+		ShaderInterop::GpuParticleData GetGpuData(const ParticleEmitterComponent& emitter, const glm::mat4& transform, const glm::vec3& gravity);
 
 		// A particle's size (meters) and color (with Intensity applied to RGB) at its age, from the
 		// curve and gradient when they have keys.

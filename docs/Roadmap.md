@@ -306,8 +306,8 @@ Statuses: Planned, In progress, Done. Releases: a version (0.8, 1.0) or Later.
 | Lighting and quality | Fog, screen-space reflections, area lights, TAA and upscaling, HDR output, global illumination | 0.10 | Planned | Moved from 0.9 to 0.10 by Ron, December 8, 2026 |
 | Instanced drawing | Thousands of copies of a mesh drawn in a few draw calls: matching Mesh Renderers batched on their own, and one entity drawing many copies (props, trees, buildings) | 0.9 | Done | Added by Ron, December 8, 2026, for his city builder; first in 0.9. Done in bb6b5ab (batched Mesh Renderers and the Mesh Instances component) |
 | Camera-relative rendering | Drawing relative to the camera, so a world many kilometers across doesn't jitter far from the origin; full double-precision positions stay a Later row | 0.9 | Done | Added by Ron, December 8, 2026, in place of large-world coordinates for now; second in 0.9. Done in 495bd46 |
-| LOD and occlusion culling | Fewer triangles far away; nothing drawn that's hidden | 0.9 | Planned | Simpler meshes made at import with meshoptimizer (MIT; Ron, December 8, 2026); LOD fourth and occlusion culling sixth in 0.9 |
-| Job system | Scene update, culling and asset loading on many threads | 0.9 | Planned | Fifth in 0.9 (Ron, December 8, 2026) |
+| LOD and occlusion culling | Fewer triangles far away; nothing drawn that's hidden | 0.9 | Done | Simpler meshes made at import with meshoptimizer (MIT; Ron, December 8, 2026); LOD fourth and occlusion culling sixth in 0.9. LOD: 981f639. Occlusion culling, exact (the picture never changes), terrain included: d07bf39 |
+| Job system | Scene update, culling and asset loading on many threads | 0.9 | Done | Fifth in 0.9 (Ron, December 8, 2026). Scene update and culling: fbfb30b; a scene's files loaded together: 298d84e; the occlusion buffer drawn on it: d07bf39 |
 | GPU particles | Particles simulated on the GPU, for hundreds of thousands | 0.9 | Planned | |
 | Navigation links and rebaking | Jumps and ladders between navmesh areas; rebaking while the game runs | 0.9 | Planned | |
 | Android | Vulkan on Android, touch input, Android export | 0.10 | Planned | |

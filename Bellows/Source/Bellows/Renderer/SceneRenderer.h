@@ -23,6 +23,7 @@
 namespace Bellows {
 
 	class GpuTimer;
+	class GpuParticleEmitter;
 	class OcclusionBuffer;
 
 	enum class Tonemapper : uint8_t
@@ -315,6 +316,9 @@ namespace Bellows {
 		// Additive ones add light; alpha ones are sorted far to near. Without a texture, each quad is
 		// a soft round dot; a texture's color and alpha are multiplied by the particle's color.
 		void SubmitParticles(const ParticleQuad* quads, size_t count, bool additive, const Ref<Texture2D>& texture = nullptr);
+		// A GPU emitter's particles, as its last step left them; 'center' (world) orders it among the
+		// other emitters, and an alpha emitter's own particles are sorted on the GPU, far to near.
+		void SubmitGpuParticles(const Ref<GpuParticleEmitter>& emitter, bool additive, const Ref<Texture2D>& texture, const glm::vec3& center);
 		// A strip through 'points' (two or more), turned to face the camera along its length, drawn with
 		// the particles. 'repeatTexture' tiles the texture along U past 0 to 1 (scrolling beams, tiled
 		// trails); otherwise U is clamped. Without a texture, the strip fades out toward its edges.
@@ -444,6 +448,7 @@ namespace Bellows {
 			bool Additive = true;
 			bool RepeatTexture = false;
 			bool Distort = false;		// Bends the scene behind it (ParticleDistort.frag) instead of drawing color
+			Ref<GpuParticleEmitter> Gpu;	// A GPU emitter's particles, drawn from its storage (no vertices here)
 			glm::vec4 Params[4] {};		// The fragment shader's parameters
 			uint32_t FirstVertex = 0;
 			uint32_t VertexCount = 0;
@@ -504,6 +509,7 @@ namespace Bellows {
 		void RenderSkybox(nvrhi::ICommandList* commandList);
 		void RenderTransparent(nvrhi::ICommandList* commandList);
 		void RenderParticles(nvrhi::ICommandList* commandList);
+		void RenderGpuParticles(nvrhi::ICommandList* commandList, const ParticleDraw& draw, const glm::vec3& cameraRight, const glm::vec3& cameraUp);
 		// Picks the frame's decals and their atlas layers; true when it made the atlas (new binding sets needed).
 		bool PrepareDecals();
 		void UploadDecals(nvrhi::ICommandList* commandList);
@@ -663,6 +669,7 @@ namespace Bellows {
 		nvrhi::GraphicsPipelineHandle m_SpritePipeline, m_SpriteIDPipeline, m_SpriteDepthPipeline;
 		nvrhi::GraphicsPipelineHandle m_UIPipeline, m_UIIDPipeline;
 		nvrhi::GraphicsPipelineHandle m_ParticleAdditivePipeline, m_ParticleAlphaPipeline, m_ParticleDistortPipeline;
+		nvrhi::GraphicsPipelineHandle m_GpuParticleAdditivePipeline, m_GpuParticleAlphaPipeline;
 		nvrhi::GraphicsPipelineHandle m_DecalCopyPipeline;
 
 		// Constant buffers

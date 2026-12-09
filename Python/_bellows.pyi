@@ -1589,19 +1589,24 @@ class ParticleEmitter:
     def duration(self, value: float) -> None: ...
     @property
     def rate(self) -> float:
-        """Particles per second while playing, from 0 to 10000"""
+        """Particles per second while playing, from 0 to 10000 (1000000 on the GPU)"""
     @rate.setter
     def rate(self, value: float) -> None: ...
     @property
     def burst(self) -> int:
-        """Particles sent at once when each cycle starts, from 0 to 10000"""
+        """Particles sent at once when each cycle starts, from 0 to 10000 (1000000 on the GPU)"""
     @burst.setter
     def burst(self, value: int) -> None: ...
     @property
     def max_particles(self) -> int:
-        """The most alive at once, from 0 to 10000; past it no more are born"""
+        """The most alive at once, from 0 to 10000 (1000000 on the GPU); past it no more are born"""
     @max_particles.setter
     def max_particles(self, value: int) -> None: ...
+    @property
+    def simulate_on_gpu(self) -> bool:
+        """The GPU moves and draws the particles: up to 1000000 alive. particle_count is then a few frames late"""
+    @simulate_on_gpu.setter
+    def simulate_on_gpu(self, value: bool) -> None: ...
     @property
     def lifetime(self) -> float:
         """Seconds each particle lives, from 0.01 to 600"""
@@ -1772,13 +1777,13 @@ class ParticleEmitter:
     def stop(self, clear: bool = False) -> None:
         """Stops sending particles. The live ones live out their lives, unless 'clear' removes them now"""
     def emit(self, count: int) -> None:
-        """Sends 'count' particles at once (up to 10000), playing or not"""
+        """Sends 'count' particles at once (up to 10000, or 1000000 on the GPU), playing or not"""
     @property
     def is_playing(self) -> bool:
         """Whether it's sending particles"""
     @property
     def particle_count(self) -> int:
-        """How many are alive now"""
+        """How many are alive now (on the GPU, as it reported a few frames ago)"""
 
 
 class PointLight:

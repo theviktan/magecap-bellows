@@ -30,6 +30,7 @@ namespace Bellows {
 	class Mesh;
 	class TerrainData;
 	struct AnimatorComponent;
+	struct ParticleEmitterComponent;
 	struct RagdollComponent;
 	struct InactiveComponent;
 	class SceneNavAgents;
@@ -346,6 +347,8 @@ namespace Bellows {
 		void UpdateCameras2D(float seconds);
 		// Moves every particle emitter on by 'seconds' (in the editor too, so effects show while editing).
 		void UpdateParticles(float seconds);
+		// An emitter that SimulateOnGpu: its GPU step, made after Update decided what it sends.
+		void StepGpuParticles(ParticleEmitterComponent& emitter, const glm::mat4& transform);
 		void UpdateTrails(float seconds);
 		// Works out each beam's start and end (casting rays for raycast beams while physics runs).
 		void UpdateBeams(float seconds);

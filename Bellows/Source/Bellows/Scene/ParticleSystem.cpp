@@ -212,6 +212,12 @@ namespace Bellows::ParticleSystem {
 	void Reset(ParticleEmitterComponent& emitter, uint64_t seed)
 	{
 		emitter.RuntimeParticles.clear();
+		// A fresh start (or a copy, as play makes) gets GPU storage of its own.
+		emitter.RuntimeGpu = nullptr;
+		emitter.RuntimeGpuSend = 0;
+		emitter.RuntimeGpuSerial = 0;
+		emitter.RuntimeGpuClear = false;
+		emitter.RuntimeGpuStep = 0.0f;
 		emitter.RuntimeStarted = false;
 		emitter.RuntimePlaying = false;
 		emitter.RuntimeTime = 0.0f;
@@ -248,13 +254,17 @@ namespace Bellows::ParticleSystem {
 		emitter.RuntimePending = 0;
 		emitter.RuntimeEmitCarry = 0.0f;
 		if (clear)
+		{
 			emitter.RuntimeParticles.clear();
+			emitter.RuntimeGpuClear = true;
+			emitter.RuntimeGpuSend = 0;
+		}
 	}
 
 	void Emit(ParticleEmitterComponent& emitter, uint32_t count)
 	{
-		emitter.RuntimePending = std::min(emitter.RuntimePending + std::min(count, ParticleEmitterComponent::MaxMaxParticles),
-			ParticleEmitterComponent::MaxMaxParticles);
+		const uint32_t limit = emitter.GetParticleLimit();
+		emitter.RuntimePending = std::min(emitter.RuntimePending + std::min(count, limit), limit);
 	}
 
 	void Update(ParticleEmitterComponent& emitter, const glm::mat4& transform, const glm::vec3& gravity, float seconds)
@@ -305,7 +315,7 @@ namespace Bellows::ParticleSystem {
 			// fall just short of it in floating point.
 			const float whole = std::floor(emitter.RuntimeEmitCarry + 1e-4f);
 			emitter.RuntimeEmitCarry = std::max(emitter.RuntimeEmitCarry - whole, 0.0f);
-			count += static_cast<uint32_t>(std::min(whole, static_cast<float>(ParticleEmitterComponent::MaxMaxParticles)));
+			count += static_cast<uint32_t>(std::min(whole, static_cast<float>(emitter.GetParticleLimit())));
 
 			emitter.RuntimeTime += seconds;
 			if (emitter.Looping)
@@ -316,7 +326,7 @@ namespace Bellows::ParticleSystem {
 				while (emitter.RuntimeTime >= duration)
 				{
 					emitter.RuntimeTime -= duration;
-					count = std::min(count + emitter.Burst, ParticleEmitterComponent::MaxMaxParticles);
+					count = std::min(count + emitter.Burst, emitter.GetParticleLimit());
 				}
 			}
 			else if (emitter.RuntimeTime >= emitter.Duration)
@@ -324,7 +334,56 @@ namespace Bellows::ParticleSystem {
 				emitter.RuntimePlaying = false;
 			}
 		}
+		if (emitter.SimulateOnGpu)
+		{
+			// The GPU moves and sends them at its next step (the scene's StepGpuParticles).
+			emitter.RuntimeParticles.clear();
+			emitter.RuntimeGpuSend = std::min(emitter.RuntimeGpuSend + count, emitter.GetParticleLimit());
+			emitter.RuntimeGpuStep += seconds;
+			return;
+		}
 		Spawn(emitter, transform, count);
+	}
+
+	ShaderInterop::GpuParticleData GetGpuData(const ParticleEmitterComponent& emitter, const glm::mat4& transform, const glm::vec3& gravity)
+	{
+		ShaderInterop::GpuParticleData data {};
+		data.EmitterToWorld = transform;
+		const float seconds = std::min(emitter.RuntimeGpuStep, c_MaxStep);
+		glm::vec3 pull = gravity * emitter.GravityScale;
+		if (!emitter.WorldSpace)
+		{
+			const glm::mat3 rotation(transform);
+			pull = std::abs(glm::determinant(rotation)) > 1e-12f ? glm::inverse(rotation) * pull : glm::vec3(0.0f);
+		}
+		data.Pull = glm::vec4(pull, std::exp(-emitter.Drag * seconds));
+		data.Noise = glm::vec4(emitter.NoiseStrength, emitter.NoiseFrequency, emitter.RuntimeClock,
+			static_cast<float>(emitter.RuntimeSeed % 1000u) * 0.37f);
+		data.Counts = glm::uvec4(emitter.RuntimeGpuSend, emitter.MaxParticles, emitter.RuntimeGpuSerial, emitter.RuntimeRandom);
+		data.Step = glm::vec4(seconds, 0.0f, 0.0f, 0.0f);
+		data.Shape = glm::vec4(emitter.ShapeSize, static_cast<float>(emitter.Shape));
+		data.Spawn = glm::vec4(emitter.Speed, emitter.SpeedVariation, std::cos(glm::radians(emitter.SpreadAngle)), emitter.Outward ? 1.0f : 0.0f);
+		data.Life = glm::vec4(emitter.Lifetime, emitter.LifetimeVariation, emitter.WorldSpace ? 1.0f : 0.0f, ParticleEmitterComponent::MinLifetime);
+		data.Turning = glm::vec4(glm::radians(emitter.StartRotation), glm::radians(emitter.RotationVariation),
+			glm::radians(emitter.SpinSpeed), glm::radians(emitter.SpinVariation));
+		const size_t sizeKeys = std::min<size_t>(emitter.SizeCurve.size(), ShaderInterop::MaxGpuParticleKeys);
+		const size_t colorKeys = std::min<size_t>(emitter.ColorGradient.size(), ShaderInterop::MaxGpuParticleKeys);
+		data.Size = glm::vec4(emitter.StartSize, emitter.EndSize, static_cast<float>(sizeKeys), static_cast<float>(colorKeys));
+		for (size_t i = 0; i < sizeKeys; i++)
+			data.SizeKeys[i] = glm::vec4(emitter.SizeCurve[i].Time, emitter.SizeCurve[i].Value, 0.0f, 0.0f);
+		for (size_t i = 0; i < colorKeys; i++)
+		{
+			data.ColorKeys[i] = emitter.ColorGradient[i].Color;
+			data.ColorTimes[i / 4][static_cast<int>(i % 4)] = emitter.ColorGradient[i].Time;
+		}
+		data.StartColor = emitter.StartColor;
+		data.EndColor = emitter.EndColor;
+		const float facing = emitter.Facing == ParticleFacing::Stretched ? 1.0f : emitter.Facing == ParticleFacing::Flat ? 2.0f : 0.0f;
+		data.Look = glm::vec4(emitter.Intensity, facing, emitter.StretchAmount, emitter.FlipbookFps);
+		data.Flipbook = glm::vec4(static_cast<float>(emitter.FlipbookColumns), static_cast<float>(emitter.FlipbookRows),
+			emitter.FlipbookRandomStart ? 1.0f : 0.0f, 0.0f);
+		data.FlatNormal = glm::vec4(glm::mat3(transform) * glm::vec3(0.0f, 1.0f, 0.0f), 0.0f);
+		return data;
 	}
 
 	float EvaluateCurve(const std::vector<ParticleCurveKey>& keys, float t, float fallback)

@@ -15,6 +15,7 @@
 #include "Bellows/Asset/AssetManager.h"
 #include "Bellows/Audio/AudioEngine.h"
 #include "Bellows/Core/FileSystem.h"
+#include "Bellows/Renderer/GpuParticles.h"
 #include "Bellows/Scene/AnimatorSystem.h"
 #include "Bellows/Scene/EffectShapeSystem.h"
 #include "Bellows/Scene/EntityTags.h"
@@ -1472,9 +1473,11 @@ namespace Bellows {
 				UI::Property("Play On Start", c.PlayOnStart, "Starts by itself when the game starts (and in the editor)");
 				UI::Property("Looping", c.Looping, "Starts a new cycle when one ends; otherwise it stops after one");
 				UI::Property("Duration", c.Duration, 0.05f, Limits::MinDuration, Limits::MaxDuration, "%.2f s", "Seconds one cycle lasts");
-				UI::Property("Rate", c.Rate, 0.5f, 0.0f, Limits::MaxRate, "%.1f / s", "Particles per second while playing");
-				UI::Property("Burst", c.Burst, 0u, Limits::MaxBurst, "Particles sent at once when each cycle starts");
-				UI::Property("Max Particles", c.MaxParticles, 0u, Limits::MaxMaxParticles, "The most alive at once");
+				UI::Property("Simulate on GPU", c.SimulateOnGpu,
+					"The GPU moves and draws them: up to a million at once. Scripts can't see the particles themselves");
+				UI::Property("Rate", c.Rate, 0.5f, 0.0f, c.GetRateLimit(), "%.1f / s", "Particles per second while playing");
+				UI::Property("Burst", c.Burst, 0u, c.SimulateOnGpu ? Limits::MaxGpuParticles : Limits::MaxBurst, "Particles sent at once when each cycle starts");
+				UI::Property("Max Particles", c.MaxParticles, 0u, c.GetParticleLimit(), "The most alive at once");
 				UI::EndPropertyGrid();
 			}
 			UI::SectionHeader("Particles");
@@ -1565,7 +1568,8 @@ namespace Bellows {
 			if (ImGui::Button(ICON_REFRESH_CW "  Restart"))
 				ParticleSystem::Reset(c, entity.GetUUID());
 			ImGui::SameLine();
-			UI::TextMuted((std::to_string(c.RuntimeParticles.size()) + " alive").c_str());
+			const size_t alive = c.SimulateOnGpu ? (c.RuntimeGpu ? c.RuntimeGpu->GetAliveCount() : 0) : c.RuntimeParticles.size();
+			UI::TextMuted((std::to_string(alive) + " alive").c_str());
 		});
 
 		DrawComponent<TrailComponent>(m_Editor, entity, ICON_SPLINE, "Trail", [&](TrailComponent& c)
