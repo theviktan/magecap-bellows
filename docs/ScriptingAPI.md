@@ -85,6 +85,8 @@ in both languages (Python's `on_event`, ForgeScript's `when <name> with ...`):
 | *an animation event's name* | `entity`, `clip` | A clip played past one of its events: a moment of a 3D model's clip (see [Animation events](#animation-events)) or a frame of a sprite's. The event is sent under the name it was given, like `footstep` or `hit`. |
 | `field changed` | `entity`, `field`, `now`, `before` | An entity script's Inspector field got a different value, after `on_create` (or `when created`), from any script or the Inspector during play: a HUD can show a player's health without checking it every frame. Sent after the script's line has finished, in the same frame. Setting the same value sends nothing. |
 | `destination reached` | `entity`, `reached` | A [`NavAgent`](#navagent) stopped at the end of its path: `reached` is true at its destination, false when it can't get there and stopped as close as it could. |
+| `link reached` | `entity`, `link` | A [`NavAgent`](#navagent) sets off over a [`NavLink`](#navlink) on its path: the agent and the link's entity (to play a jump or climb animation). |
+| `link crossed` | `entity`, `link` | A [`NavAgent`](#navagent) has crossed a [`NavLink`](#navlink) and walks on. |
 | `game quitting` | none | Once, just before a normal quit: the window closing, `quit()`, the end of a `--frames` run, and the editor's Stop. Never when `load_scene` changes the scene (`on_destroy` runs then too for what isn't kept, so it can't tell the two apart; `scene loaded` follows the change). Everything waits for the handlers to finish, so they can still save or use the network. A crash, or stopping a game window from the editor (which ends its program at once), sends nothing. |
 
 ```python
@@ -785,6 +787,26 @@ when destination reached with who, reached
 	if who is self then walk self to find_entity("Tower").position end
 end
 ```
+
+An agent whose path takes a [`NavLink`](#navlink) leaves the crowd at the link, crosses it (an arc
+through the air for a jump; straight up or down at the ladder's foot, then across, for a climb) and
+walks on from the far end. Every script gets **`link reached`** as it sets off and **`link crossed`**
+as it lands, each with the agent and the link's entity, so a game can play a jump or climb animation
+(Python: `on_event(self, name, entity, link)`; ForgeScript: `when link reached with who, link`).
+During a crossing `velocity` is how fast it moves along the arc or ladder.
+
+### `NavLink`
+A jump, drop or ladder agents may take between two places on the navmesh that aren't walkably
+connected: across a gap, down from a ledge, up a wall. It starts at the entity's position and ends at
+`end`; both ends go on the ground, each within half a meter (past the agents' radius) of the navmesh's
+edge, where Detour joins them to it. It's baked into the navmesh, so a change shows after the next bake
+(Scene Settings → Navigation, or `bake_navigation`). The editor draws it as agents will take it.
+
+| Member | Description |
+|--------|-------------|
+| `end` | Where it ends, in the entity's own space (it moves and turns with the entity), at most 32 meters from the start (default 2 m ahead). |
+| `kind` | `"Jump"`: agents cross in an arc, higher for a longer jump. `"Climb"`: straight up or down at the lower end (a ladder), at half their speed, and across at the upper end's height. |
+| `two_way` | Agents also cross from `end` back to the start (default on). |
 
 ### `Camera`
 `projection` (`"Perspective"`/`"Orthographic"`), `fov` (vertical, degrees), `orthographic_size`
@@ -1614,7 +1636,8 @@ end
 ## Navigation
 
 Agents walk on a scene's **navmesh**, baked from its static colliders (box, sphere, capsule and mesh
-colliders on static bodies; not triggers or moving bodies) in **Scene Settings → Navigation**, where
+colliders on static bodies; not triggers or moving bodies), its terrains (those with Collision on;
+holes left out) and its [`NavLink`](#navlink)s in **Scene Settings → Navigation**, where
 the agent's radius, height, step height and steepest slope are set. **Bake Navigation** saves it beside
 the scene (`Scenes/Level.bnav`, shipped with the game), and it loads with the scene, `load_scene`
 included. The settings panel says when the navmesh is out of date. Without a navmesh these functions
@@ -1625,7 +1648,8 @@ raise `ValueError` saying how to bake one.
 | `find_path(start, end)` | The corners of the shortest walkable path, both ends included, as a list of `Vec3`; an empty list when either end is off the navmesh or nothing connects them. When the end can't be reached, the path goes as close as it can. |
 | `nearest_navigable_point(point, search=2.0)` | The nearest point an agent can stand on, within `search` meters to the side (0 to 1000), or `None`. |
 | `is_navigable(point)` | True when an agent can stand there: over the navmesh, within a step of its surface. |
-| `bake_navigation()` | Bakes the navmesh again from the static colliders, for worlds built while the game runs (a big world takes a moment). Raises `ValueError` with the reason when there's nothing to walk on. |
+| `bake_navigation(area_min=None, area_max=None)` | Bakes the navmesh again, for worlds built while the game runs. With no area it bakes the whole scene now (a big world takes a moment) and raises `ValueError` with the reason when there's nothing to walk on. With an area (two opposite corners; only the sides count) it bakes just the navmesh's 32 m squares the area touches, on the job system's worker threads while the game goes on; the new navmesh takes over a frame or more later, and agents walk on, finding new paths. Areas asked for while one bakes are baked together after it. Ground beyond what the navmesh covers needs a whole bake. |
+| `is_navigation_baking()` | True while an area `bake_navigation` is baking or waiting to. |
 
 ```python
 class Guard(bellows.Script):

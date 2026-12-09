@@ -252,9 +252,26 @@
 		},
 		{
 			"name": "bake_navigation",
-			"params": [],
+			"params": [
+				{
+					"name": "area_min",
+					"type": "Vec3 | None",
+					"default": null
+				},
+				{
+					"name": "area_max",
+					"type": "Vec3 | None",
+					"default": null
+				}
+			],
 			"returns": "None",
-			"doc": "Bakes the scene's navmesh again from its static colliders, for worlds built while the game runs. A big world takes a moment; raises an error saying why when there's nothing to walk on"
+			"doc": "Bakes the scene's navmesh again from its static colliders, terrains and NavLinks, for worlds built while the game runs. With no area it bakes the whole scene now (a big world takes a moment) and raises an error saying why when there's nothing to walk on. With an area (two opposite corners; only the sides count, not the heights) it bakes just the navmesh's 32 m squares the area touches, in the background while the game goes on: the new navmesh takes over a frame or more later and agents walk on, finding new paths. Areas asked for while one bakes are baked together after it. Ground beyond what the navmesh covers needs a whole bake"
+		},
+		{
+			"name": "is_navigation_baking",
+			"params": [],
+			"returns": "bool",
+			"doc": "True while an area bake_navigation is baking or waiting to"
 		},
 		{
 			"name": "raycast",
@@ -3406,6 +3423,30 @@
 					"params": [],
 					"returns": "None",
 					"doc": "Stops walking: it slows to a stop where it is, and sends no 'destination reached'"
+				}
+			]
+		},
+		{
+			"name": "NavLink",
+			"doc": "A jump, drop or ladder NavAgents may take between two places on the navmesh that aren't walkably connected. It starts at the entity's position and ends at 'end'; both ends go on the ground, within half a meter (past the agents' radius) of the navmesh. It's baked into the navmesh, so a change shows after the next bake_navigation",
+			"members": [
+				{
+					"name": "end",
+					"kind": "property",
+					"type": "Vec3",
+					"doc": "Where it ends, in the entity's own space (moving and turning with it), at most 32 meters away"
+				},
+				{
+					"name": "two_way",
+					"kind": "property",
+					"type": "bool",
+					"doc": "Agents also cross from its end back to its start"
+				},
+				{
+					"name": "kind",
+					"kind": "property",
+					"type": "str",
+					"doc": "\"Jump\": agents cross in an arc through the air. \"Climb\": straight up or down at the lower end (a ladder), then across"
 				}
 			]
 		},
@@ -6827,6 +6868,34 @@
 				}
 			],
 			"doc": "Sent to every script when a NavAgent stops at the end of its path: reached is false when it couldn't get there"
+		},
+		{
+			"name": "link reached",
+			"values": [
+				{
+					"name": "entity",
+					"type": "Entity"
+				},
+				{
+					"name": "link",
+					"type": "Entity"
+				}
+			],
+			"doc": "Sent to every script when a NavAgent sets off over a NavLink on its path (to play a jump or climb animation): the agent, and the link's entity"
+		},
+		{
+			"name": "link crossed",
+			"values": [
+				{
+					"name": "entity",
+					"type": "Entity"
+				},
+				{
+					"name": "link",
+					"type": "Entity"
+				}
+			],
+			"doc": "Sent to every script when a NavAgent has crossed a NavLink and walks on: the agent, and the link's entity"
 		},
 		{
 			"name": "game quitting",

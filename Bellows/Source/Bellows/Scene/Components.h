@@ -8,6 +8,7 @@
 #include "Bellows/Animation/Retargeting.h"
 #include "Bellows/Animation/Timeline.h"
 #include "Bellows/Core/UUID.h"
+#include "Bellows/Navigation/NavMesh.h"
 #include "Bellows/Renderer/Environment.h"
 #include "Bellows/Renderer/Material.h"
 #include "Bellows/Renderer/Mesh.h"
@@ -387,6 +388,22 @@ namespace Bellows {
 		std::optional<glm::vec3> RuntimeDestination;	// Where it's walking; none = it stands
 		bool RuntimeDestinationChanged = false;			// Not yet handed to the navigation update
 		glm::vec3 RuntimeVelocity { 0.0f };				// m/s, as of the last navigation update
+	};
+
+	// A jump, drop or ladder agents may take between two places on the navmesh that aren't walkably
+	// connected. It starts at the entity's position and ends at End; both ends go on the ground, each
+	// within half a meter (past the agents' radius) of the navmesh's edge. It's baked into the navmesh,
+	// so a change shows after the next bake.
+	struct NavLinkComponent
+	{
+		glm::vec3 End { 0.0f, 0.0f, -2.0f };	// In the entity's own space
+		bool TwoWay = true;						// Agents also cross from End to the start
+		NavLinkKind Kind = NavLinkKind::Jump;
+
+		static constexpr float MaxLength = NavMesh::TileSize;	// Meters, start to end in the world
+
+		// Holds End to MaxLength from the start (and a NaN to the default), as a loaded or edited link needs.
+		void Clamp();
 	};
 
 	enum class ProjectionType : uint8_t
@@ -1410,7 +1427,7 @@ namespace Bellows {
 	{
 	};
 
-	using AllComponents = ComponentGroup<TransformComponent, RelationshipComponent, MeshRendererComponent, MeshInstancesComponent, TerrainComponent, AnimatorComponent, NavAgentComponent, CameraComponent, Camera2DComponent,
+	using AllComponents = ComponentGroup<TransformComponent, RelationshipComponent, MeshRendererComponent, MeshInstancesComponent, TerrainComponent, AnimatorComponent, NavAgentComponent, NavLinkComponent, CameraComponent, Camera2DComponent,
 		SpriteRendererComponent, SpriteAnimatorComponent, TimelineComponent, TileMapComponent, DirectionalLightComponent, PointLightComponent, SpotLightComponent, SkyLightComponent,
 		RigidBodyComponent, BoxColliderComponent, SphereColliderComponent, CapsuleColliderComponent, MeshColliderComponent, JointComponent, RagdollComponent, CharacterControllerComponent,
 		RigidBody2DComponent, BoxCollider2DComponent, CircleCollider2DComponent, CapsuleCollider2DComponent,
