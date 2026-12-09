@@ -331,6 +331,8 @@ namespace Bellows {
 		void FlushPendingDestroys();
 		void RemoveFromParentList(Entity entity);
 		void UpdateRuntimeCaches();
+		// Loads the files UpdateRuntimeCaches is about to ask for on many threads at once.
+		void PreloadAssets();
 		// Moves every Animator on by 'seconds' and poses its mesh. During play they all run; otherwise only
 		// those the editor previews do, and the rest go back to their rest pose.
 		void UpdateAnimators(float seconds);

@@ -104,6 +104,7 @@ namespace Bellows {
 		static void GenerateTangents(std::vector<Vertex>& vertices, const std::vector<uint32_t>& indices);
 	private:
 		void Upload();
+		void UploadSkin();
 	private:
 		std::string m_Name;
 		std::vector<Vertex> m_Vertices;

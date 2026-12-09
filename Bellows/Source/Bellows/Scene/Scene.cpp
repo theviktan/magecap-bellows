@@ -2253,11 +2253,69 @@ namespace Bellows {
 		return terrain.RuntimeData.get();
 	}
 
+	namespace {
+
+		// The textures of one kind of component about to load: what that kind's system will ask for.
+		template<typename T>
+		void AddTexturesToPreload(entt::registry& registry, TextureColorSpace colorSpace, AssetPreloadList& assets)
+		{
+			auto view = registry.view<T>();
+			for (entt::entity entity : view)
+			{
+				const T& component = view.template get<T>(entity);
+				if (component.LoadedTexturePath != component.TexturePath)
+					assets.Textures.emplace_back(component.TexturePath, colorSpace);
+			}
+		}
+
+	}
+
+	void Scene::PreloadAssets()
+	{
+		// Only what is about to load: opening a scene (or adding many entities) loads its files together.
+		AssetPreloadList assets;
+		auto meshes = m_Registry.view<MeshRendererComponent>();
+		for (entt::entity entity : meshes)
+		{
+			const MeshRendererComponent& meshRenderer = meshes.get<MeshRendererComponent>(entity);
+			if (meshRenderer.LoadedMeshPath != meshRenderer.MeshPath)
+				assets.Meshes.push_back(meshRenderer.MeshPath);
+			if (meshRenderer.LoadedMaterialPath != meshRenderer.MaterialPath)
+				assets.Materials.push_back(meshRenderer.MaterialPath);
+		}
+		auto instanced = m_Registry.view<MeshInstancesComponent>();
+		for (entt::entity entity : instanced)
+		{
+			const MeshInstancesComponent& instances = instanced.get<MeshInstancesComponent>(entity);
+			if (instances.LoadedMeshPath != instances.MeshPath)
+				assets.Meshes.push_back(instances.MeshPath);
+			if (instances.LoadedMaterialPath != instances.MaterialPath)
+				assets.Materials.push_back(instances.MaterialPath);
+		}
+		auto animators = m_Registry.view<AnimatorComponent>();
+		for (entt::entity entity : animators)
+		{
+			const AnimatorComponent& animator = animators.get<AnimatorComponent>(entity);
+			if (animator.RuntimeClipSourcesUsed != animator.ClipSources)
+				assets.Meshes.insert(assets.Meshes.end(), animator.ClipSources.begin(), animator.ClipSources.end());
+		}
+		// Sprites and UI images are used raw; effects and decals are sRGB color.
+		AddTexturesToPreload<SpriteRendererComponent>(m_Registry, TextureColorSpace::Linear, assets);
+		AddTexturesToPreload<UIImageComponent>(m_Registry, TextureColorSpace::Linear, assets);
+		AddTexturesToPreload<ParticleEmitterComponent>(m_Registry, TextureColorSpace::SRGB, assets);
+		AddTexturesToPreload<TrailComponent>(m_Registry, TextureColorSpace::SRGB, assets);
+		AddTexturesToPreload<BeamComponent>(m_Registry, TextureColorSpace::SRGB, assets);
+		AddTexturesToPreload<EffectShapeComponent>(m_Registry, TextureColorSpace::SRGB, assets);
+		AddTexturesToPreload<DecalComponent>(m_Registry, TextureColorSpace::SRGB, assets);
+		AssetManager::Preload(assets);
+	}
+
 	void Scene::UpdateRuntimeCaches()
 	{
 		// Without a GPU (dedicated servers, unit tests) there is nothing to load.
 		if (!Renderer::IsInitialized())
 			return;
+		PreloadAssets();
 
 		auto meshes = m_Registry.view<MeshRendererComponent>();
 		for (entt::entity entity : meshes)

@@ -238,10 +238,12 @@ namespace Bellows {
   copy (`Scene::Copy`), so play never modifies the edited scene.
 * The job system (`Core/JobSystem.h`, one worker per core but the main thread's, started by the
   Application) shares out the engine's own work: `JobSystem::ParallelFor` for a loop over many
-  independent items (draw preparation, culling, animator poses, image decoding), `JobSystem::Run` and
-  `Wait` for a background task. Without an Application (unit tests, tools) work runs on the calling
+  independent items (draw preparation, culling, animator poses, image decoding, loading a scene's
+  files in `AssetManager::Preload`), `JobSystem::Run` and `Wait` for a background task. Without an Application (unit tests, tools) work runs on the calling
   thread. A job may read the frame and write only its own items: scripts, the registry's structure
-  (creating or removing entities and components), the GPU and anything shared stay on the main thread.
+  (creating or removing entities and components), the GPU and anything shared stay on the main thread. Loading code that runs on a job inside a
+  `DeferredGpuWork::Scope` may still make meshes and textures: their GPU work is recorded and run on the
+  main thread afterwards (`Renderer/DeferredGpuWork.h`).
 * The CPU profiler (`Core/Profiler.h`, shown in **View → Profiler**) times the main thread's frame.
   A new part of the frame gets a `BW_PROFILE_SCOPE("Name")`; a name built at run time (a script's
   file) goes through `Profiler::Intern` once and is kept. Scopes on other threads are ignored.

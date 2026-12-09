@@ -3,7 +3,9 @@
 
 #include "Bellows/Asset/MeshImporter.h"
 #include "Bellows/Core/FileSystem.h"
+#include "Bellows/Core/JobSystem.h"
 #include "Bellows/Core/Platform.h"
+#include "Bellows/Renderer/DeferredGpuWork.h"
 #include "Bellows/Renderer/Renderer.h"
 #include "Bellows/Serialization/JsonUtils.h"
 
@@ -25,6 +27,8 @@ namespace Bellows {
 			std::unordered_map<std::string, Ref<SpriteFrames>> SpriteFrameSets;
 			std::unordered_map<std::string, Ref<Timeline>> Timelines;
 			std::unordered_set<std::string> ReportedMissing;
+			// Mesh paths and texture keys Preload couldn't load: Get reports them without trying again.
+			std::unordered_set<std::string> FailedPreloads;
 			ModelFront DefaultModelFront = ModelFront::NegativeZ;
 		};
 
@@ -171,7 +175,9 @@ namespace Bellows {
 			return it->second;
 
 		Ref<Mesh> mesh;
-		if (IsBuiltinPath(assetPath))
+		// A file Preload couldn't load was tried already, and the log says why.
+		const bool failedPreload = cache.FailedPreloads.erase(assetPath) > 0;
+		if (!failedPreload && IsBuiltinPath(assetPath))
 		{
 			const std::string_view name = std::string_view(assetPath).substr(c_BuiltinPrefix.size());
 			for (uint8_t i = 0; i <= static_cast<uint8_t>(PrimitiveMesh::Quad); i++)
@@ -181,7 +187,7 @@ namespace Bellows {
 					mesh = Renderer::GetPrimitiveMesh(primitive);
 			}
 		}
-		else if (GetAssetType(assetPath) == AssetType::Mesh)
+		else if (!failedPreload && GetAssetType(assetPath) == AssetType::Mesh)
 		{
 			mesh = MeshImporter::ImportGLTF(GetAbsolutePath(assetPath), GetMeshImportSettings(assetPath));
 		}
@@ -193,6 +199,133 @@ namespace Bellows {
 		}
 		cache.Meshes[assetPath] = mesh;
 		return mesh;
+	}
+
+	namespace {
+
+		std::string TextureKey(const std::string& assetPath, TextureColorSpace colorSpace)
+		{
+			return assetPath + (colorSpace == TextureColorSpace::SRGB ? "|srgb" : "|linear");
+		}
+
+		// A material file's maps, as LoadMaterialFile reads them; a file that can't be read adds nothing.
+		void AddMaterialTextures(const std::filesystem::path& absolutePath, std::vector<std::pair<std::string, TextureColorSpace>>& textures)
+		{
+			const std::optional<std::string> text = FileSystem::ReadTextFile(absolutePath);
+			if (!text)
+				return;
+			const Json json = ParseJson(*text);
+			if (json.is_discarded() || !json.is_object())
+				return;
+			static constexpr std::pair<const char*, TextureColorSpace> c_Maps[] = {
+				{ "AlbedoMap", TextureColorSpace::SRGB }, { "NormalMap", TextureColorSpace::Linear },
+				{ "MetallicRoughnessMap", TextureColorSpace::Linear }, { "OcclusionMap", TextureColorSpace::Linear },
+				{ "EmissiveMap", TextureColorSpace::SRGB }, { "RoughnessMap", TextureColorSpace::Linear },
+				{ "MetallicMap", TextureColorSpace::Linear },
+			};
+			for (const auto& [key, colorSpace] : c_Maps)
+			{
+				std::string path;
+				JsonRead(json, key, path);
+				if (!path.empty())
+					textures.emplace_back(std::move(path), colorSpace);
+			}
+		}
+
+	}
+
+	void AssetManager::Preload(const AssetPreloadList& assets)
+	{
+		if (!Renderer::IsInitialized())
+			return;
+		AssetCache& cache = GetCache();
+
+		// One job per file not loaded yet; paths, settings and cache lookups stay on this thread.
+		struct Job
+		{
+			std::string Key;
+			std::filesystem::path File;
+			bool IsMesh = false;
+			MeshImportSettings Settings;
+			TextureColorSpace ColorSpace = TextureColorSpace::SRGB;
+			Ref<Mesh> Model;
+			Ref<Texture2D> Image;
+			DeferredGpuWork GpuWork;
+		};
+		std::vector<Job> jobs;
+		std::unordered_set<std::string> queued;
+		for (const std::string& path : assets.Meshes)
+		{
+			if (path.empty() || IsBuiltinPath(path) || cache.Meshes.contains(path) || cache.FailedPreloads.contains(path)
+				|| GetAssetType(path) != AssetType::Mesh || !queued.insert(path).second)
+				continue;
+			Job& job = jobs.emplace_back();
+			job.Key = path;
+			job.File = GetAbsolutePath(path);
+			job.IsMesh = true;
+			job.Settings = GetMeshImportSettings(path);
+		}
+		std::vector<std::pair<std::string, TextureColorSpace>> textures = assets.Textures;
+		for (const std::string& path : assets.Materials)
+		{
+			if (!path.empty() && !IsBuiltinPath(path) && path != "Builtin/DefaultMaterial" && !cache.Materials.contains(path))
+				AddMaterialTextures(GetAbsolutePath(path), textures);
+		}
+		for (const auto& [path, colorSpace] : textures)
+		{
+			const std::string key = TextureKey(path, colorSpace);
+			if (path.empty() || cache.Textures.contains(key) || cache.FailedPreloads.contains(key) || !queued.insert(key).second)
+				continue;
+			Job& job = jobs.emplace_back();
+			job.Key = key;
+			job.File = GetAbsolutePath(path);
+			job.ColorSpace = colorSpace;
+		}
+		// A single file loads as fast on this thread when it's asked for.
+		if (jobs.size() < 2)
+			return;
+
+		// A few files per thread at a time: each holds its decoded images until its GPU work runs, so a
+		// scene of many large files never has them all in memory at once.
+		const size_t batchSize = 2 * (static_cast<size_t>(JobSystem::GetWorkerCount()) + 1);
+		for (size_t first = 0; first < jobs.size(); first += batchSize)
+		{
+			const size_t count = std::min(batchSize, jobs.size() - first);
+			JobSystem::ParallelFor(count, 1, [&jobs, first](size_t begin, size_t end)
+			{
+				for (size_t i = first + begin; i < first + end; i++)
+				{
+					Job& job = jobs[i];
+					DeferredGpuWork::Scope scope(job.GpuWork);
+					try
+					{
+						if (job.IsMesh)
+							job.Model = MeshImporter::ImportGLTF(job.File, job.Settings);
+						else
+							job.Image = Texture2D::LoadFromFile(job.File, job.ColorSpace);
+					}
+					catch (const std::exception& error)
+					{
+						BW_CORE_ERROR("Failed to load '{}': {}", job.File.string(), error.what());
+						job.Model = nullptr;
+						job.Image = nullptr;
+					}
+				}
+			});
+
+			// Buffers and textures are made here, file by file, in the order each file asked for them.
+			for (size_t i = first; i < first + count; i++)
+			{
+				Job& job = jobs[i];
+				job.GpuWork.Run();
+				if (job.IsMesh && job.Model)
+					cache.Meshes[job.Key] = std::move(job.Model);
+				else if (!job.IsMesh && job.Image && job.Image->GetHandle())
+					cache.Textures[job.Key] = std::move(job.Image);
+				else
+					cache.FailedPreloads.insert(job.Key);
+			}
+		}
 	}
 
 	MeshImportSettings AssetManager::GetMeshImportSettings(const std::string& assetPath)
@@ -250,12 +383,12 @@ namespace Bellows {
 			return nullptr;
 
 		AssetCache& cache = GetCache();
-		const std::string key = assetPath + (colorSpace == TextureColorSpace::SRGB ? "|srgb" : "|linear");
+		const std::string key = TextureKey(assetPath, colorSpace);
 		auto it = cache.Textures.find(key);
 		if (it != cache.Textures.end())
 			return it->second;
 
-		Ref<Texture2D> texture = Texture2D::LoadFromFile(GetAbsolutePath(assetPath), colorSpace);
+		Ref<Texture2D> texture = cache.FailedPreloads.erase(key) ? nullptr : Texture2D::LoadFromFile(GetAbsolutePath(assetPath), colorSpace);
 		if (!texture)
 		{
 			ReportMissing(assetPath, "Texture");
@@ -723,6 +856,7 @@ namespace Bellows {
 		cache.SpriteFrameSets.clear();
 		cache.Timelines.clear();
 		cache.ReportedMissing.clear();
+		cache.FailedPreloads.clear();
 	}
 
 }
