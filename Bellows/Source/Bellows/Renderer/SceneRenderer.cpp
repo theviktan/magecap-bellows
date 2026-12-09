@@ -707,6 +707,11 @@ namespace Bellows {
 		BW_CORE_ASSERT(!m_InScene, "BeginScene called twice without EndScene");
 		m_InScene = true;
 		m_Camera = camera;
+		// The view as seen from the camera's own position, worked out in double precision: subtracting
+		// two big numbers in float would bring back the jitter this removes.
+		m_RenderOrigin = camera.Position;
+		m_RelativeView = glm::mat4(glm::dmat4(camera.View) * glm::translate(glm::dmat4(1.0), glm::dvec3(camera.Position)));
+		m_RelativeViewProjection = camera.Projection * m_RelativeView;
 		m_HasDirectionalLight = false;
 		m_PointLights.clear();
 		m_SpotLights.clear();
@@ -874,6 +879,13 @@ namespace Bellows {
 		m_Statistics.Meshes += static_cast<uint32_t>(transforms.size());
 	}
 
+	glm::mat4 SceneRenderer::ToRelative(const glm::mat4& world) const
+	{
+		glm::mat4 relative = world;
+		relative[3] -= glm::vec4(m_RenderOrigin, 0.0f);
+		return relative;
+	}
+
 	void SceneRenderer::AddDraw(DrawCommand& draw)
 	{
 		m_SceneBounds.Expand(draw.Bounds);
@@ -980,8 +992,8 @@ namespace Bellows {
 		const float farClip = std::min(m_Camera.FarClip, std::max(m_Settings.ShadowDistance, nearClip + 1.0f));
 		const float lambda = std::clamp(m_Settings.CascadeSplitLambda, 0.0f, 1.0f);
 
-		// Frustum corners at the near and far plane in world space.
-		const glm::mat4 inverseViewProjection = glm::inverse(m_Camera.Projection * m_Camera.View);
+		// Frustum corners at the near and far plane, relative to the camera like everything the GPU gets.
+		const glm::mat4 inverseViewProjection = glm::inverse(m_RelativeViewProjection);
 		std::array<glm::vec3, 4> nearCorners, farCorners;
 		const glm::vec2 ndcCorners[4] = { { -1, -1 }, { 1, -1 }, { 1, 1 }, { -1, 1 } };
 		for (int i = 0; i < 4; i++)
@@ -1043,7 +1055,7 @@ namespace Bellows {
 				{
 					const glm::vec3 corner((i & 1) ? m_SceneBounds.Max.x : m_SceneBounds.Min.x,
 						(i & 2) ? m_SceneBounds.Max.y : m_SceneBounds.Min.y, (i & 4) ? m_SceneBounds.Max.z : m_SceneBounds.Min.z);
-					minimumProjection = std::min(minimumProjection, glm::dot(corner, lightDirection));
+					minimumProjection = std::min(minimumProjection, glm::dot(ToRelative(corner), lightDirection));
 				}
 				const float sphereNear = glm::dot(center, lightDirection) - radius;
 				casterExtension = std::clamp(sphereNear - minimumProjection, 0.0f, 1000.0f);
@@ -1051,14 +1063,15 @@ namespace Bellows {
 
 			glm::mat4 lightView = glm::lookAt(center - lightDirection * (radius + casterExtension), center, up);
 
-			// Snap the cascade origin to whole shadow-map texels.
-			const float texelsPerUnit = shadowMapSize / (radius * 2.0f);
-			glm::vec4 origin = lightView * glm::vec4(0.0f, 0.0f, 0.0f, 1.0f);
-			origin *= texelsPerUnit;
-			const glm::vec2 rounded = glm::round(glm::vec2(origin));
-			const glm::vec2 offset = (rounded - glm::vec2(origin)) / texelsPerUnit;
-			lightView[3][0] += offset.x;
-			lightView[3][1] += offset.y;
+			// Snap the cascade to whole shadow-map texels of the world, so shadow edges hold still as the
+			// camera moves: the world's origin, seen from the camera (where this space has its origin), lands
+			// on a texel corner. Double precision keeps that exact kilometers out.
+			const double texelsPerUnit = static_cast<double>(shadowMapSize) / (static_cast<double>(radius) * 2.0);
+			const glm::dvec4 worldOrigin = glm::dmat4(lightView) * glm::dvec4(-glm::dvec3(m_RenderOrigin), 1.0);
+			const glm::dvec2 texels = glm::dvec2(worldOrigin) * texelsPerUnit;
+			const glm::dvec2 offset = (glm::round(texels) - texels) / texelsPerUnit;
+			lightView[3][0] += static_cast<float>(offset.x);
+			lightView[3][1] += static_cast<float>(offset.y);
 
 			const float depthRange = radius * 2.0f + casterExtension;
 			const glm::mat4 lightProjection = Math::OrthographicProjection(-radius, radius, -radius, radius, 0.0f, depthRange);
@@ -1078,14 +1091,14 @@ namespace Bellows {
 		ShaderInterop::FrameData& frame = m_FrameData;
 		frame = {};
 
-		const glm::mat4 viewProjection = m_Camera.Projection * m_Camera.View;
-		frame.View = m_Camera.View;
+		// The mesh passes work relative to the camera: it sits at the origin of their space.
+		frame.View = m_RelativeView;
 		frame.Projection = m_Camera.Projection;
-		frame.ViewProjection = viewProjection;
-		frame.InverseView = glm::inverse(m_Camera.View);
+		frame.ViewProjection = m_RelativeViewProjection;
+		frame.InverseView = glm::inverse(m_RelativeView);
 		frame.InverseProjection = glm::inverse(m_Camera.Projection);
-		frame.InverseViewProjection = glm::inverse(viewProjection);
-		frame.CameraPosition = glm::vec4(m_Camera.Position, 0.0f);
+		frame.InverseViewProjection = glm::inverse(m_RelativeViewProjection);
+		frame.CameraPosition = glm::vec4(0.0f);
 		frame.ViewportSize = glm::vec4(static_cast<float>(m_ViewportWidth), static_cast<float>(m_ViewportHeight),
 			1.0f / static_cast<float>(m_ViewportWidth), 1.0f / static_cast<float>(m_ViewportHeight));
 		frame.CameraParams = glm::vec4(m_Camera.NearClip, m_Camera.FarClip, m_Settings.Exposure, 0.0f);
@@ -1111,7 +1124,7 @@ namespace Bellows {
 		for (size_t i = 0; i < m_PointLights.size(); i++)
 		{
 			const PointLightData& light = m_PointLights[i];
-			lights.PointLights[i].PositionRange = glm::vec4(light.Position, std::max(light.Range, 0.01f));
+			lights.PointLights[i].PositionRange = glm::vec4(ToRelative(light.Position), std::max(light.Range, 0.01f));
 			lights.PointLights[i].ColorIntensity = glm::vec4(light.Color, light.Intensity);
 		}
 		for (size_t i = 0; i < m_SpotLights.size(); i++)
@@ -1119,7 +1132,7 @@ namespace Bellows {
 			const SpotLightData& light = m_SpotLights[i];
 			const float outer = std::clamp(light.OuterAngle, 0.001f, glm::half_pi<float>() - 0.001f);
 			const float inner = std::clamp(light.InnerAngle, 0.0f, outer);
-			lights.SpotLights[i].PositionRange = glm::vec4(light.Position, std::max(light.Range, 0.01f));
+			lights.SpotLights[i].PositionRange = glm::vec4(ToRelative(light.Position), std::max(light.Range, 0.01f));
 			lights.SpotLights[i].DirectionCosOuter = glm::vec4(glm::normalize(light.Direction), std::cos(outer));
 			lights.SpotLights[i].ColorIntensity = glm::vec4(light.Color, light.Intensity);
 			lights.SpotLights[i].Params = glm::vec4(std::cos(inner), 0.0f, 0.0f, 0.0f);
@@ -1299,7 +1312,7 @@ namespace Bellows {
 		for (uint32_t i = 0; i < static_cast<uint32_t>(draws.size()); i++)
 		{
 			const DrawCommand& draw = draws[i];
-			const ShaderInterop::InstanceData instance { draw.Transform, glm::uvec4(draw.EntityID, 0u, 0u, 0u) };
+			const ShaderInterop::InstanceData instance { ToRelative(draw.Transform), glm::uvec4(draw.EntityID, 0u, 0u, 0u) };
 			if (!draw.Skinned && !batches.empty())
 			{
 				DrawBatch& last = batches.back();
@@ -1337,7 +1350,10 @@ namespace Bellows {
 			casters.clear();
 			for (const DrawCommand& draw : m_ShadowCasters)
 			{
-				const AABB& bounds = draw.Bounds;
+				// The cascades are relative to the camera, as the copies they draw are.
+				AABB bounds;
+				bounds.Min = ToRelative(draw.Bounds.Min);
+				bounds.Max = ToRelative(draw.Bounds.Max);
 				bool outside = false;
 				for (int plane = 0; plane < 4 && !outside; plane++)
 				{
@@ -1399,7 +1415,11 @@ namespace Bellows {
 			m_SkinSet = device->createBindingSet(setDesc, Renderer::GetSkinBindingLayout());
 		}
 		if (!m_JointMatrices.empty())
+		{
+			for (glm::mat4& joint : m_JointMatrices)
+				joint = ToRelative(joint);
 			commandList->writeBuffer(m_JointBuffer, m_JointMatrices.data(), m_JointMatrices.size() * sizeof(glm::mat4));
+		}
 	}
 
 	bool SceneRenderer::MeshPassPipelines::IsComplete() const
@@ -1521,8 +1541,10 @@ namespace Bellows {
 	void SceneRenderer::RenderSkybox(nvrhi::ICommandList* commandList)
 	{
 		SkyConstants constants;
-		constants.InverseViewProjection = glm::inverse(m_Camera.Projection * m_Camera.View);
-		constants.CameraPosition = glm::vec4(m_Camera.Position, 1.0f);
+		// Only directions matter to the sky, so it uses the camera-relative view: worked out from the
+		// world view, a direction far from the origin would lose its precision.
+		constants.InverseViewProjection = glm::inverse(m_RelativeViewProjection);
+		constants.CameraPosition = glm::vec4(0.0f, 0.0f, 0.0f, 1.0f);
 		constants.Params = glm::vec4(m_Environment.Intensity, m_Environment.Rotation, m_Environment.SkyboxBlur, m_BoundEnvironment ? 1.0f : 0.0f);
 		constants.FallbackZenith = glm::vec4(0.09f, 0.11f, 0.15f, 1.0f);
 		constants.FallbackHorizon = glm::vec4(0.20f, 0.22f, 0.25f, 1.0f);
@@ -1965,7 +1987,7 @@ namespace Bellows {
 			}
 
 			ShaderInterop::Decal& data = m_DecalData.Decals[count++];
-			data.WorldToDecal = glm::inverse(decal.BoxToWorld);
+			data.WorldToDecal = glm::inverse(ToRelative(decal.BoxToWorld));
 			data.Color = decal.Color;
 			data.Up = glm::vec4(glm::normalize(glm::vec3(decal.BoxToWorld[1])), decal.CosMaxAngle);
 			data.Params = glm::vec4(layer, 0.0f, 0.0f, 0.0f);
@@ -2019,6 +2041,8 @@ namespace Bellows {
 				.setKeepInitialState(true)
 				.setDebugName("ParticleVertices"));
 		}
+		for (ParticleVertex& vertex : m_ParticleVertices)
+			vertex.Position = ToRelative(vertex.Position);
 		commandList->writeBuffer(m_ParticleVertexBuffer, m_ParticleVertices.data(), m_ParticleVertices.size() * sizeof(ParticleVertex));
 
 		// Emitters far to near, so an alpha emitter in front covers one behind it. Distortion goes first,
@@ -2033,7 +2057,7 @@ namespace Bellows {
 			commandList->copyTexture(m_SceneCopyTexture, nvrhi::TextureSlice(), m_HDRTexture, nvrhi::TextureSlice());
 
 		ShaderInterop::TextData constants;
-		constants.ViewProjection = m_Camera.Projection * m_Camera.View;
+		constants.ViewProjection = m_RelativeViewProjection;
 		for (const ParticleDraw& draw : m_ParticleDraws)
 		{
 			nvrhi::GraphicsState state;
@@ -2163,10 +2187,12 @@ namespace Bellows {
 				.setKeepInitialState(true)
 				.setDebugName("SpriteVertices"));
 		}
+		for (SpriteVertex& vertex : m_SortedSpriteVertices)
+			vertex.Position = ToRelative(vertex.Position);
 		commandList->writeBuffer(m_SpriteVertexBuffer, m_SortedSpriteVertices.data(), m_SortedSpriteVertices.size() * sizeof(SpriteVertex));
 
 		ShaderInterop::TextData constants {};
-		constants.ViewProjection = m_Camera.Projection * m_Camera.View;
+		constants.ViewProjection = m_RelativeViewProjection;
 		// Colors and IDs in sorted order without writing depth (a higher layer goes over a nearer sprite),
 		// then the depth of all of them.
 		for (const auto& [pipeline, framebuffer] : { std::pair(m_SpritePipeline.Get(), m_FinalDepthFramebuffer.Get()),
@@ -2203,13 +2229,15 @@ namespace Bellows {
 				.setKeepInitialState(true)
 				.setDebugName("TextVertices"));
 		}
+		for (TextVertex& vertex : m_TextVertices)
+			vertex.Position = ToRelative(vertex.Position);
 		commandList->writeBuffer(m_TextVertexBuffer, m_TextVertices.data(), m_TextVertices.size() * sizeof(TextVertex));
 
 		// Without depth writes, nearer text must be drawn last to land on top.
 		std::stable_sort(m_TextDraws.begin(), m_TextDraws.end(), [](const TextDraw& a, const TextDraw& b) { return a.Distance > b.Distance; });
 
 		ShaderInterop::TextData constants;
-		constants.ViewProjection = m_Camera.Projection * m_Camera.View;
+		constants.ViewProjection = m_RelativeViewProjection;
 		for (const auto& [pipeline, framebuffer] : { std::pair(m_TextPipeline.Get(), m_FinalDepthFramebuffer.Get()),
 			std::pair(m_TextIDPipeline.Get(), m_EntityIDDepthFramebuffer.Get()) })
 		{
@@ -2261,6 +2289,8 @@ namespace Bellows {
 					.setKeepInitialState(true)
 					.setDebugName("DebugLines"));
 			}
+			for (LineVertex& vertex : m_LineVertices)
+				vertex.Position = ToRelative(vertex.Position);
 			commandList->writeBuffer(m_LineVertexBuffer, m_LineVertices.data(), m_LineVertices.size() * sizeof(LineVertex));
 
 			nvrhi::GraphicsState state;
@@ -2270,7 +2300,7 @@ namespace Bellows {
 			state.bindings = { m_LineSet };
 			state.vertexBuffers = { nvrhi::VertexBufferBinding().setBuffer(m_LineVertexBuffer).setSlot(0).setOffset(0) };
 			commandList->setGraphicsState(state);
-			commandList->setPushConstants(&viewProjection, sizeof(viewProjection));
+			commandList->setPushConstants(&m_RelativeViewProjection, sizeof(m_RelativeViewProjection));
 			commandList->draw(nvrhi::DrawArguments().setVertexCount(static_cast<uint32_t>(m_LineVertices.size())));
 		}
 	}

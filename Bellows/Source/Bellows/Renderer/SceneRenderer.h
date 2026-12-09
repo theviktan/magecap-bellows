@@ -506,6 +506,10 @@ namespace Bellows {
 
 		// Files a draw command in the opaque or transparent list, with its sort key, and widens the scene's bounds.
 		void AddDraw(DrawCommand& draw);
+		// A world transform as the GPU gets it: relative to the camera (m_RenderOrigin), so a world many
+		// kilometers across keeps its precision where it's seen.
+		glm::mat4 ToRelative(const glm::mat4& world) const;
+		glm::vec3 ToRelative(const glm::vec3& world) const { return world - m_RenderOrigin; }
 		void DrawFullscreen(nvrhi::ICommandList* commandList, nvrhi::IGraphicsPipeline* pipeline, nvrhi::IFramebuffer* framebuffer,
 			nvrhi::IBindingSet* bindingSet, uint32_t width, uint32_t height);
 		void DrawMeshes(nvrhi::ICommandList* commandList, const std::vector<DrawCommand>& draws, const std::vector<DrawBatch>& batches,
@@ -531,6 +535,11 @@ namespace Bellows {
 
 		// Per-frame scene data
 		RenderCamera m_Camera;
+		// Everything the GPU draws is placed relative to the camera, this point, so that far from the world's
+		// origin small things don't jitter: the camera's view without its position, and that view's projection.
+		glm::vec3 m_RenderOrigin { 0.0f };
+		glm::mat4 m_RelativeView { 1.0f };
+		glm::mat4 m_RelativeViewProjection { 1.0f };
 		EnvironmentSettings m_Environment;
 		Ref<Environment> m_BoundEnvironment;
 		DirectionalLightData m_DirectionalLight;
