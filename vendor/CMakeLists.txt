@@ -136,6 +136,13 @@ target_include_directories(BellowsRecast SYSTEM PUBLIC
 target_compile_features(BellowsRecast PUBLIC cxx_std_11)
 set_target_properties(BellowsRecast PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
+# --- Mesh simplification for levels of detail (meshoptimizer, MIT) ----------
+file(GLOB BELLOWS_MESHOPTIMIZER_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/meshoptimizer/src/*.cpp")
+add_library(BellowsMeshoptimizer STATIC ${BELLOWS_MESHOPTIMIZER_SOURCES})
+target_include_directories(BellowsMeshoptimizer SYSTEM PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/meshoptimizer/src")
+target_compile_features(BellowsMeshoptimizer PUBLIC cxx_std_11)
+set_target_properties(BellowsMeshoptimizer PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
 # --- Single-header libraries --------------------------------------------------
 add_library(BellowsHeaderLibs INTERFACE)
 target_include_directories(BellowsHeaderLibs SYSTEM INTERFACE

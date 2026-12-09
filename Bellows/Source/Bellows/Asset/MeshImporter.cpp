@@ -2,6 +2,7 @@
 #include "Bellows/Asset/MeshImporter.h"
 
 #include "Bellows/Core/FileSystem.h"
+#include "Bellows/Renderer/MeshLods.h"
 #include "Bellows/Renderer/Texture.h"
 #include "Bellows/Serialization/JsonUtils.h"
 
@@ -890,6 +891,8 @@ namespace Bellows {
 			return nullptr;
 		}
 
+		// Simpler versions of each part, drawn far away.
+		MeshLods::Generate(vertices, indices, submeshes);
 		BW_CORE_INFO("Imported '{}': {} submeshes, {} vertices, {} materials", path.filename().string(), submeshes.size(), vertices.size(), materials.size() - 1);
 		Ref<Mesh> mesh = CreateRef<Mesh>(path.stem().string(), std::move(vertices), std::move(indices), std::move(submeshes), std::move(materials));
 		if (skin && std::any_of(mesh->GetSubmeshes().begin(), mesh->GetSubmeshes().end(), [](const Submesh& submesh) { return submesh.Skinned; }))

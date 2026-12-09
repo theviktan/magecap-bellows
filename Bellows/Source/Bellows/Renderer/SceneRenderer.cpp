@@ -4,6 +4,7 @@
 #include "Bellows/Core/Profiler.h"
 #include "Bellows/Math/Math.h"
 #include "Bellows/Renderer/GpuTimer.h"
+#include "Bellows/Renderer/MeshLods.h"
 #include "Bellows/Renderer/Renderer.h"
 
 #include <glm/gtc/constants.hpp>
@@ -928,11 +929,38 @@ namespace Bellows {
 		return relative;
 	}
 
+	void SceneRenderer::DrawCommand::GetIndexRange(uint32_t& baseIndex, uint32_t& indexCount) const
+	{
+		const Submesh& submesh = MeshPtr->GetSubmeshes()[SubmeshIndex];
+		if (Lod > 0 && Lod <= submesh.Lods.size())
+		{
+			baseIndex = submesh.Lods[Lod - 1].BaseIndex;
+			indexCount = submesh.Lods[Lod - 1].IndexCount;
+			return;
+		}
+		baseIndex = submesh.BaseIndex;
+		indexCount = submesh.IndexCount;
+	}
+
 	void SceneRenderer::AddDraw(DrawCommand& draw)
 	{
 		m_SceneBounds.Expand(draw.Bounds);
 		const glm::vec3 center = draw.Bounds.GetCenter();
 		draw.SortKey = glm::dot(center - m_Camera.Position, center - m_Camera.Position);
+
+		// The simplest level of detail that strays less than a pixel from the full one, seen from the
+		// camera at the nearest the part's bounds can be.
+		const Submesh& submesh = draw.MeshPtr->GetSubmeshes()[draw.SubmeshIndex];
+		if (!draw.Skinned && !submesh.Lods.empty() && m_ViewportHeight > 0)
+		{
+			const bool perspective = m_Camera.Projection[3][3] == 0.0f;
+			const float pixelsPerMeter = std::abs(m_Camera.Projection[1][1]) * 0.5f * static_cast<float>(m_ViewportHeight);
+			const float radius = glm::length(draw.Bounds.GetExtents());
+			const float distance = perspective ? std::sqrt(draw.SortKey) - radius : 1.0f;
+			const glm::mat3 linear(draw.Transform);
+			const float scale = std::max({ glm::length(linear[0]), glm::length(linear[1]), glm::length(linear[2]) });
+			draw.Lod = distance > 0.0f ? MeshLods::Select(submesh, scale, distance, pixelsPerMeter) : 0;
+		}
 		if (draw.MaterialPtr->GetProperties().Mode == AlphaMode::Blend)
 			m_TransparentDraws.push_back(draw);
 		else
@@ -1240,6 +1268,7 @@ namespace Bellows {
 			if (a.MaterialPtr != b.MaterialPtr) return a.MaterialPtr < b.MaterialPtr;
 			if (a.MeshPtr != b.MeshPtr) return a.MeshPtr < b.MeshPtr;
 			if (a.SubmeshIndex != b.SubmeshIndex) return a.SubmeshIndex < b.SubmeshIndex;
+			if (a.Lod != b.Lod) return a.Lod < b.Lod;
 			if (a.Skinned != b.Skinned) return b.Skinned;
 			if (byWinding && a.Mirrored != b.Mirrored) return b.Mirrored;
 			return a.SortKey < b.SortKey;
@@ -1337,9 +1366,8 @@ namespace Bellows {
 				commandList->setPushConstants(&push, sizeof(push));
 
 				nvrhi::DrawArguments args;
-				args.vertexCount = submesh.IndexCount;
+				draw.GetIndexRange(args.startIndexLocation, args.vertexCount);
 				args.instanceCount = batch.Count;
-				args.startIndexLocation = submesh.BaseIndex;
 				args.startVertexLocation = submesh.BaseVertex;
 				args.startInstanceLocation = draw.Skinned ? 0 : batch.FirstInstance;
 				commandList->drawIndexed(args);
@@ -1360,7 +1388,7 @@ namespace Bellows {
 				DrawBatch& last = batches.back();
 				const DrawCommand& first = draws[last.First];
 				if (!first.Skinned && first.MeshPtr == draw.MeshPtr && first.SubmeshIndex == draw.SubmeshIndex
-					&& first.MaterialPtr == draw.MaterialPtr && (!sameWinding || first.Mirrored == draw.Mirrored))
+					&& first.MaterialPtr == draw.MaterialPtr && first.Lod == draw.Lod && (!sameWinding || first.Mirrored == draw.Mirrored))
 				{
 					m_Instances.push_back(instance);
 					last.Count++;
@@ -1519,15 +1547,14 @@ namespace Bellows {
 			commandList->setPushConstants(&push, sizeof(push));
 
 			nvrhi::DrawArguments args;
-			args.vertexCount = submesh.IndexCount;
+			draw.GetIndexRange(args.startIndexLocation, args.vertexCount);
 			args.instanceCount = batch.Count;
-			args.startIndexLocation = submesh.BaseIndex;
 			args.startVertexLocation = submesh.BaseVertex;
 			args.startInstanceLocation = draw.Skinned ? 0 : batch.FirstInstance;
 			commandList->drawIndexed(args);
 
 			m_Statistics.DrawCalls++;
-			m_Statistics.Triangles += submesh.IndexCount / 3 * batch.Count;
+			m_Statistics.Triangles += args.vertexCount / 3 * batch.Count;
 		}
 	}
 

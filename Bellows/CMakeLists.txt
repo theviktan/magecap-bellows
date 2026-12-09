@@ -31,6 +31,7 @@ target_link_libraries(Bellows
 		ForgeScript
 		BellowsMsdfgen
 		BellowsRecast
+		BellowsMeshoptimizer
 		Threads::Threads
 		${CMAKE_DL_LIBS})
 
