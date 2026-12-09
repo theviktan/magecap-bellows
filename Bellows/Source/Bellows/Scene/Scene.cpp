@@ -3,6 +3,7 @@
 
 #include "Bellows/Asset/AssetManager.h"
 #include "Bellows/Audio/AudioEngine.h"
+#include "Bellows/Core/JobSystem.h"
 #include "Bellows/Core/Profiler.h"
 #include "Bellows/Math/Math.h"
 #include "Bellows/Navigation/NavAgents.h"
@@ -1576,6 +1577,15 @@ namespace Bellows {
 		// The state machines' moves: (entity, state entered, state left), told before the clips' events.
 		std::vector<Told> stateChanges;
 		std::vector<const AnimationEvent*> events;
+		// The animators to pose once every one has moved: posing (the heavy part) runs on the job system.
+		struct ToPose
+		{
+			entt::entity Handle;
+			AnimatorComponent* Animator;
+			const Mesh* PosedMesh;
+			const MeshSkin* Skin;
+		};
+		std::vector<ToPose> toPose;
 		auto animators = m_Registry.view<AnimatorComponent, MeshRendererComponent>(entt::exclude<InactiveComponent>);
 		for (entt::entity handle : animators)
 		{
@@ -1647,10 +1657,18 @@ namespace Bellows {
 
 			if (root.Joint >= 0 && m_IsRunning)
 				ApplyRootMotion(Entity(handle, this), animator, *mesh, seconds);
-			if (ComposeAnimatorPose(Entity(handle, this), animator, *mesh, *skin->Rig, animator.RuntimePose))
+			toPose.push_back({ handle, &animator, mesh.get(), skin });
+		}
+
+		// Each animator's pose touches only its own component, so they're posed side by side. IK casts
+		// physics rays and reads other entities' places: those animators pose on this thread, after.
+		const auto pose = [this](const ToPose& item)
+		{
+			AnimatorComponent& animator = *item.Animator;
+			if (ComposeAnimatorPose(Entity(item.Handle, this), animator, *item.PosedMesh, *item.Skin->Rig, animator.RuntimePose))
 			{
-				skin->Rig->ComputeModelMatrices(animator.RuntimePose, animator.RuntimeModelMatrices);
-				skin->Rig->ComputeSkinMatrices(animator.RuntimeModelMatrices, animator.RuntimeSkinMatrices);
+				item.Skin->Rig->ComputeModelMatrices(animator.RuntimePose, animator.RuntimeModelMatrices);
+				item.Skin->Rig->ComputeSkinMatrices(animator.RuntimeModelMatrices, animator.RuntimeSkinMatrices);
 			}
 			else
 			{
@@ -1658,7 +1676,18 @@ namespace Bellows {
 				animator.RuntimeSkinMatrices.clear();
 				animator.RuntimeModelMatrices.clear();
 			}
-		}
+		};
+		std::vector<const ToPose*> withIK;
+		std::vector<const ToPose*> withoutIK;
+		for (const ToPose& item : toPose)
+			(AnimatorSystem::HasActiveIK(*item.Animator) ? withIK : withoutIK).push_back(&item);
+		JobSystem::ParallelFor(withoutIK.size(), 4, [&](size_t begin, size_t end)
+		{
+			for (size_t i = begin; i < end; i++)
+				pose(*withoutIK[i]);
+		});
+		for (const ToPose* item : withIK)
+			pose(*item);
 
 		for (const Told& change : stateChanges)
 		{
@@ -2564,10 +2593,12 @@ namespace Bellows {
 				continue;
 			Entity entity(handle, this);
 			const glm::mat4 world = GetWorldTransform(entity);
-			instanceTransforms.clear();
-			instanceTransforms.reserve(instances.Instances.size());
-			for (const MeshInstance& instance : instances.Instances)
-				instanceTransforms.push_back(world * instance.GetTransform());
+			instanceTransforms.resize(instances.Instances.size());
+			JobSystem::ParallelFor(instances.Instances.size(), 4096, [&](size_t begin, size_t end)
+			{
+				for (size_t i = begin; i < end; i++)
+					instanceTransforms[i] = world * instances.Instances[i].GetTransform();
+			});
 			renderer.SubmitMeshInstances(instances.RuntimeMesh, instanceTransforms, entity.GetRenderID(), instances.RuntimeMaterial, instances.CastShadows);
 		}
 

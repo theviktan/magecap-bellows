@@ -4,6 +4,7 @@
 #include "Bellows/Core/Profiler.h"
 #include "Bellows/Math/Math.h"
 #include "Bellows/Renderer/GpuTimer.h"
+#include "Bellows/Core/JobSystem.h"
 #include "Bellows/Renderer/MeshLods.h"
 #include "Bellows/Renderer/Renderer.h"
 
@@ -875,25 +876,53 @@ namespace Bellows {
 		if (materialOverride)
 			m_FrameMaterials.push_back(materialOverride);
 
+		// Thousands of copies: each one's draws are worked out on the job system, straight into their places
+		// in the draw lists (a part goes to the same list for every copy), and the bounds of each piece of
+		// the work are joined after.
 		const auto& submeshes = mesh->GetSubmeshes();
 		const auto& materials = mesh->GetMaterials();
-		for (const glm::mat4& transform : transforms)
+		const size_t perCopy = submeshes.size();
+		std::vector<Material*> partMaterials(perCopy);
+		std::vector<size_t> slotInCopy(perCopy);
+		size_t opaquePerCopy = 0, transparentPerCopy = 0;
+		std::vector<bool> transparent(perCopy);
+		for (size_t i = 0; i < perCopy; i++)
 		{
-			for (uint32_t i = 0; i < submeshes.size(); i++)
-			{
-				const Submesh& submesh = submeshes[i];
-				DrawCommand draw;
-				draw.MeshPtr = mesh.get();
-				draw.SubmeshIndex = i;
-				draw.MaterialPtr = materialOverride ? materialOverride.get() : materials[submesh.MaterialIndex].get();
-				draw.Transform = transform * submesh.Transform;
-				draw.Mirrored = glm::determinant(glm::mat3(draw.Transform)) < 0.0f;
-				draw.EntityID = entityID;
-				draw.CastShadows = castShadows;
-				draw.Bounds = submesh.BoundingBox.Transformed(draw.Transform);
-				AddDraw(draw);
-			}
+			partMaterials[i] = materialOverride ? materialOverride.get() : materials[submeshes[i].MaterialIndex].get();
+			transparent[i] = partMaterials[i]->GetProperties().Mode == AlphaMode::Blend;
+			slotInCopy[i] = transparent[i] ? transparentPerCopy++ : opaquePerCopy++;
 		}
+		const size_t opaqueBase = m_OpaqueDraws.size(), transparentBase = m_TransparentDraws.size();
+		m_OpaqueDraws.resize(opaqueBase + transforms.size() * opaquePerCopy);
+		m_TransparentDraws.resize(transparentBase + transforms.size() * transparentPerCopy);
+		constexpr size_t c_Grain = 1024;
+		std::vector<AABB> pieceBounds((transforms.size() + c_Grain - 1) / c_Grain);
+		JobSystem::ParallelFor(transforms.size(), c_Grain, [&](size_t begin, size_t end)
+		{
+			AABB bounds;
+			for (size_t copy = begin; copy < end; copy++)
+			{
+				for (uint32_t i = 0; i < perCopy; i++)
+				{
+					const Submesh& submesh = submeshes[i];
+					DrawCommand& draw = transparent[i] ? m_TransparentDraws[transparentBase + copy * transparentPerCopy + slotInCopy[i]]
+						: m_OpaqueDraws[opaqueBase + copy * opaquePerCopy + slotInCopy[i]];
+					draw.MeshPtr = mesh.get();
+					draw.SubmeshIndex = i;
+					draw.MaterialPtr = partMaterials[i];
+					draw.Transform = transforms[copy] * submesh.Transform;
+					draw.Mirrored = glm::determinant(glm::mat3(draw.Transform)) < 0.0f;
+					draw.EntityID = entityID;
+					draw.CastShadows = castShadows;
+					draw.Bounds = submesh.BoundingBox.Transformed(draw.Transform);
+					PrepareDraw(draw);
+					bounds.Expand(draw.Bounds);
+				}
+			}
+			pieceBounds[begin / c_Grain] = bounds;
+		});
+		for (const AABB& bounds : pieceBounds)
+			m_SceneBounds.Expand(bounds);
 		m_Statistics.Meshes += static_cast<uint32_t>(transforms.size());
 	}
 
@@ -944,7 +973,21 @@ namespace Bellows {
 
 	void SceneRenderer::AddDraw(DrawCommand& draw)
 	{
+		PrepareDraw(draw);
+		FileDraw(draw);
+	}
+
+	void SceneRenderer::FileDraw(const DrawCommand& draw)
+	{
 		m_SceneBounds.Expand(draw.Bounds);
+		if (draw.MaterialPtr->GetProperties().Mode == AlphaMode::Blend)
+			m_TransparentDraws.push_back(draw);
+		else
+			m_OpaqueDraws.push_back(draw);
+	}
+
+	void SceneRenderer::PrepareDraw(DrawCommand& draw) const
+	{
 		const glm::vec3 center = draw.Bounds.GetCenter();
 		draw.SortKey = glm::dot(center - m_Camera.Position, center - m_Camera.Position);
 
@@ -961,10 +1004,6 @@ namespace Bellows {
 			const float scale = std::max({ glm::length(linear[0]), glm::length(linear[1]), glm::length(linear[2]) });
 			draw.Lod = distance > 0.0f ? MeshLods::Select(submesh, scale, distance, pixelsPerMeter) : 0;
 		}
-		if (draw.MaterialPtr->GetProperties().Mode == AlphaMode::Blend)
-			m_TransparentDraws.push_back(draw);
-		else
-			m_OpaqueDraws.push_back(draw);
 	}
 
 	void SceneRenderer::SubmitLine(const glm::vec3& from, const glm::vec3& to, const glm::vec4& color)
@@ -1258,8 +1297,29 @@ namespace Bellows {
 			if (draw.CastShadows)
 				m_ShadowCasters.push_back(draw);
 		}
-		m_OpaqueDraws.erase(std::remove_if(m_OpaqueDraws.begin(), m_OpaqueDraws.end(), culled), m_OpaqueDraws.end());
-		m_TransparentDraws.erase(std::remove_if(m_TransparentDraws.begin(), m_TransparentDraws.end(), culled), m_TransparentDraws.end());
+		// Each draw is tested on the job system; the ones in view are then kept in order.
+		const auto cull = [&](std::vector<DrawCommand>& draws)
+		{
+			std::vector<uint8_t> outside(draws.size());
+			JobSystem::ParallelFor(draws.size(), 4096, [&](size_t begin, size_t end)
+			{
+				for (size_t i = begin; i < end; i++)
+					outside[i] = culled(draws[i]) ? 1 : 0;
+			});
+			size_t kept = 0;
+			for (size_t i = 0; i < draws.size(); i++)
+			{
+				if (!outside[i])
+				{
+					if (kept != i)
+						draws[kept] = std::move(draws[i]);
+					kept++;
+				}
+			}
+			draws.resize(kept);
+		};
+		cull(m_OpaqueDraws);
+		cull(m_TransparentDraws);
 
 		// Copies of the same submesh with the same material end up side by side, so they draw as one
 		// instanced batch; near to far after that. Shadows don't cull faces, so winding doesn't split them.

@@ -4,6 +4,7 @@
 #include "Bellows/Asset/AssetManager.h"
 #include "Bellows/Audio/AudioEngine.h"
 #include "Bellows/Core/Input.h"
+#include "Bellows/Core/JobSystem.h"
 #include "Bellows/Core/Profiler.h"
 #include "Bellows/ImGui/ImGuiLayer.h"
 #include "Bellows/Renderer/RenderDevice.h"
@@ -45,6 +46,9 @@ namespace Bellows {
 
 		if (!m_Specification.WorkingDirectory.empty())
 			std::filesystem::current_path(m_Specification.WorkingDirectory);
+		// Worker threads for the engine's own work (draw preparation, culling, animation, image decoding).
+		m_OwnsJobSystem = !JobSystem::IsInitialized();
+		JobSystem::Initialize();
 
 		RenderDeviceSpecification deviceSpecification;
 		deviceSpecification.EnableValidation = m_Specification.EnableValidation;
@@ -110,6 +114,8 @@ namespace Bellows {
 		m_RenderDevice.reset();
 		m_Window.reset();
 		Window::ShutdownGLFW();
+		if (m_OwnsJobSystem)
+			JobSystem::Shutdown();
 
 		s_Instance = nullptr;
 	}

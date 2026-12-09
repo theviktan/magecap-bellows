@@ -46,6 +46,9 @@ namespace Bellows {
 		// Decodes an image file with the same checks LoadFromMemory makes (size, formats, dimensions), without
 		// a GPU. Logs why and returns nothing when the file is refused or damaged.
 		static std::optional<DecodedImage> Decode(const void* data, size_t size, const std::string& debugName);
+		// A texture from an image already decoded (on another thread, say), as LoadFromMemory makes it.
+		static Ref<Texture2D> CreateFromDecoded(const DecodedImage& image, TextureColorSpace colorSpace, const std::string& debugName,
+			bool keepHighDynamicRange = false);
 		// Creates a texture from tightly packed RGBA8 pixels.
 		static Ref<Texture2D> CreateFromRGBA8(uint32_t width, uint32_t height, const void* pixels, TextureColorSpace colorSpace,
 			const std::string& debugName, bool generateMips = true);

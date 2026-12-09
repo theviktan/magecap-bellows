@@ -14,6 +14,7 @@
 #include <glm/glm.hpp>
 #include <nvrhi/nvrhi.h>
 
+#include <functional>
 #include <memory>
 #include <span>
 #include <unordered_map>
@@ -515,6 +516,10 @@ namespace Bellows {
 
 		// Files a draw command in the opaque or transparent list, with its sort key, and widens the scene's bounds.
 		void AddDraw(DrawCommand& draw);
+		// The part of AddDraw that only reads the frame (sort key, level of detail), safe on the job system.
+		void PrepareDraw(DrawCommand& draw) const;
+		// The rest: the scene's bounds and the draw lists.
+		void FileDraw(const DrawCommand& draw);
 		// A world transform as the GPU gets it: relative to the camera (m_RenderOrigin), so a world many
 		// kilometers across keeps its precision where it's seen.
 		glm::mat4 ToRelative(const glm::mat4& world) const;

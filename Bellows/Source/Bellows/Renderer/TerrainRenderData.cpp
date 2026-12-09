@@ -3,6 +3,7 @@
 
 #include "Bellows/Asset/AssetManager.h"
 #include "Bellows/Core/FileSystem.h"
+#include "Bellows/Core/JobSystem.h"
 #include "Bellows/Renderer/Material.h"
 #include "Bellows/Renderer/Mesh.h"
 #include "Bellows/Renderer/Renderer.h"
@@ -323,14 +324,24 @@ namespace Bellows {
 		if (m_LayerAlbedo && key == m_LayerKey)
 			return;
 
+		// Decoding, resampling and shrinking each image is the slow part: every image on its own thread.
+		std::vector<std::optional<MipChain>> images(layerCount * 2);
+		JobSystem::ParallelFor(images.size(), 1, [&](size_t begin, size_t end)
+		{
+			for (size_t i = begin; i < end; i++)
+			{
+				const size_t layer = i / 2;
+				if (layer < terrain.Layers.size())
+					images[i] = LoadLayerImage(i % 2 == 0 ? terrain.Layers[layer].AlbedoPath : terrain.Layers[layer].NormalPath, c_LayerTextureSize, i % 2 == 0);
+			}
+		});
 		std::vector<MipChain> albedo, normal;
 		m_AlbedoBits = 0;
 		m_NormalBits = 0;
 		for (size_t i = 0; i < layerCount; i++)
 		{
-			const TerrainLayer* layer = i < terrain.Layers.size() ? &terrain.Layers[i] : nullptr;
-			std::optional<MipChain> albedoImage = layer ? LoadLayerImage(layer->AlbedoPath, c_LayerTextureSize, true) : std::nullopt;
-			std::optional<MipChain> normalImage = layer ? LoadLayerImage(layer->NormalPath, c_LayerTextureSize, false) : std::nullopt;
+			std::optional<MipChain>& albedoImage = images[i * 2];
+			std::optional<MipChain>& normalImage = images[i * 2 + 1];
 			if (albedoImage)
 				m_AlbedoBits |= 1u << i;
 			if (normalImage)
