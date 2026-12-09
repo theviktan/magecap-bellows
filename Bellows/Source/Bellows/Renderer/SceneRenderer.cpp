@@ -3,6 +3,7 @@
 
 #include "Bellows/Core/Profiler.h"
 #include "Bellows/Math/Math.h"
+#include "Bellows/Renderer/GpuParticles.h"
 #include "Bellows/Renderer/GpuTimer.h"
 #include "Bellows/Core/JobSystem.h"
 #include "Bellows/Renderer/MeshLods.h"
@@ -493,6 +494,27 @@ namespace Bellows {
 			desc.PS = Renderer::GetShader("ParticleDistort.frag");
 			m_ParticleDistortPipeline = device->createGraphicsPipeline(desc, hdrDepthInfo);
 		}
+		{
+			// GPU particles: the same blending, their quads built from the emitter's storage.
+			nvrhi::GraphicsPipelineDesc desc;
+			desc.VS = Renderer::GetShader("GpuParticle.vert");
+			desc.PS = Renderer::GetShader("Particle.frag");
+			desc.bindingLayouts = { Renderer::GetGpuParticleDrawLayout() };
+			desc.renderState.rasterState.setCullNone().setDepthClipEnable(true);
+			desc.renderState.depthStencilState.setDepthTestEnable(true).setDepthWriteEnable(false).setDepthFunc(nvrhi::ComparisonFunc::LessOrEqual);
+			nvrhi::BlendState::RenderTarget adding;
+			adding.setBlendEnable(true)
+				.setSrcBlend(nvrhi::BlendFactor::One).setDestBlend(nvrhi::BlendFactor::One)
+				.setSrcBlendAlpha(nvrhi::BlendFactor::Zero).setDestBlendAlpha(nvrhi::BlendFactor::One);
+			desc.renderState.blendState.targets[0] = adding;
+			m_GpuParticleAdditivePipeline = device->createGraphicsPipeline(desc, hdrDepthInfo);
+			nvrhi::BlendState::RenderTarget covering;
+			covering.setBlendEnable(true)
+				.setSrcBlend(nvrhi::BlendFactor::One).setDestBlend(nvrhi::BlendFactor::InvSrcAlpha)
+				.setSrcBlendAlpha(nvrhi::BlendFactor::Zero).setDestBlendAlpha(nvrhi::BlendFactor::One);
+			desc.renderState.blendState.targets[0] = covering;
+			m_GpuParticleAlphaPipeline = device->createGraphicsPipeline(desc, hdrDepthInfo);
+		}
 
 		// Screen UI: on top of everything, so no depth at all.
 		{
@@ -519,7 +541,7 @@ namespace Bellows {
 			&& m_PrepassPipelines.IsComplete() && m_OpaquePipelines.IsComplete() && m_TransparentPipelines.IsComplete() && m_TerrainPipelines[0] && m_TerrainPipelines[1]
 			&& m_SSAOPipeline && m_SSAOBlurPipeline && m_BloomDownsamplePipeline && m_BloomUpsamplePipeline
 			&& m_TonemapPipeline && m_FXAAPipeline && m_GridPipeline && m_LinePipeline && m_OutlinePipeline
-			&& m_TextPipeline && m_TextIDPipeline && m_SpritePipeline && m_SpriteIDPipeline && m_SpriteDepthPipeline && m_UIPipeline && m_UIIDPipeline && m_ParticleAdditivePipeline && m_ParticleAlphaPipeline && m_ParticleDistortPipeline
+			&& m_TextPipeline && m_TextIDPipeline && m_SpritePipeline && m_SpriteIDPipeline && m_SpriteDepthPipeline && m_UIPipeline && m_UIIDPipeline && m_ParticleAdditivePipeline && m_ParticleAlphaPipeline && m_ParticleDistortPipeline && m_GpuParticleAdditivePipeline && m_GpuParticleAlphaPipeline
 			&& m_DecalCopyPipeline,
 			"SceneRenderer: failed to create one or more pipelines");
 	}
@@ -2002,6 +2024,20 @@ namespace Bellows {
 		m_ParticleDraws.push_back(std::move(draw));
 	}
 
+	void SceneRenderer::SubmitGpuParticles(const Ref<GpuParticleEmitter>& emitter, bool additive, const Ref<Texture2D>& texture, const glm::vec3& center)
+	{
+		if (!emitter || !emitter->IsValid() || !emitter->HasStepped())
+			return;
+		ParticleDraw draw;
+		draw.TextureRef = texture ? texture : Renderer::GetWhiteTexture();
+		draw.Params[0] = glm::vec4(texture ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f);
+		draw.Additive = additive;
+		draw.Gpu = emitter;
+		draw.Distance = glm::length(center - m_Camera.Position);
+		m_Statistics.Particles += emitter->GetAliveCount();
+		m_ParticleDraws.push_back(std::move(draw));
+	}
+
 	void SceneRenderer::SubmitStrip(const StripPoint* points, size_t count, bool additive, const Ref<Texture2D>& texture, bool repeatTexture)
 	{
 		if (!points || count < 2)
@@ -2293,7 +2329,9 @@ namespace Bellows {
 		}
 		for (ParticleVertex& vertex : m_ParticleVertices)
 			vertex.Position = ToRelative(vertex.Position);
-		commandList->writeBuffer(m_ParticleVertexBuffer, m_ParticleVertices.data(), m_ParticleVertices.size() * sizeof(ParticleVertex));
+		// Only GPU emitters: nothing to upload.
+		if (!m_ParticleVertices.empty())
+			commandList->writeBuffer(m_ParticleVertexBuffer, m_ParticleVertices.data(), m_ParticleVertices.size() * sizeof(ParticleVertex));
 
 		// Emitters far to near, so an alpha emitter in front covers one behind it. Distortion goes first,
 		// bending the scene as it was before any particle, and the glows draw over it.
@@ -2308,8 +2346,16 @@ namespace Bellows {
 
 		ShaderInterop::TextData constants;
 		constants.ViewProjection = m_RelativeViewProjection;
+		// The camera's right and up in world space, for GPU particles' quads.
+		const glm::vec3 cameraRight(m_Camera.View[0][0], m_Camera.View[1][0], m_Camera.View[2][0]);
+		const glm::vec3 cameraUp(m_Camera.View[0][1], m_Camera.View[1][1], m_Camera.View[2][1]);
 		for (const ParticleDraw& draw : m_ParticleDraws)
 		{
+			if (draw.Gpu)
+			{
+				RenderGpuParticles(commandList, draw, cameraRight, cameraUp);
+				continue;
+			}
 			nvrhi::GraphicsState state;
 			state.pipeline = draw.Distort ? m_ParticleDistortPipeline : draw.Additive ? m_ParticleAdditivePipeline : m_ParticleAlphaPipeline;
 			state.framebuffer = m_HDRDepthFramebuffer;
@@ -2325,6 +2371,37 @@ namespace Bellows {
 			commandList->draw(nvrhi::DrawArguments().setVertexCount(draw.VertexCount).setStartVertexLocation(draw.FirstVertex));
 			m_Statistics.DrawCalls++;
 		}
+	}
+
+	void SceneRenderer::RenderGpuParticles(nvrhi::ICommandList* commandList, const ParticleDraw& draw, const glm::vec3& cameraRight, const glm::vec3& cameraUp)
+	{
+		GpuParticleEmitter& emitter = *draw.Gpu;
+		const bool sorted = !draw.Additive;
+		if (sorted)
+		{
+			// Far to near from this camera, in the particles' own space.
+			const ShaderInterop::GpuParticleData& data = emitter.GetData();
+			const bool worldSpace = data.Life.z > 0.5f;
+			const glm::vec3 camera = worldSpace ? m_Camera.Position : glm::vec3(glm::inverse(data.EmitterToWorld) * glm::vec4(m_Camera.Position, 1.0f));
+			emitter.Sort(commandList, camera);
+		}
+
+		nvrhi::GraphicsState state;
+		state.pipeline = draw.Additive ? m_GpuParticleAdditivePipeline : m_GpuParticleAlphaPipeline;
+		state.framebuffer = m_HDRDepthFramebuffer;
+		state.viewport.addViewportAndScissorRect(nvrhi::Viewport(static_cast<float>(m_ViewportWidth), static_cast<float>(m_ViewportHeight)));
+		state.bindings = { emitter.GetDrawSet(draw.TextureRef->GetHandle(), Renderer::GetLinearClampSampler(), sorted) };
+		state.indirectParams = emitter.GetArguments();
+		commandList->setGraphicsState(state);
+		ShaderInterop::TextData constants;
+		constants.ViewProjection = m_RelativeViewProjection;
+		constants.Params = draw.Params[0];
+		constants.Params2 = glm::vec4(m_RenderOrigin, 0.0f);
+		constants.Params3 = glm::vec4(cameraRight, 0.0f);
+		constants.Params4 = glm::vec4(cameraUp, 0.0f);
+		commandList->setPushConstants(&constants, sizeof(constants));
+		commandList->drawIndirect(0);
+		m_Statistics.DrawCalls++;
 	}
 
 	nvrhi::IBindingSet* SceneRenderer::GetTextureBindingSet(nvrhi::ITexture* texture, std::shared_ptr<const void> owner, bool repeat)

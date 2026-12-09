@@ -1,0 +1,23 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+// One thread: the step's counts settle, and the draw and the next step's dispatch get their sizes.
+
+layout(local_size_x = 1) in;
+
+#include "Include/GpuParticleBuffers.glsl"
+
+void main()
+{
+	uint alive = b_Counters[2] + b_Counters[3];
+	b_Counters[1] -= b_Counters[3];
+	b_Counters[0] = alive;
+	b_Counters[2] = 0u;
+	b_Counters[3] = 0u;
+	b_Arguments[0] = alive * 6u;
+	b_Arguments[1] = 1u;
+	b_Arguments[2] = 0u;
+	b_Arguments[3] = 0u;
+	b_Arguments[4] = (alive + 63u) / 64u;
+	b_Arguments[5] = 1u;
+	b_Arguments[6] = 1u;
+}

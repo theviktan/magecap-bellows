@@ -10,6 +10,7 @@
 #include "Bellows/Navigation/SceneNavigation.h"
 #include "Bellows/Physics/Physics2DWorld.h"
 #include "Bellows/Physics/PhysicsWorld.h"
+#include "Bellows/Renderer/GpuParticles.h"
 #include "Bellows/Renderer/Renderer.h"
 #include "Bellows/Renderer/TerrainRenderData.h"
 #include "Bellows/Scene/AnimatorSystem.h"
@@ -1274,9 +1275,36 @@ namespace Bellows {
 			// the first time it updates, keeping whatever a script already asked of it.
 			const UUID id = entity.GetUUID();
 			if (emitter.RuntimeRandom == 0 || emitter.RuntimeSeed != static_cast<uint64_t>(id))
+			{
+				// A copy's GPU particles stay with the emitter it was copied from.
+				if (emitter.RuntimeSeed != static_cast<uint64_t>(id))
+					emitter.RuntimeGpu = nullptr;
 				ParticleSystem::Seed(emitter, id);
-			ParticleSystem::Update(emitter, GetWorldTransform(entity), m_Settings.Gravity, seconds);
+			}
+			const glm::mat4 transform = GetWorldTransform(entity);
+			ParticleSystem::Update(emitter, transform, m_Settings.Gravity, seconds);
+			StepGpuParticles(emitter, transform);
 		}
+	}
+
+	void Scene::StepGpuParticles(ParticleEmitterComponent& emitter, const glm::mat4& transform)
+	{
+		// Without a GPU (dedicated servers, unit tests) a GPU emitter sends nothing.
+		if (!emitter.SimulateOnGpu || !Renderer::IsInitialized())
+		{
+			emitter.RuntimeGpu = nullptr;
+			emitter.RuntimeGpuSend = 0;
+			emitter.RuntimeGpuStep = 0.0f;
+			return;
+		}
+		const uint32_t capacity = std::max(emitter.MaxParticles, 1u);
+		if (!emitter.RuntimeGpu || emitter.RuntimeGpu->GetCapacity() != capacity)
+			emitter.RuntimeGpu = CreateRef<GpuParticleEmitter>(capacity);
+		emitter.RuntimeGpu->Step(ParticleSystem::GetGpuData(emitter, transform, m_Settings.Gravity), emitter.RuntimeGpuClear);
+		emitter.RuntimeGpuSerial += emitter.RuntimeGpuSend;
+		emitter.RuntimeGpuSend = 0;
+		emitter.RuntimeGpuClear = false;
+		emitter.RuntimeGpuStep = 0.0f;
 	}
 
 	namespace {
@@ -2764,7 +2792,15 @@ namespace Bellows {
 				emitter.RuntimeTexture = emitter.TexturePath.empty() ? nullptr : AssetManager::GetTexture(emitter.TexturePath, TextureColorSpace::SRGB);
 				emitter.LoadedTexturePath = emitter.TexturePath;
 			}
-			if (emitter.RuntimeParticles.empty() || skip(handle))
+			if (skip(handle))
+				continue;
+			if (emitter.SimulateOnGpu)
+			{
+				const glm::vec3 center(GetWorldTransform(Entity(handle, this))[3]);
+				renderer.SubmitGpuParticles(emitter.RuntimeGpu, emitter.Blend == ParticleBlend::Additive, emitter.RuntimeTexture, center);
+				continue;
+			}
+			if (emitter.RuntimeParticles.empty())
 				continue;
 
 			const glm::mat4 entityToWorld = GetWorldTransform(Entity(handle, this));

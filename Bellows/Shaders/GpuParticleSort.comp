@@ -1,0 +1,28 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+// One step of a bitonic sort of the keys (smallest first), with their particles.
+
+layout(local_size_x = 64) in;
+
+#include "Include/GpuParticleBuffers.glsl"
+
+void main()
+{
+	uint i = gl_GlobalInvocationID.x;
+	uint j = u_Pass.Params.x;
+	uint k = u_Pass.Params.y;
+	uint partner = i ^ j;
+	if (i >= u_Pass.Params.z || partner <= i)
+		return;
+	bool ascending = (i & k) == 0u;
+	float a = b_SortKeys[i];
+	float b = b_SortKeys[partner];
+	if ((a > b) == ascending)
+	{
+		b_SortKeys[i] = b;
+		b_SortKeys[partner] = a;
+		uint index = b_SortIndices[i];
+		b_SortIndices[i] = b_SortIndices[partner];
+		b_SortIndices[partner] = index;
+	}
+}

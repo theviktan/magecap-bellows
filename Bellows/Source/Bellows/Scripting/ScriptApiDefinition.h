@@ -23,6 +23,7 @@
 #include "Bellows/Math/Easing.h"
 #include "Bellows/Math/Math.h"
 #include "Bellows/Navigation/NavAgents.h"
+#include "Bellows/Renderer/GpuParticles.h"
 #include "Bellows/Renderer/Renderer.h"
 #include "Bellows/Scene/EntityTags.h"
 #include "Bellows/Scene/AnimatorSystem.h"
@@ -2627,14 +2628,26 @@ namespace Bellows::Scripting {
 			[](const ParticleEmitterRef& r, float v) { r.Get().Duration = Detail::ParticleValue("duration", v, Limits::MinDuration, Limits::MaxDuration, "0.05 to 3600"); },
 			"Seconds one cycle lasts, from 0.05 to 3600");
 		particles.Property("rate", [](const ParticleEmitterRef& r) { return r.Get().Rate; },
-			[](const ParticleEmitterRef& r, float v) { r.Get().Rate = Detail::ParticleValue("rate", v, 0.0f, Limits::MaxRate, "0 to 10000"); },
-			"Particles per second while playing, from 0 to 10000");
+			[](const ParticleEmitterRef& r, float v)
+			{
+				const ParticleEmitterComponent& c = r.Get();
+				r.Get().Rate = Detail::ParticleValue("rate", v, 0.0f, c.GetRateLimit(), c.SimulateOnGpu ? "0 to 1000000 on the GPU" : "0 to 10000");
+			},
+			"Particles per second while playing, from 0 to 10000 (1000000 on the GPU)");
 		particles.Property("burst", [](const ParticleEmitterRef& r) { return static_cast<int>(r.Get().Burst); },
-			[](const ParticleEmitterRef& r, int v) { r.Get().Burst = Detail::ParticleCount("burst", v, Limits::MaxBurst); },
-			"Particles sent at once when each cycle starts, from 0 to 10000");
+			[](const ParticleEmitterRef& r, int v) { r.Get().Burst = Detail::ParticleCount("burst", v, r.Get().SimulateOnGpu ? Limits::MaxGpuParticles : Limits::MaxBurst); },
+			"Particles sent at once when each cycle starts, from 0 to 10000 (1000000 on the GPU)");
 		particles.Property("max_particles", [](const ParticleEmitterRef& r) { return static_cast<int>(r.Get().MaxParticles); },
-			[](const ParticleEmitterRef& r, int v) { r.Get().MaxParticles = Detail::ParticleCount("max_particles", v, Limits::MaxMaxParticles); },
-			"The most alive at once, from 0 to 10000; past it no more are born");
+			[](const ParticleEmitterRef& r, int v) { r.Get().MaxParticles = Detail::ParticleCount("max_particles", v, r.Get().GetParticleLimit()); },
+			"The most alive at once, from 0 to 10000 (1000000 on the GPU); past it no more are born");
+		particles.Property("simulate_on_gpu", [](const ParticleEmitterRef& r) { return r.Get().SimulateOnGpu; },
+			[](const ParticleEmitterRef& r, bool v)
+			{
+				// Back on the CPU, counts above its limits come down to them.
+				r.Get().SimulateOnGpu = v;
+				r.Get().Clamp();
+			},
+			"The GPU moves and draws the particles: up to 1000000 alive. particle_count is then a few frames late");
 		particles.Property("lifetime", [](const ParticleEmitterRef& r) { return r.Get().Lifetime; },
 			[](const ParticleEmitterRef& r, float v) { r.Get().Lifetime = Detail::ParticleValue("lifetime", v, Limits::MinLifetime, Limits::MaxLifetime, "0.01 to 600"); },
 			"Seconds each particle lives, from 0.01 to 600");
@@ -2743,16 +2756,21 @@ namespace Bellows::Scripting {
 			"Starts a cycle (sending its burst), whether or not it was playing");
 		particles.Method("stop", [](const ParticleEmitterRef& r, bool clear) { ParticleSystem::Stop(r.Get(), clear); },
 			"Stops sending particles. The live ones live out their lives, unless 'clear' removes them now", Arg("clear", false));
-		particles.Method("emit", [](const ParticleEmitterRef& r, int count) { ParticleSystem::Emit(r.Get(), Detail::ParticleCount("emit count", count, Limits::MaxMaxParticles)); },
-			"Sends 'count' particles at once (up to 10000), playing or not", Arg("count"));
+		particles.Method("emit", [](const ParticleEmitterRef& r, int count) { ParticleSystem::Emit(r.Get(), Detail::ParticleCount("emit count", count, r.Get().GetParticleLimit())); },
+			"Sends 'count' particles at once (up to 10000, or 1000000 on the GPU), playing or not", Arg("count"));
 		particles.ReadOnly("is_playing", [](const ParticleEmitterRef& r)
 			{
 				// One that plays on start counts as playing before its first update.
 				const ParticleEmitterComponent& c = r.Get();
 				return c.RuntimePlaying || (!c.RuntimeStarted && c.PlayOnStart);
 			}, "Whether it's sending particles");
-		particles.ReadOnly("particle_count", [](const ParticleEmitterRef& r) { return static_cast<int>(r.Get().RuntimeParticles.size()); },
-			"How many are alive now");
+		particles.ReadOnly("particle_count", [](const ParticleEmitterRef& r)
+			{
+				const ParticleEmitterComponent& c = r.Get();
+				if (c.SimulateOnGpu)
+					return c.RuntimeGpu ? static_cast<int>(c.RuntimeGpu->GetAliveCount()) : 0;
+				return static_cast<int>(c.RuntimeParticles.size());
+			}, "How many are alive now (on the GPU, as it reported a few frames ago)");
 
 		using TrailLimits = TrailComponent;
 		auto trail = api.template Class<TrailRef>("Trail",
