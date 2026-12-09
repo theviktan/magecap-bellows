@@ -470,8 +470,8 @@ TEST_CASE("Setting an entity's position keeps its rotation, so a script can move
 
 TEST_CASE("ForgeScript worker scripts answer an entity's script, and can't use the engine")
 {
-	// 'start worker' (ForgeScript 1.10.0): the planner adds up what it's told on its own VM (here the job
-	// system runs it on this thread, as tests have no worker threads), and the entity's script uses the
+	// 'start worker' (ForgeScript 1.10.0): the planner adds up what it's told on its own VM (on this thread
+	// here, since tests have no Application and so no worker threads), and the entity's script uses the
 	// answer. Its engine call is a mistake that names the rule.
 	ScriptEngine::ResetErrorCount();
 	MakeForgeProject("ForgeWorkers", {

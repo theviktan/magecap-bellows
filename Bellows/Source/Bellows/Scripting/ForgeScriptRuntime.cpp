@@ -2,7 +2,6 @@
 #include "Bellows/Scripting/ForgeScriptRuntime.h"
 
 #include "Bellows/Asset/AssetManager.h"
-#include "Bellows/Core/JobSystem.h"
 #include "Bellows/Core/Profiler.h"
 #include "Bellows/Scene/Components.h"
 #include "Bellows/Scene/Entity.h"
@@ -160,11 +159,21 @@ namespace Bellows::Scripting {
 		return std::filesystem::path(scriptPath).extension() == ".forge";
 	}
 
-	void ForgeScriptRuntime::JobWorkerHost::Run(std::function<void()> work)
+	void ForgeScriptRuntime::WorkerPoolHost::Run(std::function<void()> work)
 	{
+		if (!JobSystem::IsInitialized())
+		{
+			work();
+			return;
+		}
+		if (!m_Pool)
+		{
+			const uint32_t cores = std::thread::hardware_concurrency();
+			m_Pool = CreateScope<JobPool>(cores > 1 ? cores - 1 : 1);
+		}
 		// The handle isn't kept: the work ends by itself once its worker stops, and it reports its own
 		// mistakes to the script that started it.
-		JobSystem::Run(std::move(work));
+		m_Pool->Run(std::move(work));
 	}
 
 	Scope<ForgeScript::VM> ForgeScriptRuntime::CreateMachine()
@@ -180,7 +189,7 @@ namespace Bellows::Scripting {
 		});
 		InstallModuleLoader(*vm);
 		RegisterForgeScriptApi(*vm);
-		// Worker scripts ('start worker') run on the job system's threads. RegisterForgeScriptApi told the VM
+		// Worker scripts ('start worker') run on threads of their own. RegisterForgeScriptApi told the VM
 		// which names they can't use.
 		vm->SetWorkerHost(&m_WorkerHost);
 		vm->SetDebugHandler(m_DebugHandler);

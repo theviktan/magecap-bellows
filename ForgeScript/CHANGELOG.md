@@ -36,8 +36,8 @@ Built by MageCap Games. AI tools assist with development; every change is direct
     and `say` lines reach the host like the main script's.
   - Hosts give workers threads with `VM::SetWorkerHost`; without one (the `forgescript` tool,
     tests), workers run on the calling thread during `Update`. `VM::HasWorkerWork` tells a host
-    that runs until scripts are done to keep calling `Update`. MageCap Bellows runs them on its job
-    system. A worker has no limit on running without a wait, since that limit guards the frame.
+    that runs until scripts are done to keep calling `Update`. MageCap Bellows runs them on a thread
+    pool of their own, beside its job system. A worker has no limit on running without a wait, since that limit guards the frame.
   - `tell`, `reply`, `says` and `worker` aren't reserved words: a script's own names keep working,
     and `when bob says hi` stays an event called "bob says hi" unless the script starts a worker
     into `bob`. Event warnings, hover help, the guide and the reference know them, and the VS Code
