@@ -217,6 +217,22 @@ namespace Bellows::Scripting {
 			return value;
 		}
 
+		// The copy at 'index' of a MeshInstances, or an error saying how many there are.
+		inline MeshInstance& InstanceAt(const MeshInstancesRef& r, int index)
+		{
+			std::vector<MeshInstance>& instances = r.Get().Instances;
+			if (index < 0 || static_cast<size_t>(index) >= instances.size())
+				throw ScriptValueError("MeshInstances has no copy " + std::to_string(index) + "; it has " + std::to_string(instances.size())
+					+ (instances.empty() ? "" : " (0 to " + std::to_string(instances.size() - 1) + ")"));
+			return instances[static_cast<size_t>(index)];
+		}
+
+		// A copy's place from a script's values, rotation in degrees. (The binders already refuse NaN and infinity.)
+		inline MeshInstance MakeInstance(const glm::vec3& position, const glm::vec3& rotation, const glm::vec3& scale)
+		{
+			return MeshInstance { position, glm::radians(rotation), scale };
+		}
+
 		// A number checked against its range; 'what' names it the way the error reads ("A Trail's lifetime").
 		inline float RangeValue(const char* what, float value, float minimum, float maximum, const char* range)
 		{
@@ -1636,6 +1652,47 @@ namespace Bellows::Scripting {
 		transform.ReadOnly("forward", [](const TransformRef& r) { return r.Get().GetForward(); }, "");
 		transform.ReadOnly("right", [](const TransformRef& r) { return r.Get().GetRight(); }, "");
 		transform.ReadOnly("up", [](const TransformRef& r) { return r.Get().GetUp(); }, "");
+
+		auto meshInstances = api.template Class<MeshInstancesRef>("MeshInstances",
+			"Draws many copies of one mesh from one entity (props, trees, a city's buildings), each placed relative to the entity. "
+			"Copies share the mesh and material and draw in instanced batches; they have no colliders and are picked as the entity");
+		meshInstances.Property("mesh", [](const MeshInstancesRef& r) { return r.Get().MeshPath; }, [](const MeshInstancesRef& r, const std::string& v) { r.Get().MeshPath = v; }, "");
+		meshInstances.Property("material", [](const MeshInstancesRef& r) { return r.Get().MaterialPath; },
+			[](const MeshInstancesRef& r, const MaterialAssignment& v)
+			{
+				if (!v)
+					r.Get().MaterialPath.clear();
+				else if (const ScriptMaterial* m = std::get_if<ScriptMaterial>(&*v))
+					r.Get().MaterialPath = m->Path;
+				else
+					r.Get().MaterialPath = std::get<std::string>(*v);
+			}, "Material path (.bmat or runtime material) for every copy; None uses the mesh's own materials");
+		meshInstances.Property("cast_shadows", [](const MeshInstancesRef& r) { return r.Get().CastShadows; }, [](const MeshInstancesRef& r, bool v) { r.Get().CastShadows = v; }, "");
+		meshInstances.Property("visible", [](const MeshInstancesRef& r) { return r.Get().Visible; }, [](const MeshInstancesRef& r, bool v) { r.Get().Visible = v; }, "");
+		meshInstances.ReadOnly("instance_count", [](const MeshInstancesRef& r) { return static_cast<int>(r.Get().Instances.size()); }, "How many copies it draws");
+		meshInstances.Method("add_instance", [](const MeshInstancesRef& r, const glm::vec3& position, const glm::vec3& rotation, const glm::vec3& scale)
+			{
+				std::vector<MeshInstance>& instances = r.Get().Instances;
+				if (instances.size() >= MeshInstancesComponent::MaxInstances)
+					throw ScriptValueError("A MeshInstances holds at most " + std::to_string(MeshInstancesComponent::MaxInstances) + " copies");
+				instances.push_back(Detail::MakeInstance(position, rotation, scale));
+				return static_cast<int>(instances.size() - 1);
+			}, "Adds a copy at a position relative to the entity, turned by 'rotation' (degrees) and scaled; returns its index",
+			Arg("position"), Arg("rotation", glm::vec3(0.0f)), Arg("scale", glm::vec3(1.0f)));
+		meshInstances.Method("set_instance", [](const MeshInstancesRef& r, int index, const glm::vec3& position, const glm::vec3& rotation, const glm::vec3& scale)
+			{
+				Detail::InstanceAt(r, index) = Detail::MakeInstance(position, rotation, scale);
+			}, "Places copy 'index' again: position, rotation (degrees) and scale", Arg("index"), Arg("position"), Arg("rotation", glm::vec3(0.0f)), Arg("scale", glm::vec3(1.0f)));
+		meshInstances.Method("instance_position", [](const MeshInstancesRef& r, int index) { return Detail::InstanceAt(r, index).Position; }, "Copy 'index''s position, relative to the entity", Arg("index"));
+		meshInstances.Method("instance_rotation", [](const MeshInstancesRef& r, int index) { return glm::degrees(Detail::InstanceAt(r, index).Rotation); }, "Copy 'index''s rotation in degrees", Arg("index"));
+		meshInstances.Method("instance_scale", [](const MeshInstancesRef& r, int index) { return Detail::InstanceAt(r, index).Scale; }, "Copy 'index''s scale", Arg("index"));
+		meshInstances.Method("remove_instance", [](const MeshInstancesRef& r, int index)
+			{
+				Detail::InstanceAt(r, index);
+				std::vector<MeshInstance>& instances = r.Get().Instances;
+				instances.erase(instances.begin() + index);
+			}, "Removes copy 'index'; the copies after it move down one", Arg("index"));
+		meshInstances.Method("clear_instances", [](const MeshInstancesRef& r) { r.Get().Instances.clear(); }, "Removes every copy");
 
 		auto meshRenderer = api.template Class<MeshRendererRef>("MeshRenderer", "Draws a mesh (glTF file or Builtin/Cube, Sphere, Plane, Capsule, Cylinder, Cone, Quad)");
 		meshRenderer.Property("mesh", [](const MeshRendererRef& r) { return r.Get().MeshPath; }, [](const MeshRendererRef& r, const std::string& v) { r.Get().MeshPath = v; }, "");

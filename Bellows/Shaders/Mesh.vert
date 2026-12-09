@@ -1,6 +1,7 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
-// Shared vertex shader for the depth prepass, the forward lighting pass and the transparent pass.
+// Shared vertex shader for the depth prepass, the forward lighting pass and the transparent pass. Static
+// meshes are drawn instanced: each copy's transform and entity ID come from the instance stream.
 
 #include "SceneBindings.glsl"
 
@@ -8,28 +9,35 @@ layout(location = 0) in vec3 a_Position;
 layout(location = 1) in vec3 a_Normal;
 layout(location = 2) in vec4 a_Tangent;
 layout(location = 3) in vec2 a_TexCoord;
+layout(location = 4) in mat4 a_Model;		// Per instance (locations 4 to 7)
+layout(location = 8) in uint a_EntityID;	// Per instance
 
 layout(location = 0) out vec3 v_WorldPosition;
 layout(location = 1) out vec3 v_Normal;
 layout(location = 2) out vec4 v_Tangent;
 layout(location = 3) out vec2 v_TexCoord;
 layout(location = 4) out float v_ViewDepth;
+layout(location = 5) flat out uint v_EntityID;
 
 // The prepass and lighting pass must produce bit-identical depth for EQUAL depth testing.
 invariant gl_Position;
 
 void main()
 {
-	vec4 worldPosition = u_Object.Model * vec4(a_Position, 1.0);
-	mat3 normalMatrix = mat3(u_Object.NormalMatrix[0].xyz, u_Object.NormalMatrix[1].xyz, u_Object.NormalMatrix[2].xyz);
+	vec4 worldPosition = a_Model * vec4(a_Position, 1.0);
+	// The cofactor matrix carries normals through any scale, mirrored or squashed flat, without an inverse.
+	mat3 model = mat3(a_Model);
+	mat3 normalMatrix = mat3(cross(model[1], model[2]), cross(model[2], model[0]), cross(model[0], model[1]));
+	if (determinant(model) < 0.0)
+		normalMatrix = -normalMatrix;
 
 	v_WorldPosition = worldPosition.xyz;
 	v_Normal = normalize(normalMatrix * a_Normal);
 	// A mirrored transform flips the bitangent the fragment shader rebuilds from the normal and tangent.
-	mat3 model = mat3(u_Object.Model);
 	v_Tangent = vec4(normalize(model * a_Tangent.xyz), determinant(model) < 0.0 ? -a_Tangent.w : a_Tangent.w);
 	v_TexCoord = a_TexCoord;
 	v_ViewDepth = -(u_Frame.View * worldPosition).z;
+	v_EntityID = a_EntityID;
 
 	gl_Position = u_Frame.ViewProjection * worldPosition;
 }

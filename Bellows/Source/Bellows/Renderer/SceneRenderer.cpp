@@ -117,11 +117,6 @@ namespace Bellows {
 			}
 		};
 
-		glm::mat3 NormalMatrix(const glm::mat4& model)
-		{
-			return glm::transpose(glm::inverse(glm::mat3(model)));
-		}
-
 	}
 
 	const char* TonemapperToString(Tonemapper tonemapper)
@@ -212,7 +207,15 @@ namespace Bellows {
 			nvrhi::VertexAttributeDesc().setName("TANGENT").setFormat(nvrhi::Format::RGBA32_FLOAT).setOffset(offsetof(Vertex, Tangent)).setElementStride(sizeof(Vertex)),
 			nvrhi::VertexAttributeDesc().setName("TEXCOORD").setFormat(nvrhi::Format::RG32_FLOAT).setOffset(offsetof(Vertex, TexCoord)).setElementStride(sizeof(Vertex)),
 		};
-		m_MeshInputLayout = device->createInputLayout(meshAttributes, 4, meshVS);
+		// Static meshes are instanced: buffer 1 is the instance stream, one transform and entity ID per copy.
+		const nvrhi::VertexAttributeDesc staticAttributes[] = {
+			meshAttributes[0], meshAttributes[1], meshAttributes[2], meshAttributes[3],
+			nvrhi::VertexAttributeDesc().setName("MODEL").setFormat(nvrhi::Format::RGBA32_FLOAT).setArraySize(4).setBufferIndex(1)
+				.setOffset(offsetof(ShaderInterop::InstanceData, Model)).setElementStride(sizeof(ShaderInterop::InstanceData)).setIsInstanced(true),
+			nvrhi::VertexAttributeDesc().setName("ENTITY_ID").setFormat(nvrhi::Format::R32_UINT).setBufferIndex(1)
+				.setOffset(offsetof(ShaderInterop::InstanceData, Params)).setElementStride(sizeof(ShaderInterop::InstanceData)).setIsInstanced(true),
+		};
+		m_MeshInputLayout = device->createInputLayout(staticAttributes, 6, meshVS);
 
 		// Skinned meshes add a second stream (buffer 1) of joints and weights.
 		nvrhi::ShaderHandle skinnedVS = Renderer::GetShader("MeshSkinned.vert");
@@ -397,7 +400,7 @@ namespace Bellows {
 		}
 
 		nvrhi::BindingSetDesc shadowSetDesc;
-		shadowSetDesc.addItem(nvrhi::BindingSetItem::PushConstants(c_PushConstantSlot, sizeof(ShaderInterop::ShadowObjectData)));
+		shadowSetDesc.addItem(nvrhi::BindingSetItem::PushConstants(c_PushConstantSlot, sizeof(ShaderInterop::ShadowData)));
 		m_ShadowSet = device->createBindingSet(shadowSetDesc, Renderer::GetShadowBindingLayout());
 
 		// Text: blended over the final image, and opaque glyph pixels into the entity ID image. Neither
@@ -832,19 +835,54 @@ namespace Bellows {
 					draw.Bounds = poseBounds;
 			}
 
-			const AABB& worldBounds = draw.Bounds;
-			m_SceneBounds.Expand(worldBounds);
-			const glm::vec3 center = worldBounds.GetCenter();
-			draw.SortKey = glm::dot(center - m_Camera.Position, center - m_Camera.Position);
-
-			if (draw.MaterialPtr->GetProperties().Mode == AlphaMode::Blend)
-				m_TransparentDraws.push_back(draw);
-			else
-				m_OpaqueDraws.push_back(draw);
+			AddDraw(draw);
 		}
 		m_Statistics.Meshes++;
 		if (poseTransform)
 			m_Statistics.SkinnedMeshes++;
+	}
+
+	void SceneRenderer::SubmitMeshInstances(const Ref<Mesh>& mesh, std::span<const glm::mat4> transforms, uint32_t entityID,
+		const Ref<Material>& materialOverride, bool castShadows)
+	{
+		if (!mesh || !mesh->GetVertexBuffer() || transforms.empty())
+			return;
+
+		m_FrameMeshes.push_back(mesh);
+		if (materialOverride)
+			m_FrameMaterials.push_back(materialOverride);
+
+		const auto& submeshes = mesh->GetSubmeshes();
+		const auto& materials = mesh->GetMaterials();
+		for (const glm::mat4& transform : transforms)
+		{
+			for (uint32_t i = 0; i < submeshes.size(); i++)
+			{
+				const Submesh& submesh = submeshes[i];
+				DrawCommand draw;
+				draw.MeshPtr = mesh.get();
+				draw.SubmeshIndex = i;
+				draw.MaterialPtr = materialOverride ? materialOverride.get() : materials[submesh.MaterialIndex].get();
+				draw.Transform = transform * submesh.Transform;
+				draw.Mirrored = glm::determinant(glm::mat3(draw.Transform)) < 0.0f;
+				draw.EntityID = entityID;
+				draw.CastShadows = castShadows;
+				draw.Bounds = submesh.BoundingBox.Transformed(draw.Transform);
+				AddDraw(draw);
+			}
+		}
+		m_Statistics.Meshes += static_cast<uint32_t>(transforms.size());
+	}
+
+	void SceneRenderer::AddDraw(DrawCommand& draw)
+	{
+		m_SceneBounds.Expand(draw.Bounds);
+		const glm::vec3 center = draw.Bounds.GetCenter();
+		draw.SortKey = glm::dot(center - m_Camera.Position, center - m_Camera.Position);
+		if (draw.MaterialPtr->GetProperties().Mode == AlphaMode::Blend)
+			m_TransparentDraws.push_back(draw);
+		else
+			m_OpaqueDraws.push_back(draw);
 	}
 
 	void SceneRenderer::SubmitLine(const glm::vec3& from, const glm::vec3& to, const glm::vec4& color)
@@ -1131,22 +1169,28 @@ namespace Bellows {
 		const FrustumPlanes frustum(m_Camera.Projection * m_Camera.View);
 		auto culled = [&frustum](const DrawCommand& draw) { return !frustum.Intersects(draw.Bounds); };
 
-		std::vector<DrawCommand> shadowCasters;
-		shadowCasters.reserve(m_OpaqueDraws.size());
+		m_ShadowCasters.clear();
 		for (const DrawCommand& draw : m_OpaqueDraws)
 		{
 			if (draw.CastShadows)
-				shadowCasters.push_back(draw);
+				m_ShadowCasters.push_back(draw);
 		}
 		m_OpaqueDraws.erase(std::remove_if(m_OpaqueDraws.begin(), m_OpaqueDraws.end(), culled), m_OpaqueDraws.end());
 		m_TransparentDraws.erase(std::remove_if(m_TransparentDraws.begin(), m_TransparentDraws.end(), culled), m_TransparentDraws.end());
 
-		std::sort(m_OpaqueDraws.begin(), m_OpaqueDraws.end(), [](const DrawCommand& a, const DrawCommand& b)
+		// Copies of the same submesh with the same material end up side by side, so they draw as one
+		// instanced batch; near to far after that. Shadows don't cull faces, so winding doesn't split them.
+		auto batchOrder = [](const DrawCommand& a, const DrawCommand& b, bool byWinding)
 		{
-			if (a.MaterialPtr != b.MaterialPtr)
-				return a.MaterialPtr < b.MaterialPtr;
+			if (a.MaterialPtr != b.MaterialPtr) return a.MaterialPtr < b.MaterialPtr;
+			if (a.MeshPtr != b.MeshPtr) return a.MeshPtr < b.MeshPtr;
+			if (a.SubmeshIndex != b.SubmeshIndex) return a.SubmeshIndex < b.SubmeshIndex;
+			if (a.Skinned != b.Skinned) return b.Skinned;
+			if (byWinding && a.Mirrored != b.Mirrored) return b.Mirrored;
 			return a.SortKey < b.SortKey;
-		});
+		};
+		std::sort(m_OpaqueDraws.begin(), m_OpaqueDraws.end(), [&](const DrawCommand& a, const DrawCommand& b) { return batchOrder(a, b, true); });
+		std::sort(m_ShadowCasters.begin(), m_ShadowCasters.end(), [&](const DrawCommand& a, const DrawCommand& b) { return batchOrder(a, b, false); });
 		std::sort(m_TransparentDraws.begin(), m_TransparentDraws.end(), [](const DrawCommand& a, const DrawCommand& b)
 		{
 			return a.SortKey > b.SortKey;
@@ -1169,17 +1213,19 @@ namespace Bellows {
 		// Material constants and binding sets are refreshed up front.
 		timed("Uploads", [&]
 		{
-			for (const auto* draws : { &m_OpaqueDraws, &m_TransparentDraws, &shadowCasters })
+			for (const auto* draws : { &m_OpaqueDraws, &m_TransparentDraws, &m_ShadowCasters })
 			{
 				for (const DrawCommand& draw : *draws)
 					draw.MaterialPtr->Prepare(commandList);
 			}
 			UpdateFrameConstants(commandList);
+			BuildInstanceBatches();		// After UpdateFrameConstants, which places the shadow cascades
+			UploadInstances(commandList);
 			UploadJointMatrices(commandList);
 			UploadDecals(commandList);
 		});
 
-		timed("Shadows", [&] { RenderShadows(commandList, shadowCasters); });
+		timed("Shadows", [&] { RenderShadows(commandList); });
 		timed("Depth Prepass", [&] { RenderPrepass(commandList); });
 		timed("Ambient Occlusion", [&] { RenderSSAO(commandList); });
 		timed("Opaque", [&] { RenderOpaque(commandList); });
@@ -1200,71 +1246,133 @@ namespace Bellows {
 		Renderer::GetDevice()->executeCommandList(commandList);
 	}
 
-	void SceneRenderer::RenderShadows(nvrhi::ICommandList* commandList, const std::vector<DrawCommand>& casters)
+	void SceneRenderer::RenderShadows(nvrhi::ICommandList* commandList)
 	{
 		commandList->clearDepthStencilTexture(m_ShadowMap, nvrhi::AllSubresources, true, 1.0f, false, 0);
-		if (m_HasDirectionalLight && m_DirectionalLight.CastShadows && m_Settings.ShadowsEnabled)
+		const uint32_t size = m_ShadowMap->getDesc().width;
+		for (size_t cascade = 0; cascade < m_CascadeBatches.size(); cascade++)
 		{
-			for (uint32_t cascade = 0; cascade < m_ShadowFramebuffers.size(); cascade++)
+			const std::vector<DrawCommand>& casters = m_CascadeCasters[cascade];
+			for (const DrawBatch& batch : m_CascadeBatches[cascade])
 			{
-				const glm::mat4& lightViewProjection = m_FrameData.CascadeViewProjection[cascade];
-				const FrustumPlanes cascadeFrustum(lightViewProjection);
-				nvrhi::IFramebuffer* framebuffer = m_ShadowFramebuffers[cascade];
-				const uint32_t size = m_ShadowMap->getDesc().width;
+				const DrawCommand& draw = casters[batch.First];
+				const Submesh& submesh = draw.MeshPtr->GetSubmeshes()[draw.SubmeshIndex];
 
-				for (const DrawCommand& draw : casters)
+				nvrhi::GraphicsState state;
+				state.pipeline = draw.Skinned ? m_ShadowSkinnedPipeline : m_ShadowPipeline;
+				state.framebuffer = m_ShadowFramebuffers[cascade];
+				state.viewport.addViewportAndScissorRect(nvrhi::Viewport(static_cast<float>(size), static_cast<float>(size)));
+				state.bindings = { m_ShadowSet, draw.MaterialPtr->Prepare(commandList) };
+				state.vertexBuffers = { nvrhi::VertexBufferBinding().setBuffer(draw.MeshPtr->GetVertexBuffer()).setSlot(0).setOffset(0) };
+				if (draw.Skinned)
 				{
-					const Submesh& submesh = draw.MeshPtr->GetSubmeshes()[draw.SubmeshIndex];
-					const AABB& bounds = draw.Bounds;
-					// Only cull sideways against the cascade: casters in front of the near plane still cast.
-					bool outside = false;
-					for (int plane = 0; plane < 4 && !outside; plane++)
-					{
-						const glm::vec4& p = cascadeFrustum.Planes[plane];
-						const glm::vec3 positive(p.x >= 0 ? bounds.Max.x : bounds.Min.x, p.y >= 0 ? bounds.Max.y : bounds.Min.y, p.z >= 0 ? bounds.Max.z : bounds.Min.z);
-						outside = glm::dot(glm::vec3(p), positive) + p.w < 0.0f;
-					}
-					if (outside)
-						continue;
-
-					nvrhi::GraphicsState state;
-					state.pipeline = draw.Skinned ? m_ShadowSkinnedPipeline : m_ShadowPipeline;
-					state.framebuffer = framebuffer;
-					state.viewport.addViewportAndScissorRect(nvrhi::Viewport(static_cast<float>(size), static_cast<float>(size)));
-					state.bindings = { m_ShadowSet, draw.MaterialPtr->Prepare(commandList) };
-					state.vertexBuffers = { nvrhi::VertexBufferBinding().setBuffer(draw.MeshPtr->GetVertexBuffer()).setSlot(0).setOffset(0) };
-					if (draw.Skinned)
-					{
-						state.bindings.push_back(m_SkinSet);
-						state.vertexBuffers.push_back(nvrhi::VertexBufferBinding().setBuffer(draw.MeshPtr->GetSkinVertexBuffer()).setSlot(1).setOffset(0));
-					}
-					state.indexBuffer = nvrhi::IndexBufferBinding().setBuffer(draw.MeshPtr->GetIndexBuffer()).setFormat(nvrhi::Format::R32_UINT).setOffset(0);
-					commandList->setGraphicsState(state);
-
-					if (draw.Skinned)
-					{
-						ShaderInterop::ShadowSkinnedData push {};
-						push.LightViewProjection = lightViewProjection;
-						push.Skin.x = draw.JointOffset;
-						commandList->setPushConstants(&push, sizeof(push));
-					}
-					else
-					{
-						ShaderInterop::ShadowObjectData push;
-						push.Model = draw.Transform;
-						push.LightViewProjection = lightViewProjection;
-						commandList->setPushConstants(&push, sizeof(push));
-					}
-
-					nvrhi::DrawArguments args;
-					args.vertexCount = submesh.IndexCount;
-					args.startIndexLocation = submesh.BaseIndex;
-					args.startVertexLocation = submesh.BaseVertex;
-					commandList->drawIndexed(args);
-					m_Statistics.ShadowDrawCalls++;
+					state.bindings.push_back(m_SkinSet);
+					state.vertexBuffers.push_back(nvrhi::VertexBufferBinding().setBuffer(draw.MeshPtr->GetSkinVertexBuffer()).setSlot(1).setOffset(0));
 				}
+				else
+				{
+					state.vertexBuffers.push_back(nvrhi::VertexBufferBinding().setBuffer(m_InstanceBuffer).setSlot(1).setOffset(0));
+				}
+				state.indexBuffer = nvrhi::IndexBufferBinding().setBuffer(draw.MeshPtr->GetIndexBuffer()).setFormat(nvrhi::Format::R32_UINT).setOffset(0);
+				commandList->setGraphicsState(state);
+
+				ShaderInterop::ShadowData push {};
+				push.LightViewProjection = m_FrameData.CascadeViewProjection[cascade];
+				push.Skin.x = draw.Skinned ? draw.JointOffset : 0;
+				commandList->setPushConstants(&push, sizeof(push));
+
+				nvrhi::DrawArguments args;
+				args.vertexCount = submesh.IndexCount;
+				args.instanceCount = batch.Count;
+				args.startIndexLocation = submesh.BaseIndex;
+				args.startVertexLocation = submesh.BaseVertex;
+				args.startInstanceLocation = draw.Skinned ? 0 : batch.FirstInstance;
+				commandList->drawIndexed(args);
+				m_Statistics.ShadowDrawCalls++;
 			}
 		}
+	}
+
+	void SceneRenderer::BuildBatches(const std::vector<DrawCommand>& draws, std::vector<DrawBatch>& batches, bool sameWinding)
+	{
+		batches.clear();
+		for (uint32_t i = 0; i < static_cast<uint32_t>(draws.size()); i++)
+		{
+			const DrawCommand& draw = draws[i];
+			const ShaderInterop::InstanceData instance { draw.Transform, glm::uvec4(draw.EntityID, 0u, 0u, 0u) };
+			if (!draw.Skinned && !batches.empty())
+			{
+				DrawBatch& last = batches.back();
+				const DrawCommand& first = draws[last.First];
+				if (!first.Skinned && first.MeshPtr == draw.MeshPtr && first.SubmeshIndex == draw.SubmeshIndex
+					&& first.MaterialPtr == draw.MaterialPtr && (!sameWinding || first.Mirrored == draw.Mirrored))
+				{
+					m_Instances.push_back(instance);
+					last.Count++;
+					continue;
+				}
+			}
+			batches.push_back({ i, 1, static_cast<uint32_t>(m_Instances.size()) });
+			if (!draw.Skinned)
+				m_Instances.push_back(instance);
+		}
+	}
+
+	void SceneRenderer::BuildInstanceBatches()
+	{
+		m_Instances.clear();
+		BuildBatches(m_OpaqueDraws, m_OpaqueBatches, true);
+		BuildBatches(m_TransparentDraws, m_TransparentBatches, true);
+
+		// Each cascade draws the casters beside its frustum: only sideways culling, so casters in front of
+		// the near plane still cast.
+		const bool shadows = m_HasDirectionalLight && m_DirectionalLight.CastShadows && m_Settings.ShadowsEnabled;
+		const size_t cascades = shadows ? m_ShadowFramebuffers.size() : 0;
+		m_CascadeCasters.resize(cascades);
+		m_CascadeBatches.resize(cascades);
+		for (size_t cascade = 0; cascade < cascades; cascade++)
+		{
+			const FrustumPlanes cascadeFrustum(m_FrameData.CascadeViewProjection[cascade]);
+			std::vector<DrawCommand>& casters = m_CascadeCasters[cascade];
+			casters.clear();
+			for (const DrawCommand& draw : m_ShadowCasters)
+			{
+				const AABB& bounds = draw.Bounds;
+				bool outside = false;
+				for (int plane = 0; plane < 4 && !outside; plane++)
+				{
+					const glm::vec4& p = cascadeFrustum.Planes[plane];
+					const glm::vec3 positive(p.x >= 0 ? bounds.Max.x : bounds.Min.x, p.y >= 0 ? bounds.Max.y : bounds.Min.y, p.z >= 0 ? bounds.Max.z : bounds.Min.z);
+					outside = glm::dot(glm::vec3(p), positive) + p.w < 0.0f;
+				}
+				if (!outside)
+					casters.push_back(draw);
+			}
+			BuildBatches(casters, m_CascadeBatches[cascade], false);
+		}
+	}
+
+	void SceneRenderer::UploadInstances(nvrhi::ICommandList* commandList)
+	{
+		// Room for this frame's copies (at least one, so a static draw always has a stream), growing by
+		// doubling so a growing city doesn't make a new buffer every frame.
+		const size_t needed = std::max<size_t>(m_Instances.size(), 1);
+		const size_t capacity = m_InstanceBuffer ? m_InstanceBuffer->getDesc().byteSize / sizeof(ShaderInterop::InstanceData) : 0;
+		if (needed > capacity)
+		{
+			size_t newCapacity = std::max<size_t>(capacity, 1024);
+			while (newCapacity < needed)
+				newCapacity *= 2;
+			nvrhi::BufferDesc desc;
+			desc.byteSize = newCapacity * sizeof(ShaderInterop::InstanceData);
+			desc.isVertexBuffer = true;
+			desc.debugName = "MeshInstances";
+			desc.initialState = nvrhi::ResourceStates::VertexBuffer;
+			desc.keepInitialState = true;
+			m_InstanceBuffer = Renderer::GetDevice()->createBuffer(desc);
+		}
+		if (!m_Instances.empty())
+			commandList->writeBuffer(m_InstanceBuffer, m_Instances.data(), m_Instances.size() * sizeof(ShaderInterop::InstanceData));
 	}
 
 	void SceneRenderer::UploadJointMatrices(nvrhi::ICommandList* commandList)
@@ -1304,12 +1412,13 @@ namespace Bellows {
 		return true;
 	}
 
-	void SceneRenderer::DrawMeshes(nvrhi::ICommandList* commandList, const std::vector<DrawCommand>& draws, nvrhi::IFramebuffer* framebuffer,
-		const MeshPassPipelines& pipelines)
+	void SceneRenderer::DrawMeshes(nvrhi::ICommandList* commandList, const std::vector<DrawCommand>& draws, const std::vector<DrawBatch>& batches,
+		nvrhi::IFramebuffer* framebuffer, const MeshPassPipelines& pipelines)
 	{
 		const nvrhi::Viewport viewport(static_cast<float>(m_ViewportWidth), static_cast<float>(m_ViewportHeight));
-		for (const DrawCommand& draw : draws)
+		for (const DrawBatch& batch : batches)
 		{
+			const DrawCommand& draw = draws[batch.First];
 			const Submesh& submesh = draw.MeshPtr->GetSubmeshes()[draw.SubmeshIndex];
 			const bool doubleSided = draw.MaterialPtr->GetProperties().DoubleSided;
 
@@ -1324,27 +1433,33 @@ namespace Bellows {
 				state.bindings.push_back(m_SkinSet);
 				state.vertexBuffers.push_back(nvrhi::VertexBufferBinding().setBuffer(draw.MeshPtr->GetSkinVertexBuffer()).setSlot(1).setOffset(0));
 			}
+			else
+			{
+				state.vertexBuffers.push_back(nvrhi::VertexBufferBinding().setBuffer(m_InstanceBuffer).setSlot(1).setOffset(0));
+			}
 			state.indexBuffer = nvrhi::IndexBufferBinding().setBuffer(draw.MeshPtr->GetIndexBuffer()).setFormat(nvrhi::Format::R32_UINT).setOffset(0);
 			commandList->setGraphicsState(state);
 
-			// A skinned draw's joint matrices are already in world space.
+			// A skinned draw's joint matrices are already in world space, and it takes its entity ID from
+			// push constants; static copies read theirs from the instance stream and leave them zero.
 			ShaderInterop::ObjectData push {};
-			push.Model = draw.Skinned ? glm::mat4(1.0f) : draw.Transform;
-			const glm::mat3 normalMatrix = draw.Skinned ? glm::mat3(1.0f) : NormalMatrix(draw.Transform);
-			for (int i = 0; i < 3; i++)
-				push.NormalMatrix[i] = glm::vec4(normalMatrix[i], 0.0f);
-			push.EntityID = draw.EntityID;
-			push.JointOffset = draw.JointOffset;
+			if (draw.Skinned)
+			{
+				push.EntityID = draw.EntityID;
+				push.JointOffset = draw.JointOffset;
+			}
 			commandList->setPushConstants(&push, sizeof(push));
 
 			nvrhi::DrawArguments args;
 			args.vertexCount = submesh.IndexCount;
+			args.instanceCount = batch.Count;
 			args.startIndexLocation = submesh.BaseIndex;
 			args.startVertexLocation = submesh.BaseVertex;
+			args.startInstanceLocation = draw.Skinned ? 0 : batch.FirstInstance;
 			commandList->drawIndexed(args);
 
 			m_Statistics.DrawCalls++;
-			m_Statistics.Triangles += submesh.IndexCount / 3;
+			m_Statistics.Triangles += submesh.IndexCount / 3 * batch.Count;
 		}
 	}
 
@@ -1365,8 +1480,7 @@ namespace Bellows {
 		commandList->clearDepthStencilTexture(m_DepthTexture, nvrhi::AllSubresources, true, 1.0f, false, 0);
 		commandList->clearTextureFloat(m_NormalTexture, nvrhi::AllSubresources, nvrhi::Color(0.5f, 0.5f, 1.0f, 0.0f));
 		commandList->clearTextureUInt(m_EntityIDTexture, nvrhi::AllSubresources, 0);
-		DrawMeshes(commandList, m_OpaqueDraws, m_PrepassFramebuffer,
-			m_PrepassPipelines);
+		DrawMeshes(commandList, m_OpaqueDraws, m_OpaqueBatches, m_PrepassFramebuffer, m_PrepassPipelines);
 	}
 
 	void SceneRenderer::RenderSSAO(nvrhi::ICommandList* commandList)
@@ -1401,8 +1515,7 @@ namespace Bellows {
 	void SceneRenderer::RenderOpaque(nvrhi::ICommandList* commandList)
 	{
 		commandList->clearTextureFloat(m_HDRTexture, nvrhi::AllSubresources, nvrhi::Color(0.0f, 0.0f, 0.0f, 1.0f));
-		DrawMeshes(commandList, m_OpaqueDraws, m_HDRDepthFramebuffer,
-			m_OpaquePipelines);
+		DrawMeshes(commandList, m_OpaqueDraws, m_OpaqueBatches, m_HDRDepthFramebuffer, m_OpaquePipelines);
 	}
 
 	void SceneRenderer::RenderSkybox(nvrhi::ICommandList* commandList)
@@ -1419,8 +1532,7 @@ namespace Bellows {
 
 	void SceneRenderer::RenderTransparent(nvrhi::ICommandList* commandList)
 	{
-		DrawMeshes(commandList, m_TransparentDraws, m_HDRDepthFramebuffer,
-			m_TransparentPipelines);
+		DrawMeshes(commandList, m_TransparentDraws, m_TransparentBatches, m_HDRDepthFramebuffer, m_TransparentPipelines);
 	}
 
 	void SceneRenderer::RenderBloom(nvrhi::ICommandList* commandList)

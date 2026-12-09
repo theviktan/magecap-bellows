@@ -79,7 +79,7 @@ namespace Bellows {
 				// Decals: their list and the atlas of their images.
 				desc.addItem(nvrhi::BindingLayoutItem::VolatileConstantBuffer(10));
 				desc.addItem(nvrhi::BindingLayoutItem::Texture_SRV(11));
-				desc.addItem(nvrhi::BindingLayoutItem::PushConstants(c_PushConstantSlot, 128));
+				desc.addItem(nvrhi::BindingLayoutItem::PushConstants(c_PushConstantSlot, sizeof(ShaderInterop::ObjectData)));
 				s_Data->SceneLayout = device->createBindingLayout(desc);
 			}
 			{
@@ -101,7 +101,7 @@ namespace Bellows {
 				desc.visibility = nvrhi::ShaderType::All;
 				desc.bindingOffsets = c_NoBindingOffsets;
 				desc.setRegisterSpaceAndDescriptorSet(0);
-				desc.addItem(nvrhi::BindingLayoutItem::PushConstants(c_PushConstantSlot, 128));
+				desc.addItem(nvrhi::BindingLayoutItem::PushConstants(c_PushConstantSlot, sizeof(ShaderInterop::ShadowData)));
 				s_Data->ShadowLayout = device->createBindingLayout(desc);
 			}
 			{

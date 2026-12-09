@@ -925,6 +925,8 @@ class Entity:
     @typing.overload
     def get_component(self, component: typing.Literal['MeshRenderer']) -> MeshRenderer | None: ...
     @typing.overload
+    def get_component(self, component: typing.Literal['MeshInstances']) -> MeshInstances | None: ...
+    @typing.overload
     def get_component(self, component: typing.Literal['Camera']) -> Camera | None: ...
     @typing.overload
     def get_component(self, component: typing.Literal['Camera2D']) -> Camera2D | None: ...
@@ -1020,6 +1022,8 @@ class Entity:
     def add_component(self, component: typing.Literal['Transform']) -> Transform: ...
     @typing.overload
     def add_component(self, component: typing.Literal['MeshRenderer']) -> MeshRenderer: ...
+    @typing.overload
+    def add_component(self, component: typing.Literal['MeshInstances']) -> MeshInstances: ...
     @typing.overload
     def add_component(self, component: typing.Literal['Camera']) -> Camera: ...
     @typing.overload
@@ -1432,6 +1436,44 @@ class MeshCollider:
     def use_mesh_renderer(self) -> bool: ...
     @use_mesh_renderer.setter
     def use_mesh_renderer(self, value: bool) -> None: ...
+
+
+class MeshInstances:
+    """Draws many copies of one mesh from one entity (props, trees, a city's buildings), each placed relative to the entity. Copies share the mesh and material and draw in instanced batches; they have no colliders and are picked as the entity"""
+    @property
+    def mesh(self) -> str: ...
+    @mesh.setter
+    def mesh(self, value: str) -> None: ...
+    @property
+    def material(self) -> str:
+        """Material path (.bmat or runtime material) for every copy; None uses the mesh's own materials"""
+    @material.setter
+    def material(self, value: Material | str | None) -> None: ...
+    @property
+    def cast_shadows(self) -> bool: ...
+    @cast_shadows.setter
+    def cast_shadows(self, value: bool) -> None: ...
+    @property
+    def visible(self) -> bool: ...
+    @visible.setter
+    def visible(self, value: bool) -> None: ...
+    @property
+    def instance_count(self) -> int:
+        """How many copies it draws"""
+    def add_instance(self, position: Vec3 | typing.Sequence[float], rotation: Vec3 | typing.Sequence[float] = Vec3(0, 0, 0), scale: Vec3 | typing.Sequence[float] = Vec3(1, 1, 1)) -> int:
+        """Adds a copy at a position relative to the entity, turned by 'rotation' (degrees) and scaled; returns its index"""
+    def set_instance(self, index: int, position: Vec3 | typing.Sequence[float], rotation: Vec3 | typing.Sequence[float] = Vec3(0, 0, 0), scale: Vec3 | typing.Sequence[float] = Vec3(1, 1, 1)) -> None:
+        """Places copy 'index' again: position, rotation (degrees) and scale"""
+    def instance_position(self, index: int) -> Vec3:
+        """Copy 'index''s position, relative to the entity"""
+    def instance_rotation(self, index: int) -> Vec3:
+        """Copy 'index''s rotation in degrees"""
+    def instance_scale(self, index: int) -> Vec3:
+        """Copy 'index''s scale"""
+    def remove_instance(self, index: int) -> None:
+        """Removes copy 'index'; the copies after it move down one"""
+    def clear_instances(self) -> None:
+        """Removes every copy"""
 
 
 class MeshRenderer:
