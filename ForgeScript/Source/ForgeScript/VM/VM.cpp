@@ -459,6 +459,23 @@ namespace ForgeScript {
 
 	Value VM::MakeSet() { return Value::FromObject(Allocate<ValueSet>(0)); }
 
+	size_t VM::CountForEachItems(const Value& iterable)
+	{
+		if (IsObjectType(iterable, ObjectType::List))
+			return As<List>(iterable)->Items.size();
+		if (IsObjectType(iterable, ObjectType::Map))
+			return As<Map>(iterable)->Entries.size();
+		if (IsObjectType(iterable, ObjectType::String))
+			return Utf8::Length(As<String>(iterable)->Text);
+		if (IsObjectType(iterable, ObjectType::Instance))
+			return As<Instance>(iterable)->FieldOrder.size();
+		if (IsObjectType(iterable, ObjectType::Queue))
+			return As<Queue>(iterable)->Items.size();
+		if (IsObjectType(iterable, ObjectType::ValueSet))
+			return As<ValueSet>(iterable)->Items.size();
+		return 0;
+	}
+
 	Value VM::CopyDeep(const Value& value)
 	{
 		if (!IsObjectType(value, ObjectType::List) && !IsObjectType(value, ObjectType::Map))
@@ -4233,6 +4250,43 @@ namespace ForgeScript {
 							std::string(iterable.IsNothing() ? "nothing" : TypeOf(iterable)) + ".");
 					}
 					break;
+				}
+				case OpCode::OverFrames:
+				{
+					const size_t slot = frame->Base + FORGESCRIPT_READ_BYTE();
+					const uint8_t step = FORGESCRIPT_READ_BYTE();
+					if (step == 0)
+					{
+						// Checked before the first item, so a loop that is empty today fails the same way it will
+						// when its list has items, instead of only once the game has grown.
+						const Value frames = stack[slot + 2];
+						if (!frames.IsNumber() || !(frames.AsNumber() >= 1.0))
+							FORGESCRIPT_FAIL("'over ... frames' needs a number of frames, 1 or more, like: for each citizen in citizens over 15 frames do");
+						if (!task->CanYield)
+							FORGESCRIPT_FAIL("'over ... frames' waits for the next frame between its shares, so it can't be used here, "
+								"because this code must finish right away. Use 'start' to run it as its own task.");
+						// Each frame gets the same share, rounded up, so the last frame never gets more than the others.
+						const double items = static_cast<double>(CountForEachItems(stack[slot]));
+						const double share = std::max(1.0, std::ceil(items / std::floor(frames.AsNumber())));
+						stack[slot + 3] = Value::FromNumber(share);
+						stack[slot + 4] = Value::FromNumber(0);
+						break;
+					}
+					// Step 1: an item was just taken. It joins this frame's share, or, once the share is full, starts
+					// the next frame's: the task waits one frame first. Step 2: the loop has ended, so the task
+					// waits one frame before the code after it.
+					const double taken = stack[slot + 4].AsNumber();
+					if (step == 1 && taken < stack[slot + 3].AsNumber())
+					{
+						stack[slot + 4] = Value::FromNumber(taken + 1);
+						break;
+					}
+					stack[slot + 4] = Value::FromNumber(1);
+					task->Mode = WaitMode::Frames;
+					task->WakeFrame = m_Frame + 1;
+					task->State = TaskState::Waiting;
+					task->EventDepth = 0;
+					return;
 				}
 
 				case OpCode::Call:

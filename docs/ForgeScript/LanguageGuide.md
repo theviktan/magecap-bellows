@@ -527,6 +527,35 @@ for each letter in "abc" do
 end
 ```
 
+### Spread a long loop over frames
+
+(1.10.0) A city of thousands of people can take too long to update in one frame. Add `over` and a number of frames, and the items are shared out: a share each frame, so no frame gets them all.
+
+```forge
+set citizens to []
+
+function feed(citizen)
+	add 1 to citizen.hunger
+end
+
+function run_city()
+	repeat forever
+		for each citizen in citizens over 15 frames do
+			feed(citizen)
+		end
+	end
+end
+
+start run_city()
+```
+
+- Each frame gets the same share, rounded up. 1,000 citizens over 15 frames is 67 a frame, in 15 frames; 10 citizens over 15 frames is one a frame, in 10 frames.
+- The first share runs right away, and the loop waits for the next frame between shares and after the last one, the way `wait` does. So the line after the loop runs on the frame after the last share, even when the list is empty, and `repeat forever` around it gives exactly one share a frame.
+- Use it where `wait` works, such as in a task you `start` or a `when` block. Inside code that must finish right away (a property, a `sort_by` function) it's an error.
+- `stop` and `skip` work as in any loop (after `stop`, the next line still waits for the next frame), and so does a second name for the position.
+- The number of frames is worked out once, when the loop starts, and must be 1 or more. A part of a frame counts as nothing: 2.5 frames is 2.
+- Put it in a loop of its own like `run_city` above, not in `when update`, which runs every frame and would start a new pass each time.
+
 ### Loop while something is true
 
 ```forge

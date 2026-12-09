@@ -21,6 +21,7 @@ Everything in the language on one page. For explanations and examples, see the [
 | Repeat | `repeat 3 times ... end`, `repeat forever ... end` |
 | Count | `for i from 1 to 10 [by 2] do ... end` |
 | Each | `for each item [, position] in list do ... end` (maps: `key, value`; objects made from a kind: `field, value`) |
+| Each, spread over frames | `for each item in list over 15 frames do ... end` (1.10.0): the items are shared out, the same number each frame (rounded up), the first share right away; waits for the next frame between shares and after the last one (also when empty or after `stop`), like `wait`, so only where `wait` works |
 | While / until | `while x is below 5 do ... end`, `until done do ... end` |
 | Leave / skip a loop | `stop`, `skip` |
 | Function | `function name(a, b) ... return x ... end`; defaults: `function attack(target, damage is 10)` (worked out at each call that leaves the value out; defaults come last); named values in a call, after the others: `attack(goblin, crit: 5)`, also for engine functions, methods and constructors (1.9.0: `raycast(origin, down, ignore: self)`, with the Scripting API's names), but not for ForgeScript's own built-ins like `max`; any number of values: `function total(numbers...)` (the last parameter gets the rest as a list, `[]` when none); optional types: `function heal(amount as number)`, `xs as list of number` (1.8.0) (never changes what runs; the checker warns on a call with a plain value of another type); what it gives back: `function health_left() as number` (1.7.0; the checker warns on a `return` with a plain value of another type, and when there's no `return` with a value) |
@@ -132,7 +133,7 @@ These cannot be used as variable or function names (they can be used as property
 
 `add` `and` `by` `catch` `constant` `contains` `divide` `do` `each` `else` `end` `extends` `fail` `false` `for` `from` `function` `if` `in` `is` `kind` `multiply` `my` `new` `no` `not` `nothing` `of` `or` `otherwise` `parent` `phrase` `repeat` `return` `self` `set` `skip` `start` `stop` `take` `then` `to` `trigger` `true` `try` `until` `use` `wait` `when` `while` `with` `yes`
 
-Words such as `times`, `forever`, `seconds`, `frames`, `above`, `below`, `least`, `most`, `than`, `empty`, `match`, `every`, `after`, `a`, `an` and `as` only have a special meaning in their own spot, so you can still use them as names.
+Words such as `times`, `forever`, `over`, `seconds`, `frames`, `above`, `below`, `least`, `most`, `than`, `empty`, `match`, `every`, `after`, `a`, `an` and `as` only have a special meaning in their own spot, so you can still use them as names.
 
 ## Scope rules
 

@@ -64,6 +64,17 @@ TEST_CASE("CompileErrorEqualsSign")
 	CHECK_CONTAINS(CompileFails("if x = 5 then end").Message, "Use 'is' to compare");
 }
 
+TEST_CASE("CompileErrorLoopOverSecondsInsteadOfFrames")
+{
+	// 'over' spreads a loop over frames only; another unit, or none, says how to write it.
+	const char* const sayHow = "Say how many frames to spread the loop over, like: for each citizen in citizens over 15 frames do";
+	CompileError error = CompileFails("set xs to [1]\nfor each x in xs over 2 seconds do\n\tsay x\nend\n");
+	CHECK_CONTAINS(error.Message, sayHow);
+	CHECK_EQ(error.Line, 2);
+	CHECK_CONTAINS(CompileFails("for each x in [1] over 2 do\n\tsay x\nend\n").Message, sayHow);
+	CompilesFine("for each x in [1] over 2 frames do\n\tsay x\nend\nfor each x in [1] over 1 frame\n\tsay x\nend\n");
+}
+
 TEST_CASE("CompileErrorExtraEnd")
 {
 	CompileError error = CompileFails("say 1\nend");

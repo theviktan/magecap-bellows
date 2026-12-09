@@ -7,6 +7,20 @@ with new language or tool features, the patch number with fixes.
 
 Built by MageCap Games. AI tools assist with development; every change is directed, reviewed and tested by a human developer before release.
 
+## 1.10.0 (not released yet)
+
+- **Spread a long loop over frames** (Ron, 12:47 PM CT Dec 9, the first of the two thread steps
+  planned for Bellows 0.9): `for each citizen in citizens over 15 frames do ... end` shares the items
+  out, the same number each frame (rounded up), so a city of thousands never lands on one frame.
+  - The first share runs right away. The loop waits for the next frame between shares and after the
+    last one, also when the list is empty or after `stop`, so `repeat forever` around it gives one
+    share a frame and never spins without waiting.
+  - It waits like `wait`, so it works where `wait` does; in code that must finish right away (a
+    property, a `sort_by` function) it's an error, checked when the loop starts. The number of frames
+    must be 1 or more.
+  - `over` isn't a reserved word: a script's own `over` and `frames` keep working. Hover help on
+    `each`, the guide, the reference and the VS Code grammar describe it.
+
 ## 1.9.0 (2026-12-05)
 
 - **Grids, queues, priority queues and sets** (Roadmap 3.0, item 8; Ron, 9:26 PM Nov 28), four new

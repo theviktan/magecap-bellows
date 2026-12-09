@@ -3453,6 +3453,25 @@ namespace ForgeScript {
 			int iterSlot = AddLocal("");
 			EmitConstant(Value::FromNumber(0));
 			AddLocal("");
+			// 'for each citizen in citizens over 15 frames do': the items are shared out over that many
+			// frames, a share a frame, so a long list never lands on one frame. Three more hidden locals
+			// follow the position: the number of frames, the share (worked out when the loop starts) and
+			// how many items this frame's share has had.
+			const bool overFrames = OverFramesAhead() && MatchWord("over");
+			if (overFrames)
+			{
+				Expression();
+				AddLocal("");
+				if (!MatchWord("frames") && !MatchWord("frame"))
+					ErrorAtCurrent("Say how many frames to spread the loop over, like: for each citizen in citizens over 15 frames do");
+				EmitOp(OpCode::Nothing);
+				AddLocal("");
+				EmitConstant(Value::FromNumber(0));
+				AddLocal("");
+				EmitOp(OpCode::OverFrames);
+				EmitByte(static_cast<uint8_t>(iterSlot));
+				EmitByte(0);
+			}
 			Match(TokenType::Do);
 
 			size_t loopStart = CurrentChunk().Size();
@@ -3461,6 +3480,12 @@ namespace ForgeScript {
 			size_t exit = CurrentChunk().Size();
 			EmitByte(0xff);
 			EmitByte(0xff);
+			if (overFrames)
+			{
+				EmitOp(OpCode::OverFrames);
+				EmitByte(static_cast<uint8_t>(iterSlot));
+				EmitByte(1);
+			}
 
 			PushLoop(loopStart, true);
 			BeginScope();
@@ -3471,8 +3496,41 @@ namespace ForgeScript {
 			EmitLoop(loopStart);
 			PatchJump(exit);
 			PopLoop();
+			// However the loop ends ('stop' too), the last share has its frame to itself: the code after it
+			// runs next frame. So 'repeat forever' around it gives one share a frame, and never spins
+			// without waiting when the list is empty.
+			if (overFrames)
+			{
+				EmitOp(OpCode::OverFrames);
+				EmitByte(static_cast<uint8_t>(iterSlot));
+				EmitByte(2);
+			}
 			ConsumeEnd(opener, "'for each' loop");
 			EndScope();
+		}
+
+		// Whether the 'over' after a 'for each' list spreads the loop over frames: 'over' followed by a number,
+		// or a line whose 'frame' or 'frames' comes right before 'do' or the line's end. Otherwise 'over' is a
+		// name that starts the loop's body on the same line, as it was before 1.10.0
+		// ('for each x in xs over(x) end' calls a function named over).
+		bool OverFramesAhead() const
+		{
+			if (!CheckWord("over"))
+				return false;
+			if (Peek(1).Type == TokenType::Number)
+				return true;
+			for (size_t i = m_Pos + 1; i < m_Tokens.size(); i++)
+			{
+				const Token& token = m_Tokens[i];
+				if (token.Type == TokenType::Newline || token.Type == TokenType::Eof)
+					return false;
+				if (token.Type != TokenType::Identifier || (token.Lexeme != "frames" && token.Lexeme != "frame"))
+					continue;
+				const TokenType next = i + 1 < m_Tokens.size() ? m_Tokens[i + 1].Type : TokenType::Eof;
+				if (next == TokenType::Do || next == TokenType::Newline || next == TokenType::Eof)
+					return true;
+			}
+			return false;
 		}
 
 		// Whether a counting loop's body, from here to its 'end', only reads the loop's name: nothing in it
