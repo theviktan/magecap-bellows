@@ -43,6 +43,8 @@ namespace Bellows {
 		static nvrhi::IBindingLayout* GetComputeBindingLayout();		// image-based lighting compute passes
 		static nvrhi::IBindingLayout* GetLineBindingLayout();		// debug lines
 		static nvrhi::IBindingLayout* GetTextBindingLayout();		// text: font atlas, sampler, push constants
+		static nvrhi::IBindingLayout* GetGpuParticleComputeLayout();	// GPU particles' compute passes (GpuParticleBuffers.glsl)
+		static nvrhi::IBindingLayout* GetGpuParticleDrawLayout();	// GPU particles' draw (GpuParticle.vert, Particle.frag)
 
 		static nvrhi::ISampler* GetLinearClampSampler();
 		static nvrhi::ISampler* GetLinearWrapSampler();

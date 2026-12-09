@@ -34,6 +34,8 @@
 
 namespace Bellows {
 
+	class GpuParticleEmitter;
+
 	// -------------------------------------------------------------------------
 	// Core components (every entity has ID, Tag, Transform and Relationship)
 	// -------------------------------------------------------------------------
@@ -967,10 +969,17 @@ namespace Bellows {
 		float SpinSpeed = 0.0f;			// Degrees per second
 		float SpinVariation = 0.0f;		// Degrees per second either way
 		bool WorldSpace = true;			// Born particles stay where they are when the entity moves
+		// Moved and drawn by the GPU: up to MaxGpuParticles alive, but scripts can't see the particles
+		// themselves, and their count is a few frames late.
+		bool SimulateOnGpu = false;
 
 		static constexpr uint32_t MaxMaxParticles = 10000;
 		static constexpr uint32_t MaxBurst = 10000;
 		static constexpr float MaxRate = 10000.0f;
+		static constexpr uint32_t MaxGpuParticles = 1000000;	// MaxParticles, Burst and Rate on the GPU
+		// What MaxParticles, Burst, an emit() and Rate may be: more on the GPU.
+		uint32_t GetParticleLimit() const { return SimulateOnGpu ? MaxGpuParticles : MaxMaxParticles; }
+		float GetRateLimit() const { return SimulateOnGpu ? static_cast<float>(MaxGpuParticles) : MaxRate; }
 		static constexpr float MinDuration = 0.05f, MaxDuration = 3600.0f;
 		static constexpr float MinLifetime = 0.01f, MaxLifetime = 600.0f;
 		static constexpr float MaxSpeed = 1000.0f;
@@ -1001,6 +1010,11 @@ namespace Bellows {
 		uint32_t RuntimeRandom = 0;			// Random state; 0 = not yet seeded
 		uint64_t RuntimeSeed = 0;			// What RuntimeRandom was seeded from (the entity's UUID)
 		float RuntimeClock = 0.0f;			// Where the swirls are in time (NoiseSpeed)
+		Ref<GpuParticleEmitter> RuntimeGpu;	// SimulateOnGpu: the particles' storage on the GPU
+		uint32_t RuntimeGpuSend = 0;		// SimulateOnGpu: particles to send at the next GPU step
+		uint32_t RuntimeGpuSerial = 0;		// SimulateOnGpu: how many it has sent (each one's random numbers)
+		bool RuntimeGpuClear = false;		// SimulateOnGpu: the next GPU step clears the live particles first
+		float RuntimeGpuStep = 0.0f;		// SimulateOnGpu: seconds the next GPU step moves them
 		Ref<Texture2D> RuntimeTexture;
 		std::string LoadedTexturePath;
 	};

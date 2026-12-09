@@ -1156,6 +1156,7 @@ namespace Bellows {
 				component.Blend = ParticleBlendFromString(blend).value_or(component.Blend);
 				JsonRead(*it, "Texture", component.TexturePath);
 				JsonRead(*it, "WorldSpace", component.WorldSpace);
+				JsonRead(*it, "SimulateOnGpu", component.SimulateOnGpu);
 				JsonRead(*it, "Outward", component.Outward);
 				JsonRead(*it, "NoiseStrength", component.NoiseStrength);
 				JsonRead(*it, "NoiseFrequency", component.NoiseFrequency);
@@ -1931,6 +1932,7 @@ namespace Bellows {
 			j["Blend"] = ParticleBlendToString(c->Blend);
 			j["Texture"] = c->TexturePath;
 			j["WorldSpace"] = c->WorldSpace;
+			j["SimulateOnGpu"] = c->SimulateOnGpu;
 			j["Outward"] = c->Outward;
 			j["NoiseStrength"] = c->NoiseStrength;
 			j["NoiseFrequency"] = c->NoiseFrequency;

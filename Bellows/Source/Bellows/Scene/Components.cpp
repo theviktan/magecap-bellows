@@ -58,10 +58,10 @@ namespace Bellows {
 	void ParticleEmitterComponent::Clamp()
 	{
 		const ParticleEmitterComponent defaults;
-		MaxParticles = std::min(MaxParticles, MaxMaxParticles);
-		Burst = std::min(Burst, MaxBurst);
+		MaxParticles = std::min(MaxParticles, GetParticleLimit());
+		Burst = std::min(Burst, SimulateOnGpu ? MaxGpuParticles : MaxBurst);
 		Duration = ClampOrDefault(Duration, MinDuration, MaxDuration, defaults.Duration);
-		Rate = ClampOrDefault(Rate, 0.0f, MaxRate, defaults.Rate);
+		Rate = ClampOrDefault(Rate, 0.0f, GetRateLimit(), defaults.Rate);
 		Lifetime = ClampOrDefault(Lifetime, MinLifetime, MaxLifetime, defaults.Lifetime);
 		LifetimeVariation = ClampOrDefault(LifetimeVariation, 0.0f, 1.0f, defaults.LifetimeVariation);
 		Speed = ClampOrDefault(Speed, 0.0f, MaxSpeed, defaults.Speed);

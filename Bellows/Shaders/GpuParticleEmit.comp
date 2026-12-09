@@ -1,0 +1,88 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+// Sends new particles, as ParticleSystem.cpp's Spawn: each takes a free slot and joins the end of the
+// next frame's list. Each particle's random numbers come from the emitter's seed and its serial
+// number, so a run is the same every time.
+
+layout(local_size_x = 64) in;
+
+#include "Include/GpuParticleBuffers.glsl"
+
+vec3 SpawnPosition(inout uint state)
+{
+	int shape = int(u_Emitter.Shape.w);
+	vec3 size = u_Emitter.Shape.xyz;
+	if (shape == 1)
+		return RandomUnitVector(state) * (size.x * pow(Random01(state), 1.0 / 3.0));
+	if (shape == 2)
+		return vec3(RandomSigned(state), RandomSigned(state), RandomSigned(state)) * size;
+	if (shape == 3)
+	{
+		float angle = Random01(state) * c_TwoPi;
+		return vec3(cos(angle), 0.0, sin(angle)) * size.x;
+	}
+	if (shape == 4)
+		return vec3(RandomSigned(state) * size.x * 0.5, 0.0, 0.0);
+	return vec3(0.0);
+}
+
+// A direction in the cone of the spread angle around +Y, spread evenly over the cone's cap.
+vec3 SpawnDirection(inout uint state)
+{
+	float cosSpread = u_Emitter.Spawn.z;
+	float cosTheta = 1.0 - Random01(state) * (1.0 - cosSpread);
+	float sinTheta = sqrt(max(0.0, 1.0 - cosTheta * cosTheta));
+	float phi = Random01(state) * c_TwoPi;
+	return vec3(sinTheta * cos(phi), cosTheta, sinTheta * sin(phi));
+}
+
+// 'v' (given around +Y) turned so +Y points along the unit vector 'axis'.
+vec3 TurnFromUp(vec3 v, vec3 axis)
+{
+	if (axis.y > 0.9999)
+		return v;
+	if (axis.y < -0.9999)
+		return vec3(v.x, -v.y, -v.z);
+	vec3 side = normalize(cross(vec3(0.0, 1.0, 0.0), axis));
+	vec3 forward = cross(side, axis);
+	return side * v.x + axis * v.y + forward * v.z;
+}
+
+void main()
+{
+	uint i = gl_GlobalInvocationID.x;
+	uint sending = b_Counters[3];
+	if (i >= sending)
+		return;
+	uint index = b_Dead[b_Counters[1] - 1u - i];
+	uint state = HashRandom(u_Emitter.Counts.w ^ HashRandom(u_Emitter.Counts.z + i));
+
+	vec3 position = SpawnPosition(state);
+	vec3 direction = SpawnDirection(state);
+	if (u_Emitter.Spawn.w > 0.5)
+	{
+		vec3 away = int(u_Emitter.Shape.w) == 4 ? vec3(position.x, 0.0, 0.0) : position;
+		float awayLength = length(away);
+		direction = TurnFromUp(direction, awayLength > 1e-5 ? away / awayLength : RandomUnitVector(state));
+	}
+	float speed = u_Emitter.Spawn.x * (1.0 + u_Emitter.Spawn.y * RandomSigned(state));
+	float lifetime = max(u_Emitter.Life.w, u_Emitter.Life.x * (1.0 + u_Emitter.Life.y * RandomSigned(state)));
+	if (u_Emitter.Life.z > 0.5)
+	{
+		position = (u_Emitter.EmitterToWorld * vec4(position, 1.0)).xyz;
+		vec3 turned = mat3(u_Emitter.EmitterToWorld) * direction;
+		float turnedLength = length(turned);
+		if (turnedLength > 1e-6)
+			direction = turned / turnedLength;
+	}
+
+	GpuParticle particle;
+	particle.PositionAge = vec4(position, 0.0);
+	particle.VelocityLifetime = vec4(direction * speed, lifetime);
+	particle.Turning.x = u_Emitter.Turning.x + u_Emitter.Turning.y * RandomSigned(state);
+	particle.Turning.y = u_Emitter.Turning.z + u_Emitter.Turning.w * RandomSigned(state);
+	particle.Turning.z = Random01(state);
+	particle.Turning.w = 0.0;
+	b_Particles[index] = particle;
+	b_NextAlive[b_Counters[2] + i] = index;
+}

@@ -250,6 +250,11 @@ namespace Bellows {
   only when every pixel center the GPU could draw it at is covered, nearer, by an occluder's triangles
   as the GPU draws them (front faces, clipped at the near plane). A change to it keeps the random
   checks in `OcclusionTests.cpp` passing and the GPU tests' pictures identical with it on and off.
+* A particle emitter with **Simulate on GPU** (`ParticleEmitterComponent::SimulateOnGpu`) is moved and
+  drawn by compute shaders (`Renderer/GpuParticles.h`, `Shaders/GpuParticle*.comp`) and must look like
+  the same emitter on the CPU: a change to either path keeps the CPU-versus-GPU pictures in
+  `GpuParticleTests.cpp` identical. Its particles never come back to the CPU; `particle_count` is read
+  a few frames late.
 * The CPU profiler (`Core/Profiler.h`, shown in **View → Profiler**) times the main thread's frame.
   A new part of the frame gets a `BW_PROFILE_SCOPE("Name")`; a name built at run time (a script's
   file) goes through `Profiler::Intern` once and is kept. Scopes on other threads are ignored.

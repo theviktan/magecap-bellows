@@ -1,0 +1,27 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+// Before an alpha emitter draws: each live particle's key is its distance from the camera, farthest
+// first; the rest of the power-of-two list sorts after them.
+
+layout(local_size_x = 64) in;
+
+#include "Include/GpuParticleBuffers.glsl"
+
+void main()
+{
+	uint i = gl_GlobalInvocationID.x;
+	if (i >= u_Pass.Params.z)
+		return;
+	if (i < b_Counters[0])
+	{
+		uint index = b_Alive[i];
+		vec3 offset = b_Particles[index].PositionAge.xyz - u_Pass.Camera.xyz;
+		b_SortKeys[i] = -dot(offset, offset);
+		b_SortIndices[i] = index;
+	}
+	else
+	{
+		b_SortKeys[i] = 3.4e38;
+		b_SortIndices[i] = 0u;
+	}
+}

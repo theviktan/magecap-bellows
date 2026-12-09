@@ -649,6 +649,14 @@ class FeatureTest(bellows.Script):
         emitter.emit(5)
         emitter.stop(clear=True)
         self.check(not emitter.is_playing and emitter.particle_count == 0, "ParticleEmitter.stop")
+        self.check(not emitter.simulate_on_gpu and raises(lambda: setattr(emitter, "burst", 10001), ValueError), "ParticleEmitter on the CPU")
+        emitter.simulate_on_gpu = True
+        emitter.max_particles, emitter.rate, emitter.burst = 500000, 200000.0, 20000
+        self.check(emitter.simulate_on_gpu and emitter.max_particles == 500000 and close(emitter.rate, 200000.0) and emitter.burst == 20000
+                   and raises(lambda: setattr(emitter, "max_particles", 1000001), ValueError), "ParticleEmitter on the GPU and its limits")
+        emitter.simulate_on_gpu = False
+        self.check(not emitter.simulate_on_gpu and emitter.max_particles == 10000 and close(emitter.rate, 10000.0) and emitter.burst == 10000,
+                   "a ParticleEmitter back on the CPU brings its counts down to the CPU's limits")
         trail = entity.add_component(bellows.Trail)
         self.check(trail.emitting and close(trail.lifetime, 0.5) and close(trail.min_distance, 0.05) and trail.max_points == 256
                    and close(trail.start_width, 0.2) and close(trail.end_width, 0.0) and trail.width_curve == [] and trail.color_gradient == []
