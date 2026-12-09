@@ -111,9 +111,10 @@ namespace Bellows {
 				py::dict result;
 				result["tiles"] = navMesh.GetTileCount();
 				result["polygons"] = navMesh.GetPolygonCount();
+				result["links"] = navMesh.GetLinkCount();
 				return result;
-			}, "Bakes the edited scene's navmesh from its static colliders and saves it beside the scene; returns "
-				"{'tiles': n, 'polygons': n}. Raises RuntimeError with the reason when nothing can be baked or the scene isn't saved");
+			}, "Bakes the edited scene's navmesh from its static colliders, terrains and Nav Links and saves it beside the scene; returns "
+				"{'tiles': n, 'polygons': n, 'links': n}. Raises RuntimeError with the reason when nothing can be baked or the scene isn't saved");
 			m.def("save_scene", [](const std::optional<std::string>& path)
 			{
 				EditorLayer& editor = Editor();

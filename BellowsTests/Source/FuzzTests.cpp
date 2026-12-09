@@ -27,6 +27,8 @@
 #include "Bellows/Project/Project.h"
 #include "Bellows/Renderer/Mesh.h"
 #include "Bellows/Renderer/Texture.h"
+#include "Bellows/Scene/Components.h"
+#include "Bellows/Scene/Entity.h"
 #include "Bellows/Scene/TerrainData.h"
 #include "Bellows/Scene/Scene.h"
 #include "Bellows/Scene/SceneSerializer.h"
@@ -653,10 +655,15 @@ TEST_CASE("Fuzz: damaged navmesh files are loaded or refused, never crash")
 	quad({ -0.2f, 3.0f, -10.0f }, { -0.2f, 3.0f, 6.0f }, { 0.2f, 3.0f, 6.0f }, { 0.2f, 3.0f, -10.0f });
 	quad({ -0.2f, 0.0f, -10.0f }, { -0.2f, 3.0f, -10.0f }, { -0.2f, 3.0f, 6.0f }, { -0.2f, 0.0f, 6.0f });
 	quad({ 0.2f, 0.0f, -10.0f }, { 0.2f, 0.0f, 6.0f }, { 0.2f, 3.0f, 6.0f }, { 0.2f, 3.0f, -10.0f });
+	// Links: one over the wall inside a tile, a one-way climb onto it, and one across the tiles' seam.
+	geometry.AddLink({ { -1.0f, 0.0f, -5.0f }, { 1.0f, 0.0f, -5.0f }, true, NavLinkKind::Jump, UUID(11) });
+	geometry.AddLink({ { -1.0f, 0.0f, -8.0f }, { 0.0f, 3.0f, -8.0f }, false, NavLinkKind::Climb, UUID(12) });
+	geometry.AddLink({ { 21.0f, 0.0f, 0.0f }, { 23.0f, 0.0f, 0.0f }, true, NavLinkKind::Jump, UUID(13) });
 	std::string error;
 	const Scope<NavMesh> baked = NavMesh::Build(geometry, {}, error);
 	REQUIRE(baked);
 	REQUIRE(baked->GetTileCount() == 2);
+	REQUIRE(baked->GetLinkCount() == 3);
 	const std::vector<uint8_t> saved = baked->Save();
 	const Bytes seed(saved.begin(), saved.end());
 	const std::filesystem::path path = GetFuzzDirectory("NavMeshes") / "Level.bnav";
@@ -668,7 +675,7 @@ TEST_CASE("Fuzz: damaged navmesh files are loaded or refused, never crash")
 		const Bytes bytes = mutator.MutateBytes(seed);
 		WriteInput(path, bytes.data(), bytes.size());
 		std::string reason;
-		const Scope<NavMesh> navMesh = NavMesh::Load(std::vector<uint8_t>(bytes.begin(), bytes.end()), reason);
+		Scope<NavMesh> navMesh = NavMesh::Load(std::vector<uint8_t>(bytes.begin(), bytes.end()), reason);
 		if (!navMesh)
 		{
 			REQUIRE_FALSE(reason.empty());
@@ -681,6 +688,23 @@ TEST_CASE("Fuzz: damaged navmesh files are loaded or refused, never crash")
 		std::vector<glm::vec3> triangles;
 		navMesh->GetTriangles(triangles);
 		REQUIRE(triangles.size() % 3 == 0);
+		std::vector<glm::vec3> links;
+		navMesh->GetLinks(links);
+		REQUIRE(links.size() == static_cast<size_t>(navMesh->GetLinkCount()) * 2);
+
+		// And agents can walk it, over its links.
+		Scene scene("Fuzz");
+		scene.SetNavMesh(Ref<NavMesh>(navMesh.release()));
+		Entity agent = scene.CreateEntity("Agent");
+		agent.GetComponent<TransformComponent>().Translation = glm::vec3(-5.0f, 0.0f, -5.0f);
+		NavAgentComponent& component = agent.AddComponent<NavAgentComponent>();
+		component.Speed = 20.0f;
+		component.RuntimeDestination = glm::vec3(5.0f, 0.0f, -5.0f);
+		component.RuntimeDestinationChanged = true;
+		scene.OnRuntimeStart();
+		for (int frame = 0; frame < 20; frame++)
+			scene.OnUpdateRuntime(Timestep(1.0f / 20.0f));
+		scene.OnRuntimeStop();
 	});
 }
 

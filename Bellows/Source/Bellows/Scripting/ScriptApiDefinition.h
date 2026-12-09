@@ -1365,10 +1365,23 @@ namespace Bellows::Scripting {
 			component.RuntimeDestinationChanged = true;
 		}
 
-		inline void BakeSceneNavigation()
+		// The whole scene now, or with both corners of an area, its tiles in the background.
+		inline void BakeSceneNavigation(const std::optional<glm::vec3>& areaMin, const std::optional<glm::vec3>& areaMax)
 		{
+			Scene& scene = RequireContextScene();
 			std::string error;
-			if (!RequireContextScene().BakeNavigation(error))
+			if (areaMin.has_value() != areaMax.has_value())
+				throw ScriptValueError("bake_navigation: give both corners of the area (area_min and area_max), or neither to bake the whole scene");
+			if (!areaMin)
+			{
+				if (!scene.BakeNavigation(error))
+					throw ScriptValueError("bake_navigation: " + error);
+				return;
+			}
+			AABB area;
+			area.Expand(*areaMin);
+			area.Expand(*areaMax);
+			if (!scene.BakeNavigationArea(area, error))
 				throw ScriptValueError("bake_navigation: " + error);
 		}
 
@@ -2450,6 +2463,29 @@ namespace Bellows::Scripting {
 			Arg("point"));
 		navAgent.Method("stop", [](const NavAgentRef& r) { Detail::NavAgentStop(r); },
 			"Stops walking: it slows to a stop where it is, and sends no 'destination reached'");
+
+		auto navLink = api.template Class<NavLinkRef>("NavLink",
+			"A jump, drop or ladder NavAgents may take between two places on the navmesh that aren't walkably connected. It starts at the "
+			"entity's position and ends at 'end'; both ends go on the ground, within half a meter (past the agents' radius) of the navmesh. "
+			"It's baked into the navmesh, so a change shows after the next bake_navigation");
+		navLink.Property("end", [](const NavLinkRef& r) { return r.Get().End; },
+			[](const NavLinkRef& r, const glm::vec3& v)
+			{
+				if (!std::isfinite(v.x) || !std::isfinite(v.y) || !std::isfinite(v.z))
+					throw ScriptValueError("NavLink.end needs ordinary numbers, not NaN or infinity");
+				if (glm::length(v) > NavLinkComponent::MaxLength)
+					throw ScriptValueError("A NavLink reaches at most 32 meters");
+				r.Get().End = v;
+			}, "Where it ends, in the entity's own space (moving and turning with it), at most 32 meters away");
+		navLink.Property("two_way", [](const NavLinkRef& r) { return r.Get().TwoWay; }, [](const NavLinkRef& r, bool v) { r.Get().TwoWay = v; },
+			"Agents also cross from its end back to its start");
+		navLink.Property("kind", [](const NavLinkRef& r) { return std::string(r.Get().Kind == NavLinkKind::Climb ? "Climb" : "Jump"); },
+			[](const NavLinkRef& r, const std::string& v)
+			{
+				if (v != "Jump" && v != "Climb")
+					throw ScriptValueError("A NavLink's kind is \"Jump\" or \"Climb\", not '" + v + "'");
+				r.Get().Kind = v == "Climb" ? NavLinkKind::Climb : NavLinkKind::Jump;
+			}, "\"Jump\": agents cross in an arc through the air. \"Climb\": straight up or down at the lower end (a ladder), then across");
 
 		auto animator = api.template Class<AnimatorRef>("Animator",
 			"Plays the animation clips of the entity's skinned model (its MeshRenderer's mesh), one at a time, crossfading between them");
@@ -3778,9 +3814,16 @@ namespace Bellows::Scripting {
 			"The nearest point agents can stand on, within 'search' meters to the side, or None", Arg("point"), Arg("search", 2.0));
 		api.Function("is_navigable", [](const glm::vec3& point) { return Detail::RequireNavMesh().IsNavigable(point); },
 			"True when an agent can stand at the point: over the navmesh, within a step of its surface", Arg("point"));
-		api.Function("bake_navigation", []() { Detail::BakeSceneNavigation(); },
-			"Bakes the scene's navmesh again from its static colliders, for worlds built while the game runs. A big world takes a moment; "
-			"raises an error saying why when there's nothing to walk on");
+		api.Function("bake_navigation", [](const std::optional<glm::vec3>& areaMin, const std::optional<glm::vec3>& areaMax)
+			{ Detail::BakeSceneNavigation(areaMin, areaMax); },
+			"Bakes the scene's navmesh again from its static colliders, terrains and NavLinks, for worlds built while the game runs. With no "
+			"area it bakes the whole scene now (a big world takes a moment) and raises an error saying why when there's nothing to walk on. "
+			"With an area (two opposite corners; only the sides count, not the heights) it bakes just the navmesh's 32 m squares the area "
+			"touches, in the background while the game goes on: the new navmesh takes over a frame or more later and agents walk on, finding "
+			"new paths. Areas asked for while one bakes are baked together after it. Ground beyond what the navmesh covers needs a whole bake",
+			Arg("area_min", std::optional<glm::vec3>()), Arg("area_max", std::optional<glm::vec3>()));
+		api.Function("is_navigation_baking", []() { return RequireContextScene().IsNavigationBaking(); },
+			"True while an area bake_navigation is baking or waiting to");
 		api.Function("raycast", [](const glm::vec3& origin, const glm::vec3& direction, float maxDistance, const std::optional<ScriptEntity>& ignore)
 			-> std::optional<RaycastHit>
 			{

@@ -8,7 +8,11 @@
 #include "Bellows/Scene/Entity.h"
 #include "Bellows/Scene/Scene.h"
 
+#include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
+
+#include <algorithm>
+#include <cmath>
 
 namespace Bellows {
 
@@ -75,9 +79,96 @@ namespace Bellows {
 
 	}
 
-	NavMeshGeometry CollectNavigationGeometry(Scene& scene)
+	namespace {
+
+		// True when the box's footprint (sideways) meets the area's; everything meets no area.
+		bool Overlaps(const AABB* area, const AABB& box)
+		{
+			return !area || (box.Max.x >= area->Min.x && box.Min.x <= area->Max.x && box.Max.z >= area->Min.z && box.Min.z <= area->Max.z);
+		}
+
+		// The terrain's heights and holes (only those under 'area', when there is one), placed as physics
+		// places its collision.
+		void AddTerrain(NavMeshGeometry& geometry, Scene& scene, Entity entity, const AABB* area)
+		{
+			const TerrainComponent& terrain = entity.GetComponent<TerrainComponent>();
+			const TerrainData* data = scene.GetTerrainData(entity);
+			if (!terrain.Collision || !data)
+				return;
+			glm::vec3 translation(0.0f), scale(1.0f);
+			glm::quat rotation(1.0f, 0.0f, 0.0f, 0.0f);
+			if (!Math::DecomposeTransform(scene.GetWorldTransform(entity), translation, rotation, scale))
+				return;
+			const uint32_t resolution = data->GetResolution();
+			const float cellSize = terrain.GetCellSize(resolution);
+			const float half = terrain.Size * 0.5f;
+			NavMeshTerrain part;
+			part.GridToWorld = glm::translate(glm::mat4(1.0f), translation) * glm::mat4_cast(rotation) * glm::scale(glm::mat4(1.0f), glm::abs(scale))
+				* glm::translate(glm::mat4(1.0f), glm::vec3(-half, 0.0f, -half)) * glm::scale(glm::mat4(1.0f), glm::vec3(cellSize, 1.0f, cellSize));
+
+			uint32_t x0 = 0, z0 = 0, x1 = resolution, z1 = resolution;	// Samples, inclusive
+			if (area)
+			{
+				// The area's corners, at the terrain's lowest and highest, in grid coordinates, a cell wider all round.
+				const glm::vec2 heights = data->GetHeightRange();
+				float lowest = std::numeric_limits<float>::max(), highest = std::numeric_limits<float>::lowest();
+				for (int i = 0; i < 8; i++)
+				{
+					const glm::vec3 corner(i & 1 ? static_cast<float>(resolution) : 0.0f, i & 2 ? heights.y : heights.x, i & 4 ? static_cast<float>(resolution) : 0.0f);
+					const float y = (part.GridToWorld * glm::vec4(corner, 1.0f)).y;
+					lowest = std::min(lowest, y);
+					highest = std::max(highest, y);
+				}
+				const glm::mat4 worldToGrid = glm::inverse(part.GridToWorld);
+				glm::vec2 gridMin(std::numeric_limits<float>::max()), gridMax(std::numeric_limits<float>::lowest());
+				for (int i = 0; i < 8; i++)
+				{
+					const glm::vec3 corner(i & 1 ? area->Max.x : area->Min.x, i & 2 ? highest : lowest, i & 4 ? area->Max.z : area->Min.z);
+					const glm::vec3 grid = glm::vec3(worldToGrid * glm::vec4(corner, 1.0f));
+					gridMin = glm::min(gridMin, glm::vec2(grid.x, grid.z));
+					gridMax = glm::max(gridMax, glm::vec2(grid.x, grid.z));
+				}
+				const float limit = static_cast<float>(resolution);
+				if (!(gridMax.x >= 0.0f && gridMax.y >= 0.0f && gridMin.x <= limit && gridMin.y <= limit))
+					return;
+				x0 = static_cast<uint32_t>(std::clamp(std::floor(gridMin.x) - 1.0f, 0.0f, limit));
+				z0 = static_cast<uint32_t>(std::clamp(std::floor(gridMin.y) - 1.0f, 0.0f, limit));
+				x1 = static_cast<uint32_t>(std::clamp(std::ceil(gridMax.x) + 1.0f, 0.0f, limit));
+				z1 = static_cast<uint32_t>(std::clamp(std::ceil(gridMax.y) + 1.0f, 0.0f, limit));
+				if (x0 >= x1 || z0 >= z1)
+					return;
+			}
+			part.FirstX = x0;
+			part.FirstZ = z0;
+			part.SamplesX = x1 - x0 + 1;
+			part.SamplesZ = z1 - z0 + 1;
+			part.Heights.reserve(static_cast<size_t>(part.SamplesX) * part.SamplesZ);
+			for (uint32_t z = z0; z <= z1; z++)
+				for (uint32_t x = x0; x <= x1; x++)
+					part.Heights.push_back(data->GetHeight(x, z));
+			part.Holes.reserve(part.GetCellCount());
+			for (uint32_t z = z0; z < z1; z++)
+				for (uint32_t x = x0; x < x1; x++)
+					part.Holes.push_back(data->IsHole(x, z) ? 1 : 0);
+			geometry.AddTerrain(std::move(part));
+		}
+
+	}
+
+	NavMeshGeometry CollectNavigationGeometry(Scene& scene, const AABB* area)
 	{
 		NavMeshGeometry geometry;
+		// Triangles go in only when they reach into the area: the collider's are filtered one by one.
+		const auto addTriangle = [&geometry, area](const glm::vec3& a, const glm::vec3& b, const glm::vec3& c)
+		{
+			AABB box;
+			box.Expand(a);
+			box.Expand(b);
+			box.Expand(c);
+			if (Overlaps(area, box))
+				geometry.AddTriangle(a, b, c);
+		};
+		NavMeshGeometry shapes;
 		for (entt::entity handle : scene.GetActiveEntitiesWith<RigidBodyComponent>())
 		{
 			Entity entity(handle, &scene);
@@ -93,17 +184,17 @@ namespace Bellows {
 			if (const auto* box = entity.TryGetComponent<BoxColliderComponent>())
 			{
 				place.Offset = box->Offset * place.Scale;
-				AddBox(geometry, place, glm::max(box->HalfExtents * place.Scale, glm::vec3(0.001f)));
+				AddBox(shapes, place, glm::max(box->HalfExtents * place.Scale, glm::vec3(0.001f)));
 			}
 			if (const auto* sphere = entity.TryGetComponent<SphereColliderComponent>())
 			{
 				place.Offset = sphere->Offset * place.Scale;
-				AddRings(geometry, place, std::max(sphere->Radius * std::max({ place.Scale.x, place.Scale.y, place.Scale.z }), 0.001f), 0.0f);
+				AddRings(shapes, place, std::max(sphere->Radius * std::max({ place.Scale.x, place.Scale.y, place.Scale.z }), 0.001f), 0.0f);
 			}
 			if (const auto* capsule = entity.TryGetComponent<CapsuleColliderComponent>())
 			{
 				place.Offset = capsule->Offset * place.Scale;
-				AddRings(geometry, place, std::max(capsule->Radius * std::max(place.Scale.x, place.Scale.z), 0.001f),
+				AddRings(shapes, place, std::max(capsule->Radius * std::max(place.Scale.x, place.Scale.z), 0.001f),
 					std::max(capsule->HalfHeight * place.Scale.y, 0.001f));
 			}
 			if (entity.HasComponent<MeshColliderComponent>())
@@ -122,9 +213,39 @@ namespace Bellows {
 						return place(glm::vec3(vertexTransform * glm::vec4(mesh.GetVertices()[submesh.BaseVertex + index].Position, 1.0f)));
 					};
 					for (uint32_t i = 0; i + 2 < submesh.IndexCount; i += 3)
-						geometry.AddTriangle(corner(i), corner(i + 1), corner(i + 2));
+						shapes.AddTriangle(corner(i), corner(i + 1), corner(i + 2));
 				}
 			}
+		}
+		for (size_t t = 0; t < shapes.GetTriangleCount(); t++)
+			addTriangle(shapes.Vertices[shapes.Indices[t * 3]], shapes.Vertices[shapes.Indices[t * 3 + 1]], shapes.Vertices[shapes.Indices[t * 3 + 2]]);
+
+		for (entt::entity handle : scene.GetActiveEntitiesWith<TerrainComponent>())
+			AddTerrain(geometry, scene, Entity(handle, &scene), area);
+
+		for (entt::entity handle : scene.GetActiveEntitiesWith<NavLinkComponent>())
+		{
+			Entity entity(handle, &scene);
+			NavLinkComponent link = entity.GetComponent<NavLinkComponent>();
+			link.Clamp();
+			const glm::mat4 world = scene.GetWorldTransform(entity);
+			NavMeshLink baked;
+			baked.Start = glm::vec3(world[3]);
+			baked.End = glm::vec3(world * glm::vec4(link.End, 1.0f));
+			baked.TwoWay = link.TwoWay;
+			baked.Kind = link.Kind;
+			baked.Entity = entity.GetUUID();
+			const float length = glm::distance(baked.Start, baked.End);
+			if (!std::isfinite(length))
+				continue;
+			if (length > NavLinkComponent::MaxLength)
+			{
+				BW_CORE_WARN("Navigation: link '{}' is {:.1f} m long (its scale stretches it); links reach at most {:.0f} m, so it's left out",
+					entity.GetName(), length, NavLinkComponent::MaxLength);
+				continue;
+			}
+			if (!area || (baked.Start.x >= area->Min.x && baked.Start.x <= area->Max.x && baked.Start.z >= area->Min.z && baked.Start.z <= area->Max.z))
+				geometry.AddLink(baked);
 		}
 		return geometry;
 	}

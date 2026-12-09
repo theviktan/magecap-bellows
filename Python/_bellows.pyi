@@ -983,6 +983,8 @@ class Entity:
     @typing.overload
     def get_component(self, component: typing.Literal['NavAgent']) -> NavAgent | None: ...
     @typing.overload
+    def get_component(self, component: typing.Literal['NavLink']) -> NavLink | None: ...
+    @typing.overload
     def get_component(self, component: typing.Literal['AudioListener']) -> AudioListener | None: ...
     @typing.overload
     def get_component(self, component: typing.Literal['Text']) -> Text | None: ...
@@ -1082,6 +1084,8 @@ class Entity:
     def add_component(self, component: typing.Literal['Timeline']) -> Timeline: ...
     @typing.overload
     def add_component(self, component: typing.Literal['NavAgent']) -> NavAgent: ...
+    @typing.overload
+    def add_component(self, component: typing.Literal['NavLink']) -> NavLink: ...
     @typing.overload
     def add_component(self, component: typing.Literal['AudioListener']) -> AudioListener: ...
     @typing.overload
@@ -1568,6 +1572,25 @@ class NavAgent:
         """Walks to the point (the nearest spot on the navmesh within 2 meters of it). It sends 'destination reached' when it gets there, or when it can't and stops as close as it could. False, and nothing changes, when no agent can stand near the point"""
     def stop(self) -> None:
         """Stops walking: it slows to a stop where it is, and sends no 'destination reached'"""
+
+
+class NavLink:
+    """A jump, drop or ladder NavAgents may take between two places on the navmesh that aren't walkably connected. It starts at the entity's position and ends at 'end'; both ends go on the ground, within half a meter (past the agents' radius) of the navmesh. It's baked into the navmesh, so a change shows after the next bake_navigation"""
+    @property
+    def end(self) -> Vec3:
+        """Where it ends, in the entity's own space (moving and turning with it), at most 32 meters away"""
+    @end.setter
+    def end(self, value: Vec3 | typing.Sequence[float]) -> None: ...
+    @property
+    def two_way(self) -> bool:
+        """Agents also cross from its end back to its start"""
+    @two_way.setter
+    def two_way(self, value: bool) -> None: ...
+    @property
+    def kind(self) -> str:
+        """"Jump": agents cross in an arc through the air. "Climb": straight up or down at the lower end (a ladder), then across"""
+    @kind.setter
+    def kind(self, value: str) -> None: ...
 
 
 class ParticleEmitter:
@@ -3223,8 +3246,8 @@ class Vec4:
 def action_names() -> list[str]:
     """The project's input actions, sorted by name"""
 
-def bake_navigation() -> None:
-    """Bakes the scene's navmesh again from its static colliders, for worlds built while the game runs. A big world takes a moment; raises an error saying why when there's nothing to walk on"""
+def bake_navigation(area_min: Vec3 | typing.Sequence[float] | None = None, area_max: Vec3 | typing.Sequence[float] | None = None) -> None:
+    """Bakes the scene's navmesh again from its static colliders, terrains and NavLinks, for worlds built while the game runs. With no area it bakes the whole scene now (a big world takes a moment) and raises an error saying why when there's nothing to walk on. With an area (two opposite corners; only the sides count, not the heights) it bakes just the navmesh's 32 m squares the area touches, in the background while the game goes on: the new navmesh takes over a frame or more later and agents walk on, finding new paths. Areas asked for while one bakes are baked together after it. Ground beyond what the navmesh covers needs a whole bake"""
 
 def box_cast(origin: Vec3 | typing.Sequence[float], half_extents: Vec3 | typing.Sequence[float], direction: Vec3 | typing.Sequence[float], max_distance: float = 1000.0, rotation: Vec3 | typing.Sequence[float] = Vec3(0, 0, 0), ignore: Entity | None = None, triggers: bool = False) -> RaycastHit | None:
     """Sweeps a box (half its size each way, turned by 'rotation' in degrees) from 'origin' along 'direction' and finds the first physics collider it meets; returns RaycastHit (its point where the shape touched, its distance how far the shape went: 0 when it starts touching) or None. Play mode only. 'ignore' is an entity it passes through, usually the caster; triggers are passed through unless 'triggers' is True"""
@@ -3328,6 +3351,9 @@ def is_mouse_released(button: MouseButton | str = ...) -> bool: ...
 
 def is_navigable(point: Vec3 | typing.Sequence[float]) -> bool:
     """True when an agent can stand at the point: over the navmesh, within a step of its surface"""
+
+def is_navigation_baking() -> bool:
+    """True while an area bake_navigation is baking or waiting to"""
 
 def is_paused() -> bool:
     """True while the game is paused (set_paused)"""

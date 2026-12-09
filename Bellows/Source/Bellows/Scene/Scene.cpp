@@ -152,8 +152,30 @@ namespace Bellows {
 		GetSceneRegistry()[m_SceneID] = this;
 	}
 
+	// An area bake on a worker: what it reads is its own (a copy of the geometry, the navmesh it starts
+	// from, kept alive here), and what it makes waits in Result until the main thread takes it.
+	struct Scene::NavMeshBake
+	{
+		JobHandle Job;
+		Ref<NavMesh> Base;			// The navmesh it rebakes; null for a whole-scene bake
+		Ref<NavMesh> Result;
+		std::string Error;
+	};
+
 	Scene::~Scene()
 	{
+		// An area bake still running reads what this scene keeps alive for it.
+		if (m_NavMeshBake)
+		{
+			try
+			{
+				JobSystem::Wait(m_NavMeshBake->Job);
+			}
+			catch (const std::exception&)
+			{
+				// The scene is going: what the bake made or threw goes with it.
+			}
+		}
 		if (m_IsRunning)
 			OnRuntimeStop();
 		if (s_ActiveScene == this)
@@ -1001,6 +1023,8 @@ namespace Bellows {
 			Scripting::FlushQueuedScriptEvents();
 		}
 
+		// An area bake that finished takes over before agents walk, so they walk on the newest navmesh.
+		UpdateNavigationBakes();
 		// Agents walk after scripts, so a destination set this frame is used, and before physics, so
 		// a kinematic body goes where its agent went.
 		if (!IsGamePaused() && m_NavAgents)
@@ -1011,7 +1035,19 @@ namespace Bellows {
 			const int navSteps = std::max(1, static_cast<int>(std::ceil(deltaTime * 30.0f - 1e-4f)));
 			for (int navStep = 0; navStep < navSteps; navStep++)
 			{
-				for (const NavAgentArrival& arrival : m_NavAgents->Update(*this, deltaTime / static_cast<float>(navSteps)))
+				std::vector<NavLinkCrossing> crossings;
+				const std::vector<NavAgentArrival> arrivals = m_NavAgents->Update(*this, deltaTime / static_cast<float>(navSteps), crossings);
+				for (const NavLinkCrossing& crossing : crossings)
+				{
+					Scripting::ScriptEntity entity;
+					entity.SceneID = m_SceneID;
+					entity.ID = crossing.Agent;
+					Scripting::ScriptEntity link;
+					link.SceneID = m_SceneID;
+					link.ID = crossing.Link;
+					Scripting::EmitScriptEventAbout(entity, crossing.Finished ? "link crossed" : "link reached", { entity, link });
+				}
+				for (const NavAgentArrival& arrival : arrivals)
 				{
 					Scripting::ScriptEntity entity;
 					entity.SceneID = m_SceneID;
@@ -1180,6 +1216,106 @@ namespace Bellows {
 		return true;
 	}
 
+	bool Scene::BakeNavigationArea(const AABB& area, std::string& error)
+	{
+		const auto finite = [](const glm::vec3& v) { return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z); };
+		if (!area.IsValid() || !finite(area.Min) || !finite(area.Max))
+		{
+			error = "the area must be a box with its lowest corner below its highest";
+			return false;
+		}
+		if (m_NavMeshBakeQueued)
+		{
+			m_NavMeshBakeQueued->Expand(area.Min);
+			m_NavMeshBakeQueued->Expand(area.Max);
+		}
+		else
+			m_NavMeshBakeQueued = area;
+		UpdateNavigationBakes();
+		return true;
+	}
+
+	bool Scene::IsNavigationBaking() const
+	{
+		return m_NavMeshBake != nullptr || m_NavMeshBakeQueued.has_value();
+	}
+
+	void Scene::FinishNavigationBakes()
+	{
+		while (IsNavigationBaking())
+		{
+			if (m_NavMeshBake)
+			{
+				try
+				{
+					JobSystem::Wait(m_NavMeshBake->Job);
+				}
+				catch (const std::exception&)
+				{
+					// UpdateNavigationBakes reports it.
+				}
+			}
+			UpdateNavigationBakes();
+		}
+	}
+
+	void Scene::UpdateNavigationBakes()
+	{
+		if (m_NavMeshBake)
+		{
+			if (!m_NavMeshBake->Job.IsDone())
+				return;
+			Scope<NavMeshBake> finished = std::move(m_NavMeshBake);
+			// Waiting on a finished job only hands over what it threw.
+			try
+			{
+				JobSystem::Wait(finished->Job);
+			}
+			catch (const std::exception& exception)
+			{
+				finished->Error = exception.what();
+			}
+			if (!finished->Result)
+				BW_CORE_WARN("Navigation: the area couldn't be baked: {}", finished->Error);
+			else if (finished->Base == m_NavMesh)
+				m_NavMesh = std::move(finished->Result);
+			// Otherwise a whole bake (or a scene's navmesh) replaced what it started from: it's left out,
+			// as the newer navmesh already covers the scene as it was then.
+		}
+		if (!m_NavMeshBakeQueued)
+			return;
+
+		// Mesh colliders bake from their meshes, which may not have been loaded yet (an entity made this frame).
+		UpdateRuntimeCaches();
+		const AABB area = *m_NavMeshBakeQueued;
+		m_NavMeshBakeQueued.reset();
+		auto bake = CreateScope<NavMeshBake>();
+		bake->Base = m_NavMesh;
+		Ref<NavMeshGeometry> geometry;
+		if (m_NavMesh)
+		{
+			const AABB bounds = m_NavMesh->GetRebakeBounds(area);
+			if (!bounds.IsValid())
+			{
+				BW_CORE_WARN("Navigation: the area to bake is outside the navmesh; bake the whole scene to cover more ground");
+				return;
+			}
+			geometry = CreateRef<NavMeshGeometry>(CollectNavigationGeometry(*this, &bounds));
+		}
+		else
+			geometry = CreateRef<NavMeshGeometry>(CollectNavigationGeometry(*this));
+		NavMeshBake* state = bake.get();
+		const NavMeshSettings settings = m_Settings.Navigation;
+		bake->Job = JobSystem::Run([state, geometry, area, settings]()
+		{
+			Scope<NavMesh> navMesh = state->Base ? NavMesh::Rebake(*state->Base, *geometry, area, state->Error)
+				: NavMesh::Build(*geometry, settings, state->Error);
+			if (navMesh)
+				state->Result = Ref<NavMesh>(std::move(navMesh));
+		});
+		m_NavMeshBake = std::move(bake);
+	}
+
 	void Scene::OnUpdateEditor(Timestep timestep)
 	{
 		RefreshActiveStates();
@@ -1191,6 +1327,7 @@ namespace Bellows {
 		UpdateTrails(timestep.GetSeconds());
 		UpdateBeams(timestep.GetSeconds());
 		UpdateEffectShapes(timestep.GetSeconds());
+		UpdateNavigationBakes();
 	}
 
 	void Scene::UpdateEffectShapes(float seconds)

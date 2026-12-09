@@ -251,7 +251,7 @@ check(bellows.find_entity("Player").is_in_group("Heroes") and bellows.group("Her
 # Navigation ---------------------------------------------------------------------------
 # The new project's ground is a static collider, so there's something to walk on.
 baked = editor.bake_navigation()
-check(baked["tiles"] >= 1 and baked["polygons"] > 0, f"bake_navigation ({baked})")
+check(baked["tiles"] >= 1 and baked["polygons"] > 0 and baked["links"] == 0, f"bake_navigation ({baked})")
 check((pathlib.Path(editor.asset_directory()) / "Scenes" / "Main.bnav").is_file(), "the navmesh is saved beside the scene")
 
 # Prefabs ------------------------------------------------------------------------------

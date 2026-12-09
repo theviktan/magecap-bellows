@@ -14,6 +14,8 @@
 #include "Bellows/Scripting/ScriptApi.h"
 #include "Bellows/Serialization/JsonUtils.h"
 
+#include <DetourNavMesh.h>
+
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
 
@@ -23,6 +25,7 @@
 #include <initializer_list>
 #include <limits>
 #include <string>
+#include <tuple>
 #include <vector>
 
 using namespace Bellows;
@@ -783,4 +786,404 @@ TEST_CASE("An agent that arrives sends 'destination reached', saying whether it 
 	}
 	scene->OnRuntimeStop();
 	Scripting::RemoveScriptEventListener(listener);
+}
+
+namespace {
+
+	// Two floors with a 3 m gap between x = 0 and x = 3, and a link across it.
+	NavMeshGeometry GapWithLink(bool twoWay, NavLinkKind kind = NavLinkKind::Jump, UUID entity = UUID(7))
+	{
+		NavMeshGeometry geometry;
+		AddFloor(geometry, -10.0f, -3.0f, 0.0f, 3.0f);
+		AddFloor(geometry, 3.0f, -3.0f, 10.0f, 3.0f);
+		geometry.AddLink({ { -0.2f, 0.0f, 0.0f }, { 3.2f, 0.0f, 0.0f }, twoWay, kind, entity });
+		return geometry;
+	}
+
+	// Collects 'link reached' and 'link crossed' as (name, agent, link).
+	struct LinkEvents
+	{
+		std::vector<std::tuple<std::string, UUID, UUID>> Heard;
+		Scripting::ScriptEventListenerID Listener = 0;
+
+		LinkEvents()
+		{
+			Listener = Scripting::AddScriptEventListener(
+				[this](const std::string& name, const Scripting::ScriptValueList& values, const Scripting::ScriptEventDelivery&)
+				{
+					if ((name == "link reached" || name == "link crossed") && values.size() == 2)
+						Heard.emplace_back(name, std::get<Scripting::ScriptEntity>(values[0].Data).ID, std::get<Scripting::ScriptEntity>(values[1].Data).ID);
+				});
+		}
+		~LinkEvents() { Scripting::RemoveScriptEventListener(Listener); }
+	};
+
+}
+
+TEST_CASE("A navigation link joins places a gap apart, one way or both, and is saved with the navmesh")
+{
+	SUBCASE("Without one, the path stops at the gap")
+	{
+		NavMeshGeometry geometry = GapWithLink(true);
+		geometry.Links.clear();
+		const Scope<NavMesh> navMesh = Bake(geometry);
+		CHECK(navMesh->GetLinkCount() == 0);
+		const std::vector<glm::vec3> path = navMesh->FindPath({ -8.0f, 0.0f, 0.0f }, { 8.0f, 0.0f, 0.0f });
+		REQUIRE_FALSE(path.empty());
+		CHECK(path.back().x < 0.0f);
+	}
+	SUBCASE("Two ways")
+	{
+		const Scope<NavMesh> navMesh = Bake(GapWithLink(true));
+		CHECK(navMesh->GetLinkCount() == 1);
+		const std::vector<glm::vec3> there = navMesh->FindPath({ -8.0f, 0.0f, 0.0f }, { 8.0f, 0.0f, 0.0f });
+		const std::vector<glm::vec3> back = navMesh->FindPath({ 8.0f, 0.0f, 0.0f }, { -8.0f, 0.0f, 0.0f });
+		REQUIRE_FALSE(there.empty());
+		REQUIRE_FALSE(back.empty());
+		CHECK(glm::distance(there.back(), glm::vec3(8.0f, there.back().y, 0.0f)) < 0.01f);
+		CHECK(glm::distance(back.back(), glm::vec3(-8.0f, back.back().y, 0.0f)) < 0.01f);
+
+		std::vector<glm::vec3> ends;
+		navMesh->GetLinks(ends);
+		REQUIRE(ends.size() == 2);
+		CHECK(glm::distance(ends[0], glm::vec3(-0.2f, 0.0f, 0.0f)) < 0.001f);
+		CHECK(glm::distance(ends[1], glm::vec3(3.2f, 0.0f, 0.0f)) < 0.001f);
+		REQUIRE(navMesh->GetLinkInfo(0));
+		CHECK(navMesh->GetLinkInfo(0)->Entity == UUID(7));
+		CHECK_FALSE(navMesh->GetLinkInfo(1));
+		// Drawn, the links (polygons with no surface) are left out of the triangles.
+		std::vector<glm::vec3> corners;
+		navMesh->GetTriangles(corners);
+		NavMeshGeometry unlinked = GapWithLink(true);
+		unlinked.Links.clear();
+		std::vector<glm::vec3> unlinkedCorners;
+		Bake(unlinked)->GetTriangles(unlinkedCorners);
+		CHECK(corners == unlinkedCorners);
+
+		// Saved and loaded, it's the same navmesh, links and all.
+		std::string error;
+		const std::vector<uint8_t> bytes = navMesh->Save();
+		const Scope<NavMesh> loaded = NavMesh::Load(bytes, error);
+		INFO(error);
+		REQUIRE(loaded);
+		CHECK(loaded->GetLinkCount() == 1);
+		REQUIRE(loaded->GetLinkInfo(0));
+		CHECK(*loaded->GetLinkInfo(0) == *navMesh->GetLinkInfo(0));
+		CHECK(loaded->FindPath({ -8.0f, 0.0f, 0.0f }, { 8.0f, 0.0f, 0.0f }) == there);
+		CHECK(loaded->Save() == bytes);
+
+		// A tile's link naming a link the table doesn't have, or a kind it doesn't know, is refused.
+		std::vector<uint8_t> noTable = bytes;
+		const uint32_t none = 0;
+		std::memcpy(noTable.data() + noTable.size() - 16 - 4, &none, 4);
+		noTable.resize(noTable.size() - 16);
+		CHECK_FALSE(NavMesh::Load(noTable, error));
+		std::vector<uint8_t> strangeKind = bytes;
+		const uint32_t kind = 9;
+		std::memcpy(strangeKind.data() + strangeKind.size() - 8, &kind, 4);
+		CHECK_FALSE(NavMesh::Load(strangeKind, error));
+	}
+	SUBCASE("One way")
+	{
+		const Scope<NavMesh> navMesh = Bake(GapWithLink(false));
+		CHECK(navMesh->FindPath({ -8.0f, 0.0f, 0.0f }, { 8.0f, 0.0f, 0.0f }).back().x > 7.9f);
+		CHECK(navMesh->FindPath({ 8.0f, 0.0f, 0.0f }, { -8.0f, 0.0f, 0.0f }).back().x > 3.0f);
+	}
+	SUBCASE("A version 1 file, from before links, still loads")
+	{
+		NavMeshGeometry geometry = GapWithLink(true);
+		geometry.Links.clear();
+		std::vector<uint8_t> bytes = Bake(geometry)->Save();
+		bytes.resize(bytes.size() - 4);		// The empty link table
+		const uint32_t version = 1;
+		std::memcpy(bytes.data() + 4, &version, 4);
+		std::string error;
+		const Scope<NavMesh> loaded = NavMesh::Load(bytes, error);
+		INFO(error);
+		REQUIRE(loaded);
+		CHECK(loaded->GetTileCount() == 1);
+	}
+}
+
+TEST_CASE("A NavAgent jumps a link in an arc, and scripts hear when it sets off and when it's over")
+{
+	Scope<Scene> scene = AgentScene(GapWithLink(true));
+	Entity walker = AddAgent(*scene, "Walker", { -8.0f, 0.0f, 0.0f });
+	const NavAgentComponent& agent = walker.GetComponent<NavAgentComponent>();
+	LinkEvents events;
+	scene->OnRuntimeStart();
+	SendTo(walker, { 8.0f, 0.0f, 0.0f });
+
+	glm::vec3 previous = Position(walker);
+	float highest = 0.0f, fastest = 0.0f, highestOverGap = 0.0f;
+	bool crossingSeen = false;
+	const int frames = WalkUntilArrived(*scene, { walker }, 1200, [&]()
+	{
+		const glm::vec3 now = Position(walker);
+		fastest = std::max(fastest, glm::distance(now, previous) / c_Frame);
+		highest = std::max(highest, now.y);
+		if (now.x > 0.5f && now.x < 2.5f)
+			highestOverGap = std::max(highestOverGap, now.y);
+		crossingSeen |= scene->GetNavAgents()->IsCrossingLink(walker.GetUUID());
+		previous = now;
+	});
+	INFO("frames ", frames, ", at ", Position(walker).x, ", highest ", highest, ", fastest ", fastest);
+	REQUIRE(frames > 0);
+	CHECK(crossingSeen);
+	CHECK(glm::distance(glm::vec2(Position(walker).x, Position(walker).z), glm::vec2(8.0f, 0.0f)) <= agent.StoppingDistance + 0.05f);
+	// Over the gap it's in the air, well above the floors: an arc, not a walk on nothing.
+	CHECK(highestOverGap > 0.8f);
+	CHECK(highest < 2.0f);
+	// No jump in place: at most its speed along the arc, which climbs as it crosses.
+	CHECK(fastest < agent.Speed * 2.5f);
+
+	REQUIRE(events.Heard.size() == 2);
+	CHECK(std::get<0>(events.Heard[0]) == "link reached");
+	CHECK(std::get<0>(events.Heard[1]) == "link crossed");
+	for (const auto& [name, who, link] : events.Heard)
+	{
+		CHECK(who == walker.GetUUID());
+		CHECK(link == UUID(7));
+	}
+
+	// And back the other way (it's two-way), heard again.
+	SendTo(walker, { -8.0f, 0.0f, 0.0f });
+	REQUIRE(WalkUntilArrived(*scene, { walker }, 1200) > 0);
+	CHECK(Position(walker).x < -7.8f);
+	CHECK(events.Heard.size() == 4);
+	scene->OnRuntimeStop();
+}
+
+TEST_CASE("A NavAgent climbs a ladder link: straight up at its foot, then onto the top")
+{
+	// A floor, and a 3 m high platform beside it from x = 0, with a ladder link up its face.
+	NavMeshGeometry geometry;
+	AddFloor(geometry, -10.0f, -4.0f, 0.0f, 4.0f);
+	AddBlock(geometry, { 0.0f, 0.0f, -4.0f }, { 10.0f, 3.0f, 4.0f });
+	geometry.AddLink({ { -0.3f, 0.0f, 0.0f }, { 0.6f, 3.0f, 0.0f }, true, NavLinkKind::Climb, UUID(8) });
+	Scope<Scene> scene = AgentScene(geometry);
+	Entity climber = AddAgent(*scene, "Climber", { -8.0f, 0.0f, 0.0f });
+	LinkEvents events;
+	scene->OnRuntimeStart();
+	SendTo(climber, { 6.0f, 3.0f, 0.0f });
+
+	// Halfway up the face it climbs straight up at the ladder's foot (where the link meets the navmesh,
+	// just short of the wall), not leaning into the platform.
+	float leastX = std::numeric_limits<float>::max(), mostX = std::numeric_limits<float>::lowest();
+	int framesOnLadder = 0;
+	bool wentThroughWall = false;
+	const int frames = WalkUntilArrived(*scene, { climber }, 1500, [&]()
+	{
+		const glm::vec3 now = Position(climber);
+		if (now.y > 1.0f && now.y < 2.0f)
+		{
+			leastX = std::min(leastX, now.x);
+			mostX = std::max(mostX, now.x);
+			framesOnLadder++;
+		}
+		if (now.x > 0.05f && now.y < 2.9f)
+			wentThroughWall = true;
+	});
+	INFO("frames ", frames, ", at ", Position(climber).x, ", ", Position(climber).y, ", ladder x ", leastX, " to ", mostX);
+	REQUIRE(frames > 0);
+	CHECK(framesOnLadder > 20);		// Climbing is slower than walking
+	CHECK(mostX - leastX < 0.001f);
+	CHECK(mostX < 0.0f);
+	CHECK_FALSE(wentThroughWall);
+	CHECK(Position(climber).y > 2.9f);
+	CHECK(Position(climber).x > 5.8f);
+	REQUIRE(events.Heard.size() == 2);
+	CHECK(std::get<2>(events.Heard[0]) == UUID(8));
+	scene->OnRuntimeStop();
+}
+
+TEST_CASE("A scene bakes its terrains and NavLinks into its navmesh")
+{
+	const Ref<Scene> scene = CreateRef<Scene>("Ground");
+	Entity ground = scene->CreateEntity("Ground");
+	TerrainComponent& terrain = ground.AddComponent<TerrainComponent>();
+	terrain.Size = 64.0f;
+	TerrainData* data = scene->GetEditableTerrainData(ground);
+	REQUIRE(data);
+	// A hole near one corner: no ground there to walk on.
+	data->SetHoles({ 8.0f, 8.0f }, 3.0f, true);
+	const float cell = terrain.GetCellSize(data->GetResolution());
+	const glm::vec3 overHole(8.0f * cell - 32.0f, 0.0f, 8.0f * cell - 32.0f);
+
+	Entity link = scene->CreateEntity("Link");
+	link.GetComponent<TransformComponent>().Translation = { 10.0f, 0.0f, 10.0f };
+	link.AddComponent<NavLinkComponent>().End = { 0.0f, 0.0f, 3.0f };
+
+	std::string error;
+	REQUIRE(scene->BakeNavigation(error));
+	const NavMesh& navMesh = *scene->GetNavMesh();
+	CHECK(navMesh.IsNavigable({ 0.0f, 0.0f, 0.0f }));
+	CHECK(navMesh.IsNavigable({ 20.0f, 0.0f, -20.0f }));
+	CHECK_FALSE(navMesh.IsNavigable(overHole));
+	CHECK(navMesh.GetLinkCount() == 1);
+	REQUIRE(navMesh.GetLinkInfo(0));
+	CHECK(navMesh.GetLinkInfo(0)->Entity == link.GetUUID());
+	std::vector<glm::vec3> ends;
+	navMesh.GetLinks(ends);
+	REQUIRE(ends.size() == 2);
+	CHECK(glm::distance(ends[1], glm::vec3(10.0f, 0.0f, 13.0f)) < 0.001f);
+
+	// The terrain's heights are part of what the navmesh was baked from.
+	const NavMeshSettings& settings = scene->GetSettings().Navigation;
+	CHECK(CollectNavigationGeometry(*scene).ComputeHash(settings) == navMesh.GetSourceHash());
+	data->ApplyBrush(TerrainBrush::Raise, { 40.0f, 40.0f }, 24.0f, 1.0f);
+	CHECK(CollectNavigationGeometry(*scene).ComputeHash(settings) != navMesh.GetSourceHash());
+	// A raised hill is walked over, at its height.
+	REQUIRE(scene->BakeNavigation(error));
+	const glm::vec3 hill(40.0f * cell - 32.0f, 0.0f, 40.0f * cell - 32.0f);
+	const std::optional<glm::vec3> top = scene->GetNavMesh()->FindNearestPoint(hill, 1.0f);
+	REQUIRE(top);
+	CHECK(std::abs(top->y - data->SampleHeight(40.0f, 40.0f)) < 0.3f);
+
+	// Terrain with Collision off isn't ground.
+	terrain.Collision = false;
+	CHECK_FALSE(scene->BakeNavigation(error));
+}
+
+TEST_CASE("A NavLink is saved with its scene, and loaded values are held to their ranges")
+{
+	const Ref<Scene> scene = CreateRef<Scene>("Links");
+	Entity entity = scene->CreateEntity("Ladder");
+	NavLinkComponent& link = entity.AddComponent<NavLinkComponent>();
+	link.End = { 0.5f, 3.0f, 0.0f };
+	link.TwoWay = false;
+	link.Kind = NavLinkKind::Climb;
+	const Json json = SceneSerializer::SerializeToJson(*scene);
+	const Ref<Scene> loaded = CreateRef<Scene>();
+	REQUIRE(SceneSerializer::DeserializeFromJson(*loaded, json));
+	Entity copy = loaded->TryGetEntityByUUID(entity.GetUUID());
+	REQUIRE(copy);
+	const NavLinkComponent& read = copy.GetComponent<NavLinkComponent>();
+	CHECK(read.End == link.End);
+	CHECK_FALSE(read.TwoWay);
+	CHECK(read.Kind == NavLinkKind::Climb);
+
+	NavLinkComponent wild;
+	wild.End = { 100.0f, 0.0f, 0.0f };
+	wild.Clamp();
+	CHECK(glm::length(wild.End) == doctest::Approx(NavLinkComponent::MaxLength));
+	wild.End = { std::numeric_limits<float>::quiet_NaN(), 0.0f, 0.0f };
+	wild.Clamp();
+	CHECK(wild.End == NavLinkComponent().End);
+}
+
+TEST_CASE("An area is baked again in the background while agents walk on, and only its tiles change")
+{
+	// A 64 x 32 m floor of box colliders: two tiles side by side.
+	const Ref<Scene> scene = CreateRef<Scene>("Rebake");
+	const auto addBox = [&](const char* name, const glm::vec3& center, const glm::vec3& half)
+	{
+		Entity box = scene->CreateEntity(name);
+		box.GetComponent<TransformComponent>().Translation = center;
+		box.AddComponent<RigidBodyComponent>().Type = RigidBodyType::Static;
+		box.AddComponent<BoxColliderComponent>().HalfExtents = half;
+		return box;
+	};
+	addBox("Floor", { 32.0f, -0.5f, 16.0f }, { 32.0f, 0.5f, 16.0f });
+	std::string error;
+	REQUIRE(scene->BakeNavigation(error));
+	const Ref<NavMesh> before = scene->GetNavMesh();
+	REQUIRE(before->GetTileCount() == 2);
+	const uint64_t hash = before->GetSourceHash();
+
+	scene->OnRuntimeStart();
+	Entity walker = AddAgent(*scene, "Walker", { 5.0f, 0.0f, 16.0f });
+	SendTo(walker, { 59.0f, 0.0f, 16.0f });
+	for (int i = 0; i < 30; i++)
+		scene->OnUpdateRuntime(Timestep(c_Frame));
+
+	SUBCASE("A wall built in the far tile")
+	{
+		// A wall across the far tile, with a way round at its north end.
+		addBox("Wall", { 48.0f, 1.5f, 14.0f }, { 0.3f, 1.5f, 14.0f });
+		REQUIRE(scene->BakeNavigationArea(AABB(glm::vec3(46.0f, 0.0f, 0.0f), glm::vec3(50.0f, 3.0f, 30.0f)), error));
+		CHECK(scene->IsNavigationBaking());
+		CHECK(scene->GetNavMesh() == before);		// Not in place until an update takes it
+		scene->FinishNavigationBakes();
+		CHECK_FALSE(scene->IsNavigationBaking());
+		const Ref<NavMesh> after = scene->GetNavMesh();
+		REQUIRE(after != before);
+		CHECK(after->GetSourceHash() == 0);
+		CHECK(before->GetSourceHash() == hash);		// The old navmesh is left as it was
+
+		// Only the far tile changed: the near one is the same, byte for byte.
+		// (Its corners and detail; the links between polygons are Detour's own bookkeeping, rebuilt when a
+		// tile is added.)
+		const auto tileShape = [](const NavMesh& navMesh, int x)
+		{
+			const dtMeshTile* tile = navMesh.GetDetourNavMesh()->getTileAt(x, 0, 0);
+			REQUIRE(tile);
+			std::vector<float> shape(tile->verts, tile->verts + tile->header->vertCount * 3);
+			shape.insert(shape.end(), tile->detailVerts, tile->detailVerts + tile->header->detailVertCount * 3);
+			for (int p = 0; p < tile->header->polyCount; p++)
+				for (int v = 0; v < tile->polys[p].vertCount; v++)
+					shape.push_back(static_cast<float>(tile->polys[p].verts[v]));
+			return shape;
+		};
+		CHECK(tileShape(*after, 0) == tileShape(*before, 0));
+		CHECK(tileShape(*after, 1) != tileShape(*before, 1));
+		const std::vector<glm::vec3> path = after->FindPath({ 40.0f, 0.0f, 10.0f }, { 56.0f, 0.0f, 10.0f });
+		REQUIRE_FALSE(path.empty());
+		CHECK(PathLength(path) > 30.0f);			// Round the wall's end
+
+		// The walker gets there anyway, round the new wall.
+		bool crossedWall = false;
+		glm::vec3 previous = Position(walker);
+		REQUIRE(WalkUntilArrived(*scene, { walker }, 3000, [&]()
+		{
+			const glm::vec3 now = Position(walker);
+			if ((previous.x < 48.0f) != (now.x < 48.0f) && now.z < 28.0f)
+				crossedWall = true;
+			previous = now;
+		}) > 0);
+		CHECK_FALSE(crossedWall);
+		CHECK(glm::distance(Position(walker), glm::vec3(59.0f, Position(walker).y, 16.0f)) < 0.2f);
+	}
+	SUBCASE("Areas asked for while one bakes are baked together after it")
+	{
+		REQUIRE(scene->BakeNavigationArea(AABB(glm::vec3(1.0f), glm::vec3(2.0f)), error));
+		REQUIRE(scene->BakeNavigationArea(AABB(glm::vec3(40.0f, 0.0f, 1.0f), glm::vec3(41.0f, 0.0f, 2.0f)), error));
+		REQUIRE(scene->BakeNavigationArea(AABB(glm::vec3(50.0f, 0.0f, 1.0f), glm::vec3(51.0f, 0.0f, 2.0f)), error));
+		scene->FinishNavigationBakes();
+		CHECK(scene->GetNavMesh()->GetTileCount() == 2);
+		CHECK(scene->GetNavMesh()->GetPolygonCount() == before->GetPolygonCount());
+	}
+	SUBCASE("An area off the navmesh changes nothing, and a broken one is refused")
+	{
+		REQUIRE(scene->BakeNavigationArea(AABB(glm::vec3(500.0f), glm::vec3(510.0f)), error));
+		scene->FinishNavigationBakes();
+		CHECK(scene->GetNavMesh() == before);
+		CHECK_FALSE(scene->BakeNavigationArea(AABB(), error));
+		CHECK_FALSE(error.empty());
+		CHECK_FALSE(scene->BakeNavigationArea(AABB(glm::vec3(0.0f), glm::vec3(std::numeric_limits<float>::infinity())), error));
+	}
+	SUBCASE("A whole bake made meanwhile wins over an area bake that started before it")
+	{
+		REQUIRE(scene->BakeNavigationArea(AABB(glm::vec3(1.0f), glm::vec3(2.0f)), error));
+		REQUIRE(scene->BakeNavigation(error));
+		const Ref<NavMesh> whole = scene->GetNavMesh();
+		scene->FinishNavigationBakes();
+		CHECK(scene->GetNavMesh() == whole);
+	}
+	scene->OnRuntimeStop();
+}
+
+TEST_CASE("With no navmesh yet, an area bake bakes the whole scene in the background")
+{
+	const Ref<Scene> scene = CreateRef<Scene>("Fresh");
+	Entity floor = scene->CreateEntity("Floor");
+	floor.GetComponent<TransformComponent>().Translation = { 0.0f, -0.5f, 0.0f };
+	floor.AddComponent<RigidBodyComponent>().Type = RigidBodyType::Static;
+	floor.AddComponent<BoxColliderComponent>().HalfExtents = { 10.0f, 0.5f, 10.0f };
+	std::string error;
+	REQUIRE(scene->BakeNavigationArea(AABB(glm::vec3(-1.0f), glm::vec3(1.0f)), error));
+	scene->FinishNavigationBakes();
+	REQUIRE(scene->GetNavMesh());
+	CHECK(scene->GetNavMesh()->IsNavigable({ 5.0f, 0.0f, 5.0f }));
+	CHECK(scene->GetNavMesh()->GetSourceHash() == CollectNavigationGeometry(*scene).ComputeHash(scene->GetSettings().Navigation));
 }

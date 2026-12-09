@@ -111,7 +111,7 @@ class FeatureTest(bellows.Script):
         self.test_saved_data()
         self.test_events()
         self.test_ui_focus()
-        self.test_navigation()
+        yield from self.test_navigation()
         yield from self.test_nav_agents()
         yield from self.test_field_changed()
         yield from self.test_destruction()
@@ -584,6 +584,13 @@ class FeatureTest(bellows.Script):
                    and raises(lambda: setattr(agent, "base_offset", -21.0), ValueError) and raises(lambda: setattr(agent, "height", float("nan")), ValueError),
                    "NavAgent limits")
         self.check(close(agent.velocity, (0.0, 0.0, 0.0)), "a NavAgent with nowhere to go stands still")
+        link = entity.add_component(bellows.NavLink)
+        self.check(close(link.end, (0.0, 0.0, -2.0)) and link.two_way and link.kind == "Jump", "NavLink defaults")
+        link.end, link.two_way, link.kind = bellows.Vec3(0.5, 3.0, 0.0), False, "Climb"
+        self.check(close(link.end, (0.5, 3.0, 0.0)) and not link.two_way and link.kind == "Climb", "NavLink properties")
+        self.check(raises(lambda: setattr(link, "end", bellows.Vec3(40.0, 0.0, 0.0)), ValueError)
+                   and raises(lambda: setattr(link, "end", bellows.Vec3(float("nan"), 0.0, 0.0)), ValueError)
+                   and raises(lambda: setattr(link, "kind", "Fly"), ValueError) and link.kind == "Climb", "NavLink limits")
         listener = entity.add_component(bellows.AudioListener)
         listener.active = False
         self.check(not listener.active, "AudioListener properties")
@@ -942,7 +949,7 @@ class FeatureTest(bellows.Script):
         self.check(script.path == "Scripts/Spinner.py" and script.class_name == "Spinner" and script.run_while_paused, "ScriptComponent properties")
 
         expected = ["Transform", "MeshRenderer", "Camera", "Camera2D", "SpriteRenderer", "TileMap", "PointLight", "SpotLight", "RigidBody", "BoxCollider", "SphereCollider",
-                    "CapsuleCollider", "MeshCollider", "Joint", "Ragdoll", "Script", "AudioSource", "Animator", "Timeline", "NavAgent", "AudioListener", "Text", "ParticleEmitter", "Trail", "Beam", "EffectShape", "Decal", "UICanvas", "UIRect", "UIImage",
+                    "CapsuleCollider", "MeshCollider", "Joint", "Ragdoll", "Script", "AudioSource", "Animator", "Timeline", "NavAgent", "NavLink", "AudioListener", "Text", "ParticleEmitter", "Trail", "Beam", "EffectShape", "Decal", "UICanvas", "UIRect", "UIImage",
                     "UILayout", "UIScroll", "UIButton", "UIToggle", "UISlider", "UIDropdown", "UITextInput"]
         self.check(entity.components == expected, f"components list ({entity.components})")
         for name in expected[1:]:
@@ -1969,3 +1976,9 @@ class FeatureTest(bellows.Script):
         self.check(bellows.find_path(start, bellows.Vec3(0.0, 0.0, 900.0)) == [], "find_path to nowhere gives an empty list")
         bellows.bake_navigation()
         self.check(len(bellows.find_path(start, end)) >= 3, "bake_navigation rebuilds the navmesh while the game runs")
+        self.check(raises(lambda: bellows.bake_navigation(start), ValueError), "bake_navigation needs both corners of an area, or neither")
+        bellows.bake_navigation(bellows.Vec3(-1.0, 0.0, -6.0), bellows.Vec3(1.0, 0.0, -4.0))
+        self.check(bellows.is_navigation_baking(), "an area bakes in the background")
+        yield from self.wait_until(lambda: not bellows.is_navigation_baking(), 5.0)
+        self.check(not bellows.is_navigation_baking() and len(bellows.find_path(start, end)) >= 3,
+                   "the area's new tiles take over, and paths still go round the pedestal")

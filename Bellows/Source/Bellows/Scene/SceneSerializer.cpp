@@ -1095,6 +1095,17 @@ namespace Bellows {
 				component.Clamp();
 			}
 
+			if (auto it = json.find("NavLink"); it != json.end())
+			{
+				auto& component = entity.AddOrReplaceComponent<NavLinkComponent>();
+				JsonRead(*it, "End", component.End);
+				JsonRead(*it, "TwoWay", component.TwoWay);
+				std::string kind = "Jump";
+				JsonRead(*it, "Kind", kind);
+				component.Kind = kind == "Climb" ? NavLinkKind::Climb : NavLinkKind::Jump;
+				component.Clamp();
+			}
+
 			if (auto it = json.find("AudioSource"); it != json.end())
 			{
 				auto& component = entity.AddOrReplaceComponent<AudioSourceComponent>();
@@ -1877,6 +1888,14 @@ namespace Bellows {
 			j["StoppingDistance"] = c->StoppingDistance;
 			j["TurnSpeed"] = c->TurnSpeed;
 			j["AvoidOthers"] = c->AvoidOthers;
+		}
+
+		if (const auto* c = entity.TryGetComponent<NavLinkComponent>())
+		{
+			Json& j = json["NavLink"];
+			j["End"] = c->End;
+			j["TwoWay"] = c->TwoWay;
+			j["Kind"] = c->Kind == NavLinkKind::Climb ? "Climb" : "Jump";
 		}
 
 		if (const auto* c = entity.TryGetComponent<AudioSourceComponent>())

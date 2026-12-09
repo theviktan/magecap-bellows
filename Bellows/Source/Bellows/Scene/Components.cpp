@@ -55,6 +55,17 @@ namespace Bellows {
 		TurnSpeed = ClampOrDefault(TurnSpeed, 0.0f, MaxTurnSpeed, defaults.TurnSpeed);
 	}
 
+	void NavLinkComponent::Clamp()
+	{
+		if (!std::isfinite(End.x) || !std::isfinite(End.y) || !std::isfinite(End.z))
+			End = NavLinkComponent().End;
+		const float length = glm::length(End);
+		if (length > MaxLength)
+			End *= MaxLength / length;
+		if (Kind != NavLinkKind::Jump && Kind != NavLinkKind::Climb)
+			Kind = NavLinkKind::Jump;
+	}
+
 	void ParticleEmitterComponent::Clamp()
 	{
 		const ParticleEmitterComponent defaults;
