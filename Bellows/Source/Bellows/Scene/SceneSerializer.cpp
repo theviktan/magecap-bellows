@@ -2303,6 +2303,7 @@ namespace Bellows {
 		rendering["Tonemapper"] = TonemapperToString(r.ToneMapper);
 		rendering["Vignette"] = r.Vignette;
 		rendering["FXAAEnabled"] = r.FXAAEnabled;
+		rendering["OcclusionCulling"] = r.OcclusionCulling;
 
 		Json& navigation = json["Navigation"];
 		navigation["AgentRadius"] = settings.Navigation.AgentRadius;
@@ -2339,6 +2340,7 @@ namespace Bellows {
 			r.ToneMapper = TonemapperFromString(tonemapper);
 			JsonRead(*it, "Vignette", r.Vignette);
 			JsonRead(*it, "FXAAEnabled", r.FXAAEnabled);
+			JsonRead(*it, "OcclusionCulling", r.OcclusionCulling);
 		}
 		if (auto it = json.find("Navigation"); it != json.end())
 		{

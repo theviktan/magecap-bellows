@@ -1,6 +1,7 @@
 #include "TestUtilities.h"
 
 #include "Bellows/Core/Platform.h"
+#include "Bellows/Renderer/RenderDevice.h"
 
 #include <memory>
 
@@ -32,6 +33,15 @@ namespace BellowsTests {
 	void ShutdownTestApplication()
 	{
 		s_Application.reset();
+	}
+
+	void CollectGpuGarbage()
+	{
+		if (!s_Application || !s_Application->IsValid())
+			return;
+		nvrhi::IDevice* device = s_Application->GetRenderDevice().GetDevice();
+		device->waitForIdle();
+		device->runGarbageCollection();
 	}
 
 	std::filesystem::path GetTestOutputDirectory()

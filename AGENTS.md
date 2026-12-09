@@ -109,7 +109,8 @@ colors, are written by `Tools/GenerateTestModels.py` (standard library only).
 `tests/fixtures/foundry/foundry-starter-house.glb` (Forge 2.66.0, commit `48bab47`, Starter
 1.1.1), a real Foundry export the import and GPU tests read; copy it again from Forge when
 Foundry's export changes, and update the commit here and in the tests.
-GPU tests run with Vulkan validation enabled and fail on any validation message.
+GPU tests run with Vulkan validation enabled and fail on any validation message. They draw without frames,
+so the test runner frees the GPU memory each test case released when it ends (`CollectGpuGarbage`).
 
 ## Versions and releases
 
@@ -238,12 +239,17 @@ namespace Bellows {
   copy (`Scene::Copy`), so play never modifies the edited scene.
 * The job system (`Core/JobSystem.h`, one worker per core but the main thread's, started by the
   Application) shares out the engine's own work: `JobSystem::ParallelFor` for a loop over many
-  independent items (draw preparation, culling, animator poses, image decoding, loading a scene's
-  files in `AssetManager::Preload`), `JobSystem::Run` and `Wait` for a background task. Without an Application (unit tests, tools) work runs on the calling
-  thread. A job may read the frame and write only its own items: scripts, the registry's structure
-  (creating or removing entities and components), the GPU and anything shared stay on the main thread. Loading code that runs on a job inside a
-  `DeferredGpuWork::Scope` may still make meshes and textures: their GPU work is recorded and run on the
-  main thread afterwards (`Renderer/DeferredGpuWork.h`).
+  independent items (draw preparation, culling, the occlusion buffer, animator poses, image decoding,
+  loading a scene's files in `AssetManager::Preload`), `JobSystem::Run` and `Wait` for a background
+  task. Without an Application (unit tests, tools) work runs on the calling thread. A job may read the
+  frame and write only its own items: scripts, the registry's structure (creating or removing entities
+  and components), the GPU and anything shared stay on the main thread. Loading code that runs on a job
+  inside a `DeferredGpuWork::Scope` may still make meshes and textures: their GPU work is recorded and
+  run on the main thread afterwards (`Renderer/DeferredGpuWork.h`).
+* Occlusion culling (`Renderer/OcclusionBuffer.h`) must never change the picture: a draw is left out
+  only when every pixel center the GPU could draw it at is covered, nearer, by an occluder's triangles
+  as the GPU draws them (front faces, clipped at the near plane). A change to it keeps the random
+  checks in `OcclusionTests.cpp` passing and the GPU tests' pictures identical with it on and off.
 * The CPU profiler (`Core/Profiler.h`, shown in **View → Profiler**) times the main thread's frame.
   A new part of the frame gets a `BW_PROFILE_SCOPE("Name")`; a name built at run time (a script's
   file) goes through `Profiler::Intern` once and is kept. Scopes on other threads are ignored.

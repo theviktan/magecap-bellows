@@ -23,6 +23,7 @@
 namespace Bellows {
 
 	class GpuTimer;
+	class OcclusionBuffer;
 
 	enum class Tonemapper : uint8_t
 	{
@@ -69,6 +70,9 @@ namespace Bellows {
 		Tonemapper ToneMapper = Tonemapper::ACES;
 		float Vignette = 0.2f;
 		bool FXAAEnabled = true;
+
+		// Performance
+		bool OcclusionCulling = true;		// Leave out what the biggest things in view hide (the picture stays the same)
 
 		// Editor overlays
 		bool ShowGrid = false;
@@ -159,6 +163,8 @@ namespace Bellows {
 		uint32_t Particles = 0;
 		uint32_t Decals = 0;
 		uint32_t Sprites = 0;			// Quads, each nine-slice piece counting as one
+		uint32_t OccludedDraws = 0;		// Meshes' parts in view but hidden behind others, left out
+		uint32_t OccluderTriangles = 0;	// Triangles drawn into the occlusion buffer
 	};
 
 	// One corner of a sprite quad for SubmitSprites (six per quad: two triangles).
@@ -360,6 +366,8 @@ namespace Bellows {
 			bool CastShadows = true;
 			float SortKey = 0.0f;
 			nvrhi::IBindingSet* TerrainSet = nullptr;	// A terrain chunk: its layers, for the lighting pass
+			const TerrainRenderData::Chunk* TerrainChunk = nullptr;	// A terrain chunk: itself
+			const TerrainRenderData* Terrain = nullptr;					// and its terrain
 			uint32_t Lod = 0;			// Level of detail: 0 is the full submesh, n is its Lods[n - 1]
 
 			// The triangles it draws: its submesh's, or a simpler level's.
@@ -523,6 +531,9 @@ namespace Bellows {
 		// A world transform as the GPU gets it: relative to the camera (m_RenderOrigin), so a world many
 		// kilometers across keeps its precision where it's seen.
 		glm::mat4 ToRelative(const glm::mat4& world) const;
+		// Draws the biggest opaque things in view into m_Occlusion; false when the view has too few
+		// draws for it to pay.
+		bool BuildOcclusionBuffer();
 		glm::vec3 ToRelative(const glm::vec3& world) const { return world - m_RenderOrigin; }
 		void DrawFullscreen(nvrhi::ICommandList* commandList, nvrhi::IGraphicsPipeline* pipeline, nvrhi::IFramebuffer* framebuffer,
 			nvrhi::IBindingSet* bindingSet, uint32_t width, uint32_t height);
@@ -552,6 +563,7 @@ namespace Bellows {
 		// Everything the GPU draws is placed relative to the camera, this point, so that far from the world's
 		// origin small things don't jitter: the camera's view without its position, and that view's projection.
 		glm::vec3 m_RenderOrigin { 0.0f };
+		Scope<OcclusionBuffer> m_Occlusion;
 		glm::mat4 m_RelativeView { 1.0f };
 		glm::mat4 m_RelativeViewProjection { 1.0f };
 		EnvironmentSettings m_Environment;
