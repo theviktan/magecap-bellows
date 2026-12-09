@@ -15,6 +15,7 @@
 
 #include <filesystem>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace Bellows {
@@ -42,6 +43,14 @@ namespace Bellows {
 
 	// Loads and caches assets by project-relative path ("Models/Ship.glb").
 	// Paths starting with "Builtin/" refer to engine-provided assets (primitive meshes, default material).
+	// The asset paths a scene uses, for AssetManager::Preload. Materials stand for the textures they use.
+	struct AssetPreloadList
+	{
+		std::vector<std::string> Meshes;
+		std::vector<std::string> Materials;
+		std::vector<std::pair<std::string, TextureColorSpace>> Textures;
+	};
+
 	class AssetManager
 	{
 	public:
@@ -61,6 +70,10 @@ namespace Bellows {
 		static const std::vector<std::string>& GetBuiltinMeshPaths();
 
 		static Ref<Mesh> GetMesh(const std::string& assetPath);
+		// Loads the models and textures that aren't loaded yet on the job system's threads, all at once,
+		// so a scene with many assets opens faster; GetMesh, GetMaterial and GetTexture then find them
+		// ready. Files that fail are reported when they're asked for. Main thread only.
+		static void Preload(const AssetPreloadList& assets);
 		// How a model is imported: its '.bimport' file beside it, else the project's default front.
 		static MeshImportSettings GetMeshImportSettings(const std::string& assetPath);
 		// The front of models with no '.bimport' file (the project's ModelFrontFaces).

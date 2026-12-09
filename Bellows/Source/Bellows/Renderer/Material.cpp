@@ -110,7 +110,8 @@ namespace Bellows {
 		{
 			auto textureOr = [](const Ref<Texture2D>& texture, nvrhi::ITexture* fallback)
 			{
-				return texture ? texture->GetHandle() : fallback;
+				// A texture still loading, or one the GPU refused, has no handle yet.
+				return texture && texture->GetHandle() ? texture->GetHandle() : fallback;
 			};
 
 			nvrhi::ITexture* white = Renderer::GetWhiteTexture()->GetHandle();

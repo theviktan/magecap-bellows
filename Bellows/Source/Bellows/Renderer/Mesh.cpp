@@ -1,6 +1,7 @@
 #include "bwpch.h"
 #include "Bellows/Renderer/Mesh.h"
 
+#include "Bellows/Renderer/DeferredGpuWork.h"
 #include "Bellows/Renderer/Renderer.h"
 
 #include <glm/gtc/constants.hpp>
@@ -53,8 +54,15 @@ namespace Bellows {
 			}
 		}
 		m_Skin = CreateScope<MeshSkin>(std::move(skin));
+		// Loading on a job system thread: the main thread makes the buffer, after the mesh's own.
+		if (DeferredGpuWork::Defer([this] { UploadSkin(); }))
+			return;
+		UploadSkin();
+	}
 
-		if (!m_VertexBuffer)
+	void Mesh::UploadSkin()
+	{
+		if (!m_VertexBuffer || !m_Skin)
 			return;
 		nvrhi::BufferDesc desc;
 		desc.byteSize = m_Skin->Vertices.size() * sizeof(SkinVertex);
@@ -104,6 +112,8 @@ namespace Bellows {
 	void Mesh::Upload()
 	{
 		if (m_Vertices.empty() || m_Indices.empty() || !Renderer::IsInitialized())
+			return;
+		if (DeferredGpuWork::Defer([this] { Upload(); }))
 			return;
 
 		nvrhi::IDevice* device = Renderer::GetDevice();
