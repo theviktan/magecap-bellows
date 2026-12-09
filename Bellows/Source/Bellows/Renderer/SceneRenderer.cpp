@@ -342,6 +342,22 @@ namespace Bellows {
 			nvrhi::RenderState state;
 			state.depthStencilState.setDepthTestEnable(true).setDepthWriteEnable(false).setDepthFunc(nvrhi::ComparisonFunc::Equal);
 			m_OpaquePipelines = createMeshPass(Renderer::GetShader("PBR.frag"), hdrDepthInfo, state);
+
+			// Terrain chunks: static, one-sided, with the terrain's layers in set 1.
+			nvrhi::ShaderHandle terrainPS = Renderer::GetShader("Terrain.frag");
+			for (int mirrored = 0; mirrored < 2; mirrored++)
+			{
+				state.rasterState = cullBack;
+				state.rasterState.setFrontCounterClockwise(!mirrored);
+				nvrhi::GraphicsPipelineDesc desc;
+				desc.VS = meshVS;
+				desc.PS = terrainPS;
+				desc.inputLayout = m_MeshInputLayout;
+				desc.primType = nvrhi::PrimitiveType::TriangleList;
+				desc.bindingLayouts = { Renderer::GetSceneBindingLayout(), Renderer::GetTerrainBindingLayout() };
+				desc.renderState = state;
+				m_TerrainPipelines[mirrored] = device->createGraphicsPipeline(desc, hdrDepthInfo);
+			}
 		}
 
 		// Transparent
@@ -497,7 +513,7 @@ namespace Bellows {
 		m_LineSet = device->createBindingSet(lineSetDesc, Renderer::GetLineBindingLayout());
 
 		BW_CORE_VERIFY(m_ShadowPipeline && m_ShadowSkinnedPipeline && m_SkyboxPipeline
-			&& m_PrepassPipelines.IsComplete() && m_OpaquePipelines.IsComplete() && m_TransparentPipelines.IsComplete()
+			&& m_PrepassPipelines.IsComplete() && m_OpaquePipelines.IsComplete() && m_TransparentPipelines.IsComplete() && m_TerrainPipelines[0] && m_TerrainPipelines[1]
 			&& m_SSAOPipeline && m_SSAOBlurPipeline && m_BloomDownsamplePipeline && m_BloomUpsamplePipeline
 			&& m_TonemapPipeline && m_FXAAPipeline && m_GridPipeline && m_LinePipeline && m_OutlinePipeline
 			&& m_TextPipeline && m_TextIDPipeline && m_SpritePipeline && m_SpriteIDPipeline && m_SpriteDepthPipeline && m_UIPipeline && m_UIIDPipeline && m_ParticleAdditivePipeline && m_ParticleAlphaPipeline && m_ParticleDistortPipeline
@@ -729,6 +745,7 @@ namespace Bellows {
 		m_UIVertices.clear();
 		m_UIDraws.clear();
 		m_FrameMeshes.clear();
+		m_FrameTerrains.clear();
 		m_FrameMaterials.clear();
 		m_SceneBounds = AABB();
 		m_Statistics = {};
@@ -877,6 +894,31 @@ namespace Bellows {
 			}
 		}
 		m_Statistics.Meshes += static_cast<uint32_t>(transforms.size());
+	}
+
+	void SceneRenderer::SubmitTerrain(const Ref<TerrainRenderData>& terrain, const glm::mat4& transform, uint32_t entityID, bool castShadows)
+	{
+		if (!terrain || !terrain->GetBindingSet())
+			return;
+		m_FrameTerrains.push_back(terrain);
+		const bool mirrored = glm::determinant(glm::mat3(transform)) < 0.0f;
+		for (const TerrainRenderData::Chunk& chunk : terrain->GetChunks())
+		{
+			if (!chunk.ChunkMesh || !chunk.ChunkMesh->GetVertexBuffer())
+				continue;
+			m_FrameMeshes.push_back(chunk.ChunkMesh);
+			DrawCommand draw;
+			draw.MeshPtr = chunk.ChunkMesh.get();
+			draw.MaterialPtr = terrain->GetBaseMaterial();
+			draw.Transform = transform;
+			draw.Mirrored = mirrored;
+			draw.EntityID = entityID;
+			draw.CastShadows = castShadows;
+			draw.Bounds = chunk.Bounds.Transformed(transform);
+			draw.TerrainSet = terrain->GetBindingSet();
+			AddDraw(draw);
+		}
+		m_Statistics.Meshes++;
 	}
 
 	glm::mat4 SceneRenderer::ToRelative(const glm::mat4& world) const
@@ -1433,7 +1475,7 @@ namespace Bellows {
 	}
 
 	void SceneRenderer::DrawMeshes(nvrhi::ICommandList* commandList, const std::vector<DrawCommand>& draws, const std::vector<DrawBatch>& batches,
-		nvrhi::IFramebuffer* framebuffer, const MeshPassPipelines& pipelines)
+		nvrhi::IFramebuffer* framebuffer, const MeshPassPipelines& pipelines, bool lightingPass)
 	{
 		const nvrhi::Viewport viewport(static_cast<float>(m_ViewportWidth), static_cast<float>(m_ViewportHeight));
 		for (const DrawBatch& batch : batches)
@@ -1447,6 +1489,12 @@ namespace Bellows {
 			state.framebuffer = framebuffer;
 			state.viewport.addViewportAndScissorRect(viewport);
 			state.bindings = { m_SceneSet, draw.MaterialPtr->Prepare(commandList) };
+			// A terrain chunk blends its layers where it's lit; elsewhere it's a plain mesh.
+			if (lightingPass && draw.TerrainSet)
+			{
+				state.pipeline = m_TerrainPipelines[draw.Mirrored];
+				state.bindings[1] = draw.TerrainSet;
+			}
 			state.vertexBuffers = { nvrhi::VertexBufferBinding().setBuffer(draw.MeshPtr->GetVertexBuffer()).setSlot(0).setOffset(0) };
 			if (draw.Skinned)
 			{
@@ -1535,7 +1583,7 @@ namespace Bellows {
 	void SceneRenderer::RenderOpaque(nvrhi::ICommandList* commandList)
 	{
 		commandList->clearTextureFloat(m_HDRTexture, nvrhi::AllSubresources, nvrhi::Color(0.0f, 0.0f, 0.0f, 1.0f));
-		DrawMeshes(commandList, m_OpaqueDraws, m_OpaqueBatches, m_HDRDepthFramebuffer, m_OpaquePipelines);
+		DrawMeshes(commandList, m_OpaqueDraws, m_OpaqueBatches, m_HDRDepthFramebuffer, m_OpaquePipelines, true);
 	}
 
 	void SceneRenderer::RenderSkybox(nvrhi::ICommandList* commandList)

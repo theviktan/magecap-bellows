@@ -18,6 +18,9 @@ can drive end to end.
   their materials and textures (models made facing +Z, as Blender exports them, can be turned to
   face forward: right-click the model, **Front Faces**). Copies of a mesh are drawn together in
   instanced batches, and a **Mesh Instances** component draws thousands of copies from one entity.
+  Everything is drawn relative to the camera, so worlds many kilometers across stay sharp.
+* **Terrain**: heightmap ground with up to eight painted texture layers (images, tints, normal maps),
+  holes, shadows and collision, shaped and painted from scripts.
 * **Skeletal animation**: rigged, animated glTF models play their clips (walk, run, wave) through
   an **Animator** component, skinned on the GPU, with crossfades between clips and shadows that
   follow the pose. Scripts play clips (`play animation "Run" on hero`) and can find where a bone is. Pick the clip, speed and looping in the Inspector, and **Preview** it in the

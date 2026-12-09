@@ -364,6 +364,43 @@ for x in range(100):
         trees.add_instance(bellows.Vec3(x * 4.0, 0.0, z * 4.0), bellows.Vec3(0.0, (x * 37 + z * 11) % 360, 0.0))
 ```
 
+### `Terrain`
+Heightmap ground: a square `size` meters across, centered on the entity, whose shape, painted layers and
+holes are kept in a `.bterrain` file. It draws in chunks of 64 cells (each culled on its own), casts and
+takes shadows, and is static ground for physics without a `RigidBody`: bodies and characters stand on it,
+fall through its holes, and rays hit it. Positions given to its methods are world positions; sizes are in
+meters.
+
+`terrain` (the `.bterrain` path; empty for a flat terrain that lasts while the game runs), `size`
+(1 to 100000 meters), `cast_shadows`, `visible`, `collision`, and read-only `resolution` (cells along a
+side; the grid has one more height than that each way) and `layer_count`.
+
+| Method | Description |
+|--------|-------------|
+| `height_at(position)` | The ground's world height under a position (its y is ignored); past an edge, the edge's. |
+| `normal_at(position)` | The ground's up direction at the grid point nearest a position. |
+| `sculpt(position, radius, amount)` | Raises the ground `amount` meters at the center, less towards `radius`; a negative amount digs. |
+| `smooth(position, radius, strength=0.5)` | Evens out bumps, `strength` (0 to 1) of the way at the center. |
+| `flatten(position, radius, height, strength=1)` | Moves the ground towards a world height. |
+| `paint(layer, position, radius, strength=1)` | Paints a layer; the others fade where it goes on. |
+| `set_hole(position, radius, hole=True)` | Cuts holes in the cells within the radius (`hole=False` fills them). |
+| `grid_height(column, row)`, `set_grid_height(column, row, height)` | One grid point's height, for making ground from code; column and row are from 0 to `resolution`. |
+| `add_layer(albedo="", tint=(1, 1, 1), tile_size=4, normal="")` | Adds a texture layer (an image, a tint, or both) that repeats every `tile_size` meters, up to 8; returns its index. |
+| `set_layer(index, albedo, tint, tile_size, normal)`, `layer_albedo(index)`, `layer_tint(index)`, `layer_tile_size(index)`, `remove_layer(index)` | Change, read and remove layers. |
+| `save()`, `create_file(path, resolution=256)` | Save the terrain to its file, or make a new flat one (16 to 4096 cells a side) and show it. Editor only: they raise `ValueError` while the game runs. |
+
+Changes a script makes while the game runs go to the running game's own copy, never the file, so the
+edited scene comes back as it was. Bad values (a layer or grid point that isn't there, a size out of range,
+a path that isn't a `.bterrain`) raise `ValueError` saying what's allowed.
+
+```python
+ground = self.entity.get_component(bellows.Terrain)
+rock = ground.add_layer("Textures/Rock.png", (1, 1, 1), 6)
+ground.sculpt(bellows.Vec3(40, 0, 25), 30, 12)
+ground.paint(rock, bellows.Vec3(40, 0, 25), 12)
+house.transform.translation = bellows.Vec3(10, ground.height_at(bellows.Vec3(10, 0, 5)), 5)
+```
+
 ### `Animator`
 Plays the animation clips of the entity's skinned model (its `MeshRenderer`'s `.gltf`/`.glb` mesh,
 with a skeleton), one at a time. Clips run in game time, so `set_paused(True)` holds them.

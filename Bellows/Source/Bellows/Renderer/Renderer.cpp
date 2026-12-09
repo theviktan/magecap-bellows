@@ -20,6 +20,7 @@ namespace Bellows {
 
 			nvrhi::BindingLayoutHandle SceneLayout;
 			nvrhi::BindingLayoutHandle MaterialLayout;
+			nvrhi::BindingLayoutHandle TerrainLayout;
 			nvrhi::BindingLayoutHandle ShadowLayout;
 			nvrhi::BindingLayoutHandle SkinLayout;
 			nvrhi::BindingLayoutHandle PostProcessLayout;
@@ -97,6 +98,19 @@ namespace Bellows {
 				s_Data->MaterialLayout = device->createBindingLayout(desc);
 			}
 			{
+				// A terrain's set 1 in its lighting pass: its layers, and the weights that blend them.
+				nvrhi::BindingLayoutDesc desc;
+				desc.visibility = nvrhi::ShaderType::All;
+				desc.bindingOffsets = c_NoBindingOffsets;
+				desc.setRegisterSpaceAndDescriptorSet(1);	// set = 1
+				desc.addItem(nvrhi::BindingLayoutItem::ConstantBuffer(0));
+				for (uint32_t slot = 1; slot <= 4; slot++)
+					desc.addItem(nvrhi::BindingLayoutItem::Texture_SRV(slot));
+				desc.addItem(nvrhi::BindingLayoutItem::Sampler(5));
+				desc.addItem(nvrhi::BindingLayoutItem::Sampler(6));
+				s_Data->TerrainLayout = device->createBindingLayout(desc);
+			}
+			{
 				nvrhi::BindingLayoutDesc desc;
 				desc.visibility = nvrhi::ShaderType::All;
 				desc.bindingOffsets = c_NoBindingOffsets;
@@ -155,7 +169,7 @@ namespace Bellows {
 				s_Data->TextLayout = device->createBindingLayout(desc);
 			}
 
-			return s_Data->SceneLayout && s_Data->MaterialLayout && s_Data->ShadowLayout && s_Data->SkinLayout
+			return s_Data->SceneLayout && s_Data->MaterialLayout && s_Data->TerrainLayout && s_Data->ShadowLayout && s_Data->SkinLayout
 				&& s_Data->PostProcessLayout && s_Data->ComputeLayout && s_Data->LineLayout && s_Data->TextLayout;
 		}
 
@@ -395,6 +409,7 @@ namespace Bellows {
 
 	nvrhi::IBindingLayout* Renderer::GetSceneBindingLayout() { return s_Data->SceneLayout; }
 	nvrhi::IBindingLayout* Renderer::GetMaterialBindingLayout() { return s_Data->MaterialLayout; }
+	nvrhi::IBindingLayout* Renderer::GetTerrainBindingLayout() { return s_Data->TerrainLayout; }
 	nvrhi::IBindingLayout* Renderer::GetShadowBindingLayout() { return s_Data->ShadowLayout; }
 	nvrhi::IBindingLayout* Renderer::GetSkinBindingLayout() { return s_Data->SkinLayout; }
 	nvrhi::IBindingLayout* Renderer::GetPostProcessBindingLayout() { return s_Data->PostProcessLayout; }

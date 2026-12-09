@@ -997,6 +997,14 @@ namespace Bellows {
 			for (const SpriteVertex& vertex : vertices)
 				bounds.Expand(vertex.Position);
 		}
+		if (entity.HasComponent<TerrainComponent>() && !bounds.IsValid())
+		{
+			// The whole ground, from its lowest point to its highest.
+			const TerrainComponent& terrain = entity.GetComponent<TerrainComponent>();
+			const glm::vec2 heights = scene->GetTerrainData(entity)->GetHeightRange();
+			const float half = terrain.Size * 0.5f;
+			bounds = AABB(glm::vec3(-half, heights.x, -half), glm::vec3(half, heights.y, half)).Transformed(world);
+		}
 		if (!bounds.IsValid())
 			bounds = AABB(glm::vec3(world[3]) - 0.5f, glm::vec3(world[3]) + 0.5f);
 		m_Camera.Focus(bounds.GetCenter(), glm::length(bounds.GetExtents()));

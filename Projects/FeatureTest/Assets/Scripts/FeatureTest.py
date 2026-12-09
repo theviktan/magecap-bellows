@@ -1034,6 +1034,33 @@ class FeatureTest(bellows.Script):
         self.check(stack.instance_count == 0, "clear_instances")
         crates.destroy()
 
+        # Heightmap ground: sculpted, painted and holed from code, in the running game's own copy.
+        hills = bellows.create_entity("Hills")
+        hills.transform.translation = Vec3(500.0, 0.0, 500.0)
+        ground = hills.add_component(bellows.Terrain)
+        self.check(ground.terrain == "" and ground.size == 256.0 and ground.layer_count == 1 and ground.collision, "Terrain defaults")
+        ground.size = 64.0
+        self.check(abs(ground.height_at(Vec3(500.0, 99.0, 500.0))) < 1e-4, "a new terrain is flat")
+        ground.sculpt(Vec3(500.0, 0.0, 500.0), 8.0, 5.0)
+        self.check(abs(ground.height_at(Vec3(500.0, 0.0, 500.0)) - 5.0) < 1e-3, "sculpt raises the ground")
+        ground.flatten(Vec3(520.0, 0.0, 520.0), 4.0, 2.0)
+        self.check(abs(ground.height_at(Vec3(520.0, 0.0, 520.0)) - 2.0) < 1e-3, "flatten brings ground to a height")
+        ground.smooth(Vec3(500.0, 0.0, 500.0), 4.0)
+        self.check(ground.height_at(Vec3(500.0, 0.0, 500.0)) < 5.0, "smooth evens out a peak")
+        sand = ground.add_layer("", (0.9, 0.8, 0.5), 2.0)
+        ground.paint(sand, Vec3(490.0, 0.0, 490.0), 3.0)
+        self.check(sand == 1 and close(ground.layer_tint(sand), (0.9, 0.8, 0.5, 1.0)) and ground.layer_tile_size(sand) == 2.0, "add_layer")
+        ground.set_hole(Vec3(510.0, 0.0, 490.0), 2.0)
+        ground.set_grid_height(0, 0, 3.0)
+        self.check(ground.grid_height(0, 0) == 3.0, "set_grid_height")
+        self.check(ground.normal_at(Vec3(504.0, 0.0, 500.0)).x > 0.0, "normal_at leans away from a hill")
+        try:
+            ground.paint(7, Vec3(500.0, 0.0, 500.0), 2.0)
+            self.check(False, "a layer that isn't there is refused")
+        except ValueError:
+            self.check(True, "a layer that isn't there is refused")
+        hills.destroy()
+
         gold = bellows.Material.load("Materials/Gold.bmat")
         self.check(gold.path == "Materials/Gold.bmat" and gold.metallic > 0.9, "Material.load")
         try:

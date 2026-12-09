@@ -28,6 +28,7 @@ namespace Bellows {
 
 	class Entity;
 	class Mesh;
+	class TerrainData;
 	struct AnimatorComponent;
 	struct RagdollComponent;
 	struct InactiveComponent;
@@ -175,6 +176,12 @@ namespace Bellows {
 		void OnUpdateRuntime(Timestep timestep);
 		void OnUpdateEditor(Timestep timestep);
 		bool IsRunning() const { return m_IsRunning; }
+		// A Terrain's data, loaded on first use (no GPU needed); a missing or damaged file leaves a flat
+		// terrain, logged. Null only for an entity without a Terrain.
+		TerrainData* GetTerrainData(Entity entity);
+		// The same, to change: a playing scene first makes its own copy, so play never changes the shared
+		// .bterrain the edited scene shows and saves.
+		TerrainData* GetEditableTerrainData(Entity entity);
 		// The editor's Pause: nothing runs until it resumes or steps.
 		bool IsPaused() const { return m_IsPaused; }
 		void SetPaused(bool paused) { m_IsPaused = paused; }

@@ -6,6 +6,7 @@
 #include "Bellows/Renderer/Material.h"
 #include "Bellows/Renderer/Mesh.h"
 #include "Bellows/Renderer/ShaderInterop.h"
+#include "Bellows/Renderer/TerrainRenderData.h"
 #include "Bellows/Renderer/Texture.h"
 #include "Bellows/Text/Font.h"
 #include "Bellows/Text/TextLayout.h"
@@ -273,6 +274,9 @@ namespace Bellows {
 		// drawn as made.
 		void SubmitMeshInstances(const Ref<Mesh>& mesh, std::span<const glm::mat4> transforms, uint32_t entityID = 0,
 			const Ref<Material>& materialOverride = nullptr, bool castShadows = true);
+		// A terrain's chunks under one world transform, each culled on its own. They draw as plain meshes
+		// in the depth, shadow and ID passes, and blend their layers in the lighting pass.
+		void SubmitTerrain(const Ref<TerrainRenderData>& terrain, const glm::mat4& transform, uint32_t entityID = 0, bool castShadows = true);
 
 		// Overlay lines (drawn after tonemapping, depth-tested against the scene).
 		void SubmitLine(const glm::vec3& from, const glm::vec3& to, const glm::vec4& color);
@@ -354,6 +358,7 @@ namespace Bellows {
 			bool Mirrored = false;			// Its transform turns space inside out (a negative scale), so its triangles wind clockwise
 			bool CastShadows = true;
 			float SortKey = 0.0f;
+			nvrhi::IBindingSet* TerrainSet = nullptr;	// A terrain chunk: its layers, for the lighting pass
 		};
 
 		// Draw commands drawn with one draw call: a run of static copies of the same submesh with the same
@@ -513,7 +518,7 @@ namespace Bellows {
 		void DrawFullscreen(nvrhi::ICommandList* commandList, nvrhi::IGraphicsPipeline* pipeline, nvrhi::IFramebuffer* framebuffer,
 			nvrhi::IBindingSet* bindingSet, uint32_t width, uint32_t height);
 		void DrawMeshes(nvrhi::ICommandList* commandList, const std::vector<DrawCommand>& draws, const std::vector<DrawBatch>& batches,
-			nvrhi::IFramebuffer* framebuffer, const MeshPassPipelines& pipelines);
+			nvrhi::IFramebuffer* framebuffer, const MeshPassPipelines& pipelines, bool lightingPass = false);
 		// Groups a sorted draw list into batches, writing each static batch's copies to m_Instances.
 		// 'sameWinding' keeps mirrored copies apart, for passes that cull back faces.
 		void BuildBatches(const std::vector<DrawCommand>& draws, std::vector<DrawBatch>& batches, bool sameWinding);
@@ -577,6 +582,7 @@ namespace Bellows {
 		std::vector<UIDraw> m_UIDraws;
 		std::vector<uint32_t> m_SelectedEntities;
 		std::vector<Ref<Mesh>> m_FrameMeshes;			// Keeps submitted meshes alive until the frame is recorded
+		std::vector<Ref<TerrainRenderData>> m_FrameTerrains;	// And submitted terrains, with their binding sets
 		std::vector<Ref<Material>> m_FrameMaterials;
 		AABB m_SceneBounds;
 		bool m_InScene = false;
@@ -626,6 +632,7 @@ namespace Bellows {
 		nvrhi::GraphicsPipelineHandle m_ShadowPipeline;
 		nvrhi::GraphicsPipelineHandle m_ShadowSkinnedPipeline;
 		MeshPassPipelines m_PrepassPipelines, m_OpaquePipelines, m_TransparentPipelines;
+		nvrhi::GraphicsPipelineHandle m_TerrainPipelines[2];	// The lighting pass of terrain chunks: [mirrored]
 		nvrhi::GraphicsPipelineHandle m_SkyboxPipeline;
 		nvrhi::GraphicsPipelineHandle m_SSAOPipeline, m_SSAOBlurPipeline;
 		nvrhi::GraphicsPipelineHandle m_BloomDownsamplePipeline, m_BloomUpsamplePipeline;

@@ -106,6 +106,20 @@ namespace Bellows::ShaderInterop {
 		glm::uvec4 Flags;		// alpha mode, texture bits, unlit (1) or lit (0), unused
 	};
 
+	// A terrain's lighting pass (Terrain.frag, set 1): its layers and how its weight maps line up with it.
+	struct TerrainLayerData
+	{
+		glm::vec4 TintRepeats;	// rgb = tint, w = how many times the layer's texture repeats across the terrain
+		glm::vec4 Params;		// x = roughness, y = metallic, z = normal strength
+	};
+
+	struct TerrainShaderData
+	{
+		TerrainLayerData Layers[8];
+		glm::uvec4 Info;		// x = layer count, y = layers with an albedo texture (bits), z = with a normal map (bits)
+		glm::vec4 WeightUV;		// xy = scale, zw = offset from the terrain's 0-1 coordinates to its weight maps' texel centers
+	};
+
 	// Push constants of the text passes (Text.vert, Text.frag, TextID.frag).
 	struct TextData
 	{
@@ -136,6 +150,7 @@ namespace Bellows::ShaderInterop {
 	static_assert(sizeof(InstanceData) == 80, "InstanceData layout mismatch");
 	static_assert(sizeof(ShadowData) == 80, "ShadowData layout mismatch");
 	static_assert(sizeof(MaterialData) == 80, "MaterialData layout mismatch");
+	static_assert(sizeof(TerrainShaderData) == 288, "TerrainShaderData layout mismatch");
 	static_assert(sizeof(TextData) == 128, "TextData layout mismatch");	// The most push constants every GPU takes
 
 }

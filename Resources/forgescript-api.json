@@ -1767,6 +1767,370 @@
 			]
 		},
 		{
+			"name": "Terrain",
+			"doc": "Heightmap ground, 'size' meters across and centered on the entity: its shape, painted layers and holes come from a .bterrain file. It draws in chunks, casts and takes shadows, and collides as static ground without a RigidBody. Positions are in the world; changes made while the game runs stay in the running game",
+			"members": [
+				{
+					"name": "terrain",
+					"kind": "property",
+					"type": "str",
+					"doc": "The .bterrain file it shows; empty for a flat terrain that lasts while the game runs"
+				},
+				{
+					"name": "size",
+					"kind": "property",
+					"type": "float",
+					"doc": "Meters along each side"
+				},
+				{
+					"name": "cast_shadows",
+					"kind": "property",
+					"type": "bool",
+					"doc": ""
+				},
+				{
+					"name": "visible",
+					"kind": "property",
+					"type": "bool",
+					"doc": ""
+				},
+				{
+					"name": "collision",
+					"kind": "property",
+					"type": "bool",
+					"doc": "Whether bodies and characters stand on it"
+				},
+				{
+					"name": "resolution",
+					"kind": "property",
+					"type": "int",
+					"readonly": true,
+					"doc": "Cells along each side; its grid has one more height than that along each side"
+				},
+				{
+					"name": "height_at",
+					"kind": "method",
+					"params": [
+						{
+							"name": "position",
+							"type": "Vec3"
+						}
+					],
+					"returns": "float",
+					"doc": "The ground's height (world y) under a world position (its y is ignored); past an edge, the edge's"
+				},
+				{
+					"name": "normal_at",
+					"kind": "method",
+					"params": [
+						{
+							"name": "position",
+							"type": "Vec3"
+						}
+					],
+					"returns": "Vec3",
+					"doc": "The ground's up direction (world space) at the height nearest a world position"
+				},
+				{
+					"name": "sculpt",
+					"kind": "method",
+					"params": [
+						{
+							"name": "position",
+							"type": "Vec3"
+						},
+						{
+							"name": "radius",
+							"type": "float"
+						},
+						{
+							"name": "amount",
+							"type": "float"
+						}
+					],
+					"returns": "None",
+					"doc": "Raises the ground by 'amount' meters at a world position, less towards 'radius' meters out (a negative amount lowers it)"
+				},
+				{
+					"name": "smooth",
+					"kind": "method",
+					"params": [
+						{
+							"name": "position",
+							"type": "Vec3"
+						},
+						{
+							"name": "radius",
+							"type": "float"
+						},
+						{
+							"name": "strength",
+							"type": "float",
+							"default": 0.5
+						}
+					],
+					"returns": "None",
+					"doc": "Evens out bumps within 'radius' meters, 'strength' (0 to 1) of the way at the center"
+				},
+				{
+					"name": "flatten",
+					"kind": "method",
+					"params": [
+						{
+							"name": "position",
+							"type": "Vec3"
+						},
+						{
+							"name": "radius",
+							"type": "float"
+						},
+						{
+							"name": "height",
+							"type": "float"
+						},
+						{
+							"name": "strength",
+							"type": "float",
+							"default": 1.0
+						}
+					],
+					"returns": "None",
+					"doc": "Moves the ground within 'radius' meters towards a world height, 'strength' (0 to 1) of the way at the center"
+				},
+				{
+					"name": "paint",
+					"kind": "method",
+					"params": [
+						{
+							"name": "layer",
+							"type": "int"
+						},
+						{
+							"name": "position",
+							"type": "Vec3"
+						},
+						{
+							"name": "radius",
+							"type": "float"
+						},
+						{
+							"name": "strength",
+							"type": "float",
+							"default": 1.0
+						}
+					],
+					"returns": "None",
+					"doc": "Paints a layer within 'radius' meters of a world position, 'strength' (0 to 1) of the way at the center"
+				},
+				{
+					"name": "set_hole",
+					"kind": "method",
+					"params": [
+						{
+							"name": "position",
+							"type": "Vec3"
+						},
+						{
+							"name": "radius",
+							"type": "float"
+						},
+						{
+							"name": "hole",
+							"type": "bool",
+							"default": true
+						}
+					],
+					"returns": "None",
+					"doc": "Cuts a hole (or fills one, hole=False) in every cell within 'radius' meters: nothing is drawn there and nothing stands on it"
+				},
+				{
+					"name": "grid_height",
+					"kind": "method",
+					"params": [
+						{
+							"name": "column",
+							"type": "int"
+						},
+						{
+							"name": "row",
+							"type": "int"
+						}
+					],
+					"returns": "float",
+					"doc": "The height (meters, on the terrain's own scale) of one grid point; column and row are from 0 to 'resolution'"
+				},
+				{
+					"name": "set_grid_height",
+					"kind": "method",
+					"params": [
+						{
+							"name": "column",
+							"type": "int"
+						},
+						{
+							"name": "row",
+							"type": "int"
+						},
+						{
+							"name": "height",
+							"type": "float"
+						}
+					],
+					"returns": "None",
+					"doc": "Sets one grid point's height, for making ground from code (column and row from 0 to 'resolution')"
+				},
+				{
+					"name": "layer_count",
+					"kind": "property",
+					"type": "int",
+					"readonly": true,
+					"doc": "How many texture layers it has (up to 8)"
+				},
+				{
+					"name": "add_layer",
+					"kind": "method",
+					"params": [
+						{
+							"name": "albedo",
+							"type": "str",
+							"default": ""
+						},
+						{
+							"name": "tint",
+							"type": "Vec4 | list[float]",
+							"default": [
+								1.0,
+								1.0,
+								1.0,
+								1.0
+							]
+						},
+						{
+							"name": "tile_size",
+							"type": "float",
+							"default": 4.0
+						},
+						{
+							"name": "normal",
+							"type": "str",
+							"default": ""
+						}
+					],
+					"returns": "int",
+					"doc": "Adds a texture layer (an image, or just a tint) whose textures repeat every 'tile_size' meters; returns its index for paint()"
+				},
+				{
+					"name": "set_layer",
+					"kind": "method",
+					"params": [
+						{
+							"name": "index",
+							"type": "int"
+						},
+						{
+							"name": "albedo",
+							"type": "str",
+							"default": ""
+						},
+						{
+							"name": "tint",
+							"type": "Vec4 | list[float]",
+							"default": [
+								1.0,
+								1.0,
+								1.0,
+								1.0
+							]
+						},
+						{
+							"name": "tile_size",
+							"type": "float",
+							"default": 4.0
+						},
+						{
+							"name": "normal",
+							"type": "str",
+							"default": ""
+						}
+					],
+					"returns": "None",
+					"doc": "Changes layer 'index''s image, tint, tile size and normal map"
+				},
+				{
+					"name": "layer_albedo",
+					"kind": "method",
+					"params": [
+						{
+							"name": "index",
+							"type": "int"
+						}
+					],
+					"returns": "str",
+					"doc": "Layer 'index''s image"
+				},
+				{
+					"name": "layer_tint",
+					"kind": "method",
+					"params": [
+						{
+							"name": "index",
+							"type": "int"
+						}
+					],
+					"returns": "Vec4 | list[float]",
+					"doc": "Layer 'index''s tint"
+				},
+				{
+					"name": "layer_tile_size",
+					"kind": "method",
+					"params": [
+						{
+							"name": "index",
+							"type": "int"
+						}
+					],
+					"returns": "float",
+					"doc": "Meters one repeat of layer 'index''s textures covers"
+				},
+				{
+					"name": "remove_layer",
+					"kind": "method",
+					"params": [
+						{
+							"name": "index",
+							"type": "int"
+						}
+					],
+					"returns": "None",
+					"doc": "Removes layer 'index'; the layers after it move down one, and what was painted with them shows the next one's paint"
+				},
+				{
+					"name": "save",
+					"kind": "method",
+					"params": [],
+					"returns": "None",
+					"doc": "Saves its shape, paint and holes to its .bterrain file (in the editor, not while the game runs)"
+				},
+				{
+					"name": "create_file",
+					"kind": "method",
+					"params": [
+						{
+							"name": "path",
+							"type": "str"
+						},
+						{
+							"name": "resolution",
+							"type": "int",
+							"default": 256
+						}
+					],
+					"returns": "None",
+					"doc": "Makes a new flat .bterrain file (cells along a side: 16 to 4096) and shows it (in the editor, not while the game runs)"
+				}
+			]
+		},
+		{
 			"name": "MeshRenderer",
 			"doc": "Draws a mesh (glTF file or Builtin/Cube, Sphere, Plane, Capsule, Cylinder, Cone, Quad)",
 			"members": [
