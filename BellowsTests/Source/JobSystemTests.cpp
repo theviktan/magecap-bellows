@@ -8,7 +8,10 @@
 #include "Bellows/Scene/Entity.h"
 #include "Bellows/Scene/Scene.h"
 
+#include <algorithm>
 #include <atomic>
+#include <chrono>
+#include <mutex>
 #include <numeric>
 #include <stdexcept>
 #include <thread>
@@ -31,9 +34,26 @@ TEST_CASE("A job pool runs every piece of a loop once, on several threads, and p
 			tooBig = true;
 		for (size_t i = begin; i < end; i++)
 			visits[i]++;
-		std::lock_guard lock(threadsMutex);
-		if (std::find(threads.begin(), threads.end(), std::this_thread::get_id()) == threads.end())
-			threads.push_back(std::this_thread::get_id());
+		{
+			std::lock_guard lock(threadsMutex);
+			if (std::find(threads.begin(), threads.end(), std::this_thread::get_id()) == threads.end())
+				threads.push_back(std::this_thread::get_id());
+		}
+		// On a busy computer the thread that took the first piece could take every piece before a worker
+		// wakes; holding that piece until another thread has done one shows the work is shared out.
+		if (begin == 0)
+		{
+			const auto giveUp = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+			while (std::chrono::steady_clock::now() < giveUp)
+			{
+				{
+					std::lock_guard lock(threadsMutex);
+					if (threads.size() >= 2)
+						break;
+				}
+				std::this_thread::yield();
+			}
+		}
 	});
 	CHECK_FALSE(tooBig.load());
 	CHECK(std::all_of(visits.begin(), visits.end(), [](const std::atomic<int>& count) { return count.load() == 1; }));
