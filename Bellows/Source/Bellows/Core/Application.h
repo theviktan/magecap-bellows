@@ -108,6 +108,7 @@ namespace Bellows {
 		bool m_Valid = false;
 		bool m_OwnsAudio = false;		// Subsystems started by this application (and therefore shut down by it)
 		bool m_OwnsScripting = false;
+		bool m_OwnsJobSystem = false;
 		bool m_Running = true;
 		int m_ExitCode = 0;
 		uint64_t m_FrameCount = 0;

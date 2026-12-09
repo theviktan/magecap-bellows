@@ -210,9 +210,15 @@ namespace Bellows {
 		const std::optional<DecodedImage> image = Decode(data, size, debugName);
 		if (!image)
 			return nullptr;
-		if (image->HighDynamicRange)
-			return CreateFromFloatPixels(image->Width, image->Height, image->GetPixelsFloat(), colorSpace, debugName, keepHighDynamicRange);
-		return CreateFromRGBA8(image->Width, image->Height, image->GetPixels8(), colorSpace, debugName);
+		return CreateFromDecoded(*image, colorSpace, debugName, keepHighDynamicRange);
+	}
+
+	Ref<Texture2D> Texture2D::CreateFromDecoded(const DecodedImage& image, TextureColorSpace colorSpace, const std::string& debugName,
+		bool keepHighDynamicRange)
+	{
+		if (image.HighDynamicRange)
+			return CreateFromFloatPixels(image.Width, image.Height, image.GetPixelsFloat(), colorSpace, debugName, keepHighDynamicRange);
+		return CreateFromRGBA8(image.Width, image.Height, image.GetPixels8(), colorSpace, debugName);
 	}
 
 	Ref<Texture2D> Texture2D::CreateFromRGBA8(uint32_t width, uint32_t height, const void* pixels, TextureColorSpace colorSpace,

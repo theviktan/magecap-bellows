@@ -236,6 +236,12 @@ namespace Bellows {
   `Scene::IsActiveInHierarchy`. The editor's listings (Hierarchy, search) still show inactive entities.
 * The editor serializes the edited scene for undo (one snapshot per committed change) and plays a
   copy (`Scene::Copy`), so play never modifies the edited scene.
+* The job system (`Core/JobSystem.h`, one worker per core but the main thread's, started by the
+  Application) shares out the engine's own work: `JobSystem::ParallelFor` for a loop over many
+  independent items (draw preparation, culling, animator poses, image decoding), `JobSystem::Run` and
+  `Wait` for a background task. Without an Application (unit tests, tools) work runs on the calling
+  thread. A job may read the frame and write only its own items: scripts, the registry's structure
+  (creating or removing entities and components), the GPU and anything shared stay on the main thread.
 * The CPU profiler (`Core/Profiler.h`, shown in **View → Profiler**) times the main thread's frame.
   A new part of the frame gets a `BW_PROFILE_SCOPE("Name")`; a name built at run time (a script's
   file) goes through `Profiler::Intern` once and is kept. Scopes on other threads are ignored.

@@ -2,6 +2,7 @@
 #include "Bellows/Asset/MeshImporter.h"
 
 #include "Bellows/Core/FileSystem.h"
+#include "Bellows/Core/JobSystem.h"
 #include "Bellows/Renderer/MeshLods.h"
 #include "Bellows/Renderer/Texture.h"
 #include "Bellows/Serialization/JsonUtils.h"
@@ -29,6 +30,8 @@ namespace Bellows {
 			std::filesystem::path BaseDirectory;
 			const cgltf_data* Data = nullptr;
 			std::map<std::pair<const cgltf_image*, TextureColorSpace>, Ref<Texture2D>> TextureCache;
+			// The model's images, decoded side by side before its materials are made (nothing when one can't be).
+			std::map<const cgltf_image*, std::optional<DecodedImage>> Decoded;
 		};
 
 		std::vector<uint8_t> DecodeDataURI(const char* uri)
@@ -155,6 +158,62 @@ namespace Bellows {
 			}
 		}
 
+		std::string ImageName(const cgltf_image* image)
+		{
+			return image->name ? image->name : (image->uri ? image->uri : "EmbeddedTexture");
+		}
+
+		// An image's file bytes, from the .glb, a data URI or a file beside the model; empty when there are none.
+		std::vector<uint8_t> ReadImageBytes(const GLTFImportContext& context, const cgltf_image* image)
+		{
+			if (image->buffer_view)
+			{
+				const cgltf_buffer_view* bufferView = image->buffer_view;
+				if (!bufferView->buffer->data)
+					return {};
+				const auto* bytes = static_cast<const uint8_t*>(bufferView->buffer->data) + bufferView->offset;
+				return std::vector<uint8_t>(bytes, bytes + bufferView->size);
+			}
+			if (!image->uri)
+				return {};
+			if (std::strncmp(image->uri, "data:", 5) == 0)
+				return DecodeDataURI(image->uri);
+			std::string uri = image->uri;
+			cgltf_decode_uri(uri.data());
+			uri.resize(std::strlen(uri.c_str()));
+			const Buffer file = FileSystem::ReadBinaryFile(context.BaseDirectory / std::filesystem::path(reinterpret_cast<const char8_t*>(uri.c_str())));
+			return file ? std::vector<uint8_t>(file.Data(), file.Data() + file.Size()) : std::vector<uint8_t>();
+		}
+
+		// Decodes every image the model's materials use on the job system, so a model with many textures
+		// loads in a fraction of the time; making the GPU textures stays on this thread.
+		void DecodeImages(GLTFImportContext& context)
+		{
+			std::vector<const cgltf_image*> images;
+			for (cgltf_size i = 0; i < context.Data->materials_count; i++)
+			{
+				const cgltf_material& material = context.Data->materials[i];
+				for (const cgltf_texture_view* view : { &material.pbr_metallic_roughness.base_color_texture, &material.pbr_metallic_roughness.metallic_roughness_texture,
+					&material.normal_texture, &material.occlusion_texture, &material.emissive_texture })
+				{
+					if (view->texture && view->texture->image && std::find(images.begin(), images.end(), view->texture->image) == images.end())
+						images.push_back(view->texture->image);
+				}
+			}
+			std::vector<std::optional<DecodedImage>> decoded(images.size());
+			JobSystem::ParallelFor(images.size(), 1, [&](size_t begin, size_t end)
+			{
+				for (size_t i = begin; i < end; i++)
+				{
+					const std::vector<uint8_t> bytes = ReadImageBytes(context, images[i]);
+					if (!bytes.empty())
+						decoded[i] = Texture2D::Decode(bytes.data(), bytes.size(), ImageName(images[i]));
+				}
+			});
+			for (size_t i = 0; i < images.size(); i++)
+				context.Decoded[images[i]] = std::move(decoded[i]);
+		}
+
 		Ref<Texture2D> LoadTexture(GLTFImportContext& context, const cgltf_texture_view& view, TextureColorSpace colorSpace)
 		{
 			if (!view.texture || !view.texture->image)
@@ -166,30 +225,18 @@ namespace Bellows {
 			if (it != context.TextureCache.end())
 				return it->second;
 
-			const std::string debugName = image->name ? image->name : (image->uri ? image->uri : "EmbeddedTexture");
+			const std::string debugName = ImageName(image);
 			Ref<Texture2D> texture;
-
-			if (image->buffer_view)
+			if (auto decoded = context.Decoded.find(image); decoded != context.Decoded.end())
 			{
-				const cgltf_buffer_view* bufferView = image->buffer_view;
-				const auto* bytes = static_cast<const uint8_t*>(bufferView->buffer->data) + bufferView->offset;
-				texture = Texture2D::LoadFromMemory(bytes, bufferView->size, colorSpace, debugName);
+				if (decoded->second)
+					texture = Texture2D::CreateFromDecoded(*decoded->second, colorSpace, debugName);
 			}
-			else if (image->uri)
+			else
 			{
-				if (std::strncmp(image->uri, "data:", 5) == 0)
-				{
-					const std::vector<uint8_t> bytes = DecodeDataURI(image->uri);
-					if (!bytes.empty())
-						texture = Texture2D::LoadFromMemory(bytes.data(), bytes.size(), colorSpace, debugName);
-				}
-				else
-				{
-					std::string uri = image->uri;
-					cgltf_decode_uri(uri.data());
-					uri.resize(std::strlen(uri.c_str()));
-					texture = Texture2D::LoadFromFile(context.BaseDirectory / std::filesystem::path(reinterpret_cast<const char8_t*>(uri.c_str())), colorSpace);
-				}
+				const std::vector<uint8_t> bytes = ReadImageBytes(context, image);
+				if (!bytes.empty())
+					texture = Texture2D::LoadFromMemory(bytes.data(), bytes.size(), colorSpace, debugName);
 			}
 
 			if (!texture)
@@ -758,6 +805,7 @@ namespace Bellows {
 		GLTFImportContext context;
 		context.BaseDirectory = path.parent_path();
 		context.Data = data;
+		DecodeImages(context);
 
 		std::vector<Ref<Material>> materials;
 		materials.reserve(data->materials_count + 1);
