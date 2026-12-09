@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Bellows/Core/UUID.h"
+#include "TerrainSculpting.h"
 
 #include <string>
 #include <vector>
@@ -17,6 +18,9 @@ namespace Bellows {
 			std::string SceneJson;
 			std::vector<UUID> Selection;
 			std::string Description;
+			// Terrains keep their ground in .bterrain files, not the scene document: a sculpting step keeps
+			// the patches of ground it changed, as they were in this state.
+			std::vector<TerrainSculpting::TerrainPatch> Terrain;
 		};
 
 		explicit UndoHistory(size_t capacity = 128)
@@ -29,6 +33,9 @@ namespace Bellows {
 		bool Redo(Snapshot& current);
 		void Clear();
 
+		// The state Undo (or Redo) would go back to, without going; null when there's none.
+		const Snapshot* PeekUndo() const { return m_Undo.empty() ? nullptr : &m_Undo.back(); }
+		const Snapshot* PeekRedo() const { return m_Redo.empty() ? nullptr : &m_Redo.back(); }
 		bool CanUndo() const { return !m_Undo.empty(); }
 		bool CanRedo() const { return !m_Redo.empty(); }
 		const std::string& GetUndoDescription() const;

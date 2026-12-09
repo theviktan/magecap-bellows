@@ -81,6 +81,11 @@ namespace Bellows {
 		// Cuts holes (or fills them) in every cell whose center is inside the radius.
 		TerrainRegion SetHoles(glm::vec2 center, float radius, bool hole);
 
+		// Writes a rectangle back as it was saved (an undo): 'heights' and 'weights' for its samples row by
+		// row, 'holes' one byte per cell from Min to Max - 1. False, with nothing changed, when the sizes
+		// don't fit the region or the region doesn't fit the grid.
+		bool RestoreRegion(const TerrainRegion& region, std::span<const float> heights, std::span<const uint8_t> weights, std::span<const uint8_t> holes);
+
 		// Raises (or lowers) everything by 'offset' meters.
 		void Offset(float offset);
 

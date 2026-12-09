@@ -267,6 +267,39 @@ namespace Bellows {
 		return changed;
 	}
 
+	bool TerrainData::RestoreRegion(const TerrainRegion& region, std::span<const float> heights, std::span<const uint8_t> weights,
+		std::span<const uint8_t> holes)
+	{
+		const int last = static_cast<int>(m_Resolution);
+		if (region.IsEmpty() || region.MinX < 0 || region.MinZ < 0 || region.MaxX > last || region.MaxZ > last)
+			return false;
+		const size_t width = static_cast<size_t>(region.MaxX - region.MinX + 1), depth = static_cast<size_t>(region.MaxZ - region.MinZ + 1);
+		const size_t cellsWide = static_cast<size_t>(std::min(region.MaxX, last - 1) - region.MinX + 1);
+		const size_t cellsDeep = static_cast<size_t>(std::min(region.MaxZ, last - 1) - region.MinZ + 1);
+		if (heights.size() != width * depth || weights.size() != width * depth * c_MaxLayers || holes.size() != cellsWide * cellsDeep)
+			return false;
+		for (size_t z = 0; z < depth; z++)
+		{
+			for (size_t x = 0; x < width; x++)
+			{
+				const size_t sample = Index(static_cast<uint32_t>(region.MinX + x), static_cast<uint32_t>(region.MinZ + z));
+				m_Heights[sample] = heights[z * width + x];
+				std::copy_n(&weights[(z * width + x) * c_MaxLayers], c_MaxLayers, &m_Weights[sample * c_MaxLayers]);
+			}
+		}
+		for (size_t z = 0; z < cellsDeep; z++)
+		{
+			for (size_t x = 0; x < cellsWide; x++)
+			{
+				const size_t bit = (region.MinZ + z) * m_Resolution + (region.MinX + x);
+				const uint8_t mask = static_cast<uint8_t>(1u << (bit % 8));
+				m_Holes[bit / 8] = holes[z * cellsWide + x] ? static_cast<uint8_t>(m_Holes[bit / 8] | mask) : static_cast<uint8_t>(m_Holes[bit / 8] & ~mask);
+			}
+		}
+		MarkChanged(region);
+		return true;
+	}
+
 	void TerrainData::Offset(float offset)
 	{
 		if (!std::isfinite(offset))

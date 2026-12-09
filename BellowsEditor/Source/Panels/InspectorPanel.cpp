@@ -834,7 +834,7 @@ namespace Bellows {
 		DrawComponent<MeshRendererComponent>(m_Editor, entity, ICON_BOX, "Mesh Renderer", [&](MeshRendererComponent& c) { DrawMeshRenderer(entity, c); });
 
 		DrawComponent<MeshInstancesComponent>(m_Editor, entity, ICON_BOXES, "Mesh Instances", [&](MeshInstancesComponent& c) { DrawMeshInstances(c); });
-		DrawComponent<TerrainComponent>(m_Editor, entity, ICON_MAP, "Terrain", [&](TerrainComponent& c) { DrawTerrain(c); });
+		DrawComponent<TerrainComponent>(m_Editor, entity, ICON_MAP, "Terrain", [&](TerrainComponent& c) { DrawTerrain(entity, c); });
 		DrawComponent<AnimatorComponent>(m_Editor, entity, ICON_PERSON_STANDING, "Animator", [&](AnimatorComponent& c) { DrawAnimator(entity, c); });
 
 		DrawComponent<TimelineComponent>(m_Editor, entity, ICON_CHART_GANTT, "Timeline", [&](TimelineComponent& c)
@@ -3473,8 +3473,95 @@ namespace Bellows {
 		}
 	}
 
-	void InspectorPanel::DrawTerrain(TerrainComponent& c)
+	void InspectorPanel::DrawTerrainTools(Entity entity, TerrainComponent& c)
 	{
+		using TerrainSculpting::TerrainTool;
+		if (c.TerrainPath.empty())
+		{
+			// The tools change a .bterrain file, so the ground keeps its shape with the scene.
+			ImGui::PushFont(Theme::GetFonts().Regular, 0.0f);
+			ImGui::TextDisabled("Make a terrain file to sculpt and paint by hand");
+			ImGui::PopFont();
+			static constexpr const char* c_Resolutions[] = { "128 x 128 cells", "256 x 256 cells", "512 x 512 cells", "1024 x 1024 cells", "2048 x 2048 cells" };
+			static constexpr uint32_t c_ResolutionValues[] = { 128, 256, 512, 1024, 2048 };
+			if (UI::BeginPropertyGrid("NewTerrain"))
+			{
+				UI::PropertyCombo("Resolution", m_NewTerrainResolution, c_Resolutions, IM_ARRAYSIZE(c_Resolutions),
+					"Height points along each side. More is finer ground and a bigger file");
+				UI::EndPropertyGrid();
+			}
+			m_NewTerrainResolution = std::clamp(m_NewTerrainResolution, 0, static_cast<int>(IM_ARRAYSIZE(c_Resolutions)) - 1);
+			if (ImGui::Button(ICON_PLUS "  Create Terrain File", ImVec2(-FLT_MIN, 0.0f)))
+				m_Editor.CreateTerrainFile(entity, c_ResolutionValues[m_NewTerrainResolution]);
+			return;
+		}
+
+		struct ToolButton
+		{
+			TerrainTool Tool;
+			const char* Icon;
+			const char* Tip;
+		};
+		static constexpr ToolButton c_Tools[] = {
+			{ TerrainTool::Select, ICON_MOUSE_POINTER_2, "Select: clicks pick and the gizmo moves" },
+			{ TerrainTool::Raise, ICON_ARROW_UP, "Raise the ground under the brush" },
+			{ TerrainTool::Lower, ICON_ARROW_DOWN, "Lower the ground under the brush" },
+			{ TerrainTool::Smooth, ICON_SPLINE, "Smooth out bumps" },
+			{ TerrainTool::Flatten, ICON_MINUS, "Flatten to the height where the stroke starts" },
+			{ TerrainTool::Paint, ICON_PAINTBRUSH, "Paint the chosen layer" },
+			{ TerrainTool::Holes, ICON_CIRCLE_DASHED, "Cut holes: nothing is drawn there and nothing stands on it" },
+			{ TerrainTool::FillHoles, ICON_CIRCLE_DOT, "Fill holes back in" },
+		};
+		const TerrainTool current = m_Editor.GetTerrainTool();
+		const float width = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x * (IM_ARRAYSIZE(c_Tools) - 1)) / IM_ARRAYSIZE(c_Tools);
+		for (const ToolButton& button : c_Tools)
+		{
+			ImGui::PushID(static_cast<int>(button.Tool));
+			const bool active = button.Tool == current;
+			if (active)
+				ImGui::PushStyleColor(ImGuiCol_Button, Theme::Accent);
+			if (ImGui::Button(button.Icon, ImVec2(std::max(width, 1.0f), 0.0f)))
+				m_Editor.SetTerrainTool(button.Tool);
+			if (active)
+				ImGui::PopStyleColor();
+			if (ImGui::IsItemHovered())
+				ImGui::SetTooltip("%s", button.Tip);
+			ImGui::PopID();
+			ImGui::SameLine();
+		}
+		ImGui::NewLine();
+
+		TerrainSculpting::BrushSettings& brush = m_Editor.GetTerrainBrush();
+		if (UI::BeginPropertyGrid("TerrainBrush"))
+		{
+			UI::PropertySlider("Brush Size", brush.Radius, 0.5f, 200.0f, "%.1f m", "The brush's radius");
+			UI::PropertySlider("Strength", brush.Strength, 0.0f, 1.0f);
+			if (current == TerrainTool::Paint && !c.Layers.empty())
+			{
+				std::vector<std::string> names;
+				for (size_t i = 0; i < c.Layers.size(); i++)
+					names.push_back("Layer " + std::to_string(i) + (c.Layers[i].AlbedoPath.empty() ? "" : "  " + std::filesystem::path(c.Layers[i].AlbedoPath).stem().string()));
+				std::vector<const char*> items;
+				for (const std::string& name : names)
+					items.push_back(name.c_str());
+				int layer = static_cast<int>(std::min<size_t>(brush.Layer, c.Layers.size() - 1));
+				if (UI::PropertyCombo("Layer", layer, items.data(), static_cast<int>(items.size()), "The layer the brush paints"))
+					brush.Layer = static_cast<uint32_t>(layer);
+			}
+			UI::EndPropertyGrid();
+		}
+		if (m_Editor.GetUnsavedTerrains().contains(c.TerrainPath))
+		{
+			ImGui::PushFont(Theme::GetFonts().Regular, 0.0f);
+			ImGui::TextDisabled("Changed: saved with the scene (Ctrl+S)");
+			ImGui::PopFont();
+		}
+	}
+
+	void InspectorPanel::DrawTerrain(Entity entity, TerrainComponent& c)
+	{
+		DrawTerrainTools(entity, c);
+
 		if (UI::BeginPropertyGrid("Terrain"))
 		{
 			UI::PropertyAsset("Terrain File", c.TerrainPath, AssetType::Terrain,

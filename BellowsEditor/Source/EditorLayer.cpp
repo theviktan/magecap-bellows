@@ -358,6 +358,11 @@ namespace Bellows {
 
 	void EditorLayer::ResetEditorStateForScene()
 	{
+		// Terrain changes that weren't saved are let go with the scene: the files load again as they are.
+		m_TerrainStroke.Cancel();
+		for (const std::string& path : m_UnsavedTerrains)
+			AssetManager::Invalidate(path);
+		m_UnsavedTerrains.clear();
 		m_Selection.clear();
 		m_UndoHistory.Clear();
 		m_CurrentSnapshot = SerializeEditorScene();
@@ -423,6 +428,9 @@ namespace Bellows {
 		m_ScenePath = assetPath;
 		m_CurrentSnapshot = SerializeEditorScene();
 		m_SavedSnapshot = m_CurrentSnapshot;
+		// Its terrains' ground lives in their own files, saved with it.
+		if (!SaveTerrains())
+			m_DialogMessage = "The scene was saved, but a terrain file could not be: see the Console.";
 		UpdateWindowTitle();
 		BW_INFO("Saved scene '{}'", assetPath);
 		return true;
@@ -430,7 +438,7 @@ namespace Bellows {
 
 	bool EditorLayer::IsSceneDirty() const
 	{
-		return m_CurrentSnapshot != m_SavedSnapshot;
+		return m_CurrentSnapshot != m_SavedSnapshot || !m_UnsavedTerrains.empty();
 	}
 
 	std::string EditorLayer::SerializeEditorScene() const
@@ -524,9 +532,17 @@ namespace Bellows {
 		if (m_SceneState != SceneState::Edit)
 			return;
 		m_TimelinePanel->EndPreview(false);
-		UndoHistory::Snapshot current { m_CurrentSnapshot, m_Selection, {} };
-		if (m_UndoHistory.Undo(current))
+		FinishTerrainStroke();
+		const UndoHistory::Snapshot* previous = m_UndoHistory.PeekUndo();
+		if (!previous)
+			return;
+		// The ground a terrain step changed, as it is now, goes to the redo side with the scene.
+		UndoHistory::Snapshot current { m_CurrentSnapshot, m_Selection, {}, CaptureTerrainPatches(previous->Terrain) };
+		if (!m_UndoHistory.Undo(current))
+			return;
+		if (current.SceneJson != m_CurrentSnapshot)
 			LoadSnapshot(current);
+		ApplyTerrainPatches(current.Terrain);
 	}
 
 	void EditorLayer::Redo()
@@ -534,9 +550,130 @@ namespace Bellows {
 		if (m_SceneState != SceneState::Edit)
 			return;
 		m_TimelinePanel->EndPreview(false);
-		UndoHistory::Snapshot current { m_CurrentSnapshot, m_Selection, {} };
-		if (m_UndoHistory.Redo(current))
+		FinishTerrainStroke();
+		const UndoHistory::Snapshot* next = m_UndoHistory.PeekRedo();
+		if (!next)
+			return;
+		UndoHistory::Snapshot current { m_CurrentSnapshot, m_Selection, {}, CaptureTerrainPatches(next->Terrain) };
+		if (!m_UndoHistory.Redo(current))
+			return;
+		if (current.SceneJson != m_CurrentSnapshot)
 			LoadSnapshot(current);
+		ApplyTerrainPatches(current.Terrain);
+	}
+
+	// -------------------------------------------------------------------------
+	// Terrain tools
+	// -------------------------------------------------------------------------
+
+	void EditorLayer::CommitTerrainStroke(TerrainSculpting::TerrainPatch before, const std::string& description)
+	{
+		if (m_SceneState != SceneState::Edit || !m_EditorScene)
+			return;
+		if (Entity entity = m_EditorScene->TryGetEntityByUUID(before.Entity); entity && entity.HasComponent<TerrainComponent>())
+			m_UnsavedTerrains.insert(entity.GetComponent<TerrainComponent>().TerrainPath);
+		m_UndoHistory.Push({ m_CurrentSnapshot, m_Selection, description, { std::move(before) } });
+		UpdateWindowTitle();
+	}
+
+	std::vector<TerrainSculpting::TerrainPatch> EditorLayer::CaptureTerrainPatches(const std::vector<TerrainSculpting::TerrainPatch>& like)
+	{
+		std::vector<TerrainSculpting::TerrainPatch> now;
+		for (const TerrainSculpting::TerrainPatch& patch : like)
+		{
+			Entity entity = m_EditorScene ? m_EditorScene->TryGetEntityByUUID(patch.Entity) : Entity();
+			if (TerrainData* data = entity ? m_EditorScene->GetTerrainData(entity) : nullptr)
+				now.push_back(TerrainSculpting::TerrainPatch::Capture(patch.Entity, *data, patch.Region));
+		}
+		return now;
+	}
+
+	void EditorLayer::ApplyTerrainPatches(const std::vector<TerrainSculpting::TerrainPatch>& patches)
+	{
+		for (const TerrainSculpting::TerrainPatch& patch : patches)
+		{
+			Entity entity = m_EditorScene ? m_EditorScene->TryGetEntityByUUID(patch.Entity) : Entity();
+			TerrainData* data = entity ? m_EditorScene->GetTerrainData(entity) : nullptr;
+			if (!data)
+				continue;
+			patch.Apply(*data);
+			m_UnsavedTerrains.insert(entity.GetComponent<TerrainComponent>().TerrainPath);
+		}
+		UpdateWindowTitle();
+	}
+
+	void EditorLayer::FinishTerrainStroke()
+	{
+		if (!m_TerrainStroke.IsActive())
+			return;
+		const TerrainSculpting::TerrainTool tool = m_TerrainStroke.GetTool();
+		if (std::optional<TerrainSculpting::TerrainPatch> before = m_TerrainStroke.End())
+		{
+			const char* description = tool == TerrainSculpting::TerrainTool::Paint ? "Paint terrain"
+				: tool == TerrainSculpting::TerrainTool::Holes ? "Cut terrain holes"
+				: tool == TerrainSculpting::TerrainTool::FillHoles ? "Fill terrain holes" : "Sculpt terrain";
+			CommitTerrainStroke(std::move(*before), description);
+		}
+	}
+
+	bool EditorLayer::SaveTerrains()
+	{
+		bool saved = true;
+		for (auto it = m_UnsavedTerrains.begin(); it != m_UnsavedTerrains.end();)
+		{
+			const Ref<TerrainData> data = AssetManager::FindLoadedTerrain(*it);
+			if (data && !AssetManager::SaveTerrain(data, *it))
+			{
+				saved = false;
+				++it;
+				continue;
+			}
+			it = m_UnsavedTerrains.erase(it);
+		}
+		return saved;
+	}
+
+	bool EditorLayer::SculptTerrain(Entity entity, TerrainSculpting::TerrainTool tool, const std::vector<glm::vec3>& points,
+		const TerrainSculpting::BrushSettings& brush)
+	{
+		if (m_SceneState != SceneState::Edit || !m_EditorScene || !entity || points.empty() || tool == TerrainSculpting::TerrainTool::Select)
+			return false;
+		const TerrainComponent* terrain = entity.TryGetComponent<TerrainComponent>();
+		if (!terrain || terrain->TerrainPath.empty())
+			return false;
+		FinishTerrainStroke();
+		TerrainData* data = m_EditorScene->GetTerrainData(entity);
+		const glm::mat4 world = m_EditorScene->GetWorldTransform(entity);
+		m_TerrainStroke.Begin(tool, entity.GetUUID(), *data, terrain->Size, world, points.front());
+		for (const glm::vec3& point : points)
+			m_TerrainStroke.Step(*data, terrain->Size, world, point, brush, 1.0f / 60.0f);
+		const size_t before = m_UndoHistory.GetUndoCount();
+		FinishTerrainStroke();
+		return m_UndoHistory.GetUndoCount() != before;
+	}
+
+	bool EditorLayer::CreateTerrainFile(Entity entity, uint32_t resolution)
+	{
+		if (m_SceneState != SceneState::Edit || !m_Project || !entity || !entity.HasComponent<TerrainComponent>())
+			return false;
+		// Named after the entity, with what a file name can't hold left out.
+		std::string name;
+		for (char c : entity.GetName())
+		{
+			if (std::isalnum(static_cast<unsigned char>(c)) || c == ' ' || c == '-' || c == '_')
+				name += c;
+		}
+		if (name.empty())
+			name = "Terrain";
+		std::string path = "Terrains/" + name + ".bterrain";
+		for (int n = 2; AssetManager::Exists(path); n++)
+			path = "Terrains/" + name + " " + std::to_string(n) + ".bterrain";
+		FileSystem::CreateDirectories(AssetManager::GetAbsolutePath("Terrains"));
+		if (!AssetManager::SaveTerrain(CreateRef<TerrainData>(resolution), path))
+			return false;
+		entity.GetComponent<TerrainComponent>().TerrainPath = path;
+		CommitChange("Create terrain file");
+		return true;
 	}
 
 	// -------------------------------------------------------------------------
@@ -549,6 +686,7 @@ namespace Bellows {
 			return;
 		// The game starts from the scene as it is, not as a timeline's preview shows it.
 		m_TimelinePanel->EndPreview();
+		FinishTerrainStroke();
 		CommitChange("Edit");
 		// Scripts load from disk, so the game runs what is in the Script Editor.
 		m_ScriptEditorPanel->SaveAll();
@@ -3243,7 +3381,8 @@ namespace Bellows {
 		}
 
 		const bool tilePainting = UpdateTilePainting();
-		const bool canPick = (m_SceneState == SceneState::Edit || !IsUsingGameCamera()) && !tilePainting && !m_GuidesHaveMouse;
+		const bool terrainSculpting = UpdateTerrainSculpting();
+		const bool canPick = (m_SceneState == SceneState::Edit || !IsUsingGameCamera()) && !tilePainting && !terrainSculpting && !m_GuidesHaveMouse;
 		const ImVec2 pointer = ImGui::GetMousePos();
 		const bool overOverlay = std::any_of(m_ViewportOverlays.begin(), m_ViewportOverlays.end(), [&](const glm::vec4& rect)
 		{
@@ -3659,7 +3798,7 @@ namespace Bellows {
 		// The UI view looks through the game camera, and is for laying out UI. While painting tiles the
 		// handles would only be in the way of the strokes.
 		if (!entity || m_GizmoMode == GizmoMode::None || IsUsingGameCamera() || IsInUIView() || GetActiveScene()->IsInsideUICanvas(entity)
-			|| IsTilePainting())
+			|| IsTilePainting() || IsTerrainSculpting())
 		{
 			if (m_GizmoWasUsing && !ImGuizmo::IsUsing())
 				m_GizmoWasUsing = false;
@@ -3782,6 +3921,84 @@ namespace Bellows {
 			return false;
 		Entity entity = GetPrimarySelection();
 		return entity && entity.HasComponent<TileMapComponent>();
+	}
+
+	bool EditorLayer::IsTerrainSculpting() const
+	{
+		if (m_SceneState != SceneState::Edit || IsInUIView() || IsUsingGameCamera() || m_TerrainTool == TerrainSculpting::TerrainTool::Select)
+			return false;
+		Entity entity = GetPrimarySelection();
+		const TerrainComponent* terrain = entity ? entity.TryGetComponent<TerrainComponent>() : nullptr;
+		return terrain && !terrain->TerrainPath.empty();
+	}
+
+	bool EditorLayer::UpdateTerrainSculpting()
+	{
+		const Ref<Scene>& scene = GetActiveScene();
+		Entity entity = GetPrimarySelection();
+		// A stroke ends as one undo step when the mouse lets go, or when its terrain stops being the one
+		// worked on (another selection, another tool, play started).
+		if (!scene || !IsTerrainSculpting())
+		{
+			FinishTerrainStroke();
+			return false;
+		}
+		if (m_TerrainStroke.IsActive() && (entity.GetUUID() != m_TerrainStroke.GetEntity() || m_TerrainStroke.GetTool() != m_TerrainTool))
+			FinishTerrainStroke();
+
+		// The ground under the mouse: the camera's ray through it, met with the terrain.
+		const TerrainComponent& terrain = entity.GetComponent<TerrainComponent>();
+		TerrainData* data = scene->GetTerrainData(entity);
+		const glm::mat4 world = scene->GetWorldTransform(entity);
+		const glm::mat4 viewProjection = m_Camera.GetProjectionMatrix() * m_Camera.GetViewMatrix();
+		const ImVec2 mouse = ImGui::GetMousePos();
+		const glm::vec2 point = (glm::vec2(mouse.x, mouse.y) - m_ViewportPosition) / glm::max(m_ViewportSize, glm::vec2(1.0f));
+		const auto [rayOrigin, rayDirection] = TilePainting::ViewportRay(viewProjection, point);
+		const std::optional<glm::vec3> hit = TerrainSculpting::RayToTerrain(*data, terrain.Size, world, rayOrigin, rayDirection);
+
+		const bool overOverlay = std::any_of(m_ViewportOverlays.begin(), m_ViewportOverlays.end(), [&](const glm::vec4& rect)
+		{
+			return mouse.x >= rect.x && mouse.y >= rect.y && mouse.x <= rect.z && mouse.y <= rect.w;
+		});
+		const bool canPress = m_ViewportHovered && !overOverlay && !m_GuidesHaveMouse && !m_CameraControlActive && !ImGui::GetIO().KeyAlt;
+		if (hit && canPress && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+			m_TerrainStroke.Begin(m_TerrainTool, entity.GetUUID(), *data, terrain.Size, world, *hit);
+		if (m_TerrainStroke.IsActive())
+		{
+			if (hit && ImGui::IsMouseDown(ImGuiMouseButton_Left))
+				m_TerrainStroke.Step(*data, terrain.Size, world, *hit, m_TerrainBrush, ImGui::GetIO().DeltaTime);
+			if (!ImGui::IsMouseDown(ImGuiMouseButton_Left))
+				FinishTerrainStroke();
+		}
+
+		// The brush: a ring lying on the ground, the brush's radius around the point under the mouse.
+		if (hit && m_ViewportHovered)
+		{
+			const glm::mat4 toLocal = glm::inverse(world);
+			const glm::vec3 center = glm::vec3(toLocal * glm::vec4(*hit, 1.0f));
+			const float scale = std::max(glm::length(glm::vec3(world[0])), 1e-6f);
+			const float cellSize = terrain.GetCellSize(data->GetResolution());
+			const float half = terrain.Size * 0.5f;
+			constexpr int c_RingPoints = 64;
+			ImVec2 ring[c_RingPoints];
+			int count = 0;
+			for (int i = 0; i < c_RingPoints; i++)
+			{
+				const float angle = glm::two_pi<float>() * static_cast<float>(i) / c_RingPoints;
+				glm::vec3 local = center + glm::vec3(std::cos(angle), 0.0f, std::sin(angle)) * (m_TerrainBrush.Radius / scale);
+				local.y = data->SampleHeight((local.x + half) / cellSize, (local.z + half) / cellSize) + 0.05f;
+				const glm::vec4 clip = viewProjection * world * glm::vec4(local, 1.0f);
+				if (clip.w <= 1e-6f)
+					continue;
+				const glm::vec2 ndc = glm::vec2(clip) / clip.w;
+				const glm::vec2 screen = m_ViewportPosition + glm::vec2(ndc.x + 1.0f, 1.0f - ndc.y) * 0.5f * m_ViewportSize;
+				ring[count++] = ImVec2(screen.x, screen.y);
+			}
+			const bool erasing = m_TerrainTool == TerrainSculpting::TerrainTool::Lower || m_TerrainTool == TerrainSculpting::TerrainTool::Holes;
+			if (count > 2)
+				ImGui::GetWindowDrawList()->AddPolyline(ring, count, erasing ? IM_COL32(240, 96, 84, 235) : Theme::Accent, 2.0f * Theme::GetScale(), ImDrawFlags_Closed);
+		}
+		return true;
 	}
 
 	bool EditorLayer::UpdateTilePainting()
