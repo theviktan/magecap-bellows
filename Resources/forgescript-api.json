@@ -1268,6 +1268,48 @@
 					"doc": "Emissive texture path, or None"
 				},
 				{
+					"name": "albedo_uv_map",
+					"kind": "property",
+					"type": "int",
+					"doc": "The UV map (0 to 7) the albedo texture reads; a map the mesh doesn't have reads map 0"
+				},
+				{
+					"name": "normal_uv_map",
+					"kind": "property",
+					"type": "int",
+					"doc": "The UV map (0 to 7) the normal map reads"
+				},
+				{
+					"name": "roughness_uv_map",
+					"kind": "property",
+					"type": "int",
+					"doc": "The UV map (0 to 7) the roughness texture reads"
+				},
+				{
+					"name": "metallic_uv_map",
+					"kind": "property",
+					"type": "int",
+					"doc": "The UV map (0 to 7) the metallic texture reads"
+				},
+				{
+					"name": "metallic_roughness_uv_map",
+					"kind": "property",
+					"type": "int",
+					"doc": "The UV map (0 to 7) the metallic/roughness texture reads"
+				},
+				{
+					"name": "occlusion_uv_map",
+					"kind": "property",
+					"type": "int",
+					"doc": "The UV map (0 to 7) the occlusion texture reads"
+				},
+				{
+					"name": "emissive_uv_map",
+					"kind": "property",
+					"type": "int",
+					"doc": "The UV map (0 to 7) the emissive texture reads"
+				},
+				{
 					"name": "save",
 					"kind": "method",
 					"params": [

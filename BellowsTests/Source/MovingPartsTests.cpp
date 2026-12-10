@@ -356,3 +356,63 @@ TEST_CASE("A primitive with no whole triangle adds nothing, so the skin keeps on
 	CHECK(mesh->GetSkin()->Vertices.size() == mesh->GetVertices().size());
 	CHECK(mesh->GetSubmeshes().size() == 6);
 }
+
+TEST_CASE("MageCap Forge's Foundry character plays its own clips and Foundry's clip that moves it and a crate")
+{
+	// Forge 2.80.0's fixture (commit 4112d03): the Walker, a 13-bone skinned body with a Sword under its
+	// RightHand, at x 1 m turned 30 degrees about Y, with its own clips Walk and Wave; a Crate block at x 2.5 m;
+	// and Foundry's clip Arrive, which moves the Walker's root node 1 m along x and the crate 0.5 m up.
+	const Ref<Mesh> mesh = MeshImporter::ImportGLTF(BellowsTests::GetSourceDirectory() / "BellowsTests" / "Data" / "FoundryCharacter.glb");
+	REQUIRE(mesh);
+	REQUIRE(mesh->GetSkin());
+	const MeshSkin& skin = *mesh->GetSkin();
+	const Skeleton& rig = *skin.Rig;
+	REQUIRE(skin.Clips.size() == 3);
+	for (const char* clip : { "Arrive", "Walk", "Wave" })
+	{
+		CAPTURE(clip);
+		CHECK(skin.FindClip(clip));
+	}
+	CHECK(skin.FindClip("Walk")->GetDuration() == doctest::Approx(1.03f).epsilon(0.01));
+	CHECK(skin.FindClip("Wave")->GetDuration() == doctest::Approx(1.37f).epsilon(0.01));
+	CHECK(skin.FindClip("Arrive")->GetDuration() == doctest::Approx(1.0f).epsilon(0.01));
+	const int32_t hand = JointNamed(rig, "LeftHand");
+	const int32_t walker = JointNamed(rig, "Walker");
+	const int32_t crate = JointNamed(rig, "Crate");
+	REQUIRE(hand >= 0);
+	REQUIRE(walker >= 0);
+	REQUIRE(crate >= 0);
+
+	std::vector<glm::mat4> matrices;
+	AnimationPlayer player;
+	SUBCASE("Wave: at 0.5 s the left hand is above 1.8 m; at rest it's below 1 m")
+	{
+		std::vector<glm::mat4> model, rest;
+		rig.ComputeModelMatrices(rig.GetRestPose(), model);
+		rig.ComputeSkinMatrices(model, rest);
+		CHECK(PartPlace(rig, rest, hand)[3].y < 1.0f);
+		player.Play(skin.FindClip("Wave"));
+		player.Update(0.5f, 1.0f, true);
+		REQUIRE(player.ComputeSkinMatrices(rig, matrices));
+		CHECK(PartPlace(rig, matrices, hand)[3].y > 1.8f);
+	}
+	SUBCASE("Arrive: at 1 s the Walker has moved 1 m along x and the crate 0.5 m up")
+	{
+		std::vector<glm::mat4> model, rest;
+		rig.ComputeModelMatrices(rig.GetRestPose(), model);
+		rig.ComputeSkinMatrices(model, rest);
+		const glm::vec3 walkerRest = PartPlace(rig, rest, walker)[3];
+		const glm::vec3 crateRest = PartPlace(rig, rest, crate)[3];
+		CHECK(walkerRest.x == doctest::Approx(1.0f).epsilon(1e-4));
+		CHECK(crateRest.x == doctest::Approx(2.5f).epsilon(1e-4));
+		player.Play(skin.FindClip("Arrive"));
+		player.Update(1.0f, 1.0f, true);
+		REQUIRE(player.ComputeSkinMatrices(rig, matrices));
+		const glm::vec3 walkerNow = PartPlace(rig, matrices, walker)[3];
+		const glm::vec3 crateNow = PartPlace(rig, matrices, crate)[3];
+		CHECK(walkerNow.x - walkerRest.x == doctest::Approx(1.0f).epsilon(1e-3));
+		CHECK(crateNow.y - crateRest.y == doctest::Approx(0.5f).epsilon(1e-3));
+		// The hand goes with the Walker.
+		CHECK(PartPlace(rig, matrices, hand)[3].x - PartPlace(rig, rest, hand)[3].x == doctest::Approx(1.0f).epsilon(1e-3));
+	}
+}

@@ -1680,7 +1680,11 @@ pixelated for pixel art and palettes), `wrap_u` and `wrap_v` (`"Repeat"`, `"Clam
 `normal_strength`, `uv_tiling`, `uv_offset`, and the
 texture slots `albedo_map`, `normal_map`, `metallic_roughness_map` (glTF layout: roughness in G,
 metallic in B), `roughness_map` and `metallic_map` (grayscale, as downloaded texture sets have them),
-`occlusion_map`, `emissive_map` (asset paths; `None` clears). Texture files can be PNG, JPG, TGA,
+`occlusion_map`, `emissive_map` (asset paths; `None` clears). Each texture slot has a UV map beside it:
+`albedo_uv_map`, `normal_uv_map`, `metallic_roughness_uv_map`, `roughness_uv_map`, `metallic_uv_map`,
+`occlusion_uv_map` and `emissive_uv_map`, the mesh UV map (0 to 7) that texture reads. An imported model's
+materials take them from the file; a map the mesh doesn't have reads map 0, and a number outside 0 to 7
+raises `ValueError`. Texture files can be PNG, JPG, TGA,
 BMP or OpenEXR (`.exr`); a `.hdr` image works too. As material maps, EXR and HDR images are stored
 at 8 bits per channel (values above 1 are clipped). Sky Light environments take `.hdr` or `.exr`. `save(path)` writes
 a `.bmat`.

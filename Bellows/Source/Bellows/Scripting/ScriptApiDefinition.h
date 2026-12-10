@@ -24,6 +24,7 @@
 #include "Bellows/Math/Math.h"
 #include "Bellows/Navigation/NavAgents.h"
 #include "Bellows/Renderer/GpuParticles.h"
+#include "Bellows/Renderer/Mesh.h"
 #include "Bellows/Renderer/Renderer.h"
 #include "Bellows/Scene/EntityTags.h"
 #include "Bellows/Scene/AnimatorSystem.h"
@@ -1544,6 +1545,25 @@ namespace Bellows::Scripting {
 		material.Property("emissive_map", [](const ScriptMaterial& m) { return m.Instance->EmissiveMapPath; },
 			[](const ScriptMaterial& m, const std::optional<std::string>& v) { Detail::SetMaterialTexture(*m.Instance, v, m.Instance->EmissiveMapPath, TextureColorSpace::SRGB, &Material::SetEmissiveMap); },
 			"Emissive texture path, or None");
+		// Which of the mesh's UV maps each texture reads (a model's file sets them on import).
+		auto uvMapProperty = [&](const char* name, MaterialTexture texture, const char* doc)
+		{
+			material.Property(name, [texture](const ScriptMaterial& m) { return static_cast<int>(m.Instance->GetProperties().GetUVMap(texture)); },
+				[name, texture](const ScriptMaterial& m, int v)
+				{
+					if (v < 0 || v >= static_cast<int>(Mesh::MaxUVMaps))
+						throw ScriptValueError(std::string("A material's ") + name + " is a UV map from 0 to " + std::to_string(Mesh::MaxUVMaps - 1)
+							+ ", not " + std::to_string(v));
+					m.Instance->EditProperties().UVMaps[static_cast<size_t>(texture)] = static_cast<uint8_t>(v);
+				}, doc);
+		};
+		uvMapProperty("albedo_uv_map", MaterialTexture::Albedo, "The UV map (0 to 7) the albedo texture reads; a map the mesh doesn't have reads map 0");
+		uvMapProperty("normal_uv_map", MaterialTexture::Normal, "The UV map (0 to 7) the normal map reads");
+		uvMapProperty("roughness_uv_map", MaterialTexture::Roughness, "The UV map (0 to 7) the roughness texture reads");
+		uvMapProperty("metallic_uv_map", MaterialTexture::Metallic, "The UV map (0 to 7) the metallic texture reads");
+		uvMapProperty("metallic_roughness_uv_map", MaterialTexture::MetallicRoughness, "The UV map (0 to 7) the metallic/roughness texture reads");
+		uvMapProperty("occlusion_uv_map", MaterialTexture::Occlusion, "The UV map (0 to 7) the occlusion texture reads");
+		uvMapProperty("emissive_uv_map", MaterialTexture::Emissive, "The UV map (0 to 7) the emissive texture reads");
 		material.Method("save", [](ScriptMaterial& m, const std::string& path)
 			{
 				if (!AssetManager::SaveMaterial(m.Instance, path))
