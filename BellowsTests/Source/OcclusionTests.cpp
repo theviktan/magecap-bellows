@@ -491,3 +491,58 @@ TEST_CASE("[gpu] Occlusion: a terrain's low surfaces hide only what its ground h
 	terrain.Update(data, component);
 	CHECK_FALSE(terrain.CanHideWithLowSurfaces(glm::vec3(0.0f, 20.0f, 0.0f), 0.1f));
 }
+
+TEST_CASE("The near plane's reach is its corners' distance, past the near distance")
+{
+	// RA's numbers (board seq 3755): at 60 degrees up and down, 16:9, the corners are 1.5449 times the near
+	// distance away; straight down they're 1.1547 times.
+	const glm::mat4 projection = Math::PerspectiveProjection(glm::radians(60.0f), 16.0f / 9.0f, 0.1f, 100.0f);
+	CHECK(TerrainRenderData::NearPlaneReach(0.1f, projection) == doctest::Approx(0.15449f).epsilon(1e-3));
+	const float tanHalf = std::tan(glm::radians(30.0f));
+	CHECK(0.1f * std::sqrt(1.0f + tanHalf * tanHalf) == doctest::Approx(0.11547f).epsilon(1e-3));
+	CHECK(TerrainRenderData::NearPlaneReach(0.1f, projection) > 0.1f * std::sqrt(1.0f + tanHalf * tanHalf));
+}
+
+TEST_CASE("[gpu] A terrain's low surfaces are left out where the near plane reaches past the cells next to the eye")
+{
+	Application& application = BellowsTests::GetTestApplication();
+	REQUIRE(application.IsValid());
+
+	// A 4 m terrain of 256 cells (1.6 cm each; a low cell is 6.25 cm): flat, with a ridge 6 cm high 13 to 15 cm
+	// along +X from the middle, past the low cells next to the eye's (which reach 12.5 cm that way).
+	TerrainData data(256);
+	TerrainComponent component;
+	component.Size = 4.0f;
+	const float cellSize = component.Size / 256.0f;
+	TerrainRenderData flat;
+	flat.Update(data, component);
+	for (uint32_t z = 0; z < data.GetSampleCount(); z++)
+	{
+		for (uint32_t x = 0; x < data.GetSampleCount(); x++)
+		{
+			const glm::vec2 offset = glm::vec2(static_cast<float>(x), static_cast<float>(z)) * cellSize - glm::vec2(2.0f);
+			if (offset.x > 0.13f && offset.x < 0.15f && std::abs(offset.y) < 0.02f)
+				data.SetHeight(x, z, 0.06f);
+		}
+	}
+	TerrainRenderData ridge;
+	ridge.Update(data, component);
+
+	// The eye 20 cm up in the middle, near plane 0.1 m at 60 degrees and 16:9: its corners reach 15.4 cm.
+	const glm::mat4 projection = Math::PerspectiveProjection(glm::radians(60.0f), 16.0f / 9.0f, 0.1f, 100.0f);
+	const float reach = TerrainRenderData::NearPlaneReach(0.1f, projection);
+	const glm::vec3 eye(0.0f, 0.2f, 0.0f);
+	CHECK(flat.CanHideWithLowSurfaces(eye, reach));
+	// The ridge is within the plane's reach and less than its reach below the eye: the full ground draws.
+	CHECK_FALSE(ridge.CanHideWithLowSurfaces(eye, reach));
+	// Higher up, the ridge is far enough below.
+	CHECK(ridge.CanHideWithLowSurfaces(glm::vec3(0.0f, 0.3f, 0.0f), reach));
+}
+
+TEST_CASE("Occlusion culling needs a GPU that snaps triangles to 1/64 pixel or finer")
+{
+	CHECK_FALSE(OcclusionBuffer::SupportsSubpixelBits(4));
+	CHECK_FALSE(OcclusionBuffer::SupportsSubpixelBits(5));
+	CHECK(OcclusionBuffer::SupportsSubpixelBits(6));
+	CHECK(OcclusionBuffer::SupportsSubpixelBits(8));
+}

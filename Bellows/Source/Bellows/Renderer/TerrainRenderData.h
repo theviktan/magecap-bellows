@@ -59,6 +59,9 @@ namespace Bellows {
 		// space): the terrain has no holes (a sight line could dive through one), and the camera is over
 		// it, higher than all the ground around it by more than 'clearance' (its near plane's distance).
 		bool CanHideWithLowSurfaces(const glm::vec3& localEye, float clearance) const;
+		// How far from the eye a perspective camera's near plane reaches: its corners, past the near
+		// distance itself. The GPU cuts away everything nearer the eye than the plane.
+		static float NearPlaneReach(float nearClip, const glm::mat4& projection);
 	private:
 		void BuildChunk(const TerrainData& data, uint32_t chunkX, uint32_t chunkZ, float size);
 		void UploadWeights(const TerrainData& data);

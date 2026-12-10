@@ -63,6 +63,8 @@ namespace Bellows {
 		const std::string& GetAdapterName() const { return m_AdapterName; }
 		// Whether the graphics queue can write GPU timestamps, which GPU timing (GpuTimer) needs.
 		bool SupportsTimestamps() const { return m_SupportsTimestamps; }
+		// The bits of subpixel precision the GPU snaps triangle corners to (Vulkan's subPixelPrecisionBits).
+		uint32_t GetSubpixelPrecisionBits() const { return m_SubpixelPrecisionBits; }
 		uint64_t GetFrameIndex() const { return m_FrameIndex; }
 
 		// Number of validation/runtime errors reported by Vulkan or NVRHI since startup.
@@ -102,6 +104,7 @@ namespace Bellows {
 
 		std::string m_AdapterName;
 		bool m_SupportsTimestamps = false;
+		uint32_t m_SubpixelPrecisionBits = 0;
 	};
 
 }

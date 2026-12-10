@@ -336,9 +336,16 @@ namespace Bellows {
 		}
 	}
 
+	float TerrainRenderData::NearPlaneReach(float nearClip, const glm::mat4& projection)
+	{
+		const float tanHalfX = projection[0][0] != 0.0f ? 1.0f / projection[0][0] : 0.0f;
+		const float tanHalfY = projection[1][1] != 0.0f ? 1.0f / projection[1][1] : 0.0f;
+		return nearClip * std::sqrt(1.0f + tanHalfX * tanHalfX + tanHalfY * tanHalfY);
+	}
+
 	bool TerrainRenderData::CanHideWithLowSurfaces(const glm::vec3& localEye, float clearance) const
 	{
-		if (m_HasHoles || m_BuiltResolution == 0 || m_BuiltSize <= 0.0f)
+		if (m_HasHoles || m_BuiltResolution == 0 || m_BuiltSize <= 0.0f || !(clearance >= 0.0f))
 			return false;
 		const float cellSize = m_BuiltSize / static_cast<float>(m_BuiltResolution);
 		const float half = m_BuiltSize * 0.5f;
@@ -346,18 +353,31 @@ namespace Bellows {
 		const float cellZ = (localEye.z + half) / cellSize;
 		if (!(cellX >= 0.0f && cellZ >= 0.0f && cellX <= static_cast<float>(m_BuiltResolution) && cellZ <= static_cast<float>(m_BuiltResolution)))
 			return false;
-		// The low cell under the camera and those around it: the ground there must be lower than the
-		// camera by more than its near plane's distance, or the GPU could cut away ground a sight line
-		// goes down through.
-		const int lastCell = static_cast<int>(m_BuiltResolution) - 1;
-		const int span = static_cast<int>(c_LowCells);
-		float top = std::numeric_limits<float>::lowest();
-		for (int dz = -span; dz <= span; dz += span)
+		// Every low cell the near plane reaches over, and at least those next to the eye's: the ground
+		// there must be lower than the camera by more than the plane reaches (its corners, 'clearance'),
+		// or the GPU could cut away ground a sight line goes down through.
+		const float reachCells = std::max(clearance / cellSize, static_cast<float>(c_LowCells));
+		const int lastLowCell = (static_cast<int>(m_BuiltResolution) - 1) / static_cast<int>(c_LowCells);
+		const auto lowRange = [&](float center, int& first, int& last)
 		{
-			for (int dx = -span; dx <= span; dx += span)
+			first = std::clamp(static_cast<int>(std::floor((center - reachCells) / static_cast<float>(c_LowCells))), 0, lastLowCell);
+			last = std::clamp(static_cast<int>(std::floor((center + reachCells) / static_cast<float>(c_LowCells))), 0, lastLowCell);
+		};
+		int firstX = 0, lastX = 0, firstZ = 0, lastZ = 0;
+		lowRange(cellX, firstX, lastX);
+		lowRange(cellZ, firstZ, lastZ);
+		// A near plane wider than a few hundred low cells (a tiny terrain under a far near plane): the
+		// ground is too close to tell, so the full ground draws.
+		constexpr int c_MaxLowCellsChecked = 64 * 64;
+		if ((lastX - firstX + 1) * (lastZ - firstZ + 1) > c_MaxLowCellsChecked)
+			return false;
+		float top = std::numeric_limits<float>::lowest();
+		for (int lowZ = firstZ; lowZ <= lastZ; lowZ++)
+		{
+			for (int lowX = firstX; lowX <= lastX; lowX++)
 			{
-				const int groundX = std::clamp(static_cast<int>(std::floor(cellX)) + dx, 0, lastCell);
-				const int groundZ = std::clamp(static_cast<int>(std::floor(cellZ)) + dz, 0, lastCell);
+				const int groundX = lowX * static_cast<int>(c_LowCells);
+				const int groundZ = lowZ * static_cast<int>(c_LowCells);
 				const Chunk& chunk = m_Chunks[static_cast<size_t>(groundZ / static_cast<int>(c_ChunkCells)) * m_ChunksPerSide + groundX / static_cast<int>(c_ChunkCells)];
 				if (chunk.LowCellTops.empty())
 					return false;

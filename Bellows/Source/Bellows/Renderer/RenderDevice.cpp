@@ -3,6 +3,7 @@
 
 #include "Bellows/Core/Platform.h"
 #include "Bellows/Core/Window.h"
+#include "Bellows/Renderer/OcclusionBuffer.h"
 
 #include <nvrhi/validation.h>
 #include <nvrhi/vulkan.h>
@@ -221,6 +222,9 @@ namespace Bellows {
 
 		BW_CORE_INFO("Render device ready: {} (Vulkan, {}{})", m_AdapterName,
 			IsHeadless() ? "headless" : "windowed", m_Specification.EnableValidation ? ", validation on" : "");
+		if (!OcclusionBuffer::SupportsSubpixelBits(m_SubpixelPrecisionBits))
+			BW_CORE_WARN("{} snaps triangles to 1/{} pixel, coarser than occlusion culling allows for: it stays off on this GPU",
+				m_AdapterName, 1u << std::min(m_SubpixelPrecisionBits, 31u));
 		return true;
 	}
 
@@ -423,6 +427,7 @@ namespace Bellows {
 				// that would wrap wrongly.
 				m_SupportsTimestamps = properties.limits.timestampPeriod > 0.0f
 					&& queueFamilies[graphicsFamily].timestampValidBits >= 32;
+				m_SubpixelPrecisionBits = properties.limits.subPixelPrecisionBits;
 			}
 		}
 
