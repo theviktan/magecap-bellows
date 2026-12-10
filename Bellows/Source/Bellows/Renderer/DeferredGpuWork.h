@@ -30,6 +30,8 @@ namespace Bellows {
 		// Runs what was recorded, in order (on the main thread), and forgets it. Work may point at the
 		// objects that asked for it, so whoever loaded them keeps them alive until then.
 		void Run();
+		// Forgets what was recorded without running it: for loading that failed, whose objects are gone.
+		void Clear() { m_Work.clear(); }
 		bool IsEmpty() const { return m_Work.empty(); }
 	private:
 		std::vector<std::function<void()>> m_Work;

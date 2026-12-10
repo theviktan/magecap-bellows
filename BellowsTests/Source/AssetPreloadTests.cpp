@@ -264,3 +264,19 @@ TEST_CASE("[gpu] Opening a scene loads every model it uses, once")
 	scene = nullptr;
 	AssetManager::SetAssetDirectory({});
 }
+
+TEST_CASE("Recorded GPU work that's cleared never runs, for a load that failed and freed what it made")
+{
+	DeferredGpuWork work;
+	int ran = 0;
+	{
+		DeferredGpuWork::Scope scope(work);
+		CHECK(DeferredGpuWork::Defer([&] { ran++; }));
+		CHECK(DeferredGpuWork::Defer([&] { ran++; }));
+	}
+	CHECK_FALSE(work.IsEmpty());
+	work.Clear();
+	CHECK(work.IsEmpty());
+	work.Run();
+	CHECK(ran == 0);
+}
