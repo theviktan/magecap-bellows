@@ -994,6 +994,16 @@ class FeatureTest(bellows.Script):
             self.check(getattr(material, slot) == "Textures/GroundTiles.png", f"Material.{slot}")
             setattr(material, slot, None)
             self.check(getattr(material, slot) == "", f"clearing Material.{slot}")
+        uv_slots = ("albedo_uv_map", "normal_uv_map", "metallic_roughness_uv_map", "roughness_uv_map", "metallic_uv_map",
+                    "occlusion_uv_map", "emissive_uv_map")
+        self.check(all(getattr(material, slot) == 0 for slot in uv_slots), "textures read UV map 0 by default")
+        for map_index, slot in enumerate(uv_slots, start=1):
+            setattr(material, slot, map_index)
+            self.check(getattr(material, slot) == map_index, f"Material.{slot}")
+        self.check(raises(lambda: setattr(material, "albedo_uv_map", 8), ValueError)
+                   and raises(lambda: setattr(material, "occlusion_uv_map", -1), ValueError), "UV maps past 0 to 7 are refused")
+        for slot in uv_slots:
+            setattr(material, slot, 0)
         try:
             material.albedo_map = "Textures/Missing.png"
             self.check(False, "missing textures are rejected")

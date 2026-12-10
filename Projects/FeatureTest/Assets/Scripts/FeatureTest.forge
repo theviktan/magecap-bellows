@@ -252,6 +252,11 @@ function test_materials()
 	set gold.metallic to 2
 	set gold.emissive to vector(1, 0.2, 0)
 	check(gold.metallic is 1 and close(gold.emissive, vector(1, 0.2, 0)), "material properties (metallic is clamped)")
+	check(gold.occlusion_uv_map is 0, "textures read UV map 0 by default")
+	set gold.occlusion_uv_map to 1
+	set gold.albedo_uv_map to 7
+	check(gold.occlusion_uv_map is 1 and gold.albedo_uv_map is 7, "a texture's UV map")
+	check(fails(function() set gold.emissive_uv_map to 8 end), "UV maps past 0 to 7 are refused")
 	set loaded to Material.load("Materials/Gold.bmat")
 	check(loaded.path is "Materials/Gold.bmat" and loaded.metallic is above 0.9, "Material.load")
 	check(fails(function() Material.load("Materials/Missing.bmat") end), "loading a missing material fails")

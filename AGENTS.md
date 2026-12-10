@@ -112,6 +112,9 @@ Foundry's export changes, and update the commit here and in the tests.
 `BellowsTests/Data/FoundryMovingParts.glb` is a copy of Forge's `tests/fixtures/foundry/foundry-moving-parts.glb`
 (Forge 2.79.0, commit `332fdab`): a model with no skin whose clips move its parts (a door, sails, a wheel, a
 lamp), with Foundry's loop marks, which the moving-parts and fuzz tests read.
+`BellowsTests/Data/FoundryCharacter.glb` is a copy of Forge's `tests/fixtures/foundry/foundry-character.glb`
+(Forge 2.80.0, commit `4112d03`): a skinned character with its own clips (Walk, Wave) and Foundry's clip
+Arrive, which moves the character and a crate beside it, which the moving-parts tests read.
 GPU tests run with Vulkan validation enabled and fail on any validation message. They draw without frames,
 so the test runner frees the GPU memory each test case released when it ends (`CollectGpuGarbage`).
 
