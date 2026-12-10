@@ -123,6 +123,15 @@
 					"captures": { "1": { "name": "storage.type.function.forge" }, "2": { "name": "entity.name.function.forge" } }
 				},
 				{
+					"match": "^\\s*(when)\\s+([A-Za-z_]\\w*)\\s+(says)\\s+([A-Za-z_ ]+?)(?=\\s+(with|by)\\b|\\s*$)",
+					"captures": {
+						"1": { "name": "keyword.control.event.forge" },
+						"2": { "name": "variable.other.forge" },
+						"3": { "name": "keyword.control.forge" },
+						"4": { "name": "entity.name.function.event.forge" }
+					}
+				},
+				{
 					"match": "^\\s*(when)\\s+([A-Za-z_ ]+?)(?=\\s+(with|by)\\b|\\s*$)",
 					"captures": { "1": { "name": "keyword.control.event.forge" }, "2": { "name": "entity.name.function.event.forge" } }
 				}
