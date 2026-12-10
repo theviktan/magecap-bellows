@@ -44,6 +44,20 @@ Built by MageCap Games. AI tools assist with development; every change is direct
     grammar colors `tell`, `reply`, `start worker` and the `says` in `when bob says hi`, and MageCap
     Bellows' Script Editor colors all four words wherever they appear (Ron, 7:49 PM CT Dec 9). An
     editor can't tell whether `bob` is a worker, so `says` is colored in an event named that way too.
+- **Grids, queues, priority queues and sets after `as`** (Ron, 9:47 PM CT Dec 9, the design he put
+  after 0.8.0 on Dec 2; found by MFC): `set visited as set to set_of([])` and
+  `function search(open as priority queue)` were mistakes in 1.9.0, since `set` is the statement word
+  and the type is two words; both work now, and `priority_queue` means the same as `priority queue`.
+  - Sets and queues can say what their items are, like lists: `set of text`, `queue of Enemy`,
+    `priority queue of Spot`. The checker compares a set's items when they're written out in
+    `set_of([...])`, and leaves a script that makes its own `set_of` alone. Items added later with
+    `.add(...)` aren't checked.
+  - A word near one of the four (`as qeue`) is a warning with the fix ("Did you mean 'queue'?"), not a
+    mistake, because it passed in 1.9.0. A word near an older type (`as nmber`) is still a mistake.
+  - Like every type, they never change what runs. Signatures in the outline and hover show a type of
+    several words whole: for `function f(b as list of text)` the outline showed `b as list`, and
+    hover `b as list, text`. The guide, the reference, hover help on `set` and the VS Code grammar
+    know them.
 
 ## 1.9.0 (2026-12-05)
 

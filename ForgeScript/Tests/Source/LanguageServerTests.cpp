@@ -1243,6 +1243,32 @@ TEST_CASE("SignaturesShowReturnTypes")
 	CHECK_EQ(FindOutline("function f(a)\n\treturn a\nend\n")[0].Detail, std::string("function f(a)"));
 }
 
+TEST_CASE("SignaturesShowWholeTypes")
+{
+	// A type of several words ('list of text', 'priority queue', 1.10.0's 'set of Enemy') shows whole,
+	// and its words aren't taken for parameters.
+	const std::string source = "function f(a as priority queue, b as list of text, c as set of Enemy) as set of text\n\treturn c\nend\n"
+		"set visited as set to set_of()\n";
+	const std::string signature = "function f(a as priority queue, b as list of text, c as set of Enemy) as set of text";
+	const std::vector<OutlineItem> outline = FindOutline(source);
+	REQUIRE_EQ(outline.size(), static_cast<size_t>(2));
+	CHECK_EQ(outline[0].Detail, signature);
+	CHECK(outline[1].ItemKind == OutlineItem::Kind::Variable);
+	CHECK_EQ(outline[1].Name, std::string("visited"));
+	bool sawFunction = false;
+	for (const LanguageServer::Symbol& symbol : FindScriptSymbols(source))
+	{
+		if (symbol.Name == "f")
+		{
+			sawFunction = true;
+			CHECK_EQ(symbol.Signature, signature);
+		}
+		CHECK(symbol.Name != "text");
+		CHECK(symbol.Name != "queue");
+	}
+	CHECK(sawFunction);
+}
+
 TEST_CASE("OutlineListsTests")
 {
 	const std::vector<OutlineItem> outline = FindOutline("test \"adds\"\n\texpect 1 + 1 is 2\nend\nset test to 3\n");

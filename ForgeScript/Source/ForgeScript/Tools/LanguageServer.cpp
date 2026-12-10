@@ -33,18 +33,31 @@ namespace ForgeScript {
 				type == "priority queue" || type == "set";
 		}
 
+		// A token a type after 'as' can be made of: 'number', 'list of text', 'priority queue', and 'set',
+		// which is the statement word everywhere else (1.10.0).
+		bool IsTypeToken(const Token& token)
+		{
+			return token.Type == TokenType::Identifier || token.Type == TokenType::Of || token.Type == TokenType::Set ||
+				token.Type == TokenType::Function || token.Type == TokenType::Kind;
+		}
+
+		// The type written from tokens[at] ('number', 'list of text', 'priority queue of Enemy'), for a
+		// signature, and the index after it.
+		std::pair<std::string, size_t> TypeWordsAt(const std::vector<Token>& tokens, size_t at)
+		{
+			std::string text;
+			for (; at < tokens.size() && IsTypeToken(tokens[at]); at++)
+				text += (text.empty() ? "" : " ") + std::string(tokens[at].Lexeme);
+			return { text, at };
+		}
+
 		// Where 'to' is in 'set name to ...' or, with a type for checkers, 'set name as list of text to ...',
 		// from the name at tokens[name]; 0 when the line isn't that.
 		size_t TypedSetTo(const std::vector<Token>& tokens, size_t name)
 		{
 			size_t at = name + 1;
 			if (at < tokens.size() && tokens[at].Type == TokenType::Identifier && tokens[at].Lexeme == "as")
-			{
-				for (at++; at < tokens.size() && (tokens[at].Type == TokenType::Identifier || tokens[at].Type == TokenType::Of ||
-					tokens[at].Type == TokenType::Function || tokens[at].Type == TokenType::Kind); at++)
-				{
-				}
-			}
+				at = TypeWordsAt(tokens, at + 1).second;
 			return at < tokens.size() && tokens[at].Type == TokenType::To ? at : 0;
 		}
 
@@ -59,9 +72,7 @@ namespace ForgeScript {
 				return true;
 			if (tokens[i + 2].Type != TokenType::Identifier || tokens[i + 2].Lexeme != "as")
 				return false;
-			size_t at = i + 3;
-			while (at < tokens.size() && (tokens[at].Type == TokenType::Identifier || tokens[at].Type == TokenType::Of))
-				at++;
+			const size_t at = TypeWordsAt(tokens, i + 3).second;
 			return at < tokens.size() && (tokens[at].Type == TokenType::Is || tokens[at].Type == TokenType::To);
 		}
 
@@ -115,10 +126,9 @@ namespace ForgeScript {
 				return {};
 			const Token& as = tokens[close + 1];
 			const Token& type = tokens[close + 2];
-			if (as.Type != TokenType::Identifier || as.Lexeme != "as" ||
-				(type.Type != TokenType::Identifier && type.Type != TokenType::Function && type.Type != TokenType::Kind))
+			if (as.Type != TokenType::Identifier || as.Lexeme != "as" || !IsTypeToken(type) || type.Type == TokenType::Of)
 				return {};
-			return " as " + std::string(type.Lexeme);
+			return " as " + TypeWordsAt(tokens, close + 2).first;
 		}
 
 		// The words of a line from 'start', for a symbol's signature.
@@ -740,7 +750,10 @@ namespace ForgeScript {
 						if (!expectName && brackets == 0 && !defaultStart && type == TokenType::Identifier && tokens[j].Lexeme == "as" &&
 							j + 1 < tokens.size())
 						{
-							params += " as " + std::string(tokens[j + 1].Lexeme);
+							// The whole type ('list of text', 'priority queue'), so its words aren't read as names.
+							const auto [typeText, typeEnd] = TypeWordsAt(tokens, j + 1);
+							params += " as " + typeText;
+							j = typeEnd - 1;
 							continue;
 						}
 						if (expectName && type == TokenType::Identifier)
@@ -765,7 +778,7 @@ namespace ForgeScript {
 				const Token& name = tokens[i + 1];
 				std::string signature = "property " + owner + "." + std::string(name.Lexeme);
 				if (i + 3 < tokens.size() && tokens[i + 2].Type == TokenType::Identifier && tokens[i + 2].Lexeme == "as")
-					signature += " as " + std::string(tokens[i + 3].Lexeme);
+					signature += " as " + TypeWordsAt(tokens, i + 3).first;
 				add(Kind::Variable, name, std::string(name.Lexeme), signature, docAbove(token.Line), owner);
 			}
 			else if (token.Type == TokenType::Phrase && opens)
@@ -2488,7 +2501,10 @@ namespace ForgeScript {
 				{
 					if (tokens[j].Type == TokenType::Identifier && tokens[j].Lexeme == "as" && j + 1 < tokens.size())
 					{
-						params += " as " + std::string(tokens[++j].Lexeme);
+						// The whole type ('list of text', 'priority queue'), so its words aren't read as names.
+						const auto [typeText, typeEnd] = TypeWordsAt(tokens, j + 1);
+						params += " as " + typeText;
+						j = typeEnd - 1;
 						continue;
 					}
 					if (tokens[j].Type == TokenType::Identifier)

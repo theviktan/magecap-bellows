@@ -890,6 +890,53 @@ TEST_CASE("OptionalTypesKeepOldMeaningsAndExplainMistakes")
 	CHECK_CONTAINS(CompileFails("function f(a as number...)\nend\n").Message, "'a...' is always a list of the values left over, so it can't have a type.");
 }
 
+TEST_CASE("GridsQueuesPriorityQueuesAndSetsAreTypesAfterAs")
+{
+	// 1.10.0 (Ron, Dec 9 2026): 'set' and 'priority queue' work after 'as' (both were mistakes in 1.9.0),
+	// sets and queues may say what their items are, and the script runs as it did without them.
+	CHECK_EQ(Output("set visited as set of text to set_of([\"a\", \"b\"])\nset open as priority queue to priority_queue()\n"
+		"set line as queue of number to queue()\nset board as grid to grid(2, 2)\nset boards as list of set to []\n"
+		"function seen(s as set, q as priority queue of Enemy) as set\n\treturn s\nend\nsay seen(visited, open).count()\n"
+		"kind Ship\n\tset cargo as set of text to set_of()\nend\nset ship to new Ship()\nsay ship.cargo.count()\n"),
+		std::string("2\n0\n"));
+	CHECK(Compiles("set p as priority_queue to priority_queue()\nfunction f() as priority_queue of number\n\treturn nothing\nend\n"));
+	// 'set' still starts a statement everywhere else.
+	CHECK_EQ(Output("set s as set to set_of()\nset n to 1\nsay n\n"), std::string("1\n"));
+	CHECK_CONTAINS(CompileFails("set g as grid of number to grid(2, 2)\n").Message, "Expected 'to' after the type");
+	CHECK_CONTAINS(CompileFails("set s as set of function to set_of()\n").Message, "For sets of functions or kinds, write: as set");
+
+	VM vm;
+	auto warnings = [&vm](const std::string& source) { return vm.FindWarnings(source, "test.forge", {}); };
+	CHECK_CONTAINS(warnings("set z as set to 5\n").at(0).Message, "'z' is a set (z as set), but this is a number.");
+	CHECK_CONTAINS(warnings("set p as priority_queue to [1]\n").at(0).Message,
+		"'p' is a priority queue (p as priority queue), but this is a list.");
+	CHECK_CONTAINS(warnings("function f(a as priority queue)\nend\nf(5)\n").at(0).Message,
+		"'f' takes a priority queue for 'a' (a as priority queue), but this is a number.");
+	CHECK_CONTAINS(warnings("function g() as set\n\treturn 5\nend\n").at(0).Message,
+		"'g' says it gives back a set (as set), but this gives back a number.");
+
+	// A set's items are checked when the value is the built-in set_of with one list written out.
+	const std::vector<CompileError> items = warnings("set names as set of text to set_of([\"a\", 5, nothing])\n");
+	REQUIRE_EQ(items.size(), static_cast<size_t>(1));
+	CHECK_EQ(items[0].Message, std::string("'names' is a set of text (names as set of text), but this item is a number."));
+	CHECK(items[0].Column == 42);
+	CHECK(warnings("set names as set of text to set_of([\"a\"])\nset more as set of text to set_of()\n").empty());
+	// A script with its own set_of: nothing about the items, since they may not make a set at all.
+	for (const CompileError& warning : warnings("function set_of(x)\n\treturn x\nend\nset names as set of text to set_of([5])\n"))
+		CHECK(warning.Message.find("this item") == std::string::npos);
+
+	// A word near a new type passed in 1.9.0, so it's a warning with the fix; near an old one, a mistake as before.
+	const std::vector<CompileError> nearMiss = warnings("set line as qeue to queue()\nfunction f(a as priorty_queue)\nend\n");
+	REQUIRE_EQ(nearMiss.size(), static_cast<size_t>(2));
+	CHECK_EQ(nearMiss[0].Message, std::string("'qeue' isn't a type. Did you mean 'queue'?"));
+	CHECK_EQ(nearMiss[0].FixText, std::string("queue"));
+	CHECK_EQ(nearMiss[1].Message, std::string("'priorty_queue' isn't a type. Did you mean 'priority queue'?"));
+	CHECK_EQ(nearMiss[1].FixText, std::string("priority queue"));
+	CHECK(Compiles("set line as qeue to queue()\n"));
+	CHECK_CONTAINS(CompileFails("set n as nmber to 0\n").Message, "'nmber' isn't a type. Did you mean 'number'?");
+	CHECK_CONTAINS(CompileFails("set n as to 0\n").Message, "list, map, set, queue, priority queue, grid, function");
+}
+
 TEST_CASE("TestsRunOnlyThroughRunTest")
 {
 	VM vm;
