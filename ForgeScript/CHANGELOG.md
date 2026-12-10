@@ -40,8 +40,10 @@ Built by MageCap Games. AI tools assist with development; every change is direct
     pool of their own, beside its job system. A worker has no limit on running without a wait, since that limit guards the frame.
   - `tell`, `reply`, `says` and `worker` aren't reserved words: a script's own names keep working,
     and `when bob says hi` stays an event called "bob says hi" unless the script starts a worker
-    into `bob`. Event warnings, hover help, the guide and the reference know them, and the VS Code
-    grammar colors `tell`, `reply` and `start worker`.
+    into `bob`. Event warnings, hover help, the guide and the reference know them. The VS Code
+    grammar colors `tell`, `reply`, `start worker` and the `says` in `when bob says hi`, and MageCap
+    Bellows' Script Editor colors all four words wherever they appear (Ron, 7:49 PM CT Dec 9). An
+    editor can't tell whether `bob` is a worker, so `says` is colored in an event named that way too.
 
 ## 1.9.0 (2026-12-05)
 
