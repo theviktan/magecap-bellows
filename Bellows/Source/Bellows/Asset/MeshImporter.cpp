@@ -395,11 +395,9 @@ namespace Bellows {
 			return result;
 		}
 
-		// A model with no skin whose animations move its nodes (MageCap Forge's Foundry doors, sails and
-		// wheels): each node an animation moves becomes a joint, so the Animator plays it as it plays a
-		// character, and the parts under a joint are skinned to it whole. Nodes in between that don't
-		// move stay as they are, folded into the joints' ParentTransform.
-		std::optional<ImportedSkin> ImportNodeSkeleton(const cgltf_data& data, const std::string& file)
+		// The nodes the file's animations move (translation, rotation or scale), in the order first met. A
+		// skinned mesh's own node isn't one: glTF places a skinned mesh by its joints, not its node.
+		std::vector<const cgltf_node*> FindMovedNodes(const cgltf_data& data)
 		{
 			std::vector<const cgltf_node*> moved;
 			for (cgltf_size a = 0; a < data.animations_count; a++)
@@ -410,58 +408,102 @@ namespace Bellows {
 					const cgltf_animation_channel& channel = animation.channels[c];
 					const bool transform = channel.target_path == cgltf_animation_path_type_translation
 						|| channel.target_path == cgltf_animation_path_type_rotation || channel.target_path == cgltf_animation_path_type_scale;
-					if (transform && channel.target_node && std::find(moved.begin(), moved.end(), channel.target_node) == moved.end())
+					if (transform && channel.target_node && !channel.target_node->skin
+						&& std::find(moved.begin(), moved.end(), channel.target_node) == moved.end())
 						moved.push_back(channel.target_node);
 				}
 			}
-			if (moved.empty())
-				return std::nullopt;
-			if (moved.size() > Skeleton::MaxJoints)
+			return moved;
+		}
+
+		// Moving parts: nodes the animations move that aren't joints of 'skin' join it as joints, so the
+		// Animator plays them as it plays bones, and the parts under each move with it. That's every
+		// moved node of a model with no skin (MageCap Forge's Foundry doors, sails and wheels; 'skin' is
+		// empty then), and a skinned character's too, when clips also move blocks around it or the
+		// character as a whole. Nodes in between that don't move stay as they are, folded into the
+		// joints' ParentTransform; the skin's own joints keep their bind matrices, and a part's is where
+		// the file puts it. False, with the skin as it was, when nothing new moves or too much would.
+		bool AddMovingParts(ImportedSkin& skin, const cgltf_data& data, const std::string& file)
+		{
+			std::vector<const cgltf_node*> added;
+			for (const cgltf_node* node : FindMovedNodes(data))
 			{
-				BW_CORE_WARN("'{}': animations move {} parts and a model can move up to {}, so it is imported without animation",
-					file, moved.size(), Skeleton::MaxJoints);
-				return std::nullopt;
+				if (!skin.JointOfNode.contains(node))
+					added.push_back(node);
+			}
+			if (added.empty())
+				return false;
+			const size_t existing = skin.Rig ? skin.Rig->GetJointCount() : 0;
+			if (existing + added.size() > Skeleton::MaxJoints)
+			{
+				BW_CORE_WARN("'{}': animations move {} parts besides the skeleton's {} bones, and a model can have up to {}, so those parts don't move",
+					file, added.size(), existing, Skeleton::MaxJoints);
+				return false;
 			}
 
-			const auto isJoint = [&moved](const cgltf_node* node) { return std::find(moved.begin(), moved.end(), node) != moved.end(); };
-			struct Found { const cgltf_node* Node; const cgltf_node* ParentJoint; int Depth; glm::mat4 Between; };
+			// Every joint's node: the skin's in their order, then the new parts.
+			std::vector<const cgltf_node*> nodes(existing, nullptr);
+			for (const auto& [node, joint] : skin.JointOfNode)
+				nodes[joint] = node;
+			nodes.insert(nodes.end(), added.begin(), added.end());
+			std::unordered_map<const cgltf_node*, size_t> member;
+			for (size_t i = 0; i < nodes.size(); i++)
+				member[nodes[i]] = i;
+
+			struct Found { size_t Old; const cgltf_node* ParentJoint; int Depth; glm::mat4 Between; };
 			std::vector<Found> found;
-			for (const cgltf_node* node : moved)
+			for (size_t i = 0; i < nodes.size(); i++)
 			{
 				glm::mat4 between(1.0f);
-				const cgltf_node* parent = node->parent;
-				while (parent && !isJoint(parent))
+				const cgltf_node* parent = nodes[i]->parent;
+				while (parent && !member.contains(parent))
 				{
 					between = LocalMatrix(*parent) * between;
 					parent = parent->parent;
 				}
 				int depth = 0;
 				for (const cgltf_node* up = parent; up; up = up->parent)
-					depth += isJoint(up) ? 1 : 0;
-				found.push_back({ node, parent, depth, between });
+					depth += member.contains(up) ? 1 : 0;
+				found.push_back({ i, parent, depth, between });
 			}
 			std::stable_sort(found.begin(), found.end(), [](const Found& a, const Found& b) { return a.Depth < b.Depth; });
 
-			ImportedSkin result;
+			std::vector<uint32_t> newIndex(nodes.size());
+			std::unordered_map<const cgltf_node*, uint32_t> jointOfNode;
 			for (size_t j = 0; j < found.size(); j++)
-				result.JointOfNode[found[j].Node] = static_cast<uint32_t>(j);
+			{
+				newIndex[found[j].Old] = static_cast<uint32_t>(j);
+				jointOfNode[nodes[found[j].Old]] = static_cast<uint32_t>(j);
+			}
 			std::vector<Joint> joints(found.size());
 			for (size_t j = 0; j < found.size(); j++)
 			{
+				const size_t old = found[j].Old;
 				Joint& joint = joints[j];
-				joint.Name = found[j].Node->name && found[j].Node->name[0] ? found[j].Node->name : "Part " + std::to_string(j + 1);
-				joint.Parent = found[j].ParentJoint ? static_cast<int32_t>(result.JointOfNode.at(found[j].ParentJoint)) : -1;
-				joint.Rest = LocalPose(*found[j].Node);
+				if (old < existing)
+					joint = skin.Rig->GetJoints()[old];
+				else
+				{
+					joint.Name = nodes[old]->name && nodes[old]->name[0] ? nodes[old]->name : "Part " + std::to_string(old - existing + 1);
+					joint.Rest = LocalPose(*nodes[old]);
+				}
+				joint.Parent = found[j].ParentJoint ? static_cast<int32_t>(jointOfNode.at(found[j].ParentJoint)) : -1;
 				joint.ParentTransform = found[j].Between;
 			}
-			// Bound where the parts stand in the file: each joint's rest place undone, so the rest pose
-			// draws every part exactly where it was.
+			// A part is bound where the file puts it: its rest place undone, so the rest pose draws it there.
 			std::vector<glm::mat4> restModel;
 			Skeleton(joints).ComputeModelMatrices({}, restModel);
 			for (size_t j = 0; j < joints.size(); j++)
-				joints[j].InverseBind = glm::inverse(restModel[j]);
-			result.Rig = CreateRef<Skeleton>(std::move(joints));
-			return result;
+			{
+				if (found[j].Old >= existing)
+					joints[j].InverseBind = glm::inverse(restModel[j]);
+			}
+
+			for (uint32_t& joint : skin.JointOfSkinIndex)
+				joint = newIndex[joint];
+			skin.JointOfNode = std::move(jointOfNode);
+			skin.Rig = CreateRef<Skeleton>(std::move(joints));
+			return true;
 		}
 
 		// A clip's name and whether its file says it loops: MageCap Forge's Foundry writes
@@ -932,10 +974,13 @@ namespace Bellows {
 			if (data->nodes[i].mesh && data->nodes[i].skin)
 				skin = ImportSkin(*data->nodes[i].skin);
 		}
-		// With no skin, animations that move nodes make a skeleton of the nodes they move.
-		const bool movingParts = !skin && data->animations_count > 0;
-		if (movingParts)
-			skin = ImportNodeSkeleton(*data, path.filename().string());
+		// Animations that move nodes outside the skeleton (or with no skin at all) add those nodes to it.
+		const bool movingParts = !skin;
+		{
+			ImportedSkin withParts = skin ? *skin : ImportedSkin();
+			if (AddMovingParts(withParts, *data, path.filename().string()))
+				skin = std::move(withParts);
+		}
 
 		ImportNotes notes;
 		// The skeleton's rest pose in the file's space, for parts that follow a bone without a skin.
@@ -959,12 +1004,12 @@ namespace Bellows {
 			int32_t attachedJoint = -1;
 			if (skin && !node->skin)
 			{
-				for (const cgltf_node* up = movingParts ? node : node->parent; up && attachedJoint < 0; up = up->parent)
+				for (const cgltf_node* up = node; up && attachedJoint < 0; up = up->parent)
 				{
 					if (const auto found = skin->JointOfNode.find(up); found != skin->JointOfNode.end())
 						attachedJoint = static_cast<int32_t>(found->second);
 				}
-				if (attachedJoint >= 0 && !movingParts)
+				if (attachedJoint >= 0 && !movingParts && !skin->JointOfNode.contains(node))
 					ImportNotes::Add(notes.AttachedMeshes, node->name, "an unnamed mesh");
 			}
 
