@@ -2,6 +2,7 @@
 
 #include <filesystem>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -61,6 +62,17 @@ namespace Bellows {
 	std::vector<ScriptOutlineItem> ParseScriptOutline(ScriptLanguage language, std::string_view source);
 	// The headings of a Markdown document (the guides opened from the Help menu). Depth is the level minus one.
 	std::vector<ScriptOutlineItem> ParseMarkdownOutline(std::string_view source);
+
+	// The words the Script Editor colors in ForgeScript. Every word ForgeScript's lexer reserves is in exactly
+	// one of the three lists (a test checks it against Lexer::GetKeywords), so a new keyword is colored from
+	// the start.
+	struct ScriptHighlightWords
+	{
+		std::span<const char* const> Keywords;		// Words that control the flow of a program or start a statement
+		std::span<const char* const> Declarations;	// Words that define something: shown in the declaration color
+		std::span<const char* const> Identifiers;	// Built-in values and functions
+	};
+	const ScriptHighlightWords& GetForgeScriptHighlightWords();
 
 	// How Enter indents in the Script Editor, like Godot's editor. 'textBeforeCursor' is the script up to
 	// the cursor, so its last line is the one Enter ends.

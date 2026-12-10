@@ -20,6 +20,23 @@ namespace Bellows {
 
 	namespace {
 
+		// Words that control the flow of a ForgeScript program or start a statement.
+		constexpr const char* c_ForgeKeywords[] = {
+			"if", "then", "else", "otherwise", "end", "while", "until", "do", "repeat", "times", "forever", "for", "each",
+			"in", "from", "to", "by", "stop", "skip", "return", "try", "catch", "fail", "wait", "start", "use", "as",
+			"with", "set", "constant", "add", "take", "multiply", "divide", "new", "say", "and", "or", "not", "is",
+			"contains", "of", "above", "below", "at", "least", "most", "greater", "less", "than", "equal", "empty",
+			"second", "seconds", "frame", "frames", "ms", "milliseconds", "minute", "minutes"
+		};
+		// Words that define something: shown in the declaration color.
+		constexpr const char* c_ForgeDeclarations[] = { "function", "phrase", "kind", "extends", "when", "trigger" };
+		// Built-in values and functions.
+		constexpr const char* c_ForgeIdentifiers[] = {
+			"self", "my", "parent", "true", "false", "yes", "no", "nothing", "pi", "infinity",
+			"assert", "clamp", "copy", "distance", "length", "lerp", "log", "number", "print", "random", "round", "show",
+			"sqrt", "text", "time", "type", "vector"
+		};
+
 		constexpr const char* c_ForgeScriptDefault =
 R"(# {Name} - a ForgeScript script. Attach it to an entity to give the entity behavior.
 # Variables set at the top become settings you can change in the Inspector.
@@ -385,6 +402,12 @@ class {Class}(bellows.Script):
 		ReplaceAll(source, "{Class}", MakeScriptClassName(name));
 		ReplaceAll(source, "{Name}", displayName);
 		return source;
+	}
+
+	const ScriptHighlightWords& GetForgeScriptHighlightWords()
+	{
+		static const ScriptHighlightWords s_Words { c_ForgeKeywords, c_ForgeDeclarations, c_ForgeIdentifiers };
+		return s_Words;
 	}
 
 	std::vector<ScriptOutlineItem> ParseScriptOutline(ScriptLanguage language, std::string_view source)

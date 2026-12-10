@@ -23,6 +23,7 @@
 #include <algorithm>
 #include <cctype>
 #include <optional>
+#include <span>
 
 namespace Bellows {
 
@@ -34,23 +35,6 @@ namespace Bellows {
 		constexpr size_t c_MaxSuggestions = 40;
 		constexpr const char* c_ScriptFolder = "Scripts";
 		constexpr size_t c_GutterGlyphs = 2;				// Width of the breakpoint column, in characters
-
-		// Words that control the flow of a ForgeScript program or start a statement.
-		constexpr const char* c_ForgeKeywords[] = {
-			"if", "then", "else", "otherwise", "end", "while", "until", "do", "repeat", "times", "forever", "for", "each",
-			"in", "from", "to", "by", "stop", "skip", "return", "try", "catch", "fail", "wait", "start", "use", "as",
-			"with", "set", "constant", "add", "take", "multiply", "divide", "new", "say", "and", "or", "not", "is",
-			"contains", "of", "above", "below", "at", "least", "most", "greater", "less", "than", "equal", "empty",
-			"second", "seconds", "frame", "frames", "ms", "milliseconds", "minute", "minutes"
-		};
-		// Words that define something: shown in the declaration color.
-		constexpr const char* c_ForgeDeclarations[] = { "function", "phrase", "kind", "extends", "when", "trigger" };
-		// Built-in values and functions.
-		constexpr const char* c_ForgeIdentifiers[] = {
-			"self", "my", "parent", "true", "false", "yes", "no", "nothing", "pi", "infinity",
-			"assert", "clamp", "copy", "distance", "length", "lerp", "log", "number", "print", "random", "round", "show",
-			"sqrt", "text", "time", "type", "vector"
-		};
 
 		const TextEditor::Language* GetForgeScriptLanguage()
 		{
@@ -64,11 +48,12 @@ namespace Bellows {
 				language.commentEnd = "]#";
 				language.hasDoubleQuotedStrings = true;
 				language.stringEscape = '\\';
-				for (const char* keyword : c_ForgeKeywords)
+				const ScriptHighlightWords& words = GetForgeScriptHighlightWords();
+				for (const char* keyword : words.Keywords)
 					language.keywords.insert(keyword);
-				for (const char* declaration : c_ForgeDeclarations)
+				for (const char* declaration : words.Declarations)
 					language.declarations.insert(declaration);
-				for (const char* identifier : c_ForgeIdentifiers)
+				for (const char* identifier : words.Identifiers)
 					language.identifiers.insert(identifier);
 				language.isPunctuation = TextEditorC::isPunctuation;
 				language.getIdentifier = TextEditorC::getIdentifier;
@@ -267,6 +252,11 @@ namespace Bellows {
 			return std::any_of(std::begin(words), std::end(words), [word](const char* w) { return word == w; });
 		}
 
+		bool Contains(std::span<const char* const> words, std::string_view word)
+		{
+			return std::any_of(words.begin(), words.end(), [word](const char* w) { return word == w; });
+		}
+
 		ImU32 PreviewColor(TextEditor::Color color)
 		{
 			return GetPalette()[static_cast<size_t>(color)];
@@ -277,11 +267,12 @@ namespace Bellows {
 		{
 			if (forgeScript)
 			{
-				if (Contains(c_ForgeKeywords, word))
+				const ScriptHighlightWords& words = GetForgeScriptHighlightWords();
+				if (Contains(words.Keywords, word))
 					return PreviewColor(TextEditor::Color::keyword);
-				if (Contains(c_ForgeDeclarations, word))
+				if (Contains(words.Declarations, word))
 					return PreviewColor(TextEditor::Color::declaration);
-				if (Contains(c_ForgeIdentifiers, word))
+				if (Contains(words.Identifiers, word))
 					return PreviewColor(TextEditor::Color::knownIdentifier);
 			}
 			else

@@ -9,7 +9,12 @@
 #include "Bellows/Scripting/ScriptEngine.h"
 #include "Bellows/Serialization/JsonUtils.h"
 
+#include <ForgeScript/Compiler/Lexer.h>
 #include <ForgeScript/VM/VM.h>
+
+#include <algorithm>
+#include <set>
+#include <string>
 
 using namespace Bellows;
 
@@ -453,4 +458,32 @@ TEST_CASE("Typing a closing bracket or quote steps over the one already there on
 	CHECK_FALSE(ShouldTypeOver(U"f(x)", 2, U')'));
 	CHECK_FALSE(ShouldTypeOver(U"f(x)", 4, U')'));
 	CHECK_FALSE(ShouldTypeOver(U"abc", 1, U'b'));
+}
+
+// The Contracts' "Script Editor highlight lists" row: the lists follow ForgeScript's lexer. Every word it
+// reserves is colored, in one color only, so a keyword added to the language can't go uncolored.
+TEST_CASE("The Script Editor colors every ForgeScript keyword, each in one color")
+{
+	const ScriptHighlightWords& words = GetForgeScriptHighlightWords();
+	auto countIn = [](std::span<const char* const> list, const std::string& word)
+	{
+		return std::count_if(list.begin(), list.end(), [&word](const char* w) { return word == w; });
+	};
+
+	const std::vector<std::string> keywords = ForgeScript::Lexer::GetKeywords();
+	REQUIRE_FALSE(keywords.empty());
+	for (const std::string& keyword : keywords)
+	{
+		INFO("ForgeScript keyword: " << keyword);
+		CHECK(countIn(words.Keywords, keyword) + countIn(words.Declarations, keyword) + countIn(words.Identifiers, keyword) == 1);
+	}
+
+	// No word is in a list twice or in two lists, the lexer's or not.
+	std::set<std::string> seen;
+	for (std::span<const char* const> list : { words.Keywords, words.Declarations, words.Identifiers })
+		for (const char* word : list)
+		{
+			INFO("Highlight word: " << std::string(word));
+			CHECK(seen.insert(word).second);
+		}
 }
