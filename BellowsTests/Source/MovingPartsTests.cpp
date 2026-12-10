@@ -335,3 +335,24 @@ TEST_CASE("A skinned character's clips and clips that move nodes around it play 
 	const glm::vec3 bent = glm::vec3(matrices[static_cast<size_t>(top)] * glm::vec4(0.0f, 2.0f, 0.0f, 1.0f)) - glm::vec3(0.0f, 1.0f, 0.0f);
 	CHECK(glm::degrees(std::atan2(-bent.x, bent.y)) == doctest::Approx(90.0f).epsilon(0.001));
 }
+
+TEST_CASE("A primitive with no whole triangle adds nothing, so the skin keeps one entry per vertex")
+{
+	// The lamp's mesh (the last part read) gets a second primitive whose indices make no whole triangle
+	// (2 of them). It used to leave its vertices in the model without skin entries (the fuzz test found it).
+	const std::filesystem::path path = EditedFixture("MovingPartsEmptyPrimitive.glb", [](Json& json)
+	{
+		Json& lamp = json["meshes"][json["nodes"][5]["mesh"].get<int>()];
+		Json primitive = lamp["primitives"][0];
+		Json accessor = json["accessors"][primitive["indices"].get<int>()];
+		accessor["count"] = 2;
+		accessor.erase("min");
+		accessor.erase("max");
+		primitive["indices"] = static_cast<int>(json["accessors"].size());
+		json["accessors"].push_back(accessor);
+		lamp["primitives"].push_back(primitive);
+	});
+	const Ref<Mesh> mesh = LoadMovingParts(path);
+	CHECK(mesh->GetSkin()->Vertices.size() == mesh->GetVertices().size());
+	CHECK(mesh->GetSubmeshes().size() == 6);
+}

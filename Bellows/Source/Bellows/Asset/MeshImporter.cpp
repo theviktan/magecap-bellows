@@ -787,10 +787,14 @@ namespace Bellows {
 			submesh.BaseIndex = static_cast<uint32_t>(indices.size());
 			submesh.VertexCount = static_cast<uint32_t>(primitiveVertices.size());
 			submesh.IndexCount = static_cast<uint32_t>(primitiveIndices.size());
+			// A primitive with no whole triangle adds nothing: vertices of no part would leave the model's
+			// list longer than its skin's.
+			if (submesh.IndexCount == 0)
+				return false;
 
 			vertices.insert(vertices.end(), primitiveVertices.begin(), primitiveVertices.end());
 			indices.insert(indices.end(), primitiveIndices.begin(), primitiveIndices.end());
-			return submesh.IndexCount > 0;
+			return true;
 		}
 
 	}
