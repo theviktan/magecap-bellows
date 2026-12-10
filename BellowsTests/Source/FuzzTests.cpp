@@ -391,8 +391,9 @@ namespace {
 			"nodes": [ { "name": "Parent", "children": [ 1 ], "rotation": [ 0, 0.7071068, 0, 0.7071068 ] },
 				{ "mesh": 0, "translation": [ 0, 0, 3 ], "scale": [ 2, 2, 2 ] } ],
 			"materials": [ { "name": "Red", "pbrMetallicRoughness": { "baseColorFactor": [ 1, 0, 0, 1 ], "roughnessFactor": 0.5 },
-				"alphaMode": "MASK", "alphaCutoff": 0.3, "doubleSided": true } ],
-			"meshes": [ { "name": "Triangle", "primitives": [ { "attributes": { "POSITION": 0, "NORMAL": 1, "TEXCOORD_0": 2 },
+				"alphaMode": "MASK", "alphaCutoff": 0.3, "doubleSided": true, "normalTexture": { "index": 0, "texCoord": 1 } } ],
+			"textures": [ { } ],
+			"meshes": [ { "name": "Triangle", "primitives": [ { "attributes": { "POSITION": 0, "NORMAL": 1, "TEXCOORD_0": 2, "TEXCOORD_1": 2, "TEXCOORD_8": 2 },
 				"indices": 3, "material": 0 } ] } ],
 			"buffers": [ { "uri": "Model.bin", "byteLength": 104 } ],
 			"bufferViews": [ { "buffer": 0, "byteOffset": 0, "byteLength": 36 }, { "buffer": 0, "byteOffset": 36, "byteLength": 36 },
@@ -562,7 +563,9 @@ TEST_CASE("Fuzz: damaged glTF and .glb models are imported or refused, never cra
 	WriteInput(binPath, seed.Buffer.data(), seed.Buffer.size());
 	WriteInput(glbPath, glb.data(), glb.size());
 	REQUIRE(MeshImporter::ImportGLTF(gltfPath));
-	REQUIRE(MeshImporter::ImportGLTF(glbPath));
+	const Ref<Mesh> seedMesh = MeshImporter::ImportGLTF(glbPath);
+	REQUIRE(seedMesh);
+	CHECK(seedMesh->GetUVMapCount() == 2);		// TEXCOORD_0 and 1; TEXCOORD_8 is past the last map read
 
 	// 0: the .gltf JSON, 1: its .bin buffer, 2: the .glb's bytes.
 	RunFuzzer(0x6175u, 900, 3, [&](Mutator& mutator, size_t target)

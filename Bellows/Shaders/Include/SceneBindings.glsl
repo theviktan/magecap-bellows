@@ -52,6 +52,24 @@ struct MaterialData
 #define TEXTURE_ROUGHNESS	32u
 #define TEXTURE_METALLIC	64u
 
+// Each texture's place in Flags.w, which holds the UV map it reads (3 bits apiece, MaterialTexture order).
+#define UV_ALBEDO		0u
+#define UV_NORMAL		1u
+#define UV_METAL_ROUGH	2u
+#define UV_OCCLUSION	3u
+#define UV_EMISSIVE		4u
+#define UV_ROUGHNESS	5u
+#define UV_METALLIC		6u
+
+// The UV map 'map' (0 to 7) from a vertex's first map and the rest, two to a vec4 (MeshUVMaps.glsl).
+vec2 PickUVMap(uint map, vec2 firstUV, vec4 maps[4])
+{
+	if (map == 0u)
+		return firstUV;
+	vec4 pair = maps[(map - 1u) >> 1u];
+	return ((map - 1u) & 1u) == 0u ? pair.xy : pair.zw;
+}
+
 // Terrain.frag binds its own set 1 (layer textures) and defines BELLOWS_TERRAIN_MATERIAL to leave this out.
 #ifndef BELLOWS_TERRAIN_MATERIAL
 layout(set = 1, binding = 0, std140) uniform MaterialBlock { MaterialData u_Material; };
@@ -67,6 +85,12 @@ layout(set = 1, binding = 8) uniform texture2D u_MetallicMap;	// Grayscale (red 
 vec2 MaterialUV(vec2 uv)
 {
 	return uv * u_Material.UVTransform.xy + u_Material.UVTransform.zw;
+}
+
+// The tiled and offset UV that texture 'texture' (UV_ALBEDO and so on) reads, from the map it is set to.
+vec2 MaterialTextureUV(uint texture, vec2 firstUV, vec4 maps[4])
+{
+	return MaterialUV(PickUVMap((u_Material.Flags.w >> (texture * 3u)) & 7u, firstUV, maps));
 }
 
 vec4 SampleAlbedo(vec2 uv)

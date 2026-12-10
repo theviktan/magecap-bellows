@@ -23,6 +23,9 @@ namespace Bellows {
 			nvrhi::BindingLayoutHandle TerrainLayout;
 			nvrhi::BindingLayoutHandle ShadowLayout;
 			nvrhi::BindingLayoutHandle SkinLayout;
+			nvrhi::BindingLayoutHandle MeshUVMapsLayout;
+			nvrhi::BufferHandle NoUVMapsBuffer;
+			nvrhi::BindingSetHandle NoUVMapsSet;
 			nvrhi::BindingLayoutHandle PostProcessLayout;
 			nvrhi::BindingLayoutHandle ComputeLayout;
 			nvrhi::BindingLayoutHandle LineLayout;
@@ -130,6 +133,15 @@ namespace Bellows {
 				s_Data->SkinLayout = device->createBindingLayout(desc);
 			}
 			{
+				// Every mesh draw adds the mesh's UV maps after its first as set 3 (MeshUVMaps.glsl).
+				nvrhi::BindingLayoutDesc desc;
+				desc.visibility = nvrhi::ShaderType::Vertex;
+				desc.bindingOffsets = c_NoBindingOffsets;
+				desc.setRegisterSpaceAndDescriptorSet(3);
+				desc.addItem(nvrhi::BindingLayoutItem::StructuredBuffer_SRV(0));
+				s_Data->MeshUVMapsLayout = device->createBindingLayout(desc);
+			}
+			{
 				nvrhi::BindingLayoutDesc desc;
 				desc.visibility = nvrhi::ShaderType::All;
 				desc.bindingOffsets = c_NoBindingOffsets;
@@ -198,7 +210,7 @@ namespace Bellows {
 				s_Data->GpuParticleDrawLayout = device->createBindingLayout(desc);
 			}
 
-			return s_Data->SceneLayout && s_Data->MaterialLayout && s_Data->TerrainLayout && s_Data->ShadowLayout && s_Data->SkinLayout
+			return s_Data->SceneLayout && s_Data->MaterialLayout && s_Data->TerrainLayout && s_Data->ShadowLayout && s_Data->SkinLayout && s_Data->MeshUVMapsLayout
 				&& s_Data->PostProcessLayout && s_Data->ComputeLayout && s_Data->LineLayout && s_Data->TextLayout
 				&& s_Data->GpuParticleComputeLayout && s_Data->GpuParticleDrawLayout;
 		}
@@ -252,6 +264,14 @@ namespace Bellows {
 			s_Data->FlatNormalTexture = Texture2D::CreateFromRGBA8(1, 1, flatNormal, TextureColorSpace::Linear, "DefaultNormal", false);
 
 			nvrhi::IDevice* device = s_Data->Device->GetDevice();
+
+			// The UV maps of a mesh that has only its first: a header saying none follow.
+			const uint32_t noUVMaps[2] = { 0, 0 };
+			s_Data->NoUVMapsBuffer = device->createBuffer(nvrhi::BufferDesc().setByteSize(sizeof(noUVMaps)).setStructStride(8)
+				.setInitialState(nvrhi::ResourceStates::ShaderResource).setKeepInitialState(true).setDebugName("NoUVMaps"));
+			Renderer::ExecuteImmediate([&](nvrhi::ICommandList* commandList) { commandList->writeBuffer(s_Data->NoUVMapsBuffer, noUVMaps, sizeof(noUVMaps)); });
+			s_Data->NoUVMapsSet = device->createBindingSet(nvrhi::BindingSetDesc().addItem(nvrhi::BindingSetItem::StructuredBuffer_SRV(0, s_Data->NoUVMapsBuffer)),
+				s_Data->MeshUVMapsLayout);
 
 			nvrhi::TextureDesc cubeDesc;
 			cubeDesc.width = 1;
@@ -442,6 +462,8 @@ namespace Bellows {
 	nvrhi::IBindingLayout* Renderer::GetTerrainBindingLayout() { return s_Data->TerrainLayout; }
 	nvrhi::IBindingLayout* Renderer::GetShadowBindingLayout() { return s_Data->ShadowLayout; }
 	nvrhi::IBindingLayout* Renderer::GetSkinBindingLayout() { return s_Data->SkinLayout; }
+	nvrhi::IBindingLayout* Renderer::GetMeshUVMapsBindingLayout() { return s_Data->MeshUVMapsLayout; }
+	nvrhi::IBindingSet* Renderer::GetNoUVMapsBindingSet() { return s_Data->NoUVMapsSet; }
 	nvrhi::IBindingLayout* Renderer::GetPostProcessBindingLayout() { return s_Data->PostProcessLayout; }
 	nvrhi::IBindingLayout* Renderer::GetComputeBindingLayout() { return s_Data->ComputeLayout; }
 	nvrhi::IBindingLayout* Renderer::GetLineBindingLayout() { return s_Data->LineLayout; }

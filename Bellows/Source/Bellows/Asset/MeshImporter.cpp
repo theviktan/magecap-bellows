@@ -12,6 +12,7 @@
 #include <glm/gtx/matrix_decompose.hpp>
 
 #include <algorithm>
+#include <array>
 #include <optional>
 #include <string_view>
 #include <unordered_map>
@@ -246,6 +247,38 @@ namespace Bellows {
 			return texture;
 		}
 
+		// The UV map a texture reads: its texCoord, or KHR_texture_transform's when that sets one.
+		int TextureUVMap(const cgltf_texture_view& view)
+		{
+			return view.has_transform && view.transform.has_texcoord ? view.transform.texcoord : view.texcoord;
+		}
+
+		// Sets each of a material's textures to the UV map the file gives it. Bellows reads up to
+		// Mesh::MaxUVMaps maps; a texture on a later one reads the first, with a warning.
+		void ImportTextureUVMaps(const cgltf_material& source, const std::string& materialName, MaterialProperties& properties)
+		{
+			const std::pair<MaterialTexture, const cgltf_texture_view*> views[] = {
+				{ MaterialTexture::Albedo, &source.pbr_metallic_roughness.base_color_texture },
+				{ MaterialTexture::MetallicRoughness, &source.pbr_metallic_roughness.metallic_roughness_texture },
+				{ MaterialTexture::Normal, &source.normal_texture },
+				{ MaterialTexture::Occlusion, &source.occlusion_texture },
+				{ MaterialTexture::Emissive, &source.emissive_texture },
+			};
+			for (const auto& [texture, view] : views)
+			{
+				if (!view->texture)
+					continue;
+				const int map = TextureUVMap(*view);
+				if (map < 0 || map >= static_cast<int>(Mesh::MaxUVMaps))
+				{
+					BW_CORE_WARN("glTF: material '{}' puts its {} texture on UV map {} (TEXCOORD_{}); Bellows reads UV maps 0 to {}, so it uses map 0",
+						materialName, MaterialTextureToString(texture), map, map, Mesh::MaxUVMaps - 1);
+					continue;
+				}
+				properties.UVMaps[static_cast<size_t>(texture)] = static_cast<uint8_t>(map);
+			}
+		}
+
 		Ref<Material> ImportMaterial(GLTFImportContext& context, const cgltf_material& source, size_t index)
 		{
 			Ref<Material> material = CreateRef<Material>(source.name ? source.name : ("Material" + std::to_string(index)));
@@ -280,6 +313,7 @@ namespace Bellows {
 			properties.AlphaCutoff = source.alpha_cutoff;
 			properties.DoubleSided = source.double_sided;
 			properties.Unlit = source.unlit;
+			ImportTextureUVMaps(source, material->GetName(), properties);
 			return material;
 		}
 
@@ -580,6 +614,7 @@ namespace Bellows {
 			std::vector<std::string> OtherSkinMeshes;	// Meshes bound to a skin other than the skeleton's
 			std::vector<std::string> AttachedMeshes;	// Unskinned meshes under a bone, now following it
 			std::vector<std::string> NonJointTargets;	// Nodes animations move that aren't the skeleton's bones
+			std::vector<std::string> DroppedUVMeshes;	// Meshes with more UV maps than Bellows reads
 			bool MorphWeightAnimations = false;
 
 			static void Add(std::vector<std::string>& names, const char* name, const char* fallback)
@@ -683,7 +718,19 @@ namespace Bellows {
 			return clips;
 		}
 
-		bool ImportPrimitive(const cgltf_primitive& primitive, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, Submesh& submesh)
+		// A model's UV maps after the first, for every vertex (Vertex::TexCoord holds the first). A primitive
+		// without a map the model has takes its first map there, as the shaders do for a missing map.
+		struct ImportedUVMaps
+		{
+			using ExtraMaps = std::array<glm::vec2, Mesh::MaxUVMaps - 1>;
+			std::vector<ExtraMaps> Extra;
+			uint32_t Count = 1;							// Maps the model has: the highest used, plus one
+			std::vector<std::string> DroppedMaps;		// Attribute names past the last map Bellows reads
+			size_t DroppedAttributes = 0;				// How many attributes those names cover
+		};
+
+		bool ImportPrimitive(const cgltf_primitive& primitive, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, Submesh& submesh,
+			ImportedUVMaps& uvMaps)
 		{
 			if (primitive.type != cgltf_primitive_type_triangles)
 				return false;
@@ -691,7 +738,7 @@ namespace Bellows {
 			const cgltf_accessor* positions = nullptr;
 			const cgltf_accessor* normals = nullptr;
 			const cgltf_accessor* tangents = nullptr;
-			const cgltf_accessor* texCoords = nullptr;
+			std::array<const cgltf_accessor*, Mesh::MaxUVMaps> texCoordSets {};
 			for (cgltf_size i = 0; i < primitive.attributes_count; i++)
 			{
 				const cgltf_attribute& attribute = primitive.attributes[i];
@@ -700,10 +747,21 @@ namespace Bellows {
 					case cgltf_attribute_type_position:	positions = attribute.data; break;
 					case cgltf_attribute_type_normal:	normals = attribute.data; break;
 					case cgltf_attribute_type_tangent:	tangents = attribute.data; break;
-					case cgltf_attribute_type_texcoord:	if (attribute.index == 0) texCoords = attribute.data; break;
+					case cgltf_attribute_type_texcoord:
+						if (attribute.index >= 0 && attribute.index < static_cast<cgltf_int>(Mesh::MaxUVMaps))
+							texCoordSets[static_cast<size_t>(attribute.index)] = attribute.data;
+						else
+						{
+							const std::string name = attribute.name ? attribute.name : "TEXCOORD";
+							uvMaps.DroppedAttributes++;
+							if (std::find(uvMaps.DroppedMaps.begin(), uvMaps.DroppedMaps.end(), name) == uvMaps.DroppedMaps.end())
+								uvMaps.DroppedMaps.push_back(name);
+						}
+						break;
 					default: break;
 				}
 			}
+			const cgltf_accessor* texCoords = texCoordSets[0];
 			if (!positions || positions->count == 0)
 				return false;
 			const size_t indexCount = primitive.indices ? primitive.indices->count : positions->count;
@@ -717,6 +775,13 @@ namespace Bellows {
 
 			const size_t vertexCount = positions->count;
 			std::vector<Vertex> primitiveVertices(vertexCount);
+			std::vector<ImportedUVMaps::ExtraMaps> primitiveExtraMaps(vertexCount);
+			uint32_t primitiveMapCount = 1;
+			for (uint32_t map = 1; map < Mesh::MaxUVMaps; map++)
+			{
+				if (texCoordSets[map])
+					primitiveMapCount = map + 1;
+			}
 			for (size_t i = 0; i < vertexCount; i++)
 			{
 				Vertex& vertex = primitiveVertices[i];
@@ -727,6 +792,15 @@ namespace Bellows {
 					cgltf_accessor_read_float(tangents, i, glm::value_ptr(vertex.Tangent), 4);
 				if (texCoords)
 					cgltf_accessor_read_float(texCoords, i, glm::value_ptr(vertex.TexCoord), 2);
+				for (uint32_t map = 1; map < primitiveMapCount; map++)
+				{
+					glm::vec2& uv = primitiveExtraMaps[i][map - 1];
+					uv = vertex.TexCoord;
+					if (texCoordSets[map])
+						cgltf_accessor_read_float(texCoordSets[map], i, glm::value_ptr(uv), 2);
+				}
+				for (uint32_t map = primitiveMapCount; map < Mesh::MaxUVMaps; map++)
+					primitiveExtraMaps[i][map - 1] = vertex.TexCoord;
 			}
 
 			std::vector<uint32_t> primitiveIndices;
@@ -780,8 +854,23 @@ namespace Bellows {
 				}
 			}
 
-			if (!tangents && texCoords)
-				Mesh::GenerateTangents(primitiveVertices, primitiveIndices);
+			// Without tangents in the file, they follow the UV map the normal map reads (glTF ties a
+			// primitive's tangents to its normal texture).
+			const int normalMap = primitive.material && primitive.material->normal_texture.texture ? TextureUVMap(primitive.material->normal_texture) : 0;
+			const uint32_t tangentMap = normalMap > 0 && normalMap < static_cast<int>(Mesh::MaxUVMaps) && texCoordSets[normalMap] ? static_cast<uint32_t>(normalMap) : 0;
+			if (!tangents && texCoordSets[tangentMap])
+			{
+				if (tangentMap == 0)
+					Mesh::GenerateTangents(primitiveVertices, primitiveIndices);
+				else
+				{
+					for (size_t i = 0; i < vertexCount; i++)
+						std::swap(primitiveVertices[i].TexCoord, primitiveExtraMaps[i][tangentMap - 1]);
+					Mesh::GenerateTangents(primitiveVertices, primitiveIndices);
+					for (size_t i = 0; i < vertexCount; i++)
+						std::swap(primitiveVertices[i].TexCoord, primitiveExtraMaps[i][tangentMap - 1]);
+				}
+			}
 
 			submesh.BaseVertex = static_cast<uint32_t>(vertices.size());
 			submesh.BaseIndex = static_cast<uint32_t>(indices.size());
@@ -794,6 +883,8 @@ namespace Bellows {
 
 			vertices.insert(vertices.end(), primitiveVertices.begin(), primitiveVertices.end());
 			indices.insert(indices.end(), primitiveIndices.begin(), primitiveIndices.end());
+			uvMaps.Extra.insert(uvMaps.Extra.end(), primitiveExtraMaps.begin(), primitiveExtraMaps.end());
+			uvMaps.Count = std::max(uvMaps.Count, primitiveMapCount);
 			return true;
 		}
 
@@ -964,6 +1055,7 @@ namespace Bellows {
 		std::vector<Vertex> vertices;
 		std::vector<uint32_t> indices;
 		std::vector<Submesh> submeshes;
+		ImportedUVMaps uvMaps;
 		// A +Z-front model turns half a turn about +Y, around its own origin: x and z change sign.
 		const glm::mat4 turn = settings.Front == ModelFront::PositiveZ
 			? glm::mat4(glm::vec4(-1.0f, 0.0f, 0.0f, 0.0f), glm::vec4(0.0f, 1.0f, 0.0f, 0.0f), glm::vec4(0.0f, 0.0f, -1.0f, 0.0f), glm::vec4(0.0f, 0.0f, 0.0f, 1.0f))
@@ -1021,8 +1113,11 @@ namespace Bellows {
 			{
 				const cgltf_primitive& primitive = node->mesh->primitives[p];
 				Submesh submesh;
-				if (!ImportPrimitive(primitive, vertices, indices, submesh))
+				const size_t droppedMaps = uvMaps.DroppedAttributes;
+				if (!ImportPrimitive(primitive, vertices, indices, submesh, uvMaps))
 					continue;
+				if (uvMaps.DroppedAttributes > droppedMaps)
+					ImportNotes::Add(notes.DroppedUVMeshes, node->name ? node->name : node->mesh->name, "an unnamed mesh");
 				if (primitive.targets_count > 0)
 					ImportNotes::Add(notes.MorphedMeshes, node->name ? node->name : node->mesh->name, "an unnamed mesh");
 				for (cgltf_size a = 0; a < primitive.attributes_count && skinned; a++)
@@ -1096,7 +1191,17 @@ namespace Bellows {
 		// Simpler versions of each part, drawn far away.
 		MeshLods::Generate(vertices, indices, submeshes);
 		BW_CORE_INFO("Imported '{}': {} submeshes, {} vertices, {} materials", path.filename().string(), submeshes.size(), vertices.size(), materials.size() - 1);
+		const size_t vertexCount = vertices.size();
 		Ref<Mesh> mesh = CreateRef<Mesh>(path.stem().string(), std::move(vertices), std::move(indices), std::move(submeshes), std::move(materials));
+		if (uvMaps.Count > 1)
+		{
+			std::vector<glm::vec2> extraMaps;
+			extraMaps.reserve(vertexCount * (uvMaps.Count - 1));
+			for (const ImportedUVMaps::ExtraMaps& vertexMaps : uvMaps.Extra)
+				extraMaps.insert(extraMaps.end(), vertexMaps.begin(), vertexMaps.begin() + (uvMaps.Count - 1));
+			mesh->SetUVMaps(uvMaps.Count, std::move(extraMaps));
+			BW_CORE_INFO("'{}' has {} UV maps", path.filename().string(), uvMaps.Count);
+		}
 		if (skin && std::any_of(mesh->GetSubmeshes().begin(), mesh->GetSubmeshes().end(), [](const Submesh& submesh) { return submesh.Skinned; }))
 		{
 			MeshSkin meshSkin;
@@ -1116,6 +1221,9 @@ namespace Bellows {
 		}
 
 		const std::string file = path.filename().string();
+		if (!notes.DroppedUVMeshes.empty())
+			BW_CORE_WARN("'{}': {} have more than {} UV maps ({}); Bellows reads TEXCOORD_0 to TEXCOORD_{}, so the rest are left out",
+				file, JoinNames(notes.DroppedUVMeshes), Mesh::MaxUVMaps, JoinNames(uvMaps.DroppedMaps), Mesh::MaxUVMaps - 1);
 		if (!notes.AttachedMeshes.empty())
 			BW_CORE_INFO("'{}': {} follow the bone they're under (they have no skin of their own)", file, JoinNames(notes.AttachedMeshes));
 		if (!notes.MorphedMeshes.empty() || notes.MorphWeightAnimations)

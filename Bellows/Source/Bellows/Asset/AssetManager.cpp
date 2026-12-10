@@ -446,6 +446,15 @@ namespace Bellows {
 		json["WrapV"] = TextureWrapToString(properties.WrapV);
 		json["UVTiling"] = properties.UVTiling;
 		json["UVOffset"] = properties.UVOffset;
+		// The UV map each texture uses, written only for textures off the first map.
+		Json uvMaps = Json::object();
+		for (size_t texture = 0; texture < c_MaterialTextureCount; texture++)
+		{
+			if (properties.UVMaps[texture] != 0)
+				uvMaps[MaterialTextureToString(static_cast<MaterialTexture>(texture))] = properties.UVMaps[texture];
+		}
+		if (!uvMaps.empty())
+			json["UVMaps"] = uvMaps;
 		json["AlbedoMap"] = material->AlbedoMapPath;
 		json["NormalMap"] = material->NormalMapPath;
 		json["MetallicRoughnessMap"] = material->MetallicRoughnessMapPath;
@@ -494,6 +503,15 @@ namespace Bellows {
 		JsonRead(json, "Unlit", properties.Unlit);
 		JsonRead(json, "UVTiling", properties.UVTiling);
 		JsonRead(json, "UVOffset", properties.UVOffset);
+		if (const auto uvMaps = json.find("UVMaps"); uvMaps != json.end() && uvMaps->is_object())
+		{
+			for (size_t texture = 0; texture < c_MaterialTextureCount; texture++)
+			{
+				int map = 0;
+				JsonRead(*uvMaps, MaterialTextureToString(static_cast<MaterialTexture>(texture)), map);
+				properties.UVMaps[texture] = static_cast<uint8_t>(std::clamp(map, 0, static_cast<int>(Mesh::MaxUVMaps) - 1));
+			}
+		}
 		std::string alphaMode = "Opaque";
 		JsonRead(json, "AlphaMode", alphaMode);
 		properties.Mode = AlphaModeFromString(alphaMode);
