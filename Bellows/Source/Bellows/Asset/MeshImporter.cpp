@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <optional>
+#include <string_view>
 #include <unordered_map>
 
 namespace Bellows {
@@ -394,6 +395,104 @@ namespace Bellows {
 			return result;
 		}
 
+		// A model with no skin whose animations move its nodes (MageCap Forge's Foundry doors, sails and
+		// wheels): each node an animation moves becomes a joint, so the Animator plays it as it plays a
+		// character, and the parts under a joint are skinned to it whole. Nodes in between that don't
+		// move stay as they are, folded into the joints' ParentTransform.
+		std::optional<ImportedSkin> ImportNodeSkeleton(const cgltf_data& data, const std::string& file)
+		{
+			std::vector<const cgltf_node*> moved;
+			for (cgltf_size a = 0; a < data.animations_count; a++)
+			{
+				const cgltf_animation& animation = data.animations[a];
+				for (cgltf_size c = 0; c < animation.channels_count; c++)
+				{
+					const cgltf_animation_channel& channel = animation.channels[c];
+					const bool transform = channel.target_path == cgltf_animation_path_type_translation
+						|| channel.target_path == cgltf_animation_path_type_rotation || channel.target_path == cgltf_animation_path_type_scale;
+					if (transform && channel.target_node && std::find(moved.begin(), moved.end(), channel.target_node) == moved.end())
+						moved.push_back(channel.target_node);
+				}
+			}
+			if (moved.empty())
+				return std::nullopt;
+			if (moved.size() > Skeleton::MaxJoints)
+			{
+				BW_CORE_WARN("'{}': animations move {} parts and a model can move up to {}, so it is imported without animation",
+					file, moved.size(), Skeleton::MaxJoints);
+				return std::nullopt;
+			}
+
+			const auto isJoint = [&moved](const cgltf_node* node) { return std::find(moved.begin(), moved.end(), node) != moved.end(); };
+			struct Found { const cgltf_node* Node; const cgltf_node* ParentJoint; int Depth; glm::mat4 Between; };
+			std::vector<Found> found;
+			for (const cgltf_node* node : moved)
+			{
+				glm::mat4 between(1.0f);
+				const cgltf_node* parent = node->parent;
+				while (parent && !isJoint(parent))
+				{
+					between = LocalMatrix(*parent) * between;
+					parent = parent->parent;
+				}
+				int depth = 0;
+				for (const cgltf_node* up = parent; up; up = up->parent)
+					depth += isJoint(up) ? 1 : 0;
+				found.push_back({ node, parent, depth, between });
+			}
+			std::stable_sort(found.begin(), found.end(), [](const Found& a, const Found& b) { return a.Depth < b.Depth; });
+
+			ImportedSkin result;
+			for (size_t j = 0; j < found.size(); j++)
+				result.JointOfNode[found[j].Node] = static_cast<uint32_t>(j);
+			std::vector<Joint> joints(found.size());
+			for (size_t j = 0; j < found.size(); j++)
+			{
+				Joint& joint = joints[j];
+				joint.Name = found[j].Node->name && found[j].Node->name[0] ? found[j].Node->name : "Part " + std::to_string(j + 1);
+				joint.Parent = found[j].ParentJoint ? static_cast<int32_t>(result.JointOfNode.at(found[j].ParentJoint)) : -1;
+				joint.Rest = LocalPose(*found[j].Node);
+				joint.ParentTransform = found[j].Between;
+			}
+			// Bound where the parts stand in the file: each joint's rest place undone, so the rest pose
+			// draws every part exactly where it was.
+			std::vector<glm::mat4> restModel;
+			Skeleton(joints).ComputeModelMatrices({}, restModel);
+			for (size_t j = 0; j < joints.size(); j++)
+				joints[j].InverseBind = glm::inverse(restModel[j]);
+			result.Rig = CreateRef<Skeleton>(std::move(joints));
+			return result;
+		}
+
+		// A clip's name and whether its file says it loops: MageCap Forge's Foundry writes
+		// extras.magecapFoundry.loop, and other tools (Godot's convention) end a looping clip's name in
+		// "-loop", which is dropped from the name.
+		std::optional<bool> ClipLoopMark(const cgltf_animation& animation, std::string& name)
+		{
+			std::optional<bool> loop;
+			constexpr std::string_view suffix = "-loop";
+			if (name.size() > suffix.size() && name.ends_with(suffix))
+			{
+				name.resize(name.size() - suffix.size());
+				loop = true;
+			}
+			if (animation.extras.data)
+			{
+				const Json extras = ParseJson(animation.extras.data);
+				if (extras.is_object())
+				{
+					const auto foundry = extras.find("magecapFoundry");
+					if (foundry != extras.end() && foundry->is_object())
+					{
+						const auto mark = foundry->find("loop");
+						if (mark != foundry->end() && mark->is_boolean())
+							loop = mark->get<bool>();
+					}
+				}
+			}
+			return loop;
+		}
+
 		// A primitive's joints and weights, as our joints; vertices without usable weights follow the first joint.
 		void ImportSkinVertices(const cgltf_primitive& primitive, const ImportedSkin& skin, size_t vertexCount, std::vector<SkinVertex>& outVertices)
 		{
@@ -532,10 +631,12 @@ namespace Bellows {
 					continue;
 
 				std::string name = animation.name && animation.name[0] ? animation.name : "Animation " + std::to_string(a + 1);
+				const std::optional<bool> loop = ClipLoopMark(animation, name);
 				const std::string base = name;
 				for (int copy = 2; std::any_of(clips.begin(), clips.end(), [&name](const Ref<AnimationClip>& clip) { return clip->GetName() == name; }); copy++)
 					name = base + " " + std::to_string(copy);
 				clips.push_back(CreateRef<AnimationClip>(std::move(name), std::move(tracks)));
+				clips.back()->SetLoop(loop);
 			}
 			return clips;
 		}
@@ -831,6 +932,10 @@ namespace Bellows {
 			if (data->nodes[i].mesh && data->nodes[i].skin)
 				skin = ImportSkin(*data->nodes[i].skin);
 		}
+		// With no skin, animations that move nodes make a skeleton of the nodes they move.
+		const bool movingParts = !skin && data->animations_count > 0;
+		if (movingParts)
+			skin = ImportNodeSkeleton(*data, path.filename().string());
 
 		ImportNotes notes;
 		// The skeleton's rest pose in the file's space, for parts that follow a bone without a skin.
@@ -844,22 +949,22 @@ namespace Bellows {
 				return;
 			glm::mat4 worldTransform(1.0f);
 			cgltf_node_transform_world(node, glm::value_ptr(worldTransform));
-			const bool skinned = skin && node->skin == skin->Source;
+			const bool skinned = skin && node->skin && node->skin == skin->Source;
 			if (skin && node->skin && !skinned)
 				ImportNotes::Add(notes.OtherSkinMeshes, node->name, "an unnamed mesh");
 
 			// An unskinned part under a bone (a hat on the head, a sword in the hand) follows that bone:
 			// it's skinned to it whole, its vertices moved from where the file puts them into the bone's
-			// bind space.
+			// bind space. A moving part follows its own node's joint, or the nearest one above it.
 			int32_t attachedJoint = -1;
 			if (skin && !node->skin)
 			{
-				for (const cgltf_node* up = node->parent; up && attachedJoint < 0; up = up->parent)
+				for (const cgltf_node* up = movingParts ? node : node->parent; up && attachedJoint < 0; up = up->parent)
 				{
 					if (const auto found = skin->JointOfNode.find(up); found != skin->JointOfNode.end())
 						attachedJoint = static_cast<int32_t>(found->second);
 				}
-				if (attachedJoint >= 0)
+				if (attachedJoint >= 0 && !movingParts)
 					ImportNotes::Add(notes.AttachedMeshes, node->name, "an unnamed mesh");
 			}
 
@@ -954,7 +1059,10 @@ namespace Bellows {
 				if (const auto found = settings.Clips.find(clip->GetName()); found != settings.Clips.end())
 					clip->SetEvents(found->second.Events);
 			}
-			BW_CORE_INFO("'{}' is skinned: {} joints, {} animations", path.filename().string(), meshSkin.Rig->GetJointCount(), meshSkin.Clips.size());
+			if (movingParts)
+				BW_CORE_INFO("'{}' has moving parts: {} parts move, {} animations", path.filename().string(), meshSkin.Rig->GetJointCount(), meshSkin.Clips.size());
+			else
+				BW_CORE_INFO("'{}' is skinned: {} joints, {} animations", path.filename().string(), meshSkin.Rig->GetJointCount(), meshSkin.Clips.size());
 			mesh->SetSkin(std::move(meshSkin));
 		}
 

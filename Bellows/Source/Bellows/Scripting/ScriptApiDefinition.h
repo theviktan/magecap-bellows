@@ -2488,12 +2488,14 @@ namespace Bellows::Scripting {
 			}, "\"Jump\": agents cross in an arc through the air. \"Climb\": straight up or down at the lower end (a ladder), then across");
 
 		auto animator = api.template Class<AnimatorRef>("Animator",
-			"Plays the animation clips of the entity's skinned model (its MeshRenderer's mesh), one at a time, crossfading between them");
+			"Plays the animation clips of the entity's skinned model, or a model whose clips move its parts (its MeshRenderer's mesh), one at a "
+			"time, crossfading between them");
 		animator.Property("start_clip", [](const AnimatorRef& r) { return r.Get().Clip; }, [](const AnimatorRef& r, const std::string& v) { r.Get().Clip = v; },
 			"The clip played when the game starts; empty plays the mesh's first");
 		animator.Property("play_on_start", [](const AnimatorRef& r) { return r.Get().PlayOnStart; }, [](const AnimatorRef& r, bool v) { r.Get().PlayOnStart = v; }, "");
 		animator.Property("loop", [](const AnimatorRef& r) { return r.Get().Loop; }, [](const AnimatorRef& r, bool v) { r.Get().Loop = v; },
-			"When off, a clip stops at its end, holds its last pose and sends 'animation finished'");
+			"When off, a clip stops at its end, holds its last pose and sends 'animation finished'. A clip whose file says whether it loops "
+			"(a glTF animation's extras.magecapFoundry.loop, or a name ending in -loop) plays as its file says");
 		animator.Property("speed", [](const AnimatorRef& r) { return r.Get().Speed; },
 			[](const AnimatorRef& r, float v)
 			{

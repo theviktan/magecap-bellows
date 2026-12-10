@@ -177,11 +177,14 @@ namespace Bellows {
 				if (m_From.Space)
 					m_From.Time = fromLength > 0.0f ? Advance(m_From.Time, delta / fromLength, 1.0f, loop) : 0.0f;
 				else
-					m_From.Time = Advance(m_From.Time, delta, fromLength, loop);
+					m_From.Time = Advance(m_From.Time, delta, fromLength, m_From.Clip->Loops(loop));
 			}
 		}
 		if (!m_Playing)
 			return false;
+		// A clip whose file says whether it loops plays as it says.
+		if (m_Motion.Clip)
+			loop = m_Motion.Clip->Loops(loop);
 
 		// A blend space moves through its round (0 to 1) at the speed its clips' lengths give it now.
 		const float length = Length(m_Motion, m_Weights);

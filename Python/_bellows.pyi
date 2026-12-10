@@ -122,7 +122,7 @@ class MouseButton(enum.IntEnum):
 
 
 class Animator:
-    """Plays the animation clips of the entity's skinned model (its MeshRenderer's mesh), one at a time, crossfading between them"""
+    """Plays the animation clips of the entity's skinned model, or a model whose clips move its parts (its MeshRenderer's mesh), one at a time, crossfading between them"""
     @property
     def start_clip(self) -> str:
         """The clip played when the game starts; empty plays the mesh's first"""
@@ -134,7 +134,7 @@ class Animator:
     def play_on_start(self, value: bool) -> None: ...
     @property
     def loop(self) -> bool:
-        """When off, a clip stops at its end, holds its last pose and sends 'animation finished'"""
+        """When off, a clip stops at its end, holds its last pose and sends 'animation finished'. A clip whose file says whether it loops (a glTF animation's extras.magecapFoundry.loop, or a name ending in -loop) plays as its file says"""
     @loop.setter
     def loop(self, value: bool) -> None: ...
     @property

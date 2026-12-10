@@ -1,0 +1,268 @@
+#include <doctest/doctest.h>
+
+#include "TestUtilities.h"
+
+#include "Bellows/Animation/AnimationPlayer.h"
+#include "Bellows/Asset/MeshImporter.h"
+#include "Bellows/Core/FileSystem.h"
+#include "Bellows/Renderer/Mesh.h"
+#include "Bellows/Scene/Components.h"
+#include "Bellows/Scene/Entity.h"
+#include "Bellows/Scene/Scene.h"
+#include "Bellows/Scripting/ScriptApi.h"
+#include "Bellows/Serialization/JsonUtils.h"
+
+#include <glm/gtc/quaternion.hpp>
+
+#include <cmath>
+#include <cstring>
+#include <filesystem>
+#include <string>
+#include <utility>
+#include <vector>
+
+using namespace Bellows;
+
+namespace {
+
+	// MageCap Forge's Foundry fixture (Forge 2.79.0, commit 332fdab): a door, a post, two sails, a wheel and
+	// a lamp, flat nodes with no skin. "Open" (no loop) turns the door on its hinge, at 1 s standing at
+	// (1.5, 0, 0.5) turned -90 degrees about Y; "Spin-loop" (loops) turns the sails a whole turn about
+	// their hub, -90 degrees at 0.5 s, and spins the wheel; "Blink" (no loop) holds the lamp, then jumps.
+	std::filesystem::path FixturePath()
+	{
+		return BellowsTests::GetSourceDirectory() / "BellowsTests" / "Data" / "FoundryMovingParts.glb";
+	}
+
+	Ref<Mesh> LoadMovingParts(const std::filesystem::path& path = FixturePath())
+	{
+		Ref<Mesh> mesh = MeshImporter::ImportGLTF(path);
+		REQUIRE(mesh);
+		REQUIRE(mesh->GetSkin());
+		return mesh;
+	}
+
+	int32_t JointNamed(const Skeleton& skeleton, const std::string& name)
+	{
+		for (size_t j = 0; j < skeleton.GetJoints().size(); j++)
+		{
+			if (skeleton.GetJoints()[j].Name == name)
+				return static_cast<int32_t>(j);
+		}
+		return -1;
+	}
+
+	// The part's place (as the file's node would have it) for these skin matrices: skin = model * inverse bind.
+	glm::mat4 PartPlace(const Skeleton& skeleton, const std::vector<glm::mat4>& skin, int32_t joint)
+	{
+		REQUIRE(joint >= 0);
+		return skin[static_cast<size_t>(joint)] * glm::inverse(skeleton.GetJoints()[static_cast<size_t>(joint)].InverseBind);
+	}
+
+	// How far a part has turned from its rest, in degrees.
+	float TurnedDegrees(const Skeleton& skeleton, const std::vector<glm::mat4>& skin, int32_t joint)
+	{
+		const glm::mat3 now = glm::mat3(PartPlace(skeleton, skin, joint));
+		const glm::mat3 rest = glm::mat3(glm::inverse(skeleton.GetJoints()[static_cast<size_t>(joint)].InverseBind));
+		const glm::mat3 turn = now * glm::inverse(rest);
+		const float cosine = std::clamp((turn[0][0] + turn[1][1] + turn[2][2] - 1.0f) * 0.5f, -1.0f, 1.0f);
+		return glm::degrees(std::acos(cosine));
+	}
+
+	// The fixture written again with its glTF JSON changed by 'edit', for marks the fixture doesn't have.
+	std::filesystem::path EditedFixture(const char* name, const std::function<void(Json&)>& edit)
+	{
+		const Buffer file = FileSystem::ReadBinaryFile(FixturePath());
+		std::vector<uint8_t> bytes(file.Data(), file.Data() + file.Size());
+		uint32_t jsonLength = 0;
+		std::memcpy(&jsonLength, bytes.data() + 12, 4);
+		Json json = ParseJson(std::string_view(reinterpret_cast<const char*>(bytes.data() + 20), jsonLength));
+		REQUIRE(json.is_object());
+		edit(json);
+		std::string text = json.dump();
+		while (text.size() % 4 != 0)
+			text += ' ';
+		std::vector<uint8_t> rest(bytes.begin() + 20 + jsonLength, bytes.end());
+		std::vector<uint8_t> out(bytes.begin(), bytes.begin() + 12);
+		const uint32_t length = static_cast<uint32_t>(text.size());
+		out.insert(out.end(), reinterpret_cast<const uint8_t*>(&length), reinterpret_cast<const uint8_t*>(&length) + 4);
+		out.insert(out.end(), bytes.begin() + 16, bytes.begin() + 20);
+		out.insert(out.end(), text.begin(), text.end());
+		out.insert(out.end(), rest.begin(), rest.end());
+		const uint32_t total = static_cast<uint32_t>(out.size());
+		std::memcpy(out.data() + 8, &total, 4);
+		const std::filesystem::path path = BellowsTests::GetTestOutputDirectory() / name;
+		REQUIRE(FileSystem::WriteBinaryFile(path, out.data(), out.size()));
+		return path;
+	}
+
+}
+
+TEST_CASE("A model whose animations move its parts imports a skeleton of those parts, drawn at rest where the file puts them")
+{
+	const Ref<Mesh> mesh = LoadMovingParts();
+	const MeshSkin& skin = *mesh->GetSkin();
+	const Skeleton& rig = *skin.Rig;
+
+	// The five parts the animations move become joints; the post, which nothing moves, doesn't.
+	CHECK(rig.GetJointCount() == 5);
+	for (const char* part : { "Door", "Sail", "Sail 2", "Wheel", "Lamp" })
+	{
+		CAPTURE(part);
+		CHECK(JointNamed(rig, part) >= 0);
+	}
+	CHECK(JointNamed(rig, "Post") < 0);
+	for (const Submesh& submesh : mesh->GetSubmeshes())
+	{
+		CAPTURE(submesh.Name);
+		CHECK(submesh.Skinned == (submesh.Name != "Post"));
+	}
+
+	// At rest every part is drawn where the file puts it: its skin matrix changes nothing.
+	std::vector<glm::mat4> model, matrices;
+	rig.ComputeModelMatrices(rig.GetRestPose(), model);
+	rig.ComputeSkinMatrices(model, matrices);
+	for (const glm::mat4& matrix : matrices)
+	{
+		for (int column = 0; column < 4; column++)
+			for (int row = 0; row < 4; row++)
+				CHECK(matrix[column][row] == doctest::Approx(column == row ? 1.0f : 0.0f).epsilon(1e-5).scale(1.0f));
+	}
+
+	// The clips, with their names as Foundry shows them and whether they loop as the file says.
+	REQUIRE(skin.Clips.size() == 3);
+	const Ref<AnimationClip> open = skin.FindClip("Open");
+	const Ref<AnimationClip> spin = skin.FindClip("Spin");
+	const Ref<AnimationClip> blink = skin.FindClip("Blink");
+	REQUIRE(open);
+	REQUIRE(spin);
+	REQUIRE(blink);
+	CHECK_FALSE(skin.FindClip("Spin-loop"));
+	CHECK(open->GetLoop() == std::optional<bool>(false));
+	CHECK(spin->GetLoop() == std::optional<bool>(true));
+	CHECK(blink->GetLoop() == std::optional<bool>(false));
+}
+
+TEST_CASE("Foundry's clips move the parts as Foundry and Godot play them")
+{
+	const Ref<Mesh> mesh = LoadMovingParts();
+	const MeshSkin& skin = *mesh->GetSkin();
+	const Skeleton& rig = *skin.Rig;
+	std::vector<glm::mat4> matrices;
+	AnimationPlayer player;
+
+	SUBCASE("Open: at 1 s the door stands at (1.5, 0, 0.5), turned -90 degrees about Y")
+	{
+		player.Play(skin.FindClip("Open"));
+		player.Update(1.0f, 1.0f, true);
+		REQUIRE(player.ComputeSkinMatrices(rig, matrices));
+		const glm::mat4 door = PartPlace(rig, matrices, JointNamed(rig, "Door"));
+		CHECK(door[3].x == doctest::Approx(1.5f).epsilon(1e-4));
+		CHECK(door[3].y == doctest::Approx(0.0f).scale(1.0f).epsilon(1e-4));
+		CHECK(door[3].z == doctest::Approx(0.5f).epsilon(1e-4));
+		// -90 degrees about Y turns +X to +Z.
+		const glm::vec3 x = glm::normalize(glm::vec3(door[0]));
+		CHECK(x.x == doctest::Approx(0.0f).scale(1.0f).epsilon(1e-4));
+		CHECK(x.z == doctest::Approx(1.0f).epsilon(1e-4));
+	}
+	SUBCASE("Spin: at 0.5 s the sails have turned 90 degrees about their hub")
+	{
+		player.Play(skin.FindClip("Spin"));
+		player.Update(0.5f, 1.0f, true);
+		REQUIRE(player.ComputeSkinMatrices(rig, matrices));
+		CHECK(TurnedDegrees(rig, matrices, JointNamed(rig, "Sail")) == doctest::Approx(90.0f).epsilon(1e-3));
+		CHECK(TurnedDegrees(rig, matrices, JointNamed(rig, "Sail 2")) == doctest::Approx(90.0f).epsilon(1e-3));
+	}
+}
+
+TEST_CASE("A clip loops or plays once as its file says, whatever the Animator's Loop; clips with no mark follow the Animator")
+{
+	const Ref<Mesh> mesh = LoadMovingParts();
+	Scene scene("Parts");
+	Entity mill = scene.CreateEntity("Mill");
+	MeshRendererComponent& meshRenderer = mill.AddComponent<MeshRendererComponent>();
+	meshRenderer.MeshPath = "Models/FoundryMovingParts.glb";
+	meshRenderer.LoadedMeshPath = meshRenderer.MeshPath;
+	meshRenderer.RuntimeMesh = mesh;
+	AnimatorComponent& edited = mill.AddComponent<AnimatorComponent>();
+
+	std::vector<std::string> finished;
+	const Scripting::ScriptEventListenerID listener = Scripting::AddScriptEventListener(
+		[&](const std::string& event, const Scripting::ScriptValueList& values, const Scripting::ScriptEventDelivery&)
+		{
+			if (event == "animation finished" && values.size() == 2)
+				finished.push_back(std::get<std::string>(values[1].Data));
+		});
+
+	SUBCASE("Open doesn't loop, though the Animator's Loop is on")
+	{
+		edited.Clip = "Open";
+		edited.Loop = true;
+		scene.OnRuntimeStart();
+		AnimatorComponent& animator = mill.GetComponent<AnimatorComponent>();
+		const float length = mesh->GetSkin()->FindClip("Open")->GetDuration();
+		scene.OnUpdateRuntime(Timestep(length * 0.5f));
+		CHECK(animator.RuntimePlayer.IsPlaying());
+		scene.OnUpdateRuntime(Timestep(length));
+		CHECK_FALSE(animator.RuntimePlayer.IsPlaying());
+		CHECK(finished == std::vector<std::string> { "Open" });
+	}
+	SUBCASE("Spin loops, though the Animator's Loop is off")
+	{
+		edited.Clip = "Spin";
+		edited.Loop = false;
+		scene.OnRuntimeStart();
+		AnimatorComponent& animator = mill.GetComponent<AnimatorComponent>();
+		const float length = mesh->GetSkin()->FindClip("Spin")->GetDuration();
+		for (int i = 0; i < 5; i++)
+			scene.OnUpdateRuntime(Timestep(length * 0.7f));
+		CHECK(animator.RuntimePlayer.IsPlaying());
+		CHECK(finished.empty());
+	}
+	scene.OnRuntimeStop();
+	Scripting::RemoveScriptEventListener(listener);
+}
+
+TEST_CASE("A -loop name marks a clip that loops, its extras win over its name, and with neither the Animator decides")
+{
+	SUBCASE("A name alone")
+	{
+		const std::filesystem::path path = EditedFixture("MovingPartsNamesOnly.glb", [](Json& json)
+		{
+			for (Json& animation : json["animations"])
+				animation.erase("extras");
+		});
+		const Ref<Mesh> mesh = LoadMovingParts(path);
+		REQUIRE(mesh->GetSkin()->FindClip("Spin"));
+		CHECK(mesh->GetSkin()->FindClip("Spin")->GetLoop() == std::optional<bool>(true));
+		REQUIRE(mesh->GetSkin()->FindClip("Open"));
+		CHECK_FALSE(mesh->GetSkin()->FindClip("Open")->GetLoop().has_value());
+		CHECK(mesh->GetSkin()->FindClip("Open")->Loops(true));
+		CHECK_FALSE(mesh->GetSkin()->FindClip("Open")->Loops(false));
+	}
+	SUBCASE("Extras saying no over a -loop name")
+	{
+		const std::filesystem::path path = EditedFixture("MovingPartsExtrasWin.glb", [](Json& json)
+		{
+			for (Json& animation : json["animations"])
+			{
+				if (animation.value("name", "") == "Spin-loop")
+					animation["extras"]["magecapFoundry"]["loop"] = false;
+			}
+		});
+		const Ref<Mesh> mesh = LoadMovingParts(path);
+		REQUIRE(mesh->GetSkin()->FindClip("Spin"));
+		CHECK(mesh->GetSkin()->FindClip("Spin")->GetLoop() == std::optional<bool>(false));
+	}
+	SUBCASE("Extras that aren't a yes or no are left out")
+	{
+		const std::filesystem::path path = EditedFixture("MovingPartsOddExtras.glb", [](Json& json)
+		{
+			for (Json& animation : json["animations"])
+				animation["extras"] = Json { { "magecapFoundry", Json { { "loop", "sometimes" } } } };
+		});
+		const Ref<Mesh> mesh = LoadMovingParts(path);
+		CHECK_FALSE(mesh->GetSkin()->FindClip("Open")->GetLoop().has_value());
+		CHECK(mesh->GetSkin()->FindClip("Spin")->GetLoop() == std::optional<bool>(true));	// Its name still says so
+	}
+}
