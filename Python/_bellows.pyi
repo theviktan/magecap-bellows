@@ -1433,6 +1433,41 @@ class Material:
         """Emissive texture path, or None"""
     @emissive_map.setter
     def emissive_map(self, value: str | None) -> None: ...
+    @property
+    def albedo_uv_map(self) -> int:
+        """The UV map (0 to 7) the albedo texture reads; a map the mesh doesn't have reads map 0"""
+    @albedo_uv_map.setter
+    def albedo_uv_map(self, value: int) -> None: ...
+    @property
+    def normal_uv_map(self) -> int:
+        """The UV map (0 to 7) the normal map reads"""
+    @normal_uv_map.setter
+    def normal_uv_map(self, value: int) -> None: ...
+    @property
+    def roughness_uv_map(self) -> int:
+        """The UV map (0 to 7) the roughness texture reads"""
+    @roughness_uv_map.setter
+    def roughness_uv_map(self, value: int) -> None: ...
+    @property
+    def metallic_uv_map(self) -> int:
+        """The UV map (0 to 7) the metallic texture reads"""
+    @metallic_uv_map.setter
+    def metallic_uv_map(self, value: int) -> None: ...
+    @property
+    def metallic_roughness_uv_map(self) -> int:
+        """The UV map (0 to 7) the metallic/roughness texture reads"""
+    @metallic_roughness_uv_map.setter
+    def metallic_roughness_uv_map(self, value: int) -> None: ...
+    @property
+    def occlusion_uv_map(self) -> int:
+        """The UV map (0 to 7) the occlusion texture reads"""
+    @occlusion_uv_map.setter
+    def occlusion_uv_map(self, value: int) -> None: ...
+    @property
+    def emissive_uv_map(self) -> int:
+        """The UV map (0 to 7) the emissive texture reads"""
+    @emissive_uv_map.setter
+    def emissive_uv_map(self, value: int) -> None: ...
     def save(self, path: str) -> None:
         """Writes the material to a .bmat file in the project"""
     def __repr__(self) -> str: ...
