@@ -25,7 +25,8 @@ can drive end to end.
   holes, shadows and collision, shaped and painted from scripts.
 * **Skeletal animation**: rigged, animated glTF models play their clips (walk, run, wave) through
   an **Animator** component, skinned on the GPU, with crossfades between clips and shadows that
-  follow the pose. Scripts play clips (`play animation "Run" on hero`) and can find where a bone is. Pick the clip, speed and looping in the Inspector, and **Preview** it in the
+  follow the pose. Models whose clips move parts without a skeleton (MageCap Forge's Foundry doors
+  and windmills) play the same way, looping as their files say. Scripts play clips (`play animation "Run" on hero`) and can find where a bone is. Pick the clip, speed and looping in the Inspector, and **Preview** it in the
   viewport with a time slider to look at any moment. **Animation events** (`footstep`, `hit`) mark
   moments of a clip, or frames of a sprite's, and scripts hear them as they play. **Layers** play
   clips over part of the skeleton (an upper body shooting while the legs run), overriding or adding,
