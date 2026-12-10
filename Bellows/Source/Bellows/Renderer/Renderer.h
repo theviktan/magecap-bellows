@@ -39,6 +39,9 @@ namespace Bellows {
 		static nvrhi::IBindingLayout* GetTerrainBindingLayout();	// set 1 of a terrain's lighting pass
 		static nvrhi::IBindingLayout* GetShadowBindingLayout();		// set 0 of the shadow pass
 		static nvrhi::IBindingLayout* GetSkinBindingLayout();		// set 2 of skinned mesh passes: joint matrices
+		static nvrhi::IBindingLayout* GetMeshUVMapsBindingLayout();	// set 3 of mesh passes: a mesh's UV maps after its first
+		// Set 3 for a mesh with only its first UV map.
+		static nvrhi::IBindingSet* GetNoUVMapsBindingSet();
 		static nvrhi::IBindingLayout* GetPostProcessBindingLayout();	// fullscreen passes
 		static nvrhi::IBindingLayout* GetComputeBindingLayout();		// image-based lighting compute passes
 		static nvrhi::IBindingLayout* GetLineBindingLayout();		// debug lines

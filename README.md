@@ -15,7 +15,7 @@ can drive end to end.
 * **Renderer** (Vulkan 1.3 via NVRHI): metallic/roughness PBR, image-based lighting from HDRIs
   (e.g. [Poly Haven](https://polyhaven.com/hdris)) or a procedural sky, cascaded soft shadows (PCSS),
   SSAO, HDR bloom, ACES/AgX tonemapping, FXAA, alpha blending and masking, glTF 2.0 models with
-  their materials and textures (models made facing +Z, as Blender exports them, can be turned to
+  their materials and textures, on up to eight UV maps (models made facing +Z, as Blender exports them, can be turned to
   face forward: right-click the model, **Front Faces**). Copies of a mesh are drawn together in
   instanced batches, and a **Mesh Instances** component draws thousands of copies from one entity.
   Everything is drawn relative to the camera, so worlds many kilometers across stay sharp.

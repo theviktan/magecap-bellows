@@ -19,6 +19,11 @@ Skinned meshes go through the same passes with their own vertex shaders (`MeshSk
 matrices in a storage buffer (set 2, `Include/Skinning.glsl`). A change to `Mesh.vert` or `Shadow.vert`
 usually needs the same change in its skinned twin.
 
+All four mesh vertex shaders read the mesh's UV maps after the first from set 3 (`Include/MeshUVMaps.glsl`,
+indexed by `gl_VertexIndex`) and pass all eight on, two to a `vec4`; fragment shaders pick each texture's
+map from `u_Material.Flags.w` (`MaterialTextureUV` in `SceneBindings.glsl`). Every mesh pipeline lists the
+set-3 layout last, and every mesh draw binds `Mesh::GetUVMapsBindingSet()` last.
+
 ## Conventions that bite
 - Clip space is Y-up, depth 0..1; projections are **not** flipped (NVRHI flips the viewport).
   Front faces are counter-clockwise; a draw whose transform is mirrored (negative determinant) uses

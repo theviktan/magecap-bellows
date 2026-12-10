@@ -97,6 +97,18 @@ namespace Bellows {
 		// The skin's SkinVertex stream on the GPU (null without a skin or a renderer).
 		nvrhi::IBuffer* GetSkinVertexBuffer() const { return m_SkinVertexBuffer; }
 
+		// UV maps: every vertex's first is Vertex::TexCoord; a model can have up to MaxUVMaps in all. The
+		// ones after the first are kept vertex by vertex: GetExtraUVMaps()[vertex * (count - 1) + map - 1].
+		static constexpr uint32_t MaxUVMaps = 8;
+		uint32_t GetUVMapCount() const { return m_UVMapCount; }
+		const std::vector<glm::vec2>& GetExtraUVMaps() const { return m_ExtraUVMaps; }
+		// Sets the maps after the first: (count - 1) per vertex, vertex by vertex. Count is held to 1 to
+		// MaxUVMaps, and a list of the wrong size leaves the mesh with its first map only.
+		void SetUVMaps(uint32_t count, std::vector<glm::vec2> extraMaps);
+		// Set 3 of the mesh passes: the maps after the first, for the vertex shaders (MeshUVMaps.glsl). A
+		// mesh with one map shares the renderer's empty set.
+		nvrhi::IBindingSet* GetUVMapsBindingSet() const;
+
 		nvrhi::IBuffer* GetVertexBuffer() const { return m_VertexBuffer; }
 		nvrhi::IBuffer* GetIndexBuffer() const { return m_IndexBuffer; }
 
@@ -105,6 +117,7 @@ namespace Bellows {
 	private:
 		void Upload();
 		void UploadSkin();
+		void UploadUVMaps();
 	private:
 		std::string m_Name;
 		std::vector<Vertex> m_Vertices;
@@ -117,6 +130,11 @@ namespace Bellows {
 		nvrhi::BufferHandle m_VertexBuffer;
 		nvrhi::BufferHandle m_SkinVertexBuffer;
 		nvrhi::BufferHandle m_IndexBuffer;
+
+		uint32_t m_UVMapCount = 1;
+		std::vector<glm::vec2> m_ExtraUVMaps;
+		nvrhi::BufferHandle m_UVMapsBuffer;
+		mutable nvrhi::BindingSetHandle m_UVMapsSet;	// Made on first draw
 	};
 
 	enum class PrimitiveMesh : uint8_t

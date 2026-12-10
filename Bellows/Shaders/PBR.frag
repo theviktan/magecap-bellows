@@ -14,6 +14,7 @@ layout(location = 1) in vec3 v_Normal;
 layout(location = 2) in vec4 v_Tangent;
 layout(location = 3) in vec2 v_TexCoord;
 layout(location = 4) in float v_ViewDepth;
+layout(location = 6) in vec4 v_UVMaps[4];
 
 layout(location = 0) out vec4 o_Color;
 
@@ -54,10 +55,15 @@ vec3 ComputeNormal(vec2 uv)
 	return normalize(mat3(T, B, N) * tangentNormal);
 }
 
+// The UV texture 'texture' (UV_ALBEDO and so on) reads: each can be on any of the mesh's UV maps.
+vec2 TextureUV(uint texture)
+{
+	return MaterialTextureUV(texture, v_TexCoord, v_UVMaps);
+}
+
 void main()
 {
-	vec2 uv = MaterialUV(v_TexCoord);
-	vec4 albedoSample = SampleAlbedo(uv);
+	vec4 albedoSample = SampleAlbedo(TextureUV(UV_ALBEDO));
 	uint alphaMode = u_Material.Flags.x;
 	if (alphaMode == 1u && albedoSample.a < u_Material.Params.w)
 		discard;
@@ -71,7 +77,7 @@ void main()
 	{
 		vec3 unlitEmissive = u_Material.EmissiveColor.rgb;
 		if ((u_Material.Flags.y & TEXTURE_EMISSIVE) != 0u)
-			unlitEmissive *= texture(sampler2D(u_EmissiveMap, s_Material), uv).rgb;
+			unlitEmissive *= texture(sampler2D(u_EmissiveMap, s_Material), TextureUV(UV_EMISSIVE)).rgb;
 		o_Color = vec4(albedo + unlitEmissive, alpha);
 		return;
 	}
@@ -80,22 +86,22 @@ void main()
 	float roughness = u_Material.Params.y;
 	if ((u_Material.Flags.y & TEXTURE_METAL_ROUGH) != 0u)
 	{
-		vec4 metalRough = texture(sampler2D(u_MetallicRoughnessMap, s_Material), uv);
+		vec4 metalRough = texture(sampler2D(u_MetallicRoughnessMap, s_Material), TextureUV(UV_METAL_ROUGH));
 		roughness *= metalRough.g;
 		metallic *= metalRough.b;
 	}
 	if ((u_Material.Flags.y & TEXTURE_ROUGHNESS) != 0u)
-		roughness *= texture(sampler2D(u_RoughnessMap, s_Material), uv).r;
+		roughness *= texture(sampler2D(u_RoughnessMap, s_Material), TextureUV(UV_ROUGHNESS)).r;
 	if ((u_Material.Flags.y & TEXTURE_METALLIC) != 0u)
-		metallic *= texture(sampler2D(u_MetallicMap, s_Material), uv).r;
+		metallic *= texture(sampler2D(u_MetallicMap, s_Material), TextureUV(UV_METALLIC)).r;
 	roughness = clamp(roughness, 0.045, 1.0);
 	metallic = clamp(metallic, 0.0, 1.0);
 
 	float occlusion = 1.0;
 	if ((u_Material.Flags.y & TEXTURE_OCCLUSION) != 0u)
-		occlusion = texture(sampler2D(u_OcclusionMap, s_Material), uv).r;
+		occlusion = texture(sampler2D(u_OcclusionMap, s_Material), TextureUV(UV_OCCLUSION)).r;
 
-	vec3 N = ComputeNormal(uv);
+	vec3 N = ComputeNormal(TextureUV(UV_NORMAL));
 	vec3 geometricNormal = normalize(v_Normal) * (gl_FrontFacing ? 1.0 : -1.0);
 	// Transparent surfaces take no SSAO or decals (a decal would float over what's behind them).
 	vec3 color = ShadeSurface(v_WorldPosition, v_ViewDepth, albedo, N, geometricNormal, metallic, roughness, occlusion,
@@ -104,7 +110,7 @@ void main()
 	// Emissive
 	vec3 emissive = u_Material.EmissiveColor.rgb;
 	if ((u_Material.Flags.y & TEXTURE_EMISSIVE) != 0u)
-		emissive *= texture(sampler2D(u_EmissiveMap, s_Material), uv).rgb;
+		emissive *= texture(sampler2D(u_EmissiveMap, s_Material), TextureUV(UV_EMISSIVE)).rgb;
 	color += emissive;
 
 	o_Color = vec4(color, alpha);

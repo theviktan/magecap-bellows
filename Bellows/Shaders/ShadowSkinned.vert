@@ -3,6 +3,7 @@
 // Shadow.vert for skinned meshes (one draw per cascade layer).
 
 #include "Skinning.glsl"
+#include "MeshUVMaps.glsl"
 
 layout(location = 0) in vec3 a_Position;
 layout(location = 1) in vec3 a_Normal;
@@ -18,10 +19,12 @@ layout(push_constant) uniform ShadowBlock
 } u_Shadow;
 
 layout(location = 0) out vec2 v_TexCoord;
+layout(location = 1) out vec4 v_UVMaps[UV_MAP_VECTORS];
 
 void main()
 {
 	v_TexCoord = a_TexCoord;
+	LoadUVMaps(a_TexCoord, v_UVMaps);
 	mat4 skin = SkinMatrix(u_Shadow.Skin.x, a_Joints, a_Weights);
 	gl_Position = u_Shadow.LightViewProjection * (skin * vec4(a_Position, 1.0));
 }

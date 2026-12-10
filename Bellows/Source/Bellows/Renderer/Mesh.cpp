@@ -6,6 +6,9 @@
 
 #include <glm/gtc/constants.hpp>
 
+#include <algorithm>
+#include <cstring>
+
 namespace Bellows {
 
 	Ref<AnimationClip> MeshSkin::FindClip(std::string_view name) const
@@ -75,6 +78,59 @@ namespace Bellows {
 		{
 			commandList->writeBuffer(m_SkinVertexBuffer, m_Skin->Vertices.data(), m_Skin->Vertices.size() * sizeof(SkinVertex));
 		});
+	}
+
+	void Mesh::SetUVMaps(uint32_t count, std::vector<glm::vec2> extraMaps)
+	{
+		count = std::clamp(count, 1u, MaxUVMaps);
+		if (count == 1 || extraMaps.size() != m_Vertices.size() * (count - 1))
+		{
+			m_UVMapCount = 1;
+			m_ExtraUVMaps.clear();
+		}
+		else
+		{
+			m_UVMapCount = count;
+			m_ExtraUVMaps = std::move(extraMaps);
+		}
+		m_UVMapsSet = nullptr;
+		m_UVMapsBuffer = nullptr;
+		if (m_UVMapCount == 1)
+			return;
+		// Loading on a job system thread: the main thread makes the buffer, after the mesh's own.
+		if (DeferredGpuWork::Defer([this] { UploadUVMaps(); }))
+			return;
+		UploadUVMaps();
+	}
+
+	void Mesh::UploadUVMaps()
+	{
+		if (!m_VertexBuffer || m_UVMapCount == 1)
+			return;
+		// A header (how many maps follow the first, as the first vec2's bits), then the maps.
+		std::vector<glm::vec2> data(m_ExtraUVMaps.size() + 1);
+		const uint32_t header[2] = { m_UVMapCount - 1, 0 };
+		std::memcpy(&data[0], header, sizeof(header));
+		std::copy(m_ExtraUVMaps.begin(), m_ExtraUVMaps.end(), data.begin() + 1);
+		nvrhi::IDevice* device = Renderer::GetDevice();
+		m_UVMapsBuffer = device->createBuffer(nvrhi::BufferDesc().setByteSize(data.size() * sizeof(glm::vec2)).setStructStride(sizeof(glm::vec2))
+			.setInitialState(nvrhi::ResourceStates::ShaderResource).setKeepInitialState(true).setDebugName(m_Name + "_UVMaps"));
+		Renderer::ExecuteImmediate([&](nvrhi::ICommandList* commandList)
+		{
+			commandList->writeBuffer(m_UVMapsBuffer, data.data(), data.size() * sizeof(glm::vec2));
+		});
+	}
+
+	nvrhi::IBindingSet* Mesh::GetUVMapsBindingSet() const
+	{
+		if (!m_UVMapsBuffer)
+			return Renderer::GetNoUVMapsBindingSet();
+		if (!m_UVMapsSet)
+		{
+			m_UVMapsSet = Renderer::GetDevice()->createBindingSet(
+				nvrhi::BindingSetDesc().addItem(nvrhi::BindingSetItem::StructuredBuffer_SRV(0, m_UVMapsBuffer)), Renderer::GetMeshUVMapsBindingLayout());
+		}
+		return m_UVMapsSet ? m_UVMapsSet.Get() : Renderer::GetNoUVMapsBindingSet();
 	}
 
 	Mesh::Mesh(std::string name, std::vector<Vertex> vertices, std::vector<uint32_t> indices,

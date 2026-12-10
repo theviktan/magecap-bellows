@@ -5,6 +5,7 @@
 
 #include "SceneBindings.glsl"
 #include "Skinning.glsl"
+#include "MeshUVMaps.glsl"
 
 layout(location = 0) in vec3 a_Position;
 layout(location = 1) in vec3 a_Normal;
@@ -19,6 +20,7 @@ layout(location = 2) out vec4 v_Tangent;
 layout(location = 3) out vec2 v_TexCoord;
 layout(location = 4) out float v_ViewDepth;
 layout(location = 5) flat out uint v_EntityID;
+layout(location = 6) out vec4 v_UVMaps[UV_MAP_VECTORS];	// UV maps 1 to 7 (locations 6 to 9)
 
 // The prepass and lighting pass must produce bit-identical depth for EQUAL depth testing.
 invariant gl_Position;
@@ -33,6 +35,7 @@ void main()
 	// A mirrored pose flips the bitangent the fragment shader rebuilds from the normal and tangent.
 	v_Tangent = vec4(normalize(mat3(skin) * a_Tangent.xyz), determinant(mat3(skin)) < 0.0 ? -a_Tangent.w : a_Tangent.w);
 	v_TexCoord = a_TexCoord;
+	LoadUVMaps(a_TexCoord, v_UVMaps);
 	v_ViewDepth = -(u_Frame.View * worldPosition).z;
 	v_EntityID = u_Object.EntityID;
 

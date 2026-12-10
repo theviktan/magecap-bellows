@@ -10,14 +10,14 @@ layout(location = 2) in vec4 v_Tangent;
 layout(location = 3) in vec2 v_TexCoord;
 layout(location = 4) in float v_ViewDepth;
 layout(location = 5) flat in uint v_EntityID;
+layout(location = 6) in vec4 v_UVMaps[4];
 
 layout(location = 0) out vec4 o_Normal;
 layout(location = 1) out uint o_EntityID;
 
 void main()
 {
-	vec2 uv = MaterialUV(v_TexCoord);
-	if (u_Material.Flags.x == 1u && SampleAlbedo(uv).a < u_Material.Params.w)
+	if (u_Material.Flags.x == 1u && SampleAlbedo(MaterialTextureUV(UV_ALBEDO, v_TexCoord, v_UVMaps)).a < u_Material.Params.w)
 		discard;
 
 	vec3 N = normalize(v_Normal);
