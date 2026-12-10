@@ -291,6 +291,7 @@ namespace Bellows {
 			desc.bindingLayouts = { passLayout, Renderer::GetMaterialBindingLayout() };
 			if (skinned)
 				desc.bindingLayouts.push_back(Renderer::GetSkinBindingLayout());
+			desc.bindingLayouts.push_back(Renderer::GetMeshUVMapsBindingLayout());
 			desc.renderState = state;
 			return device->createGraphicsPipeline(desc, info);
 		};
@@ -358,7 +359,7 @@ namespace Bellows {
 				desc.PS = terrainPS;
 				desc.inputLayout = m_MeshInputLayout;
 				desc.primType = nvrhi::PrimitiveType::TriangleList;
-				desc.bindingLayouts = { Renderer::GetSceneBindingLayout(), Renderer::GetTerrainBindingLayout() };
+				desc.bindingLayouts = { Renderer::GetSceneBindingLayout(), Renderer::GetTerrainBindingLayout(), Renderer::GetMeshUVMapsBindingLayout() };
 				desc.renderState = state;
 				m_TerrainPipelines[mirrored] = device->createGraphicsPipeline(desc, hdrDepthInfo);
 			}
@@ -1554,6 +1555,7 @@ namespace Bellows {
 				{
 					state.vertexBuffers.push_back(nvrhi::VertexBufferBinding().setBuffer(m_InstanceBuffer).setSlot(1).setOffset(0));
 				}
+				state.bindings.push_back(draw.MeshPtr->GetUVMapsBindingSet());
 				state.indexBuffer = nvrhi::IndexBufferBinding().setBuffer(draw.MeshPtr->GetIndexBuffer()).setFormat(nvrhi::Format::R32_UINT).setOffset(0);
 				commandList->setGraphicsState(state);
 
@@ -1730,6 +1732,8 @@ namespace Bellows {
 			{
 				state.vertexBuffers.push_back(nvrhi::VertexBufferBinding().setBuffer(m_InstanceBuffer).setSlot(1).setOffset(0));
 			}
+			// Set 3: the mesh's UV maps after its first (the last set, after the skin's on skinned pipelines).
+			state.bindings.push_back(draw.MeshPtr->GetUVMapsBindingSet());
 			state.indexBuffer = nvrhi::IndexBufferBinding().setBuffer(draw.MeshPtr->GetIndexBuffer()).setFormat(nvrhi::Format::R32_UINT).setOffset(0);
 			commandList->setGraphicsState(state);
 

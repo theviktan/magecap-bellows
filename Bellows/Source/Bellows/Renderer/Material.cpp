@@ -6,6 +6,22 @@
 
 namespace Bellows {
 
+	const char* MaterialTextureToString(MaterialTexture texture)
+	{
+		switch (texture)
+		{
+			case MaterialTexture::Albedo:				return "Albedo";
+			case MaterialTexture::Normal:				return "Normal";
+			case MaterialTexture::MetallicRoughness:	return "MetallicRoughness";
+			case MaterialTexture::Occlusion:			return "Occlusion";
+			case MaterialTexture::Emissive:				return "Emissive";
+			case MaterialTexture::Roughness:			return "Roughness";
+			case MaterialTexture::Metallic:				return "Metallic";
+			case MaterialTexture::Count:				break;
+		}
+		return "Albedo";
+	}
+
 	const char* AlphaModeToString(AlphaMode mode)
 	{
 		switch (mode)
@@ -99,7 +115,11 @@ namespace Bellows {
 			if (m_EmissiveMap) textureBits |= ShaderInterop::TextureEmissive;
 			if (m_RoughnessMap) textureBits |= ShaderInterop::TextureRoughness;
 			if (m_MetallicMap) textureBits |= ShaderInterop::TextureMetallic;
-			data.Flags = glm::uvec4(static_cast<uint32_t>(m_Properties.Mode), textureBits, m_Properties.Unlit ? 1u : 0u, 0u);
+			// Each texture's UV map, three bits apiece in texture-bit order (SceneBindings.glsl's UVMapOf).
+			uint32_t uvMaps = 0;
+			for (size_t texture = 0; texture < c_MaterialTextureCount; texture++)
+				uvMaps |= (std::min<uint32_t>(m_Properties.UVMaps[texture], 7u) & 7u) << (texture * 3);
+			data.Flags = glm::uvec4(static_cast<uint32_t>(m_Properties.Mode), textureBits, m_Properties.Unlit ? 1u : 0u, uvMaps);
 
 			commandList->writeBuffer(m_ConstantBuffer, &data, sizeof(data));
 			m_Dirty = false;

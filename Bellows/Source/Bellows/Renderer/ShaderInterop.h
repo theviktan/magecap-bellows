@@ -103,7 +103,7 @@ namespace Bellows::ShaderInterop {
 		glm::vec4 EmissiveColor;
 		glm::vec4 Params;		// metallic, roughness, normal strength, alpha cutoff
 		glm::vec4 UVTransform;	// tiling xy, offset zw
-		glm::uvec4 Flags;		// alpha mode, texture bits, unlit (1) or lit (0), unused
+		glm::uvec4 Flags;		// alpha mode, texture bits, unlit (1) or lit (0), each texture's UV map (3 bits each, texture-bit order)
 	};
 
 	// A terrain's lighting pass (Terrain.frag, set 1): its layers and how its weight maps line up with it.

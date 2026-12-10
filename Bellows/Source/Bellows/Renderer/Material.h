@@ -6,6 +6,7 @@
 #include <glm/glm.hpp>
 #include <nvrhi/nvrhi.h>
 
+#include <array>
 #include <optional>
 #include <string>
 
@@ -41,6 +42,22 @@ namespace Bellows {
 	const char* TextureWrapToString(TextureWrap wrap);
 	std::optional<TextureWrap> TextureWrapFromString(std::string_view text);
 
+	// A material's textures, in the order of their bits in the shaders (SceneBindings.glsl).
+	enum class MaterialTexture : uint8_t
+	{
+		Albedo = 0,
+		Normal,
+		MetallicRoughness,
+		Occlusion,
+		Emissive,
+		Roughness,
+		Metallic,
+		Count
+	};
+	constexpr size_t c_MaterialTextureCount = static_cast<size_t>(MaterialTexture::Count);
+	// The names .bmat files and the Inspector use: "Albedo", "Normal", "MetallicRoughness" and so on.
+	const char* MaterialTextureToString(MaterialTexture texture);
+
 	// Scalar PBR parameters of a material (metallic/roughness workflow).
 	struct MaterialProperties
 	{
@@ -61,7 +78,11 @@ namespace Bellows {
 		// Shown as its base color (and emissive) with no lights, shade or shadows on it: flat-shaded
 		// art, sprites on cards, UI in the world. glTF's KHR_materials_unlit. It still casts shadows.
 		bool Unlit = false;
+		// Which of the mesh's UV maps each texture uses, 0 (the first) to Mesh::MaxUVMaps - 1, as a glTF
+		// texture's texCoord says. A map the mesh doesn't have reads the first.
+		std::array<uint8_t, c_MaterialTextureCount> UVMaps {};
 
+		uint8_t GetUVMap(MaterialTexture texture) const { return UVMaps[static_cast<size_t>(texture)]; }
 		bool operator==(const MaterialProperties&) const = default;
 	};
 
