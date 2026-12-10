@@ -122,7 +122,7 @@ class MouseButton(enum.IntEnum):
 
 
 class Animator:
-    """Plays the animation clips of the entity's skinned model (its MeshRenderer's mesh), one at a time, crossfading between them"""
+    """Plays the animation clips of the entity's skinned model, or a model whose clips move its parts (its MeshRenderer's mesh), one at a time, crossfading between them"""
     @property
     def start_clip(self) -> str:
         """The clip played when the game starts; empty plays the mesh's first"""
@@ -134,7 +134,7 @@ class Animator:
     def play_on_start(self, value: bool) -> None: ...
     @property
     def loop(self) -> bool:
-        """When off, a clip stops at its end, holds its last pose and sends 'animation finished'"""
+        """When off, a clip stops at its end, holds its last pose and sends 'animation finished'. A clip whose file says whether it loops (a glTF animation's extras.magecapFoundry.loop, or a name ending in -loop) plays as its file says"""
     @loop.setter
     def loop(self, value: bool) -> None: ...
     @property
@@ -925,6 +925,10 @@ class Entity:
     @typing.overload
     def get_component(self, component: typing.Literal['MeshRenderer']) -> MeshRenderer | None: ...
     @typing.overload
+    def get_component(self, component: typing.Literal['MeshInstances']) -> MeshInstances | None: ...
+    @typing.overload
+    def get_component(self, component: typing.Literal['Terrain']) -> Terrain | None: ...
+    @typing.overload
     def get_component(self, component: typing.Literal['Camera']) -> Camera | None: ...
     @typing.overload
     def get_component(self, component: typing.Literal['Camera2D']) -> Camera2D | None: ...
@@ -979,6 +983,8 @@ class Entity:
     @typing.overload
     def get_component(self, component: typing.Literal['NavAgent']) -> NavAgent | None: ...
     @typing.overload
+    def get_component(self, component: typing.Literal['NavLink']) -> NavLink | None: ...
+    @typing.overload
     def get_component(self, component: typing.Literal['AudioListener']) -> AudioListener | None: ...
     @typing.overload
     def get_component(self, component: typing.Literal['Text']) -> Text | None: ...
@@ -1020,6 +1026,10 @@ class Entity:
     def add_component(self, component: typing.Literal['Transform']) -> Transform: ...
     @typing.overload
     def add_component(self, component: typing.Literal['MeshRenderer']) -> MeshRenderer: ...
+    @typing.overload
+    def add_component(self, component: typing.Literal['MeshInstances']) -> MeshInstances: ...
+    @typing.overload
+    def add_component(self, component: typing.Literal['Terrain']) -> Terrain: ...
     @typing.overload
     def add_component(self, component: typing.Literal['Camera']) -> Camera: ...
     @typing.overload
@@ -1074,6 +1084,8 @@ class Entity:
     def add_component(self, component: typing.Literal['Timeline']) -> Timeline: ...
     @typing.overload
     def add_component(self, component: typing.Literal['NavAgent']) -> NavAgent: ...
+    @typing.overload
+    def add_component(self, component: typing.Literal['NavLink']) -> NavLink: ...
     @typing.overload
     def add_component(self, component: typing.Literal['AudioListener']) -> AudioListener: ...
     @typing.overload
@@ -1434,6 +1446,44 @@ class MeshCollider:
     def use_mesh_renderer(self, value: bool) -> None: ...
 
 
+class MeshInstances:
+    """Draws many copies of one mesh from one entity (props, trees, a city's buildings), each placed relative to the entity. Copies share the mesh and material and draw in instanced batches; they have no colliders and are picked as the entity"""
+    @property
+    def mesh(self) -> str: ...
+    @mesh.setter
+    def mesh(self, value: str) -> None: ...
+    @property
+    def material(self) -> str:
+        """Material path (.bmat or runtime material) for every copy; None uses the mesh's own materials"""
+    @material.setter
+    def material(self, value: Material | str | None) -> None: ...
+    @property
+    def cast_shadows(self) -> bool: ...
+    @cast_shadows.setter
+    def cast_shadows(self, value: bool) -> None: ...
+    @property
+    def visible(self) -> bool: ...
+    @visible.setter
+    def visible(self, value: bool) -> None: ...
+    @property
+    def instance_count(self) -> int:
+        """How many copies it draws"""
+    def add_instance(self, position: Vec3 | typing.Sequence[float], rotation: Vec3 | typing.Sequence[float] = Vec3(0, 0, 0), scale: Vec3 | typing.Sequence[float] = Vec3(1, 1, 1)) -> int:
+        """Adds a copy at a position relative to the entity, turned by 'rotation' (degrees) and scaled; returns its index"""
+    def set_instance(self, index: int, position: Vec3 | typing.Sequence[float], rotation: Vec3 | typing.Sequence[float] = Vec3(0, 0, 0), scale: Vec3 | typing.Sequence[float] = Vec3(1, 1, 1)) -> None:
+        """Places copy 'index' again: position, rotation (degrees) and scale"""
+    def instance_position(self, index: int) -> Vec3:
+        """Copy 'index''s position, relative to the entity"""
+    def instance_rotation(self, index: int) -> Vec3:
+        """Copy 'index''s rotation in degrees"""
+    def instance_scale(self, index: int) -> Vec3:
+        """Copy 'index''s scale"""
+    def remove_instance(self, index: int) -> None:
+        """Removes copy 'index'; the copies after it move down one"""
+    def clear_instances(self) -> None:
+        """Removes every copy"""
+
+
 class MeshRenderer:
     """Draws a mesh (glTF file or Builtin/Cube, Sphere, Plane, Capsule, Cylinder, Cone, Quad)"""
     @property
@@ -1450,6 +1500,13 @@ class MeshRenderer:
         """Albedo color; setting it gives the entity its own material"""
     @color.setter
     def color(self, value: Vec4 | typing.Sequence[float]) -> None: ...
+    @property
+    def material_names(self) -> list[str]:
+        """The names of the mesh's own materials, for set_material_color"""
+    def set_material_color(self, material: str, color: Vec4 | typing.Sequence[float] | None) -> None:
+        """Colors one of the mesh's own materials (by name, see material_names) for this entity only: the mesh's other materials, and other entities with the mesh, keep theirs. Saved with the scene. None gives it back the mesh's color. Unused while material is set"""
+    def material_color(self, material: str) -> Vec4 | typing.Sequence[float]:
+        """The color one of the mesh's own materials has on this entity: its set_material_color color, or the mesh's"""
     @property
     def cast_shadows(self) -> bool: ...
     @cast_shadows.setter
@@ -1517,6 +1574,25 @@ class NavAgent:
         """Stops walking: it slows to a stop where it is, and sends no 'destination reached'"""
 
 
+class NavLink:
+    """A jump, drop or ladder NavAgents may take between two places on the navmesh that aren't walkably connected. It starts at the entity's position and ends at 'end'; both ends go on the ground, within half a meter (past the agents' radius) of the navmesh. It's baked into the navmesh, so a change shows after the next bake_navigation"""
+    @property
+    def end(self) -> Vec3:
+        """Where it ends, in the entity's own space (moving and turning with it), at most 32 meters away"""
+    @end.setter
+    def end(self, value: Vec3 | typing.Sequence[float]) -> None: ...
+    @property
+    def two_way(self) -> bool:
+        """Agents also cross from its end back to its start"""
+    @two_way.setter
+    def two_way(self, value: bool) -> None: ...
+    @property
+    def kind(self) -> str:
+        """"Jump": agents cross in an arc through the air. "Climb": straight up or down at the lower end (a ladder), then across"""
+    @kind.setter
+    def kind(self, value: str) -> None: ...
+
+
 class ParticleEmitter:
     """Sends out camera-facing particles (fire, sparks, smoke, dust) in a cone around the entity's local +Y. It plays in the editor too, so the effect shows while you edit"""
     @property
@@ -1536,19 +1612,24 @@ class ParticleEmitter:
     def duration(self, value: float) -> None: ...
     @property
     def rate(self) -> float:
-        """Particles per second while playing, from 0 to 10000"""
+        """Particles per second while playing, from 0 to 10000 (1000000 on the GPU)"""
     @rate.setter
     def rate(self, value: float) -> None: ...
     @property
     def burst(self) -> int:
-        """Particles sent at once when each cycle starts, from 0 to 10000"""
+        """Particles sent at once when each cycle starts, from 0 to 10000 (1000000 on the GPU)"""
     @burst.setter
     def burst(self, value: int) -> None: ...
     @property
     def max_particles(self) -> int:
-        """The most alive at once, from 0 to 10000; past it no more are born"""
+        """The most alive at once, from 0 to 10000 (1000000 on the GPU); past it no more are born"""
     @max_particles.setter
     def max_particles(self, value: int) -> None: ...
+    @property
+    def simulate_on_gpu(self) -> bool:
+        """The GPU moves and draws the particles: up to 1000000 alive. particle_count is then a few frames late"""
+    @simulate_on_gpu.setter
+    def simulate_on_gpu(self, value: bool) -> None: ...
     @property
     def lifetime(self) -> float:
         """Seconds each particle lives, from 0.01 to 600"""
@@ -1719,13 +1800,13 @@ class ParticleEmitter:
     def stop(self, clear: bool = False) -> None:
         """Stops sending particles. The live ones live out their lives, unless 'clear' removes them now"""
     def emit(self, count: int) -> None:
-        """Sends 'count' particles at once (up to 10000), playing or not"""
+        """Sends 'count' particles at once (up to 10000, or 1000000 on the GPU), playing or not"""
     @property
     def is_playing(self) -> bool:
         """Whether it's sending particles"""
     @property
     def particle_count(self) -> int:
-        """How many are alive now"""
+        """How many are alive now (on the GPU, as it reported a few frames ago)"""
 
 
 class PointLight:
@@ -2208,6 +2289,73 @@ class SpriteRenderer:
     def visible(self) -> bool: ...
     @visible.setter
     def visible(self, value: bool) -> None: ...
+
+
+class Terrain:
+    """Heightmap ground, 'size' meters across and centered on the entity: its shape, painted layers and holes come from a .bterrain file. It draws in chunks, casts and takes shadows, and collides as static ground without a RigidBody. Positions are in the world; changes made while the game runs stay in the running game"""
+    @property
+    def terrain(self) -> str:
+        """The .bterrain file it shows; empty for a flat terrain that lasts while the game runs"""
+    @terrain.setter
+    def terrain(self, value: str) -> None: ...
+    @property
+    def size(self) -> float:
+        """Meters along each side"""
+    @size.setter
+    def size(self, value: float) -> None: ...
+    @property
+    def cast_shadows(self) -> bool: ...
+    @cast_shadows.setter
+    def cast_shadows(self, value: bool) -> None: ...
+    @property
+    def visible(self) -> bool: ...
+    @visible.setter
+    def visible(self, value: bool) -> None: ...
+    @property
+    def collision(self) -> bool:
+        """Whether bodies and characters stand on it"""
+    @collision.setter
+    def collision(self, value: bool) -> None: ...
+    @property
+    def resolution(self) -> int:
+        """Cells along each side; its grid has one more height than that along each side"""
+    def height_at(self, position: Vec3 | typing.Sequence[float]) -> float:
+        """The ground's height (world y) under a world position (its y is ignored); past an edge, the edge's"""
+    def normal_at(self, position: Vec3 | typing.Sequence[float]) -> Vec3:
+        """The ground's up direction (world space) at the height nearest a world position"""
+    def sculpt(self, position: Vec3 | typing.Sequence[float], radius: float, amount: float) -> None:
+        """Raises the ground by 'amount' meters at a world position, less towards 'radius' meters out (a negative amount lowers it)"""
+    def smooth(self, position: Vec3 | typing.Sequence[float], radius: float, strength: float = 0.5) -> None:
+        """Evens out bumps within 'radius' meters, 'strength' (0 to 1) of the way at the center"""
+    def flatten(self, position: Vec3 | typing.Sequence[float], radius: float, height: float, strength: float = 1.0) -> None:
+        """Moves the ground within 'radius' meters towards a world height, 'strength' (0 to 1) of the way at the center"""
+    def paint(self, layer: int, position: Vec3 | typing.Sequence[float], radius: float, strength: float = 1.0) -> None:
+        """Paints a layer within 'radius' meters of a world position, 'strength' (0 to 1) of the way at the center"""
+    def set_hole(self, position: Vec3 | typing.Sequence[float], radius: float, hole: bool = True) -> None:
+        """Cuts a hole (or fills one, hole=False) in every cell within 'radius' meters: nothing is drawn there and nothing stands on it"""
+    def grid_height(self, column: int, row: int) -> float:
+        """The height (meters, on the terrain's own scale) of one grid point; column and row are from 0 to 'resolution'"""
+    def set_grid_height(self, column: int, row: int, height: float) -> None:
+        """Sets one grid point's height, for making ground from code (column and row from 0 to 'resolution')"""
+    @property
+    def layer_count(self) -> int:
+        """How many texture layers it has (up to 8)"""
+    def add_layer(self, albedo: str = '', tint: Vec4 | typing.Sequence[float] = Vec4(1, 1, 1, 1), tile_size: float = 4.0, normal: str = '') -> int:
+        """Adds a texture layer (an image, or just a tint) whose textures repeat every 'tile_size' meters; returns its index for paint()"""
+    def set_layer(self, index: int, albedo: str = '', tint: Vec4 | typing.Sequence[float] = Vec4(1, 1, 1, 1), tile_size: float = 4.0, normal: str = '') -> None:
+        """Changes layer 'index''s image, tint, tile size and normal map"""
+    def layer_albedo(self, index: int) -> str:
+        """Layer 'index''s image"""
+    def layer_tint(self, index: int) -> Vec4 | typing.Sequence[float]:
+        """Layer 'index''s tint"""
+    def layer_tile_size(self, index: int) -> float:
+        """Meters one repeat of layer 'index''s textures covers"""
+    def remove_layer(self, index: int) -> None:
+        """Removes layer 'index'; the layers after it move down one, and what was painted with them shows the next one's paint"""
+    def save(self) -> None:
+        """Saves its shape, paint and holes to its .bterrain file (in the editor, not while the game runs)"""
+    def create_file(self, path: str, resolution: int = 256) -> None:
+        """Makes a new flat .bterrain file (cells along a side: 16 to 4096) and shows it (in the editor, not while the game runs)"""
 
 
 class Text:
@@ -3098,8 +3246,8 @@ class Vec4:
 def action_names() -> list[str]:
     """The project's input actions, sorted by name"""
 
-def bake_navigation() -> None:
-    """Bakes the scene's navmesh again from its static colliders, for worlds built while the game runs. A big world takes a moment; raises an error saying why when there's nothing to walk on"""
+def bake_navigation(area_min: Vec3 | typing.Sequence[float] | None = None, area_max: Vec3 | typing.Sequence[float] | None = None) -> None:
+    """Bakes the scene's navmesh again from its static colliders, terrains and NavLinks, for worlds built while the game runs. With no area it bakes the whole scene now (a big world takes a moment) and raises an error saying why when there's nothing to walk on. With an area (two opposite corners; only the sides count, not the heights) it bakes just the navmesh's 32 m squares the area touches, in the background while the game goes on: the new navmesh takes over a frame or more later and agents walk on, finding new paths. Areas asked for while one bakes are baked together after it. Ground beyond what the navmesh covers needs a whole bake"""
 
 def box_cast(origin: Vec3 | typing.Sequence[float], half_extents: Vec3 | typing.Sequence[float], direction: Vec3 | typing.Sequence[float], max_distance: float = 1000.0, rotation: Vec3 | typing.Sequence[float] = Vec3(0, 0, 0), ignore: Entity | None = None, triggers: bool = False) -> RaycastHit | None:
     """Sweeps a box (half its size each way, turned by 'rotation' in degrees) from 'origin' along 'direction' and finds the first physics collider it meets; returns RaycastHit (its point where the shape touched, its distance how far the shape went: 0 when it starts touching) or None. Play mode only. 'ignore' is an entity it passes through, usually the caster; triggers are passed through unless 'triggers' is True"""
@@ -3204,6 +3352,9 @@ def is_mouse_released(button: MouseButton | str = ...) -> bool: ...
 def is_navigable(point: Vec3 | typing.Sequence[float]) -> bool:
     """True when an agent can stand at the point: over the navmesh, within a step of its surface"""
 
+def is_navigation_baking() -> bool:
+    """True while an area bake_navigation is baking or waiting to"""
+
 def is_paused() -> bool:
     """True while the game is paused (set_paused)"""
 
@@ -3301,6 +3452,9 @@ def set_paused(paused: bool = True) -> None:
 def set_python_time_limit(seconds: float | None) -> None:
     """Sets how long Python may run without returning before it is stopped with KeyboardInterrupt, for the rest of this play: 0 or None turns the limit off. It is 10 seconds in the editor, and off in a shipped game"""
 
+def set_time_scale(scale: float) -> None:
+    """Sets the game's speed: 2 runs twice as fast, 0.5 at half speed. Physics, animation, navigation, effects, tweens, delta_time() and time() follow it; the UI, sound and real_time() don't. 1 when play starts"""
+
 def shake_camera(strength: float = 0.3, seconds: float = 0.4) -> None:
     """Shakes the game camera's view, fading out over 'seconds' (at most 10): strength 1 moves it up to 0.15 m and turns it up to 1.5 degrees (at most 10). Only the picture moves, not the camera's Transform; a stronger shake replaces a weaker one, and a paused game holds it"""
 
@@ -3310,11 +3464,17 @@ def sphere_cast(origin: Vec3 | typing.Sequence[float], radius: float, direction:
 def started_from_editor() -> bool:
     """True while the game plays in the editor (its viewport, or a game window it started); false in an exported game"""
 
+def step_paused(frames: int = 1) -> None:
+    """While the game is paused, runs that many frames of one physics step each, starting next frame: physics, animation, scripts and time() move, then it stays paused"""
+
 def stop_tweens(entity: Entity, property: str = '') -> int:
     """Stops an entity's tweens, or only those of one property, sending no 'tween finished'; returns how many it stopped"""
 
 def time() -> float:
     """Seconds since play started"""
+
+def time_scale() -> float:
+    """The game's speed (set_time_scale); 1 is normal"""
 
 def tween(entity: Entity, property: str, to: typing.Any, seconds: float, ease: str = 'in out', delay: float = 0.0) -> Tween:
     """Moves a property smoothly from where it is to 'to' over 'seconds': an entity's position, local_position, rotation or scale, or a component's number or vector property as "Component.property" ("UIImage.color", "AudioSource.volume"). A new tween of the same property replaces the running one"""

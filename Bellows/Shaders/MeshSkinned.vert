@@ -18,6 +18,7 @@ layout(location = 1) out vec3 v_Normal;
 layout(location = 2) out vec4 v_Tangent;
 layout(location = 3) out vec2 v_TexCoord;
 layout(location = 4) out float v_ViewDepth;
+layout(location = 5) flat out uint v_EntityID;
 
 // The prepass and lighting pass must produce bit-identical depth for EQUAL depth testing.
 invariant gl_Position;
@@ -33,6 +34,7 @@ void main()
 	v_Tangent = vec4(normalize(mat3(skin) * a_Tangent.xyz), determinant(mat3(skin)) < 0.0 ? -a_Tangent.w : a_Tangent.w);
 	v_TexCoord = a_TexCoord;
 	v_ViewDepth = -(u_Frame.View * worldPosition).z;
+	v_EntityID = u_Object.EntityID;
 
 	gl_Position = u_Frame.ViewProjection * worldPosition;
 }

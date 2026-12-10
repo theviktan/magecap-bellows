@@ -8,12 +8,14 @@
 #include "Bellows/Renderer/Mesh.h"
 #include "Bellows/Renderer/Texture.h"
 #include "Bellows/Scene/SpriteFrames.h"
+#include "Bellows/Scene/TerrainData.h"
 #include "Bellows/Scene/TileSet.h"
 #include "Bellows/Text/Font.h"
 #include "Bellows/UI/UITheme.h"
 
 #include <filesystem>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace Bellows {
@@ -34,12 +36,21 @@ namespace Bellows {
 		TileSet,		// .btileset
 		SpriteFrames,	// .bspriteframes
 		Timeline,		// .btimeline
+		Terrain,		// .bterrain
 	};
 
 	const char* AssetTypeToString(AssetType type);
 
 	// Loads and caches assets by project-relative path ("Models/Ship.glb").
 	// Paths starting with "Builtin/" refer to engine-provided assets (primitive meshes, default material).
+	// The asset paths a scene uses, for AssetManager::Preload. Materials stand for the textures they use.
+	struct AssetPreloadList
+	{
+		std::vector<std::string> Meshes;
+		std::vector<std::string> Materials;
+		std::vector<std::pair<std::string, TextureColorSpace>> Textures;
+	};
+
 	class AssetManager
 	{
 	public:
@@ -59,6 +70,10 @@ namespace Bellows {
 		static const std::vector<std::string>& GetBuiltinMeshPaths();
 
 		static Ref<Mesh> GetMesh(const std::string& assetPath);
+		// Loads the models and textures that aren't loaded yet on the job system's threads, all at once,
+		// so a scene with many assets opens faster; GetMesh, GetMaterial and GetTexture then find them
+		// ready. Files that fail are reported when they're asked for. Main thread only.
+		static void Preload(const AssetPreloadList& assets);
 		// How a model is imported: its '.bimport' file beside it, else the project's default front.
 		static MeshImportSettings GetMeshImportSettings(const std::string& assetPath);
 		// The front of models with no '.bimport' file (the project's ModelFrontFaces).
@@ -95,6 +110,14 @@ namespace Bellows {
 		static Ref<Timeline> FindLoadedTimeline(const std::string& assetPath);
 		static bool SaveTimeline(const Ref<Timeline>& timeline, const std::string& assetPath);
 		static Ref<Timeline> LoadTimelineFile(const std::filesystem::path& absolutePath);
+
+		// A terrain's heights, layer weights and holes (.bterrain), shared by every Terrain that names it;
+		// play works on a copy (TerrainComponent). Reading it needs no GPU.
+		static Ref<TerrainData> GetTerrain(const std::string& assetPath);
+		// The terrain loaded (or saved) under a path, without reading the file; null when there's none.
+		static Ref<TerrainData> FindLoadedTerrain(const std::string& assetPath);
+		static bool SaveTerrain(const Ref<TerrainData>& terrain, const std::string& assetPath);
+		static Ref<TerrainData> LoadTerrainFile(const std::filesystem::path& absolutePath);
 
 		// Registers an in-memory material under a path (e.g. materials created by scripts at runtime).
 		static void RegisterMaterial(const std::string& assetPath, const Ref<Material>& material);

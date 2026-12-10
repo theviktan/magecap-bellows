@@ -471,7 +471,15 @@ namespace Bellows {
 		if (ImGui::BeginChild("##Tracks", ImVec2(0.0f, -detailsHeight), ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollWithMouse))
 			DrawTracks(player, timeline);
 		ImGui::EndChild();
+		// Each key gets its own widget IDs, so an edit in progress doesn't carry over to the next key picked.
+		const std::string playerID = std::to_string(static_cast<uint64_t>(player.GetUUID()));
+		ImGui::PushID(playerID.c_str());
+		ImGui::PushID(m_SelectedTrack);
+		ImGui::PushID(m_SelectedKey);
 		DrawKeyDetails(player, timeline);
+		ImGui::PopID();
+		ImGui::PopID();
+		ImGui::PopID();
 
 		if (editing)
 			ApplyPreview(player, timeline);

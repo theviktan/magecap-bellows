@@ -111,7 +111,7 @@ class FeatureTest(bellows.Script):
         self.test_saved_data()
         self.test_events()
         self.test_ui_focus()
-        self.test_navigation()
+        yield from self.test_navigation()
         yield from self.test_nav_agents()
         yield from self.test_field_changed()
         yield from self.test_destruction()
@@ -192,6 +192,24 @@ class FeatureTest(bellows.Script):
         paused = bellows.is_paused()
         bellows.set_paused(False)
         self.check(paused and not bellows.is_paused(), "set_paused and is_paused")
+
+        # The game's speed: physics, animation and time() follow it; 0 and past 32 are refused.
+        self.check(bellows.time_scale() == 1.0, "the game starts at normal speed")
+        bellows.set_time_scale(4.0)
+        sped_up = bellows.time_scale()
+        bellows.set_time_scale(1.0)
+        self.check(sped_up == 4.0 and bellows.time_scale() == 1.0, "set_time_scale and time_scale")
+        for bad in (0.0, 33.0):
+            try:
+                bellows.set_time_scale(bad)
+                self.check(False, f"set_time_scale({bad}) is refused")
+            except ValueError:
+                self.check(True, f"set_time_scale({bad}) is refused")
+        try:
+            bellows.step_paused()
+            self.check(False, "step_paused needs a paused game")
+        except ValueError:
+            self.check(True, "step_paused needs a paused game")
         # The editor's runs have a 10-second limit and a shipped game none; a game can set its own.
         limit = bellows.python_time_limit()
         self.check(limit in (0.0, 10.0), f"python_time_limit ({limit})")
@@ -566,6 +584,13 @@ class FeatureTest(bellows.Script):
                    and raises(lambda: setattr(agent, "base_offset", -21.0), ValueError) and raises(lambda: setattr(agent, "height", float("nan")), ValueError),
                    "NavAgent limits")
         self.check(close(agent.velocity, (0.0, 0.0, 0.0)), "a NavAgent with nowhere to go stands still")
+        link = entity.add_component(bellows.NavLink)
+        self.check(close(link.end, (0.0, 0.0, -2.0)) and link.two_way and link.kind == "Jump", "NavLink defaults")
+        link.end, link.two_way, link.kind = bellows.Vec3(0.5, 3.0, 0.0), False, "Climb"
+        self.check(close(link.end, (0.5, 3.0, 0.0)) and not link.two_way and link.kind == "Climb", "NavLink properties")
+        self.check(raises(lambda: setattr(link, "end", bellows.Vec3(40.0, 0.0, 0.0)), ValueError)
+                   and raises(lambda: setattr(link, "end", bellows.Vec3(float("nan"), 0.0, 0.0)), ValueError)
+                   and raises(lambda: setattr(link, "kind", "Fly"), ValueError) and link.kind == "Climb", "NavLink limits")
         listener = entity.add_component(bellows.AudioListener)
         listener.active = False
         self.check(not listener.active, "AudioListener properties")
@@ -631,6 +656,14 @@ class FeatureTest(bellows.Script):
         emitter.emit(5)
         emitter.stop(clear=True)
         self.check(not emitter.is_playing and emitter.particle_count == 0, "ParticleEmitter.stop")
+        self.check(not emitter.simulate_on_gpu and raises(lambda: setattr(emitter, "burst", 10001), ValueError), "ParticleEmitter on the CPU")
+        emitter.simulate_on_gpu = True
+        emitter.max_particles, emitter.rate, emitter.burst = 500000, 200000.0, 20000
+        self.check(emitter.simulate_on_gpu and emitter.max_particles == 500000 and close(emitter.rate, 200000.0) and emitter.burst == 20000
+                   and raises(lambda: setattr(emitter, "max_particles", 1000001), ValueError), "ParticleEmitter on the GPU and its limits")
+        emitter.simulate_on_gpu = False
+        self.check(not emitter.simulate_on_gpu and emitter.max_particles == 10000 and close(emitter.rate, 10000.0) and emitter.burst == 10000,
+                   "a ParticleEmitter back on the CPU brings its counts down to the CPU's limits")
         trail = entity.add_component(bellows.Trail)
         self.check(trail.emitting and close(trail.lifetime, 0.5) and close(trail.min_distance, 0.05) and trail.max_points == 256
                    and close(trail.start_width, 0.2) and close(trail.end_width, 0.0) and trail.width_curve == [] and trail.color_gradient == []
@@ -916,7 +949,7 @@ class FeatureTest(bellows.Script):
         self.check(script.path == "Scripts/Spinner.py" and script.class_name == "Spinner" and script.run_while_paused, "ScriptComponent properties")
 
         expected = ["Transform", "MeshRenderer", "Camera", "Camera2D", "SpriteRenderer", "TileMap", "PointLight", "SpotLight", "RigidBody", "BoxCollider", "SphereCollider",
-                    "CapsuleCollider", "MeshCollider", "Joint", "Ragdoll", "Script", "AudioSource", "Animator", "Timeline", "NavAgent", "AudioListener", "Text", "ParticleEmitter", "Trail", "Beam", "EffectShape", "Decal", "UICanvas", "UIRect", "UIImage",
+                    "CapsuleCollider", "MeshCollider", "Joint", "Ragdoll", "Script", "AudioSource", "Animator", "Timeline", "NavAgent", "NavLink", "AudioListener", "Text", "ParticleEmitter", "Trail", "Beam", "EffectShape", "Decal", "UICanvas", "UIRect", "UIImage",
                     "UILayout", "UIScroll", "UIButton", "UIToggle", "UISlider", "UIDropdown", "UITextInput"]
         self.check(entity.components == expected, f"components list ({entity.components})")
         for name in expected[1:]:
@@ -977,6 +1010,71 @@ class FeatureTest(bellows.Script):
         renderer.material = None
         renderer.color = Vec4(0.0, 1.0, 0.0, 1.0)
         self.check(close(renderer.color, (0.0, 1.0, 0.0, 1.0)), "MeshRenderer color creates a per-entity material")
+
+        # One material's color for one entity: the lantern's post turns red, then back to the model's own.
+        lantern = bellows.find_entity("Lantern").get_component(bellows.MeshRenderer)
+        self.check(lantern.material_names == ["LanternPost_Mat"], f"material_names lists the mesh's materials ({lantern.material_names})")
+        own_color = lantern.material_color("LanternPost_Mat")
+        lantern.set_material_color("LanternPost_Mat", Vec4(1.0, 0.0, 0.0, 1.0))
+        self.check(close(lantern.material_color("LanternPost_Mat"), (1.0, 0.0, 0.0, 1.0)), "set_material_color colors one material")
+        self.check(close(lantern.color, (1.0, 0.0, 0.0, 1.0)), "color reads a one-material mesh's own color (the Inspector's Color row)")
+        lantern.set_material_color("LanternPost_Mat", None)
+        self.check(close(lantern.material_color("LanternPost_Mat"), own_color), "set_material_color(None) gives back the model's color")
+        try:
+            lantern.set_material_color("Skin", Vec4(1.0, 1.0, 1.0, 1.0))
+            self.check(False, "an unknown material name is refused")
+        except ValueError:
+            self.check(True, "an unknown material name is refused")
+
+        # Many copies of one mesh from one entity, placed relative to it.
+        crates = bellows.create_entity("Crate Stack")
+        stack = crates.add_component(bellows.MeshInstances)
+        self.check(stack.mesh == "Builtin/Cube" and stack.instance_count == 0 and stack.cast_shadows, "MeshInstances defaults")
+        for i in range(5):
+            stack.add_instance(Vec3(0.0, i * 1.1, 0.0), Vec3(0.0, i * 15.0, 0.0))
+        last = stack.add_instance(Vec3(2.0, 0.0, 0.0), scale=Vec3(0.5, 0.5, 0.5))
+        self.check(stack.instance_count == 6 and last == 5, "add_instance returns each copy's index")
+        self.check(close(stack.instance_rotation(4), (0.0, 60.0, 0.0)), "instance_rotation is in degrees")
+        self.check(close(stack.instance_scale(last), (0.5, 0.5, 0.5)), "instance_scale")
+        stack.set_instance(0, Vec3(0.0, -1.0, 0.0))
+        self.check(close(stack.instance_position(0), (0.0, -1.0, 0.0)), "set_instance places a copy again")
+        stack.remove_instance(0)
+        self.check(stack.instance_count == 5 and close(stack.instance_position(0), (0.0, 1.1, 0.0)), "remove_instance moves the later copies down")
+        try:
+            stack.instance_position(5)
+            self.check(False, "a copy past the end is refused")
+        except ValueError:
+            self.check(True, "a copy past the end is refused")
+        stack.clear_instances()
+        self.check(stack.instance_count == 0, "clear_instances")
+        crates.destroy()
+
+        # Heightmap ground: sculpted, painted and holed from code, in the running game's own copy.
+        hills = bellows.create_entity("Hills")
+        hills.transform.translation = Vec3(500.0, 0.0, 500.0)
+        ground = hills.add_component(bellows.Terrain)
+        self.check(ground.terrain == "" and ground.size == 256.0 and ground.layer_count == 1 and ground.collision, "Terrain defaults")
+        ground.size = 64.0
+        self.check(abs(ground.height_at(Vec3(500.0, 99.0, 500.0))) < 1e-4, "a new terrain is flat")
+        ground.sculpt(Vec3(500.0, 0.0, 500.0), 8.0, 5.0)
+        self.check(abs(ground.height_at(Vec3(500.0, 0.0, 500.0)) - 5.0) < 1e-3, "sculpt raises the ground")
+        ground.flatten(Vec3(520.0, 0.0, 520.0), 4.0, 2.0)
+        self.check(abs(ground.height_at(Vec3(520.0, 0.0, 520.0)) - 2.0) < 1e-3, "flatten brings ground to a height")
+        ground.smooth(Vec3(500.0, 0.0, 500.0), 4.0)
+        self.check(ground.height_at(Vec3(500.0, 0.0, 500.0)) < 5.0, "smooth evens out a peak")
+        sand = ground.add_layer("", (0.9, 0.8, 0.5), 2.0)
+        ground.paint(sand, Vec3(490.0, 0.0, 490.0), 3.0)
+        self.check(sand == 1 and close(ground.layer_tint(sand), (0.9, 0.8, 0.5, 1.0)) and ground.layer_tile_size(sand) == 2.0, "add_layer")
+        ground.set_hole(Vec3(510.0, 0.0, 490.0), 2.0)
+        ground.set_grid_height(0, 0, 3.0)
+        self.check(ground.grid_height(0, 0) == 3.0, "set_grid_height")
+        self.check(ground.normal_at(Vec3(504.0, 0.0, 500.0)).x > 0.0, "normal_at leans away from a hill")
+        try:
+            ground.paint(7, Vec3(500.0, 0.0, 500.0), 2.0)
+            self.check(False, "a layer that isn't there is refused")
+        except ValueError:
+            self.check(True, "a layer that isn't there is refused")
+        hills.destroy()
 
         gold = bellows.Material.load("Materials/Gold.bmat")
         self.check(gold.path == "Materials/Gold.bmat" and gold.metallic > 0.9, "Material.load")
@@ -1878,3 +1976,9 @@ class FeatureTest(bellows.Script):
         self.check(bellows.find_path(start, bellows.Vec3(0.0, 0.0, 900.0)) == [], "find_path to nowhere gives an empty list")
         bellows.bake_navigation()
         self.check(len(bellows.find_path(start, end)) >= 3, "bake_navigation rebuilds the navmesh while the game runs")
+        self.check(raises(lambda: bellows.bake_navigation(start), ValueError), "bake_navigation needs both corners of an area, or neither")
+        bellows.bake_navigation(bellows.Vec3(-1.0, 0.0, -6.0), bellows.Vec3(1.0, 0.0, -4.0))
+        self.check(bellows.is_navigation_baking(), "an area bakes in the background")
+        yield from self.wait_until(lambda: not bellows.is_navigation_baking(), 5.0)
+        self.check(not bellows.is_navigation_baking() and len(bellows.find_path(start, end)) >= 3,
+                   "the area's new tiles take over, and paths still go round the pedestal")

@@ -26,14 +26,13 @@ layout(set = 0, binding = 10, std140) uniform DecalBlock
 };
 layout(set = 0, binding = 11) uniform texture2DArray u_DecalAtlas;
 
+// A skinned draw's push constants. Static meshes are instanced: Mesh.vert reads each copy's transform and
+// entity ID from its instance stream instead.
 layout(push_constant) uniform ObjectBlock
 {
-	mat4 Model;
-	vec4 NormalMatrix[3];
 	uint EntityID;
-	uint ObjectFlags;
-	uint JointOffset;		// Skinned draws: the first of the draw's joint matrices in u_Joints
-	uint Padding1;
+	uint JointOffset;		// The first of the draw's joint matrices in u_Joints
+	uvec2 Padding;
 } u_Object;
 
 struct MaterialData
@@ -53,6 +52,8 @@ struct MaterialData
 #define TEXTURE_ROUGHNESS	32u
 #define TEXTURE_METALLIC	64u
 
+// Terrain.frag binds its own set 1 (layer textures) and defines BELLOWS_TERRAIN_MATERIAL to leave this out.
+#ifndef BELLOWS_TERRAIN_MATERIAL
 layout(set = 1, binding = 0, std140) uniform MaterialBlock { MaterialData u_Material; };
 layout(set = 1, binding = 1) uniform texture2D u_AlbedoMap;
 layout(set = 1, binding = 2) uniform texture2D u_NormalMap;
@@ -75,5 +76,7 @@ vec4 SampleAlbedo(vec2 uv)
 		albedo *= texture(sampler2D(u_AlbedoMap, s_Material), uv);
 	return albedo;
 }
+
+#endif
 
 #endif

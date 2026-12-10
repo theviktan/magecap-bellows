@@ -233,6 +233,9 @@ namespace ForgeScript {
 			case ObjectType::Contract:
 				out += "<contract " + static_cast<Contract*>(object)->Name->Text + ">";
 				return out.size() <= m_TextLimit;
+			case ObjectType::Worker:
+				out += "<worker " + static_cast<WorkerObject*>(object)->Shared->File + ">";
+				return out.size() <= m_TextLimit;
 			case ObjectType::Task:
 			{
 				const std::string& entry = static_cast<Task*>(object)->EntryName;
@@ -1022,6 +1025,11 @@ namespace ForgeScript {
 			return nullptr;
 		}
 
+	}
+
+	Kind* VM::FindKindNamed(Module* scope, const std::string& name)
+	{
+		return ForgeScript::FindKindNamed(scope, name);
 	}
 
 	Value VM::FromData(const Value& data, Module* scope)
@@ -2140,6 +2148,15 @@ namespace ForgeScript {
 		RegisterMethod(TaskMethods, "cancel", 0, [](CallContext& c)
 		{
 			c.GetVM().CancelTask(As<Task>(c.Self()));
+			return Value();
+		});
+		// Ends a worker: it stops at its next instruction, and what it hasn't handled or sent yet is dropped
+		// (Ron, Dec 9 2026). Stopping one that already stopped does nothing.
+		RegisterMethod(WorkerMethods, "stop", 0, [this](CallContext& c)
+		{
+			WorkerObject* worker = As<WorkerObject>(c.Self());
+			if (!worker->Shared->Stopping.load())
+				StopWorker(worker);
 			return Value();
 		});
 

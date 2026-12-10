@@ -1361,6 +1361,7 @@ namespace Bellows::Scripting {
 
 	void RegisterForgeScriptApi(FS::VM& vm)
 	{
+		const std::vector<std::string> ownNames = vm.GetSharedGlobalNames();
 		ForgeScriptApi api(vm);
 		DefineScriptApi(api);
 		for (const EnginePhrase& phrase : GetEnginePhrases())
@@ -1369,6 +1370,17 @@ namespace Bellows::Scripting {
 			const bool registered = vm.RegisterPhrase(phrase.Info.Pattern, phrase.Function, &error, phrase.Info.YieldsToCalls);
 			BW_CORE_VERIFY(registered, "Engine phrase '{}' is not valid: {}", phrase.Info.Pattern, error);
 		}
+		// Worker scripts ('start worker', ForgeScript 1.10.0) run off the main thread, where nothing just
+		// registered may be used, and they have no entity: a worker script that names one hears why, at run
+		// time and from the checkers that set up their VM here.
+		std::vector<std::string> engineNames;
+		for (const std::string& name : vm.GetSharedGlobalNames())
+		{
+			if (std::find(ownNames.begin(), ownNames.end(), name) == ownNames.end())
+				engineNames.push_back(name);
+		}
+		engineNames.push_back("self");
+		vm.SetWorkerUnavailableNames(std::move(engineNames), "it's part of the game engine, which only scripts on the main thread can use.");
 	}
 
 	FS::Value MakeForgeScriptEntity(FS::VM& vm, const ScriptEntity& entity)

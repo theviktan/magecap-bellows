@@ -81,3 +81,6 @@
 	path = vendor/box2d
 	url = https://github.com/erincatto/box2d
 	shallow = true
+[submodule "vendor/meshoptimizer"]
+	path = vendor/meshoptimizer
+	url = https://github.com/zeux/meshoptimizer.git

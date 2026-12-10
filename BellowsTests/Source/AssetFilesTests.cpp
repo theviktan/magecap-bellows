@@ -194,3 +194,57 @@ TEST_CASE("Deleting an asset moves it and its import settings to the Trash, wher
 	CHECK_FALSE(Platform::MoveToTrash(assets.Folder, error));
 	CHECK(error.find("doesn't exist") != std::string::npos);
 }
+
+TEST_CASE("Renaming keeps an asset's file type: the name box edits the name, and another file type is refused")
+{
+	TestAssets assets("AssetFilesKeepType");
+	const std::filesystem::path material = assets.Root / "Materials" / "wood.bmat";
+	REQUIRE(FileSystem::WriteTextFile(material, "{}"));
+
+	// The box starts with the name alone; the type is kept beside it. A folder has no type to keep.
+	CHECK(AssetFiles::GetKeptFileType(material) == ".bmat");
+	CHECK(AssetFiles::GetEditableName(material) == "wood");
+	CHECK(AssetFiles::GetKeptFileType(assets.Folder).empty());
+	CHECK(AssetFiles::GetEditableName(assets.Folder) == "Props");
+	CHECK(AssetFiles::GetEditableName(assets.Model) == "Crate");
+
+	// Ron's case: "Wood" gives Wood.bmat, not a file named Wood. Typing the type anyway doesn't double it.
+	std::string name;
+	CHECK_FALSE(AssetFiles::MakeNewName(material, "Wood", name).has_value());
+	CHECK(name == "Wood.bmat");
+	CHECK_FALSE(AssetFiles::MakeNewName(material, "Wood.bmat", name).has_value());
+	CHECK(name == "Wood.bmat");
+	CHECK_FALSE(AssetFiles::MakeNewName(material, "Wood.BMAT", name).has_value());
+	CHECK(name == "Wood.bmat");
+	// A dot that isn't a file type stays part of the name.
+	CHECK_FALSE(AssetFiles::MakeNewName(material, "Wood.v2", name).has_value());
+	CHECK(name == "Wood.v2.bmat");
+
+	// Another file type is refused, saying why, instead of turning the material into something else.
+	name.clear();
+	const std::optional<std::string> png = AssetFiles::MakeNewName(material, "Wood.png", name);
+	REQUIRE(png.has_value());
+	CHECK(png->find("'.png' is another file type") != std::string::npos);
+	CHECK(name.empty());
+	CHECK(AssetFiles::MakeNewName(assets.Script, "Player.forge", name).has_value());
+	CHECK(AssetFiles::MakeNewName(assets.Model, "Crate.bprefab", name).has_value());
+
+	// Empty names, and names the type would hide a problem in, are refused too.
+	CHECK(AssetFiles::MakeNewName(material, "", name).has_value());
+	CHECK(AssetFiles::MakeNewName(material, ".bmat", name).has_value());
+	CHECK(AssetFiles::MakeNewName(material, "Wood.", name).has_value());
+	CHECK(AssetFiles::MakeNewName(material, "Wood ", name).has_value());
+	CHECK(AssetFiles::MakeNewName(material, "CON", name).has_value());
+	CHECK(AssetFiles::MakeNewName(material, "Wo/od", name).has_value());
+
+	// A folder's name is used as typed, dots and all.
+	CHECK_FALSE(AssetFiles::MakeNewName(assets.Folder, "Props.old", name).has_value());
+	CHECK(name == "Props.old");
+
+	// And the rename itself: the model keeps .glb and its import settings follow.
+	REQUIRE_FALSE(AssetFiles::MakeNewName(assets.Model, "Barrel", name).has_value());
+	std::string error;
+	REQUIRE(AssetFiles::Rename(assets.Model, name, error));
+	CHECK(FileSystem::Exists(assets.Root / "Models" / "Barrel.glb"));
+	CHECK(FileSystem::Exists(assets.Root / "Models" / "Barrel.glb.bimport"));
+}

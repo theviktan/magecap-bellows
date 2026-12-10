@@ -111,9 +111,10 @@ namespace Bellows {
 				py::dict result;
 				result["tiles"] = navMesh.GetTileCount();
 				result["polygons"] = navMesh.GetPolygonCount();
+				result["links"] = navMesh.GetLinkCount();
 				return result;
-			}, "Bakes the edited scene's navmesh from its static colliders and saves it beside the scene; returns "
-				"{'tiles': n, 'polygons': n}. Raises RuntimeError with the reason when nothing can be baked or the scene isn't saved");
+			}, "Bakes the edited scene's navmesh from its static colliders, terrains and Nav Links and saves it beside the scene; returns "
+				"{'tiles': n, 'polygons': n, 'links': n}. Raises RuntimeError with the reason when nothing can be baked or the scene isn't saved");
 			m.def("save_scene", [](const std::optional<std::string>& path)
 			{
 				EditorLayer& editor = Editor();
@@ -280,6 +281,47 @@ namespace Bellows {
 			m.def("redo", [] { Editor().Redo(); });
 			m.def("can_undo", [] { return Editor().GetUndoHistory().CanUndo(); });
 			m.def("can_redo", [] { return Editor().GetUndoHistory().CanRedo(); });
+
+			// Terrain tools ---------------------------------------------------------------------
+			m.def("create_terrain_file", [](const ScriptEntity& entity, uint32_t resolution)
+			{
+				Entity resolved = ResolveInActiveScene(entity);
+				if (!resolved.HasComponent<TerrainComponent>())
+					throw py::value_error("create_terrain_file needs an entity with a Terrain");
+				if (resolution < TerrainData::c_MinResolution || resolution > TerrainData::c_MaxResolution)
+					throw py::value_error("A terrain's resolution is from 16 to 4096 cells");
+				return Editor().CreateTerrainFile(resolved, resolution);
+			}, py::arg("entity"), py::arg("resolution") = TerrainData::c_DefaultResolution,
+				"Makes a flat .bterrain under Assets/Terrains for a Terrain (as the Inspector's Create Terrain File does); True when made");
+			m.def("terrain_stroke", [](const ScriptEntity& entity, const std::string& tool, const py::sequence& points, float radius, float strength, uint32_t layer)
+			{
+				using TerrainSculpting::TerrainTool;
+				std::optional<TerrainTool> chosen;
+				for (TerrainTool candidate : { TerrainTool::Raise, TerrainTool::Lower, TerrainTool::Smooth, TerrainTool::Flatten, TerrainTool::Paint,
+					TerrainTool::Holes, TerrainTool::FillHoles })
+				{
+					std::string name = TerrainSculpting::TerrainToolName(candidate);
+					std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+					std::replace(name.begin(), name.end(), ' ', '_');
+					if (name == tool)
+						chosen = candidate;
+				}
+				if (!chosen)
+					throw py::value_error("terrain_stroke's tool is raise, lower, smooth, flatten, paint, holes or fill_holes, not '" + tool + "'");
+				if (!std::isfinite(radius) || radius <= 0.0f || !std::isfinite(strength))
+					throw py::value_error("terrain_stroke needs a radius above 0 and an ordinary strength");
+				TerrainSculpting::BrushSettings brush;
+				brush.Radius = radius;
+				brush.Strength = std::clamp(strength, 0.0f, 1.0f);
+				brush.Layer = layer;
+				std::vector<glm::vec3> path;
+				for (const py::handle& point : points)
+					path.push_back(ToVec3(point));
+				return Editor().SculptTerrain(ResolveInActiveScene(entity), *chosen, path, brush);
+			}, py::arg("entity"), py::arg("tool"), py::arg("points"), py::arg("radius") = 6.0f, py::arg("strength") = 0.5f, py::arg("layer") = 0,
+				"One stroke of a terrain tool through world points (a frame of brushing each), as one undo step; True when it changed the ground");
+			m.def("unsaved_terrains", [] { return std::vector<std::string>(Editor().GetUnsavedTerrains().begin(), Editor().GetUnsavedTerrains().end()); },
+				"The terrain files changed since they were saved; saving the scene saves them");
 
 			// Prefabs and assets ----------------------------------------------------------------
 			m.def("save_prefab", [](const ScriptEntity& entity, const std::string& path) { return Editor().SavePrefab(entity.Resolve(), path); },

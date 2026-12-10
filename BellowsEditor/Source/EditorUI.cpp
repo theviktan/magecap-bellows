@@ -778,6 +778,9 @@ namespace Bellows::UI {
 		const ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_Framed | ImGuiTreeNodeFlags_SpanAvailWidth
 			| ImGuiTreeNodeFlags_AllowOverlap | ImGuiTreeNodeFlags_FramePadding;
 		const float rightEdge = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x;
+		// Open or closed is kept per component type, not per entity: the Inspector gives each entity its own
+		// widget IDs, and folding Transform still folds it on every entity.
+		ImGui::SetNextItemStorageID(ImHashStr(name, 0, ImHashStr("ComponentHeader")));
 		const bool open = ImGui::TreeNodeEx("##component", flags, "%s", title.c_str());
 
 		ImGui::PopFont();
@@ -1009,6 +1012,7 @@ namespace Bellows::UI {
 			case AssetType::TileSet:		return ICON_BRICK_WALL;
 			case AssetType::SpriteFrames:	return ICON_FILM;
 			case AssetType::Timeline:		return ICON_CHART_GANTT;
+			case AssetType::Terrain:		return ICON_MAP;
 			default:						return ICON_FILE;
 		}
 	}
@@ -1030,6 +1034,7 @@ namespace Bellows::UI {
 			case AssetType::TileSet:		return IM_COL32(126, 196, 92, 255);
 			case AssetType::SpriteFrames:	return IM_COL32(236, 150, 92, 255);
 			case AssetType::Timeline:		return IM_COL32(244, 116, 116, 255);
+			case AssetType::Terrain:		return IM_COL32(150, 190, 110, 255);
 			default:						return Theme::TextMuted;
 		}
 	}

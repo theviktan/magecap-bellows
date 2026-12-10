@@ -159,6 +159,23 @@ namespace Bellows::Scripting {
 		return std::filesystem::path(scriptPath).extension() == ".forge";
 	}
 
+	void ForgeScriptRuntime::WorkerPoolHost::Run(std::function<void()> work)
+	{
+		if (!JobSystem::IsInitialized())
+		{
+			work();
+			return;
+		}
+		if (!m_Pool)
+		{
+			const uint32_t cores = std::thread::hardware_concurrency();
+			m_Pool = CreateScope<JobPool>(cores > 1 ? cores - 1 : 1);
+		}
+		// The handle isn't kept: the work ends by itself once its worker stops, and it reports its own
+		// mistakes to the script that started it.
+		m_Pool->Run(std::move(work));
+	}
+
 	Scope<ForgeScript::VM> ForgeScriptRuntime::CreateMachine()
 	{
 		ForgeScript::VMConfig config;
@@ -172,6 +189,9 @@ namespace Bellows::Scripting {
 		});
 		InstallModuleLoader(*vm);
 		RegisterForgeScriptApi(*vm);
+		// Worker scripts ('start worker') run on threads of their own. RegisterForgeScriptApi told the VM
+		// which names they can't use.
+		vm->SetWorkerHost(&m_WorkerHost);
 		vm->SetDebugHandler(m_DebugHandler);
 		for (const auto& [scriptPath, breakpoints] : m_Breakpoints)
 			vm->SetDetailedBreakpoints(scriptPath, breakpoints);
@@ -228,6 +248,10 @@ namespace Bellows::Scripting {
 
 	void ForgeScriptRuntime::Start()
 	{
+		// Starting again without a Stop (a second scene starting play while one plays) replaces the
+		// listener; left registered, the old one would hand every later event to ForgeScript once more.
+		RemoveScriptEventListener(m_EventListener);
+		m_EventListener = 0;
 		m_Instances.clear();
 		m_InstanceByModule.clear();
 		m_WarnedFields.clear();

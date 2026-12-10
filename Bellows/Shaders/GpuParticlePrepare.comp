@@ -1,0 +1,12 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+// One thread: how many particles this step sends, at most the free slots.
+
+layout(local_size_x = 1) in;
+
+#include "Include/GpuParticleBuffers.glsl"
+
+void main()
+{
+	b_Counters[3] = min(u_Emitter.Counts.x, b_Counters[1]);
+}

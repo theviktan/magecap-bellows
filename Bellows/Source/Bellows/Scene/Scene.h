@@ -17,6 +17,7 @@
 
 #include <chrono>
 #include <functional>
+#include <optional>
 #include <string_view>
 #include <string>
 #include <unordered_map>
@@ -28,7 +29,9 @@ namespace Bellows {
 
 	class Entity;
 	class Mesh;
+	class TerrainData;
 	struct AnimatorComponent;
+	struct ParticleEmitterComponent;
 	struct RagdollComponent;
 	struct InactiveComponent;
 	class SceneNavAgents;
@@ -175,14 +178,31 @@ namespace Bellows {
 		void OnUpdateRuntime(Timestep timestep);
 		void OnUpdateEditor(Timestep timestep);
 		bool IsRunning() const { return m_IsRunning; }
+		// A Terrain's data, loaded on first use (no GPU needed); a missing or damaged file leaves a flat
+		// terrain, logged. Null only for an entity without a Terrain.
+		TerrainData* GetTerrainData(Entity entity);
+		// The same, to change: a playing scene first makes its own copy, so play never changes the shared
+		// .bterrain the edited scene shows and saves.
+		TerrainData* GetEditableTerrainData(Entity entity);
 		// The editor's Pause: nothing runs until it resumes or steps.
 		bool IsPaused() const { return m_IsPaused; }
 		void SetPaused(bool paused) { m_IsPaused = paused; }
 		// The game's own pause (set_paused): physics, time() and scripts stop, except scripts marked Run
 		// While Paused, which get real frame times; the UI still answers, so a pause menu works. A scene
 		// starts unpaused, including one loaded while paused.
-		bool IsGamePaused() const { return m_GamePaused; }
+		bool IsGamePaused() const { return m_GamePaused && !m_GameStepping; }
 		void SetGamePaused(bool paused) { m_GamePaused = paused; }
+		// While the game is paused (set_paused), run that many frames of one physics step each, as if
+		// it weren't: scripts, animation, physics and time() all move one step.
+		void StepGame(uint32_t frames = 1) { m_GameStepFrames += frames; }
+		// The game's speed (set_time_scale): game time runs this many times as fast as real time, so
+		// physics, animation, navigation, effects, tweens, scripts' frame time and time() all speed up or
+		// slow down together. The UI, sound and real_time() keep real time. 1 when play starts; kept
+		// across load_scene.
+		float GetTimeScale() const { return m_TimeScale; }
+		void SetTimeScale(float scale) { m_TimeScale = scale; }
+		static constexpr float c_MinTimeScale = 0.05f;
+		static constexpr float c_MaxTimeScale = 32.0f;
 		// While paused, advance the given number of frames.
 		void Step(uint32_t frames = 1) { m_StepFrames += frames; }
 
@@ -284,9 +304,22 @@ namespace Bellows {
 		// with copies (Play), and replaced by BakeNavigation.
 		const Ref<NavMesh>& GetNavMesh() const { return m_NavMesh; }
 		void SetNavMesh(Ref<NavMesh> navMesh) { m_NavMesh = std::move(navMesh); }
-		// Bakes a navmesh from the static colliders with the scene's Navigation settings. False, with the
-		// reason in 'error' and the old navmesh kept, when nothing could be baked.
+		// Bakes a navmesh from the static colliders, terrains and links with the scene's Navigation
+		// settings, right away. False, with the reason in 'error' and the old navmesh kept, when nothing
+		// could be baked.
 		bool BakeNavigation(std::string& error);
+		// Bakes the navmesh's tiles under 'area' again (sideways; its height doesn't matter) on the job
+		// system's workers while the game goes on: the new navmesh takes over in a later update, and
+		// agents walk on, finding new paths. Areas asked for while one bakes are baked together after it.
+		// With no navmesh yet, the whole scene bakes this way. False, with the reason in 'error', for an
+		// area that isn't a box of numbers.
+		bool BakeNavigationArea(const AABB& area, std::string& error);
+		// True while a BakeNavigationArea is baking or waiting to.
+		bool IsNavigationBaking() const;
+		// Waits for the area bakes asked for so far (and any they queue) and puts the result in place.
+		void FinishNavigationBakes();
+		// Puts a finished area bake in place and starts the queued one: each update calls it.
+		void UpdateNavigationBakes();
 		// The NavAgents being moved during play; null while the game isn't running.
 		SceneNavAgents* GetNavAgents() const { return m_NavAgents.get(); }
 		float GetTime() const { return m_Time; }
@@ -313,6 +346,8 @@ namespace Bellows {
 		void FlushPendingDestroys();
 		void RemoveFromParentList(Entity entity);
 		void UpdateRuntimeCaches();
+		// Loads the files UpdateRuntimeCaches is about to ask for on many threads at once.
+		void PreloadAssets();
 		// Moves every Animator on by 'seconds' and poses its mesh. During play they all run; otherwise only
 		// those the editor previews do, and the rest go back to their rest pose.
 		void UpdateAnimators(float seconds);
@@ -326,6 +361,8 @@ namespace Bellows {
 		void UpdateCameras2D(float seconds);
 		// Moves every particle emitter on by 'seconds' (in the editor too, so effects show while editing).
 		void UpdateParticles(float seconds);
+		// An emitter that SimulateOnGpu: its GPU step, made after Update decided what it sends.
+		void StepGpuParticles(ParticleEmitterComponent& emitter, const glm::mat4& transform);
 		void UpdateTrails(float seconds);
 		// Works out each beam's start and end (casting rays for raycast beams while physics runs).
 		void UpdateBeams(float seconds);
@@ -412,6 +449,9 @@ namespace Bellows {
 		bool m_IsRunning = false;
 		bool m_IsPaused = false;
 		bool m_GamePaused = false;
+		bool m_GameStepping = false;			// This frame runs as one step of a paused game
+		uint32_t m_GameStepFrames = 0;
+		float m_TimeScale = 1.0f;
 		uint32_t m_StepFrames = 0;
 		float m_Time = 0.0f;
 		double m_TileClock = 0.0;
@@ -425,6 +465,9 @@ namespace Bellows {
 		CameraShake m_CameraShake;
 		Ref<NavMesh> m_NavMesh;
 		Scope<SceneNavAgents> m_NavAgents;
+		struct NavMeshBake;
+		Scope<NavMeshBake> m_NavMeshBake;		// The area bake under way, if any
+		std::optional<AABB> m_NavMeshBakeQueued;	// Areas asked for since it started
 
 		static Scene* s_ActiveScene;
 

@@ -142,13 +142,45 @@ editor.set_pinned(bellows.find_entity("Player"), False)
 check(not editor.pinned(bellows.find_entity("Player")), "set_pinned(entity, False) unpins")
 editor.commit("Clean up the Hierarchy checks")
 
+# Terrain tools: a file for a Terrain, strokes as undo steps, saved with the scene --------
+hill = bellows.create_entity("Hill")
+hill.transform.position = bellows.Vec3(200.0, 0.0, 0.0)
+ground = hill.add_component(bellows.Terrain)
+ground.size = 64.0
+editor.commit("Add a terrain")
+check(editor.create_terrain_file(hill, 64), "create_terrain_file makes a .bterrain for a Terrain")
+check(ground.terrain == "Terrains/Hill.bterrain" and ground.resolution == 64, f"the Terrain shows its new file ({ground.terrain})")
+peak = bellows.Vec3(200.0, 0.0, 0.0)
+check(ground.height_at(peak) == 0.0, "a new terrain file is flat")
+check(editor.terrain_stroke(hill, "raise", [peak] * 30, radius=8.0, strength=1.0), "a raise stroke changes the ground")
+raised = ground.height_at(peak)
+check(raised > 1.0, f"raising lifts the ground under the brush ({raised})")
+check(editor.unsaved_terrains() == ["Terrains/Hill.bterrain"] and editor.is_dirty(), "a stroke leaves the terrain file unsaved")
+editor.undo()
+check(ground.height_at(peak) == 0.0, "undo puts the ground back as it was")
+editor.redo()
+check(abs(ground.height_at(peak) - raised) < 1e-5, "redo raises it again")
+check(editor.terrain_stroke(hill, "flatten", [(200.0, 0.0, 20.0), (200.0, 0.0, 0.0)], radius=4.0, strength=1.0),
+      "flatten takes the height where the stroke starts")
+check(ground.height_at(peak) < raised, "flattening from flat ground pulls the peak down")
+editor.undo()
+check(not editor.terrain_stroke(hill, "smooth", [(900.0, 0.0, 900.0)]), "a stroke off the terrain changes nothing")
+try:
+    editor.terrain_stroke(hill, "dig", [peak])
+    check(False, "an unknown terrain tool is refused")
+except ValueError as error:
+    check("raise, lower, smooth" in str(error), f"an unknown terrain tool is refused with the choices ({error})")
+
 # Saving and reopening -----------------------------------------------------------------
 check(editor.save_scene(), "save scene")
+check(editor.unsaved_terrains() == [], "saving the scene saves its terrain files")
 check(not editor.is_dirty(), "saved scene is clean")
 check(editor.save_scene("Scenes/Copy.bscene"), "save scene as")
 check(editor.scene_path() == "Scenes/Copy.bscene", "save as switches the open scene")
 check(editor.open_scene("Scenes/Main.bscene"), "reopen scene")
 check(bellows.find_entity("Player") is not None, "saved entity loads back")
+reopened = bellows.find_entity("Hill").get_component(bellows.Terrain)
+check(abs(reopened.height_at(peak) - raised) < 1e-5, "a sculpted terrain loads back from its file")
 
 # The title bar's search (Ctrl+K) --------------------------------------------------------
 listed = editor.search()
@@ -219,7 +251,7 @@ check(bellows.find_entity("Player").is_in_group("Heroes") and bellows.group("Her
 # Navigation ---------------------------------------------------------------------------
 # The new project's ground is a static collider, so there's something to walk on.
 baked = editor.bake_navigation()
-check(baked["tiles"] >= 1 and baked["polygons"] > 0, f"bake_navigation ({baked})")
+check(baked["tiles"] >= 1 and baked["polygons"] > 0 and baked["links"] == 0, f"bake_navigation ({baked})")
 check((pathlib.Path(editor.asset_directory()) / "Scenes" / "Main.bnav").is_file(), "the navmesh is saved beside the scene")
 
 # Prefabs ------------------------------------------------------------------------------

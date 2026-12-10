@@ -27,6 +27,7 @@
 #include <filesystem>
 #include <functional>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -181,6 +182,20 @@ namespace Bellows {
 		void Redo();
 		const UndoHistory& GetUndoHistory() const { return m_UndoHistory; }
 
+		// Terrain tools (the Inspector's Terrain section chooses them; they work in the viewport) -----------
+		TerrainSculpting::TerrainTool GetTerrainTool() const { return m_TerrainTool; }
+		void SetTerrainTool(TerrainSculpting::TerrainTool tool) { m_TerrainTool = tool; }
+		TerrainSculpting::BrushSettings& GetTerrainBrush() { return m_TerrainBrush; }
+		// One stroke of a tool on a terrain through 'points' (world, a frame's brushing each), as one undo
+		// step, the way a drag in the viewport makes one. False when the entity has no terrain file to
+		// change (the edited scene's terrains keep their ground in .bterrain files) or nothing changed.
+		bool SculptTerrain(Entity entity, TerrainSculpting::TerrainTool tool, const std::vector<glm::vec3>& points,
+			const TerrainSculpting::BrushSettings& brush);
+		// Makes a flat .bterrain under Assets/Terrains, named after the entity, and gives it to its Terrain.
+		bool CreateTerrainFile(Entity entity, uint32_t resolution);
+		// Terrain files changed since they were last saved; saving the scene saves them.
+		const std::set<std::string>& GetUnsavedTerrains() const { return m_UnsavedTerrains; }
+
 		// Viewport -----------------------------------------------------------
 		EditorCamera& GetCamera() { return m_Camera; }
 		SceneRenderer& GetViewportRenderer() { return *m_ViewportRenderer; }
@@ -296,6 +311,19 @@ namespace Bellows {
 		bool UpdateTilePainting();
 		// True when the selected entity has a TileMap and a tile tool other than Select is chosen, in Edit mode.
 		bool IsTilePainting() const;
+		// The terrain tools in the viewport, as UpdateTilePainting for tiles: true while a tool has the mouse.
+		bool UpdateTerrainSculpting();
+		// True when the selected entity has a Terrain with a file and a terrain tool other than Select is chosen, in Edit mode.
+		bool IsTerrainSculpting() const;
+		// A finished stroke as an undo step: 'before' is the ground it changed, as it was.
+		void CommitTerrainStroke(TerrainSculpting::TerrainPatch before, const std::string& description);
+		// The ground the patches cover, as it is now (to redo or undo back to).
+		std::vector<TerrainSculpting::TerrainPatch> CaptureTerrainPatches(const std::vector<TerrainSculpting::TerrainPatch>& like);
+		// Puts patches of ground back (undo and redo).
+		void ApplyTerrainPatches(const std::vector<TerrainSculpting::TerrainPatch>& patches);
+		// Ends a stroke in progress as its undo step (before undo, play or another scene).
+		void FinishTerrainStroke();
+		bool SaveTerrains();
 		void DrawDialogs();
 		// Notices when an update check finishes and opens the dialog when it should.
 		void PollUpdates();
@@ -420,6 +448,10 @@ namespace Bellows {
 		UUID m_TilePaletteShownFor = 0;		// The TileMap the palette last opened itself for
 		TileStroke m_TileStroke;
 		UUID m_TileStrokeEntity = 0;
+		TerrainSculpting::TerrainTool m_TerrainTool = TerrainSculpting::TerrainTool::Select;
+		TerrainSculpting::BrushSettings m_TerrainBrush;
+		TerrainSculpting::TerrainStroke m_TerrainStroke;
+		std::set<std::string> m_UnsavedTerrains;
 		// The floating toolbar, chips and gizmo over the viewport, as drawn last frame (min xy, max xy):
 		// a click on them isn't a click on the scene.
 		std::vector<glm::vec4> m_ViewportOverlays;

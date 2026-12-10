@@ -1,0 +1,32 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+// Ages and moves this frame's live particles, as ParticleSystem::Update does on the CPU: the ones that
+// die go back on the free list, the rest onto the next frame's list.
+
+layout(local_size_x = 64) in;
+
+#include "Include/GpuParticleBuffers.glsl"
+
+void main()
+{
+	uint i = gl_GlobalInvocationID.x;
+	if (i >= b_Counters[0])
+		return;
+	uint index = b_Alive[i];
+	GpuParticle particle = b_Particles[index];
+	float seconds = u_Emitter.Step.x;
+	particle.PositionAge.w += seconds;
+	if (particle.PositionAge.w >= particle.VelocityLifetime.w)
+	{
+		b_Dead[atomicAdd(b_Counters[1], 1u)] = index;
+		return;
+	}
+	vec3 push = u_Emitter.Pull.xyz;
+	if (u_Emitter.Noise.x > 0.0)
+		push += Swirl(particle.PositionAge.xyz * u_Emitter.Noise.y, u_Emitter.Noise.z, u_Emitter.Noise.w) * u_Emitter.Noise.x;
+	particle.VelocityLifetime.xyz = (particle.VelocityLifetime.xyz + push * seconds) * u_Emitter.Pull.w;
+	particle.PositionAge.xyz += particle.VelocityLifetime.xyz * seconds;
+	particle.Turning.x = mod(particle.Turning.x + particle.Turning.y * seconds, c_TwoPi);
+	b_Particles[index] = particle;
+	b_NextAlive[atomicAdd(b_Counters[2], 1u)] = index;
+}

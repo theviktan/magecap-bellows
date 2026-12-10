@@ -16,10 +16,17 @@ can drive end to end.
   (e.g. [Poly Haven](https://polyhaven.com/hdris)) or a procedural sky, cascaded soft shadows (PCSS),
   SSAO, HDR bloom, ACES/AgX tonemapping, FXAA, alpha blending and masking, glTF 2.0 models with
   their materials and textures (models made facing +Z, as Blender exports them, can be turned to
-  face forward: right-click the model, **Front Faces**).
+  face forward: right-click the model, **Front Faces**). Copies of a mesh are drawn together in
+  instanced batches, and a **Mesh Instances** component draws thousands of copies from one entity.
+  Everything is drawn relative to the camera, so worlds many kilometers across stay sharp.
+  Imported models get simpler levels of detail (meshoptimizer), drawn where the difference is under a pixel,
+  and occlusion culling leaves out what the biggest things in view hide, without changing the picture.
+* **Terrain**: heightmap ground with up to eight painted texture layers (images, tints, normal maps),
+  holes, shadows and collision, shaped and painted from scripts.
 * **Skeletal animation**: rigged, animated glTF models play their clips (walk, run, wave) through
   an **Animator** component, skinned on the GPU, with crossfades between clips and shadows that
-  follow the pose. Scripts play clips (`play animation "Run" on hero`) and can find where a bone is. Pick the clip, speed and looping in the Inspector, and **Preview** it in the
+  follow the pose. Models whose clips move parts without a skeleton (MageCap Forge's Foundry doors
+  and windmills) play the same way, looping as their files say. Scripts play clips (`play animation "Run" on hero`) and can find where a bone is. Pick the clip, speed and looping in the Inspector, and **Preview** it in the
   viewport with a time slider to look at any moment. **Animation events** (`footstep`, `hit`) mark
   moments of a clip, or frames of a sprite's, and scripts hear them as they play. **Layers** play
   clips over part of the skeleton (an upper body shooting while the legs run), overriding or adding,
@@ -31,16 +38,18 @@ can drive end to end.
   blend back to the animation. **Timelines**, keyframed in the Animation workspace, move any
   property, play clips and send events to scripts: doors, lifts, camera moves, cutscenes. **Retargeting** plays another model's clips (an animation pack) on a
   skeleton of different proportions.
-* **Navigation** (Recast/Detour): bake a navmesh from the scene's static colliders in **Scene
-  Settings**, and **Nav Agent** characters walk it, steering around walls and each other
-  (`walk guard to gate.position`, then `when destination reached`). Scripts can also find paths
-  (`find_path`) and check where agents can stand.
+* **Navigation** (Recast/Detour): bake a navmesh from the scene's static colliders and terrains in
+  **Scene Settings**, and **Nav Agent** characters walk it, steering around walls and each other
+  (`walk guard to gate.position`, then `when destination reached`). **Nav Links** let them jump gaps
+  and climb ladders, and scripts hear when they do. While the game runs, `bake_navigation` rebakes
+  just the area a new building changed, on worker threads. Scripts can also find paths (`find_path`)
+  and check where agents can stand.
 * **Particles**: a **Particle Emitter** sends particles (fire, sparks, smoke, dust, magic, streaks,
   shockwaves) at a rate or in bursts, from a point, sphere, box, ring or line, up or outward, with
   gravity, drag and swirling noise; size curves and color gradients over each particle's life;
   particles that face the camera, stretch along their motion or lie flat; rotation and spin;
   flipbook textures; additive or alpha blending. Bright ones bloom, and they play in the editor
-  while you tune them.
+  while you tune them. **Simulate on GPU** moves and draws them on the GPU, up to a million per emitter.
 * **Trails**: a **Trail** leaves a glowing or textured ribbon behind a moving entity (sword slashes,
   comet tails, spell streaks, tire marks), with width and color along it.
 * **Beams**: a **Beam** draws a glowing line to a point, to another entity, or until it hits a

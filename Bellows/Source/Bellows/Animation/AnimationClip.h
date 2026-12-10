@@ -76,11 +76,20 @@ namespace Bellows {
 		// (from 'from' to the end, then from the start to 'to'; backward, the other way). An event exactly
 		// at 'from' was already met, unless 'includeFrom' (the clip has just started there).
 		void CollectEvents(float from, float to, bool forward, bool wrapped, bool includeFrom, std::vector<const AnimationEvent*>& out) const;
+
+		// Whether the file that holds it says it loops (a glTF animation's extras, or a name ending in
+		// "-loop"); none when it doesn't say, and the Animator's own Loop decides. A mark overrides the
+		// Animator's, its layers' and its states' Loop for this clip (Ron, December 9, 2026).
+		const std::optional<bool>& GetLoop() const { return m_Loop; }
+		void SetLoop(std::optional<bool> loop) { m_Loop = loop; }
+		// Whether it loops when played by something whose own setting is 'loop'.
+		bool Loops(bool loop) const { return m_Loop.value_or(loop); }
 	private:
 		std::string m_Name;
 		std::vector<AnimationTrack> m_Tracks;
 		std::vector<AnimationEvent> m_Events;
 		float m_Duration = 0.0f;
+		std::optional<bool> m_Loop;
 	};
 
 	// Where a looping clip's last moment doesn't meet its first: the bone that differs most, and by how

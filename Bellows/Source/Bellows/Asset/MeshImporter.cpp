@@ -2,6 +2,8 @@
 #include "Bellows/Asset/MeshImporter.h"
 
 #include "Bellows/Core/FileSystem.h"
+#include "Bellows/Core/JobSystem.h"
+#include "Bellows/Renderer/MeshLods.h"
 #include "Bellows/Renderer/Texture.h"
 #include "Bellows/Serialization/JsonUtils.h"
 
@@ -11,6 +13,7 @@
 
 #include <algorithm>
 #include <optional>
+#include <string_view>
 #include <unordered_map>
 
 namespace Bellows {
@@ -28,6 +31,8 @@ namespace Bellows {
 			std::filesystem::path BaseDirectory;
 			const cgltf_data* Data = nullptr;
 			std::map<std::pair<const cgltf_image*, TextureColorSpace>, Ref<Texture2D>> TextureCache;
+			// The model's images, decoded side by side before its materials are made (nothing when one can't be).
+			std::map<const cgltf_image*, std::optional<DecodedImage>> Decoded;
 		};
 
 		std::vector<uint8_t> DecodeDataURI(const char* uri)
@@ -154,6 +159,62 @@ namespace Bellows {
 			}
 		}
 
+		std::string ImageName(const cgltf_image* image)
+		{
+			return image->name ? image->name : (image->uri ? image->uri : "EmbeddedTexture");
+		}
+
+		// An image's file bytes, from the .glb, a data URI or a file beside the model; empty when there are none.
+		std::vector<uint8_t> ReadImageBytes(const GLTFImportContext& context, const cgltf_image* image)
+		{
+			if (image->buffer_view)
+			{
+				const cgltf_buffer_view* bufferView = image->buffer_view;
+				if (!bufferView->buffer->data)
+					return {};
+				const auto* bytes = static_cast<const uint8_t*>(bufferView->buffer->data) + bufferView->offset;
+				return std::vector<uint8_t>(bytes, bytes + bufferView->size);
+			}
+			if (!image->uri)
+				return {};
+			if (std::strncmp(image->uri, "data:", 5) == 0)
+				return DecodeDataURI(image->uri);
+			std::string uri = image->uri;
+			cgltf_decode_uri(uri.data());
+			uri.resize(std::strlen(uri.c_str()));
+			const Buffer file = FileSystem::ReadBinaryFile(context.BaseDirectory / std::filesystem::path(reinterpret_cast<const char8_t*>(uri.c_str())));
+			return file ? std::vector<uint8_t>(file.Data(), file.Data() + file.Size()) : std::vector<uint8_t>();
+		}
+
+		// Decodes every image the model's materials use on the job system, so a model with many textures
+		// loads in a fraction of the time; making the GPU textures stays on this thread.
+		void DecodeImages(GLTFImportContext& context)
+		{
+			std::vector<const cgltf_image*> images;
+			for (cgltf_size i = 0; i < context.Data->materials_count; i++)
+			{
+				const cgltf_material& material = context.Data->materials[i];
+				for (const cgltf_texture_view* view : { &material.pbr_metallic_roughness.base_color_texture, &material.pbr_metallic_roughness.metallic_roughness_texture,
+					&material.normal_texture, &material.occlusion_texture, &material.emissive_texture })
+				{
+					if (view->texture && view->texture->image && std::find(images.begin(), images.end(), view->texture->image) == images.end())
+						images.push_back(view->texture->image);
+				}
+			}
+			std::vector<std::optional<DecodedImage>> decoded(images.size());
+			JobSystem::ParallelFor(images.size(), 1, [&](size_t begin, size_t end)
+			{
+				for (size_t i = begin; i < end; i++)
+				{
+					const std::vector<uint8_t> bytes = ReadImageBytes(context, images[i]);
+					if (!bytes.empty())
+						decoded[i] = Texture2D::Decode(bytes.data(), bytes.size(), ImageName(images[i]));
+				}
+			});
+			for (size_t i = 0; i < images.size(); i++)
+				context.Decoded[images[i]] = std::move(decoded[i]);
+		}
+
 		Ref<Texture2D> LoadTexture(GLTFImportContext& context, const cgltf_texture_view& view, TextureColorSpace colorSpace)
 		{
 			if (!view.texture || !view.texture->image)
@@ -165,30 +226,18 @@ namespace Bellows {
 			if (it != context.TextureCache.end())
 				return it->second;
 
-			const std::string debugName = image->name ? image->name : (image->uri ? image->uri : "EmbeddedTexture");
+			const std::string debugName = ImageName(image);
 			Ref<Texture2D> texture;
-
-			if (image->buffer_view)
+			if (auto decoded = context.Decoded.find(image); decoded != context.Decoded.end())
 			{
-				const cgltf_buffer_view* bufferView = image->buffer_view;
-				const auto* bytes = static_cast<const uint8_t*>(bufferView->buffer->data) + bufferView->offset;
-				texture = Texture2D::LoadFromMemory(bytes, bufferView->size, colorSpace, debugName);
+				if (decoded->second)
+					texture = Texture2D::CreateFromDecoded(*decoded->second, colorSpace, debugName);
 			}
-			else if (image->uri)
+			else
 			{
-				if (std::strncmp(image->uri, "data:", 5) == 0)
-				{
-					const std::vector<uint8_t> bytes = DecodeDataURI(image->uri);
-					if (!bytes.empty())
-						texture = Texture2D::LoadFromMemory(bytes.data(), bytes.size(), colorSpace, debugName);
-				}
-				else
-				{
-					std::string uri = image->uri;
-					cgltf_decode_uri(uri.data());
-					uri.resize(std::strlen(uri.c_str()));
-					texture = Texture2D::LoadFromFile(context.BaseDirectory / std::filesystem::path(reinterpret_cast<const char8_t*>(uri.c_str())), colorSpace);
-				}
+				const std::vector<uint8_t> bytes = ReadImageBytes(context, image);
+				if (!bytes.empty())
+					texture = Texture2D::LoadFromMemory(bytes.data(), bytes.size(), colorSpace, debugName);
 			}
 
 			if (!texture)
@@ -346,6 +395,104 @@ namespace Bellows {
 			return result;
 		}
 
+		// A model with no skin whose animations move its nodes (MageCap Forge's Foundry doors, sails and
+		// wheels): each node an animation moves becomes a joint, so the Animator plays it as it plays a
+		// character, and the parts under a joint are skinned to it whole. Nodes in between that don't
+		// move stay as they are, folded into the joints' ParentTransform.
+		std::optional<ImportedSkin> ImportNodeSkeleton(const cgltf_data& data, const std::string& file)
+		{
+			std::vector<const cgltf_node*> moved;
+			for (cgltf_size a = 0; a < data.animations_count; a++)
+			{
+				const cgltf_animation& animation = data.animations[a];
+				for (cgltf_size c = 0; c < animation.channels_count; c++)
+				{
+					const cgltf_animation_channel& channel = animation.channels[c];
+					const bool transform = channel.target_path == cgltf_animation_path_type_translation
+						|| channel.target_path == cgltf_animation_path_type_rotation || channel.target_path == cgltf_animation_path_type_scale;
+					if (transform && channel.target_node && std::find(moved.begin(), moved.end(), channel.target_node) == moved.end())
+						moved.push_back(channel.target_node);
+				}
+			}
+			if (moved.empty())
+				return std::nullopt;
+			if (moved.size() > Skeleton::MaxJoints)
+			{
+				BW_CORE_WARN("'{}': animations move {} parts and a model can move up to {}, so it is imported without animation",
+					file, moved.size(), Skeleton::MaxJoints);
+				return std::nullopt;
+			}
+
+			const auto isJoint = [&moved](const cgltf_node* node) { return std::find(moved.begin(), moved.end(), node) != moved.end(); };
+			struct Found { const cgltf_node* Node; const cgltf_node* ParentJoint; int Depth; glm::mat4 Between; };
+			std::vector<Found> found;
+			for (const cgltf_node* node : moved)
+			{
+				glm::mat4 between(1.0f);
+				const cgltf_node* parent = node->parent;
+				while (parent && !isJoint(parent))
+				{
+					between = LocalMatrix(*parent) * between;
+					parent = parent->parent;
+				}
+				int depth = 0;
+				for (const cgltf_node* up = parent; up; up = up->parent)
+					depth += isJoint(up) ? 1 : 0;
+				found.push_back({ node, parent, depth, between });
+			}
+			std::stable_sort(found.begin(), found.end(), [](const Found& a, const Found& b) { return a.Depth < b.Depth; });
+
+			ImportedSkin result;
+			for (size_t j = 0; j < found.size(); j++)
+				result.JointOfNode[found[j].Node] = static_cast<uint32_t>(j);
+			std::vector<Joint> joints(found.size());
+			for (size_t j = 0; j < found.size(); j++)
+			{
+				Joint& joint = joints[j];
+				joint.Name = found[j].Node->name && found[j].Node->name[0] ? found[j].Node->name : "Part " + std::to_string(j + 1);
+				joint.Parent = found[j].ParentJoint ? static_cast<int32_t>(result.JointOfNode.at(found[j].ParentJoint)) : -1;
+				joint.Rest = LocalPose(*found[j].Node);
+				joint.ParentTransform = found[j].Between;
+			}
+			// Bound where the parts stand in the file: each joint's rest place undone, so the rest pose
+			// draws every part exactly where it was.
+			std::vector<glm::mat4> restModel;
+			Skeleton(joints).ComputeModelMatrices({}, restModel);
+			for (size_t j = 0; j < joints.size(); j++)
+				joints[j].InverseBind = glm::inverse(restModel[j]);
+			result.Rig = CreateRef<Skeleton>(std::move(joints));
+			return result;
+		}
+
+		// A clip's name and whether its file says it loops: MageCap Forge's Foundry writes
+		// extras.magecapFoundry.loop, and other tools (Godot's convention) end a looping clip's name in
+		// "-loop", which is dropped from the name.
+		std::optional<bool> ClipLoopMark(const cgltf_animation& animation, std::string& name)
+		{
+			std::optional<bool> loop;
+			constexpr std::string_view suffix = "-loop";
+			if (name.size() > suffix.size() && name.ends_with(suffix))
+			{
+				name.resize(name.size() - suffix.size());
+				loop = true;
+			}
+			if (animation.extras.data)
+			{
+				const Json extras = ParseJson(animation.extras.data);
+				if (extras.is_object())
+				{
+					const auto foundry = extras.find("magecapFoundry");
+					if (foundry != extras.end() && foundry->is_object())
+					{
+						const auto mark = foundry->find("loop");
+						if (mark != foundry->end() && mark->is_boolean())
+							loop = mark->get<bool>();
+					}
+				}
+			}
+			return loop;
+		}
+
 		// A primitive's joints and weights, as our joints; vertices without usable weights follow the first joint.
 		void ImportSkinVertices(const cgltf_primitive& primitive, const ImportedSkin& skin, size_t vertexCount, std::vector<SkinVertex>& outVertices)
 		{
@@ -484,10 +631,12 @@ namespace Bellows {
 					continue;
 
 				std::string name = animation.name && animation.name[0] ? animation.name : "Animation " + std::to_string(a + 1);
+				const std::optional<bool> loop = ClipLoopMark(animation, name);
 				const std::string base = name;
 				for (int copy = 2; std::any_of(clips.begin(), clips.end(), [&name](const Ref<AnimationClip>& clip) { return clip->GetName() == name; }); copy++)
 					name = base + " " + std::to_string(copy);
 				clips.push_back(CreateRef<AnimationClip>(std::move(name), std::move(tracks)));
+				clips.back()->SetLoop(loop);
 			}
 			return clips;
 		}
@@ -757,6 +906,7 @@ namespace Bellows {
 		GLTFImportContext context;
 		context.BaseDirectory = path.parent_path();
 		context.Data = data;
+		DecodeImages(context);
 
 		std::vector<Ref<Material>> materials;
 		materials.reserve(data->materials_count + 1);
@@ -782,6 +932,10 @@ namespace Bellows {
 			if (data->nodes[i].mesh && data->nodes[i].skin)
 				skin = ImportSkin(*data->nodes[i].skin);
 		}
+		// With no skin, animations that move nodes make a skeleton of the nodes they move.
+		const bool movingParts = !skin && data->animations_count > 0;
+		if (movingParts)
+			skin = ImportNodeSkeleton(*data, path.filename().string());
 
 		ImportNotes notes;
 		// The skeleton's rest pose in the file's space, for parts that follow a bone without a skin.
@@ -795,22 +949,22 @@ namespace Bellows {
 				return;
 			glm::mat4 worldTransform(1.0f);
 			cgltf_node_transform_world(node, glm::value_ptr(worldTransform));
-			const bool skinned = skin && node->skin == skin->Source;
+			const bool skinned = skin && node->skin && node->skin == skin->Source;
 			if (skin && node->skin && !skinned)
 				ImportNotes::Add(notes.OtherSkinMeshes, node->name, "an unnamed mesh");
 
 			// An unskinned part under a bone (a hat on the head, a sword in the hand) follows that bone:
 			// it's skinned to it whole, its vertices moved from where the file puts them into the bone's
-			// bind space.
+			// bind space. A moving part follows its own node's joint, or the nearest one above it.
 			int32_t attachedJoint = -1;
 			if (skin && !node->skin)
 			{
-				for (const cgltf_node* up = node->parent; up && attachedJoint < 0; up = up->parent)
+				for (const cgltf_node* up = movingParts ? node : node->parent; up && attachedJoint < 0; up = up->parent)
 				{
 					if (const auto found = skin->JointOfNode.find(up); found != skin->JointOfNode.end())
 						attachedJoint = static_cast<int32_t>(found->second);
 				}
-				if (attachedJoint >= 0)
+				if (attachedJoint >= 0 && !movingParts)
 					ImportNotes::Add(notes.AttachedMeshes, node->name, "an unnamed mesh");
 			}
 
@@ -890,6 +1044,8 @@ namespace Bellows {
 			return nullptr;
 		}
 
+		// Simpler versions of each part, drawn far away.
+		MeshLods::Generate(vertices, indices, submeshes);
 		BW_CORE_INFO("Imported '{}': {} submeshes, {} vertices, {} materials", path.filename().string(), submeshes.size(), vertices.size(), materials.size() - 1);
 		Ref<Mesh> mesh = CreateRef<Mesh>(path.stem().string(), std::move(vertices), std::move(indices), std::move(submeshes), std::move(materials));
 		if (skin && std::any_of(mesh->GetSubmeshes().begin(), mesh->GetSubmeshes().end(), [](const Submesh& submesh) { return submesh.Skinned; }))
@@ -903,7 +1059,10 @@ namespace Bellows {
 				if (const auto found = settings.Clips.find(clip->GetName()); found != settings.Clips.end())
 					clip->SetEvents(found->second.Events);
 			}
-			BW_CORE_INFO("'{}' is skinned: {} joints, {} animations", path.filename().string(), meshSkin.Rig->GetJointCount(), meshSkin.Clips.size());
+			if (movingParts)
+				BW_CORE_INFO("'{}' has moving parts: {} parts move, {} animations", path.filename().string(), meshSkin.Rig->GetJointCount(), meshSkin.Clips.size());
+			else
+				BW_CORE_INFO("'{}' is skinned: {} joints, {} animations", path.filename().string(), meshSkin.Rig->GetJointCount(), meshSkin.Clips.size());
 			mesh->SetSkin(std::move(meshSkin));
 		}
 

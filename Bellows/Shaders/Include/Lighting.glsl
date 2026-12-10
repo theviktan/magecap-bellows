@@ -1,0 +1,105 @@
+// The lighting every lit surface shares (PBR.frag, Terrain.frag): the sun with its soft shadows,
+// point and spot lights, image-based or flat ambient light with SSAO, and decals. Positions are in the
+// mesh passes' camera-relative space. Returns the lit color without emissive.
+
+#ifndef LIGHTING_GLSL
+#define LIGHTING_GLSL
+
+vec3 ShadeSurface(vec3 worldPosition, float viewDepth, vec3 albedo, vec3 N, vec3 geometricNormal, float metallic,
+	float roughness, float occlusion, bool useSSAO, bool applyDecals)
+{
+	vec2 screenUV = gl_FragCoord.xy * u_Frame.ViewportSize.zw;
+	if (u_Frame.FeatureFlags.x > 0.5 && useSSAO)
+	{
+		float ssao = textureLod(sampler2D(u_SSAO, s_LinearClamp), screenUV, 0.0).r;
+		occlusion *= mix(1.0, ssao, u_Frame.FeatureFlags.y);
+	}
+
+	vec3 V = normalize(u_Frame.CameraPosition.xyz - worldPosition);
+	float NdotV = max(dot(N, V), 1e-4);
+	vec3 dpdx = dFdx(worldPosition);
+	vec3 dpdy = dFdy(worldPosition);
+	if (applyDecals)
+		albedo = ApplyDecals(albedo, worldPosition, geometricNormal, dpdx, dpdy);
+	vec3 F0 = mix(vec3(0.04), albedo, metallic);
+
+	vec3 color = vec3(0.0);
+
+	// Directional light
+	float sunIntensity = u_Frame.DirectionalLightDirection.w;
+	if (sunIntensity > 0.0)
+	{
+		vec3 L = normalize(-u_Frame.DirectionalLightDirection.xyz);
+		float shadow = ComputeDirectionalShadow(worldPosition, geometricNormal, viewDepth, gl_FragCoord.xy);
+		vec3 radiance = u_Frame.DirectionalLightColor.rgb * sunIntensity * shadow;
+		color += EvaluateLight(N, V, L, radiance, albedo, metallic, roughness, F0);
+	}
+
+	// Point lights
+	int pointCount = int(u_Frame.FeatureFlags.z);
+	for (int i = 0; i < pointCount; i++)
+	{
+		vec3 toLight = u_PointLights[i].PositionRange.xyz - worldPosition;
+		float distanceSquared = dot(toLight, toLight);
+		float range = u_PointLights[i].PositionRange.w;
+		if (distanceSquared > range * range)
+			continue;
+		vec3 L = toLight * inversesqrt(max(distanceSquared, 1e-8));
+		vec3 radiance = u_PointLights[i].ColorIntensity.rgb * u_PointLights[i].ColorIntensity.a * DistanceAttenuation(distanceSquared, range);
+		color += EvaluateLight(N, V, L, radiance, albedo, metallic, roughness, F0);
+	}
+
+	// Spot lights
+	int spotCount = int(u_Frame.FeatureFlags.w);
+	for (int i = 0; i < spotCount; i++)
+	{
+		vec3 toLight = u_SpotLights[i].PositionRange.xyz - worldPosition;
+		float distanceSquared = dot(toLight, toLight);
+		float range = u_SpotLights[i].PositionRange.w;
+		if (distanceSquared > range * range)
+			continue;
+		vec3 L = toLight * inversesqrt(max(distanceSquared, 1e-8));
+		float cosAngle = dot(-L, normalize(u_SpotLights[i].DirectionCosOuter.xyz));
+		float cosOuter = u_SpotLights[i].DirectionCosOuter.w;
+		float cosInner = u_SpotLights[i].Params.x;
+		float cone = clamp((cosAngle - cosOuter) / max(cosInner - cosOuter, 1e-4), 0.0, 1.0);
+		cone *= cone;
+		if (cone <= 0.0)
+			continue;
+		vec3 radiance = u_SpotLights[i].ColorIntensity.rgb * u_SpotLights[i].ColorIntensity.a * DistanceAttenuation(distanceSquared, range) * cone;
+		color += EvaluateLight(N, V, L, radiance, albedo, metallic, roughness, F0);
+	}
+
+	// Image-based lighting
+	vec3 ambient;
+	if (u_Frame.EnvironmentParams.w > 0.5)
+	{
+		float envIntensity = u_Frame.EnvironmentParams.x;
+		float envRotation = u_Frame.EnvironmentParams.y;
+		float maxMip = max(u_Frame.EnvironmentParams.z - 1.0, 0.0);
+
+		vec3 F = FresnelSchlickRoughness(NdotV, F0, roughness);
+		vec3 kD = (1.0 - F) * (1.0 - metallic);
+
+		vec3 irradiance = texture(samplerCube(u_IrradianceMap, s_LinearClamp), RotateY(N, envRotation)).rgb;
+		vec3 diffuse = irradiance * albedo;
+
+		vec3 R = reflect(-V, N);
+		vec3 prefiltered = textureLod(samplerCube(u_PrefilteredMap, s_LinearClamp), RotateY(R, envRotation), roughness * maxMip).rgb;
+		vec2 brdf = textureLod(sampler2D(u_BRDFLut, s_LinearClamp), vec2(NdotV, roughness), 0.0).rg;
+		vec3 specular = prefiltered * (F * brdf.x + brdf.y);
+
+		// Specular occlusion approximation (Lagarde 2014).
+		float specularOcclusion = clamp(pow(NdotV + occlusion, exp2(-16.0 * roughness - 1.0)) - 1.0 + occlusion, 0.0, 1.0);
+		ambient = (kD * diffuse * occlusion + specular * specularOcclusion) * envIntensity;
+	}
+	else
+	{
+		ambient = u_Frame.AmbientColor.rgb * albedo * occlusion;
+	}
+	color += ambient;
+	return color;
+
+}
+
+#endif

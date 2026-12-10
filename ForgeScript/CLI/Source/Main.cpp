@@ -337,7 +337,7 @@ namespace {
 		constexpr double step = 1.0 / 60.0;
 		constexpr double maxSeconds = 60.0 * 60.0;
 		auto last = std::chrono::steady_clock::now();
-		while (vm.GetTaskCount() > 0 && vm.GetTime() < maxSeconds)
+		while ((vm.GetTaskCount() > 0 || vm.HasWorkerWork()) && vm.GetTime() < maxSeconds)
 		{
 			if (realtime)
 			{
@@ -421,7 +421,7 @@ namespace {
 					failed = true;
 					break;
 				}
-				while (vm.GetTaskCount() > 0 && vm.GetTime() < 60.0 * 60.0)
+				while ((vm.GetTaskCount() > 0 || vm.HasWorkerWork()) && vm.GetTime() < 60.0 * 60.0)
 					vm.Update(1.0 / 60.0);
 				milliseconds.push_back(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
 				if (run > 0 && vm.GetInstructionsRun() != instructions)

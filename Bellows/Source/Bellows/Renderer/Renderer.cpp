@@ -20,12 +20,15 @@ namespace Bellows {
 
 			nvrhi::BindingLayoutHandle SceneLayout;
 			nvrhi::BindingLayoutHandle MaterialLayout;
+			nvrhi::BindingLayoutHandle TerrainLayout;
 			nvrhi::BindingLayoutHandle ShadowLayout;
 			nvrhi::BindingLayoutHandle SkinLayout;
 			nvrhi::BindingLayoutHandle PostProcessLayout;
 			nvrhi::BindingLayoutHandle ComputeLayout;
 			nvrhi::BindingLayoutHandle LineLayout;
 			nvrhi::BindingLayoutHandle TextLayout;
+			nvrhi::BindingLayoutHandle GpuParticleComputeLayout;
+			nvrhi::BindingLayoutHandle GpuParticleDrawLayout;
 
 			nvrhi::SamplerHandle LinearClamp;
 			nvrhi::SamplerHandle LinearWrap;
@@ -79,7 +82,7 @@ namespace Bellows {
 				// Decals: their list and the atlas of their images.
 				desc.addItem(nvrhi::BindingLayoutItem::VolatileConstantBuffer(10));
 				desc.addItem(nvrhi::BindingLayoutItem::Texture_SRV(11));
-				desc.addItem(nvrhi::BindingLayoutItem::PushConstants(c_PushConstantSlot, 128));
+				desc.addItem(nvrhi::BindingLayoutItem::PushConstants(c_PushConstantSlot, sizeof(ShaderInterop::ObjectData)));
 				s_Data->SceneLayout = device->createBindingLayout(desc);
 			}
 			{
@@ -97,11 +100,24 @@ namespace Bellows {
 				s_Data->MaterialLayout = device->createBindingLayout(desc);
 			}
 			{
+				// A terrain's set 1 in its lighting pass: its layers, and the weights that blend them.
+				nvrhi::BindingLayoutDesc desc;
+				desc.visibility = nvrhi::ShaderType::All;
+				desc.bindingOffsets = c_NoBindingOffsets;
+				desc.setRegisterSpaceAndDescriptorSet(1);	// set = 1
+				desc.addItem(nvrhi::BindingLayoutItem::ConstantBuffer(0));
+				for (uint32_t slot = 1; slot <= 4; slot++)
+					desc.addItem(nvrhi::BindingLayoutItem::Texture_SRV(slot));
+				desc.addItem(nvrhi::BindingLayoutItem::Sampler(5));
+				desc.addItem(nvrhi::BindingLayoutItem::Sampler(6));
+				s_Data->TerrainLayout = device->createBindingLayout(desc);
+			}
+			{
 				nvrhi::BindingLayoutDesc desc;
 				desc.visibility = nvrhi::ShaderType::All;
 				desc.bindingOffsets = c_NoBindingOffsets;
 				desc.setRegisterSpaceAndDescriptorSet(0);
-				desc.addItem(nvrhi::BindingLayoutItem::PushConstants(c_PushConstantSlot, 128));
+				desc.addItem(nvrhi::BindingLayoutItem::PushConstants(c_PushConstantSlot, sizeof(ShaderInterop::ShadowData)));
 				s_Data->ShadowLayout = device->createBindingLayout(desc);
 			}
 			{
@@ -154,9 +170,37 @@ namespace Bellows {
 				desc.addItem(nvrhi::BindingLayoutItem::PushConstants(c_PushConstantSlot, sizeof(ShaderInterop::TextData)));
 				s_Data->TextLayout = device->createBindingLayout(desc);
 			}
+			{
+				// A GPU emitter's settings, its particles, lists, counters, draw arguments and sort lists.
+				nvrhi::BindingLayoutDesc desc;
+				desc.visibility = nvrhi::ShaderType::Compute;
+				desc.bindingOffsets = c_NoBindingOffsets;
+				desc.setRegisterSpaceAndDescriptorSet(0);
+				desc.addItem(nvrhi::BindingLayoutItem::ConstantBuffer(0));
+				for (uint32_t slot = 1; slot <= 8; slot++)
+					desc.addItem(nvrhi::BindingLayoutItem::StructuredBuffer_UAV(slot));
+				desc.addItem(nvrhi::BindingLayoutItem::PushConstants(c_PushConstantSlot, 32));
+				s_Data->GpuParticleComputeLayout = device->createBindingLayout(desc);
+			}
+			{
+				// The particle texture and sampler (as Particle.frag reads them), then the particles, the
+				// list to draw, and the emitter's settings.
+				nvrhi::BindingLayoutDesc desc;
+				desc.visibility = nvrhi::ShaderType::All;
+				desc.bindingOffsets = c_NoBindingOffsets;
+				desc.setRegisterSpaceAndDescriptorSet(0);
+				desc.addItem(nvrhi::BindingLayoutItem::Texture_SRV(0));
+				desc.addItem(nvrhi::BindingLayoutItem::Sampler(1));
+				desc.addItem(nvrhi::BindingLayoutItem::StructuredBuffer_SRV(2));
+				desc.addItem(nvrhi::BindingLayoutItem::StructuredBuffer_SRV(3));
+				desc.addItem(nvrhi::BindingLayoutItem::ConstantBuffer(4));
+				desc.addItem(nvrhi::BindingLayoutItem::PushConstants(c_PushConstantSlot, sizeof(ShaderInterop::TextData)));
+				s_Data->GpuParticleDrawLayout = device->createBindingLayout(desc);
+			}
 
-			return s_Data->SceneLayout && s_Data->MaterialLayout && s_Data->ShadowLayout && s_Data->SkinLayout
-				&& s_Data->PostProcessLayout && s_Data->ComputeLayout && s_Data->LineLayout && s_Data->TextLayout;
+			return s_Data->SceneLayout && s_Data->MaterialLayout && s_Data->TerrainLayout && s_Data->ShadowLayout && s_Data->SkinLayout
+				&& s_Data->PostProcessLayout && s_Data->ComputeLayout && s_Data->LineLayout && s_Data->TextLayout
+				&& s_Data->GpuParticleComputeLayout && s_Data->GpuParticleDrawLayout;
 		}
 
 		void CreateSamplers()
@@ -395,12 +439,15 @@ namespace Bellows {
 
 	nvrhi::IBindingLayout* Renderer::GetSceneBindingLayout() { return s_Data->SceneLayout; }
 	nvrhi::IBindingLayout* Renderer::GetMaterialBindingLayout() { return s_Data->MaterialLayout; }
+	nvrhi::IBindingLayout* Renderer::GetTerrainBindingLayout() { return s_Data->TerrainLayout; }
 	nvrhi::IBindingLayout* Renderer::GetShadowBindingLayout() { return s_Data->ShadowLayout; }
 	nvrhi::IBindingLayout* Renderer::GetSkinBindingLayout() { return s_Data->SkinLayout; }
 	nvrhi::IBindingLayout* Renderer::GetPostProcessBindingLayout() { return s_Data->PostProcessLayout; }
 	nvrhi::IBindingLayout* Renderer::GetComputeBindingLayout() { return s_Data->ComputeLayout; }
 	nvrhi::IBindingLayout* Renderer::GetLineBindingLayout() { return s_Data->LineLayout; }
 	nvrhi::IBindingLayout* Renderer::GetTextBindingLayout() { return s_Data->TextLayout; }
+	nvrhi::IBindingLayout* Renderer::GetGpuParticleComputeLayout() { return s_Data->GpuParticleComputeLayout; }
+	nvrhi::IBindingLayout* Renderer::GetGpuParticleDrawLayout() { return s_Data->GpuParticleDrawLayout; }
 
 	nvrhi::ISampler* Renderer::GetLinearClampSampler() { return s_Data->LinearClamp; }
 	nvrhi::ISampler* Renderer::GetLinearWrapSampler() { return s_Data->LinearWrap; }

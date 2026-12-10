@@ -55,13 +55,24 @@ namespace Bellows {
 		TurnSpeed = ClampOrDefault(TurnSpeed, 0.0f, MaxTurnSpeed, defaults.TurnSpeed);
 	}
 
+	void NavLinkComponent::Clamp()
+	{
+		if (!std::isfinite(End.x) || !std::isfinite(End.y) || !std::isfinite(End.z))
+			End = NavLinkComponent().End;
+		const float length = glm::length(End);
+		if (length > MaxLength)
+			End *= MaxLength / length;
+		if (Kind != NavLinkKind::Jump && Kind != NavLinkKind::Climb)
+			Kind = NavLinkKind::Jump;
+	}
+
 	void ParticleEmitterComponent::Clamp()
 	{
 		const ParticleEmitterComponent defaults;
-		MaxParticles = std::min(MaxParticles, MaxMaxParticles);
-		Burst = std::min(Burst, MaxBurst);
+		MaxParticles = std::min(MaxParticles, GetParticleLimit());
+		Burst = std::min(Burst, SimulateOnGpu ? MaxGpuParticles : MaxBurst);
 		Duration = ClampOrDefault(Duration, MinDuration, MaxDuration, defaults.Duration);
-		Rate = ClampOrDefault(Rate, 0.0f, MaxRate, defaults.Rate);
+		Rate = ClampOrDefault(Rate, 0.0f, GetRateLimit(), defaults.Rate);
 		Lifetime = ClampOrDefault(Lifetime, MinLifetime, MaxLifetime, defaults.Lifetime);
 		LifetimeVariation = ClampOrDefault(LifetimeVariation, 0.0f, 1.0f, defaults.LifetimeVariation);
 		Speed = ClampOrDefault(Speed, 0.0f, MaxSpeed, defaults.Speed);
@@ -234,6 +245,11 @@ namespace Bellows {
 			return true;
 		}
 		return false;
+	}
+
+	glm::mat4 MeshInstance::GetTransform() const
+	{
+		return Math::ComposeTransform(Position, glm::quat(Rotation), Scale);
 	}
 
 	glm::mat4 TransformComponent::GetTransform() const

@@ -13,8 +13,8 @@ fully scriptable so agents can build games through it.
 
 | Folder | Contents |
 |--------|----------|
-| `Bellows/` | The engine, a static library. `Source/Bellows/<Module>/` (Core, Animation: skeletons and clips, Navigation: navmeshes (Recast/Detour) and the agents that walk them (DetourCrowd), Renderer, Scene, Physics, Audio, Scripting, Asset, Project, Serialization, Math, ImGui, Text: fonts with MSDF atlases and text layout, UI: game UI layout math) and `Shaders/` (GLSL, compiled to SPIR-V at build time). |
-| `BellowsEditor/` | The editor executable: `EditorLayer` (scene/play/undo/viewport, Scene/Script/Animation workspaces), `Panels/` (including `ScriptEditorPanel`, the built-in code editor and Attach Script dialog), `ProjectManager` (the window shown when no project is open, and the New Project dialog), UI-free logic compiled into `BellowsTests` (`ScriptDocument`: script languages, templates, outlines, syntax checks; `ProjectList`: project names, scanning, sorting, new-project checks; `UITemplates`: what Create → UI makes, and the anchor presets, shared with `bellows.editor`; `TilePainting`: the Tile Palette's tools, strokes (of tiles or terrains) and the mouse's ray onto a tile map; `SpriteFramesEditing`: what the Sprite Frames editor does to clips (a sheet's likely grid, adding cells, moving frames); `SpriteSlicing`: what the Inspector's sprite slicer does to a sprite's Region and Border (the grid it starts with, cells, blocks, dragged rectangles); `View2D`: the 2D view's grid steps, snapping onto the grid and guides, and ruler marks (`ViewportGuides` draws the rulers and guides); `ForgeScriptAssist`: ForgeScript completion and hover from the language server; `ScriptDebugger`: the ForgeScript debugger's breakpoints, stops and stepping; `UpdateChecker`: the update check, its manifest, versions and downloads; `GameWindowSession`: Play in a game window, running `BellowsRuntime` as a child process (`Core/Process`) and moving its log into the Console; `EditorSettings`), `EditorScriptAPI` (`bellows.editor`), `AgentServer`. |
+| `Bellows/` | The engine, a static library. `Source/Bellows/<Module>/` (Core, Animation: skeletons and clips, Navigation: navmeshes (Recast/Detour) baked from colliders, terrains and links, whole or an area at a time on the job system, and the agents that walk them (DetourCrowd) and cross their links, Renderer, Scene, Physics, Audio, Scripting, Asset, Project, Serialization, Math, ImGui, Text: fonts with MSDF atlases and text layout, UI: game UI layout math) and `Shaders/` (GLSL, compiled to SPIR-V at build time). |
+| `BellowsEditor/` | The editor executable: `EditorLayer` (scene/play/undo/viewport, Scene/Script/Animation workspaces), `Panels/` (including `ScriptEditorPanel`, the built-in code editor and Attach Script dialog), `ProjectManager` (the window shown when no project is open, and the New Project dialog), UI-free logic compiled into `BellowsTests` (`ScriptDocument`: script languages, templates, outlines, syntax checks; `ProjectList`: project names, scanning, sorting, new-project checks; `UITemplates`: what Create → UI makes, and the anchor presets, shared with `bellows.editor`; `TilePainting`: the Tile Palette's tools, strokes (of tiles or terrains) and the mouse's ray onto a tile map; `TerrainSculpting`: the Terrain tools (raise, lower, smooth, flatten, paint, holes), their strokes, the mouse's ray onto a terrain and the patches of ground undo puts back; `SpriteFramesEditing`: what the Sprite Frames editor does to clips (a sheet's likely grid, adding cells, moving frames); `SpriteSlicing`: what the Inspector's sprite slicer does to a sprite's Region and Border (the grid it starts with, cells, blocks, dragged rectangles); `View2D`: the 2D view's grid steps, snapping onto the grid and guides, and ruler marks (`ViewportGuides` draws the rulers and guides); `ForgeScriptAssist`: ForgeScript completion and hover from the language server; `ScriptDebugger`: the ForgeScript debugger's breakpoints, stops and stepping; `UpdateChecker`: the update check, its manifest, versions and downloads; `GameWindowSession`: Play in a game window, running `BellowsRuntime` as a child process (`Core/Process`) and moving its log into the Console; `EditorSettings`), `EditorScriptAPI` (`bellows.editor`), `AgentServer`. |
 | `BellowsRuntime/` | The game player. Exported games are this executable renamed. |
 | `BellowsTests/` | doctest unit/integration tests (`Source/`) and editor automation tests (`Scripts/`). |
 | `ForgeScript/` | The ForgeScript language (compiler, VM, standard library, `forgescript` tool, tests). Engine-independent, `namespace ForgeScript`; read `ForgeScript/AGENTS.md` before changing it. |
@@ -78,7 +78,7 @@ Run a single doctest case with `build/linux-debug/bin/BellowsTests -tc="*name*"`
 
 `BellowsTests/Source/FuzzTests.cpp` fuzzes every loader that reads a file a user or a download can
 hand the engine (images, glTF, fonts, audio, scenes, prefabs, materials, themes, `.bimport`,
-`.bproject`, `.bnav` navmeshes, `.btileset` tilesets, `.bspriteframes` sprite frames, `.btimeline` timelines). It mutates valid files from a fixed seed, so a run is the same everywhere, and writes
+`.bproject`, `.bnav` navmeshes, `.btileset` tilesets, `.bspriteframes` sprite frames, `.btimeline` timelines, `.bterrain` terrains). It mutates valid files from a fixed seed, so a run is the same everywhere, and writes
 each input to `TestOutput/Fuzz/<target>/` before loading it, so a crash leaves its file there. A
 loader that reads a new kind of file gets a fuzz test there too. CI runs a few hundred inputs per
 loader; before a release, or after changing a loader, run longer and under AddressSanitizer, which
@@ -90,11 +90,11 @@ cmake -S . -B build/asan -G Ninja -DCMAKE_BUILD_TYPE=Debug -DBELLOWS_BUILD_EDITO
   -DCMAKE_C_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer" \
   -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined"
 cmake --build build/asan -j3 --target BellowsTests   # More jobs can run out of memory
-cd build/asan/bin && ASAN_OPTIONS=detect_leaks=0 BELLOWS_FUZZ_MINUTES=5 ./BellowsTests -tc="Fuzz:*"
+cd build/asan/bin && ASAN_OPTIONS=detect_leaks=0 BELLOWS_FUZZ_MINUTES=4 ./BellowsTests -tc="Fuzz:*"
 ```
 
-A long run is capped at one hour (Ron, Dec 2 2026): `BELLOWS_FUZZ_MINUTES=5` gives each of the 12 fuzz
-tests five minutes, and one test run alone (`-tc="Fuzz: damaged ForgeScript*"`, say) gets
+A long run is capped at one hour (Ron, Dec 2 2026): `BELLOWS_FUZZ_MINUTES=4` gives each of the 14 fuzz
+tests four minutes (56 in all), and one test run alone (`-tc="Fuzz: damaged ForgeScript*"`, say) gets
 `BELLOWS_FUZZ_MINUTES=60`. Each timed test says how many inputs it tried; post that count with the
 result. `BELLOWS_FUZZ_ITERATIONS=<number>` runs a set number of inputs instead, and
 `BELLOWS_FUZZ_SEED=<number>` tries different mutations. `BellowsTests/Data/CFFTest.otf`, the CFF font
@@ -102,13 +102,18 @@ the font tests read, is written by `Tools/GenerateTestFonts.py` (needs `pip inst
 `BellowsTests/Data/SkinnedColumn.glb`, the skinned and animated model the import, animation and fuzz
 tests read, `BellowsTests/Data/SkinnedLeg.glb`, the three-joint leg the IK tests read, and
 `BellowsTests/Data/SkinnedLegShort.glb`, a half-size leg rigged another way for the retargeting tests, and
-`BellowsTests/Data/SkinnedImportCases.glb`, the column with the rigging mistakes the importer reports, are written by
-`Tools/GenerateTestModels.py` (standard library only).
+`BellowsTests/Data/SkinnedImportCases.glb`, the column with the rigging mistakes the importer reports, and
+`BellowsTests/Data/TwoMaterials.glb`, two squares with the materials "Skin" and "Cloth" for per-entity material
+colors, are written by `Tools/GenerateTestModels.py` (standard library only).
 `BellowsTests/Data/FoundryStarterHouse.glb` is a copy of MageCap Forge's
 `tests/fixtures/foundry/foundry-starter-house.glb` (Forge 2.66.0, commit `48bab47`, Starter
 1.1.1), a real Foundry export the import and GPU tests read; copy it again from Forge when
 Foundry's export changes, and update the commit here and in the tests.
-GPU tests run with Vulkan validation enabled and fail on any validation message.
+`BellowsTests/Data/FoundryMovingParts.glb` is a copy of Forge's `tests/fixtures/foundry/foundry-moving-parts.glb`
+(Forge 2.79.0, commit `332fdab`): a model with no skin whose clips move its parts (a door, sails, a wheel, a
+lamp), with Foundry's loop marks, which the moving-parts and fuzz tests read.
+GPU tests run with Vulkan validation enabled and fail on any validation message. They draw without frames,
+so the test runner frees the GPU memory each test case released when it ends (`CollectGpuGarbage`).
 
 ## Versions and releases
 
@@ -235,6 +240,24 @@ namespace Bellows {
   `Scene::IsActiveInHierarchy`. The editor's listings (Hierarchy, search) still show inactive entities.
 * The editor serializes the edited scene for undo (one snapshot per committed change) and plays a
   copy (`Scene::Copy`), so play never modifies the edited scene.
+* The job system (`Core/JobSystem.h`, one worker per core but the main thread's, started by the
+  Application) shares out the engine's own work: `JobSystem::ParallelFor` for a loop over many
+  independent items (draw preparation, culling, the occlusion buffer, animator poses, image decoding,
+  loading a scene's files in `AssetManager::Preload`), `JobSystem::Run` and `Wait` for a background
+  task. Without an Application (unit tests, tools) work runs on the calling thread. A job may read the
+  frame and write only its own items: scripts, the registry's structure (creating or removing entities
+  and components), the GPU and anything shared stay on the main thread. Loading code that runs on a job
+  inside a `DeferredGpuWork::Scope` may still make meshes and textures: their GPU work is recorded and
+  run on the main thread afterwards (`Renderer/DeferredGpuWork.h`).
+* Occlusion culling (`Renderer/OcclusionBuffer.h`) must never change the picture: a draw is left out
+  only when every pixel center the GPU could draw it at is covered, nearer, by an occluder's triangles
+  as the GPU draws them (front faces, clipped at the near plane). A change to it keeps the random
+  checks in `OcclusionTests.cpp` passing and the GPU tests' pictures identical with it on and off.
+* A particle emitter with **Simulate on GPU** (`ParticleEmitterComponent::SimulateOnGpu`) is moved and
+  drawn by compute shaders (`Renderer/GpuParticles.h`, `Shaders/GpuParticle*.comp`) and must look like
+  the same emitter on the CPU: a change to either path keeps the CPU-versus-GPU pictures in
+  `GpuParticleTests.cpp` identical. Its particles never come back to the CPU; `particle_count` is read
+  a few frames late.
 * The CPU profiler (`Core/Profiler.h`, shown in **View → Profiler**) times the main thread's frame.
   A new part of the frame gets a `BW_PROFILE_SCOPE("Name")`; a name built at run time (a script's
   file) goes through `Profiler::Intern` once and is kept. Scopes on other threads are ignored.

@@ -1,0 +1,124 @@
+# 'for each ... over N frames' shares a loop's items out over frames: the same share each frame
+# (rounded up), the first share right away, and a wait for the next frame between shares and after
+# the last one. Each item is logged with the frame it ran in, counted from the loop's start.
+
+function run(items, frames)
+	set began to frame()
+	set log to []
+	for each item in items over frames frames do
+		add "{item}@{frame() - began}" to log
+	end
+	add "after@{frame() - began}" to log
+	return log
+end
+
+say run([1, 2, 3, 4, 5, 6, 7, 8, 9, 10], 4)
+# expect: ["1@0", "2@0", "3@0", "4@1", "5@1", "6@1", "7@2", "8@2", "9@2", "10@3", "after@4"]
+say run([1, 2, 3], 15)          # expect: ["1@0", "2@1", "3@2", "after@3"]
+say run([1, 2, 3], 1)           # expect: ["1@0", "2@0", "3@0", "after@1"]
+say run([], 5)                  # expect: ["after@1"]
+say run([1, 2, 3, 4], 2.9)      # expect: ["1@0", "2@0", "3@1", "4@1", "after@2"]
+
+# Text, maps, queues and sets, with a second name, like any 'for each'.
+set began to frame()
+set seen to []
+for each letter, position in "héllo" over 5 frames do
+	add "{letter}{position}@{frame() - began}" to seen
+end
+say seen                        # expect: ["h1@0", "é2@1", "l3@2", "l4@3", "o5@4"]
+set seen to []
+for each key, value in { a: 1, b: 2, c: 3 } over 2 frames do
+	add "{key}{value}" to seen
+end
+say seen                        # expect: ["a1", "b2", "c3"]
+set line to queue()
+line.add("x")
+line.add("y")
+set seen to []
+for each item in line over 2 frames do
+	add item to seen
+end
+say seen                        # expect: ["x", "y"]
+set seen to []
+for each item in set_of([3, 1, 3]) over 2 frames do
+	add item to seen
+end
+say seen                        # expect: [3, 1]
+
+# 'skip' and 'stop' work as in any loop, and the line after a 'stop' still waits for the next frame.
+set began to frame()
+set seen to []
+for each n in [1, 2, 3, 4, 5, 6, 7, 8] over 2 frames do
+	if n is 2 then skip end
+	if n is 7 then stop end
+	add "{n}@{frame() - began}" to seen
+end
+add "after@{frame() - began}" to seen
+say seen                        # expect: ["1@0", "3@0", "4@0", "5@1", "6@1", "after@2"]
+
+# Around 'repeat', every frame gets exactly one share, also across passes.
+set began to frame()
+set seen to []
+repeat 2 times
+	for each n in [1, 2, 3, 4] over 2 frames do
+		add "{n}@{frame() - began}" to seen
+	end
+end
+say seen                        # expect: ["1@0", "2@0", "3@1", "4@1", "1@2", "2@2", "3@3", "4@3"]
+
+# An empty list in an endless loop still waits a frame a pass, so the game never freezes.
+set began to frame()
+set passes to 0
+repeat forever
+	for each n in [] over 3 frames do
+		say "never"
+	end
+	add 1 to passes
+	if passes is 3 then
+		stop
+	end
+end
+say "3 passes in {frame() - began} frames"   # expect: 3 passes in 3 frames
+
+# A function named over still starts a loop's body on the loop's line, as before 1.10.0.
+set calls to []
+function over(n)
+	add n * 10 to calls
+end
+for each n in [1, 2] over(n) end
+set frames to 2
+for each n in [3] over(frames) end
+say calls                       # expect: [10, 20, 20]
+
+# Names called over and frames still work, in the loop line too.
+set over to [10, 20]
+set frames to 2
+set total to 0
+for each n in over over frames frames do
+	add n to total
+end
+say total                       # expect: 30
+
+# Mistakes say what to write.
+try
+	for each n in [1, 2] over 0 frames do
+	end
+catch problem
+	say problem                 # expect: 'over ... frames' needs a number of frames, 1 or more, like: for each citizen in citizens over 15 frames do
+end
+try
+	for each n in [] over "two" frames do
+	end
+catch problem
+	say problem                 # expect: 'over ... frames' needs a number of frames, 1 or more, like: for each citizen in citizens over 15 frames do
+end
+set order to [2, 1]
+try
+	set order to order.sort_by(function(x)
+		for each n in [] over 2 frames do
+		end
+		return x
+	end)
+catch problem
+	say problem.contains("can't be used here, because this code must finish right away")   # expect: true
+end

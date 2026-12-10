@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Bellows/Core/Base.h"
+#include "Bellows/Core/JobSystem.h"
 #include "Bellows/Core/UUID.h"
 #include "Bellows/Physics/PhysicsWorld.h"
 #include "Bellows/Scene/Entity.h"
@@ -100,6 +101,18 @@ namespace Bellows::Scripting {
 			std::vector<std::string> Fields;	// Its Inspector fields, watched for 'field changed' once created
 		};
 
+		// Runs worker scripts' messages ('start worker') on a pool of threads of their own, not the job
+		// system's (MCBellows, Dec 9 2026): the engine's waits help with queued jobs, so a long worker
+		// message there could stall a frame. Without an Application (tests, tools) the work runs on the
+		// calling thread, as the job system's does.
+		class WorkerPoolHost : public ForgeScript::WorkerHost
+		{
+		public:
+			void Run(std::function<void()> work) override;
+		private:
+			Scope<JobPool> m_Pool; // made at the first worker message
+		};
+
 		Scope<ForgeScript::VM> CreateMachine();
 		// The names of a script's Inspector fields, as GetClassInfo lists them.
 		static std::vector<std::string> FieldNames(const std::string& source);
@@ -125,6 +138,8 @@ namespace Bellows::Scripting {
 
 	private:
 		ErrorReporter m_Reporter;
+		// Before m_VM, so it outlives the VM, whose end stops the workers; its threads then finish.
+		WorkerPoolHost m_WorkerHost;
 		Scope<ForgeScript::VM> m_VM;
 		// Checks scripts for the Inspector outside play mode; never runs them.
 		Scope<ForgeScript::VM> m_CheckVM;

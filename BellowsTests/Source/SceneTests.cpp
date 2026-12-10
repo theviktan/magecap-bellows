@@ -274,6 +274,7 @@ TEST_CASE("Scene serialization round-trips every component")
 	scene->GetSettings().Gravity = { 0.0f, -20.0f, 0.0f };
 	scene->GetSettings().Rendering.Exposure = 1.7f;
 	scene->GetSettings().Rendering.ToneMapper = Tonemapper::AgX;
+	scene->GetSettings().Rendering.OcclusionCulling = false;
 	Entity root = scene->CreateEntity("Root");
 	Entity child = scene->CreateChildEntity(root, "Child");
 	scene->CreateChildEntity(root, "Second Child");
@@ -291,6 +292,7 @@ TEST_CASE("Scene serialization round-trips every component")
 	CHECK(loaded->GetSettings().Gravity.y == -20.0f);
 	CHECK(loaded->GetSettings().Rendering.ToneMapper == Tonemapper::AgX);
 	CHECK(loaded->GetSettings().Rendering.Exposure == doctest::Approx(1.7f));
+	CHECK_FALSE(loaded->GetSettings().Rendering.OcclusionCulling);
 
 	// Serializing the loaded scene reproduces the original document exactly.
 	CHECK(SceneSerializer::SerializeToJson(*loaded).dump() == SceneSerializer::SerializeToJson(*scene).dump());

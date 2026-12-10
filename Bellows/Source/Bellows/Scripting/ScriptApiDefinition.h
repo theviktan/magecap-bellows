@@ -23,6 +23,7 @@
 #include "Bellows/Math/Easing.h"
 #include "Bellows/Math/Math.h"
 #include "Bellows/Navigation/NavAgents.h"
+#include "Bellows/Renderer/GpuParticles.h"
 #include "Bellows/Renderer/Renderer.h"
 #include "Bellows/Scene/EntityTags.h"
 #include "Bellows/Scene/AnimatorSystem.h"
@@ -215,6 +216,79 @@ namespace Bellows::Scripting {
 			if (value < minimum || value > maximum)
 				throw ScriptValueError(std::string("A ParticleEmitter's ") + property + " is from " + range);
 			return value;
+		}
+
+		// The copy at 'index' of a MeshInstances, or an error saying how many there are.
+		inline MeshInstance& InstanceAt(const MeshInstancesRef& r, int index)
+		{
+			std::vector<MeshInstance>& instances = r.Get().Instances;
+			if (index < 0 || static_cast<size_t>(index) >= instances.size())
+				throw ScriptValueError("MeshInstances has no copy " + std::to_string(index) + "; it has " + std::to_string(instances.size())
+					+ (instances.empty() ? "" : " (0 to " + std::to_string(instances.size() - 1) + ")"));
+			return instances[static_cast<size_t>(index)];
+		}
+
+		// A Terrain's data and where it lies, for the Terrain class's methods.
+		struct TerrainPlace
+		{
+			Entity Owner;
+			TerrainComponent* Component = nullptr;
+			TerrainData* Data = nullptr;
+			glm::mat4 World { 1.0f };
+			float CellSize = 1.0f;
+
+			// A world position on the terrain's grid (fractions of a sample), and a distance in meters as samples.
+			glm::vec2 ToGrid(const glm::vec3& position) const
+			{
+				const glm::vec3 local = glm::vec3(glm::inverse(World) * glm::vec4(position, 1.0f));
+				const float half = Component->Size * 0.5f;
+				return (glm::vec2(local.x, local.z) + half) / CellSize;
+			}
+			float ToSamples(float meters) const { return meters / (CellSize * std::max(glm::length(glm::vec3(World[0])), 1e-6f)); }
+			float ToLocalHeight(float meters) const { return meters / std::max(glm::length(glm::vec3(World[1])), 1e-6f); }
+		};
+
+		// 'editable': the data to change, which a playing scene first copies (play never changes the file).
+		inline TerrainPlace GetTerrainPlace(const TerrainRef& r, bool editable)
+		{
+			TerrainPlace place;
+			place.Owner = r.GetEntity();
+			place.Component = &r.Get();
+			Scene* scene = place.Owner.GetScene();
+			place.Data = editable ? scene->GetEditableTerrainData(place.Owner) : scene->GetTerrainData(place.Owner);
+			place.World = scene->GetWorldTransform(place.Owner);
+			place.CellSize = place.Component->GetCellSize(place.Data->GetResolution());
+			return place;
+		}
+
+		inline TerrainLayer& TerrainLayerAt(const TerrainRef& r, int index)
+		{
+			std::vector<TerrainLayer>& layers = r.Get().Layers;
+			if (index < 0 || static_cast<size_t>(index) >= layers.size())
+				throw ScriptValueError("Terrain has no layer " + std::to_string(index) + "; it has " + std::to_string(layers.size())
+					+ (layers.empty() ? "" : " (0 to " + std::to_string(layers.size() - 1) + ")"));
+			return layers[static_cast<size_t>(index)];
+		}
+
+		inline uint32_t TerrainGridIndex(const TerrainPlace& place, int value, const char* what)
+		{
+			const int last = static_cast<int>(place.Data->GetResolution());
+			if (value < 0 || value > last)
+				throw ScriptValueError(std::string("Terrain ") + what + " is from 0 to " + std::to_string(last) + ", not " + std::to_string(value));
+			return static_cast<uint32_t>(value);
+		}
+
+		inline std::string RequireTerrainPath(const std::string& path)
+		{
+			if (!path.empty() && AssetManager::GetAssetType(path) != AssetType::Terrain)
+				throw ScriptValueError("A Terrain reads a .bterrain file, not '" + path + "'");
+			return path;
+		}
+
+		// A copy's place from a script's values, rotation in degrees. (The binders already refuse NaN and infinity.)
+		inline MeshInstance MakeInstance(const glm::vec3& position, const glm::vec3& rotation, const glm::vec3& scale)
+		{
+			return MeshInstance { position, glm::radians(rotation), scale };
 		}
 
 		// A number checked against its range; 'what' names it the way the error reads ("A Trail's lifetime").
@@ -651,6 +725,35 @@ namespace Bellows::Scripting {
 			if (names.size() > 12)
 				text += " and " + std::to_string(names.size() - 12) + " more";
 			return text.empty() ? "none" : text;
+		}
+
+		// The names of a MeshRenderer's own mesh materials that its parts use, each once, in the mesh's order.
+		inline std::vector<std::string> MeshMaterialNames(const MeshRendererRef& r)
+		{
+			std::vector<std::string> names;
+			if (const Ref<Mesh> mesh = AssetManager::GetMesh(r.Get().MeshPath))
+			{
+				for (const Ref<Material>& material : mesh->GetUsedMaterials())
+				{
+					if (std::find(names.begin(), names.end(), material->GetName()) == names.end())
+						names.push_back(material->GetName());
+				}
+			}
+			return names;
+		}
+
+		// The mesh material named 'name', or a ScriptValueError naming the ones there are.
+		inline Ref<Material> RequireMeshMaterial(const MeshRendererRef& r, const std::string& name)
+		{
+			if (const Ref<Mesh> mesh = AssetManager::GetMesh(r.Get().MeshPath))
+			{
+				for (const Ref<Material>& material : mesh->GetUsedMaterials())
+				{
+					if (material->GetName() == name)
+						return material;
+				}
+			}
+			throw ScriptValueError("The mesh of '" + r.GetEntity().GetName() + "' has no material '" + name + "'; it has: " + ListNames(MeshMaterialNames(r)));
 		}
 
 		inline std::vector<std::string> AnimatorClips(const AnimatorRef& r)
@@ -1262,10 +1365,23 @@ namespace Bellows::Scripting {
 			component.RuntimeDestinationChanged = true;
 		}
 
-		inline void BakeSceneNavigation()
+		// The whole scene now, or with both corners of an area, its tiles in the background.
+		inline void BakeSceneNavigation(const std::optional<glm::vec3>& areaMin, const std::optional<glm::vec3>& areaMax)
 		{
+			Scene& scene = RequireContextScene();
 			std::string error;
-			if (!RequireContextScene().BakeNavigation(error))
+			if (areaMin.has_value() != areaMax.has_value())
+				throw ScriptValueError("bake_navigation: give both corners of the area (area_min and area_max), or neither to bake the whole scene");
+			if (!areaMin)
+			{
+				if (!scene.BakeNavigation(error))
+					throw ScriptValueError("bake_navigation: " + error);
+				return;
+			}
+			AABB area;
+			area.Expand(*areaMin);
+			area.Expand(*areaMax);
+			if (!scene.BakeNavigationArea(area, error))
 				throw ScriptValueError("bake_navigation: " + error);
 		}
 
@@ -1608,6 +1724,184 @@ namespace Bellows::Scripting {
 		transform.ReadOnly("right", [](const TransformRef& r) { return r.Get().GetRight(); }, "");
 		transform.ReadOnly("up", [](const TransformRef& r) { return r.Get().GetUp(); }, "");
 
+		auto meshInstances = api.template Class<MeshInstancesRef>("MeshInstances",
+			"Draws many copies of one mesh from one entity (props, trees, a city's buildings), each placed relative to the entity. "
+			"Copies share the mesh and material and draw in instanced batches; they have no colliders and are picked as the entity");
+		meshInstances.Property("mesh", [](const MeshInstancesRef& r) { return r.Get().MeshPath; }, [](const MeshInstancesRef& r, const std::string& v) { r.Get().MeshPath = v; }, "");
+		meshInstances.Property("material", [](const MeshInstancesRef& r) { return r.Get().MaterialPath; },
+			[](const MeshInstancesRef& r, const MaterialAssignment& v)
+			{
+				if (!v)
+					r.Get().MaterialPath.clear();
+				else if (const ScriptMaterial* m = std::get_if<ScriptMaterial>(&*v))
+					r.Get().MaterialPath = m->Path;
+				else
+					r.Get().MaterialPath = std::get<std::string>(*v);
+			}, "Material path (.bmat or runtime material) for every copy; None uses the mesh's own materials");
+		meshInstances.Property("cast_shadows", [](const MeshInstancesRef& r) { return r.Get().CastShadows; }, [](const MeshInstancesRef& r, bool v) { r.Get().CastShadows = v; }, "");
+		meshInstances.Property("visible", [](const MeshInstancesRef& r) { return r.Get().Visible; }, [](const MeshInstancesRef& r, bool v) { r.Get().Visible = v; }, "");
+		meshInstances.ReadOnly("instance_count", [](const MeshInstancesRef& r) { return static_cast<int>(r.Get().Instances.size()); }, "How many copies it draws");
+		meshInstances.Method("add_instance", [](const MeshInstancesRef& r, const glm::vec3& position, const glm::vec3& rotation, const glm::vec3& scale)
+			{
+				std::vector<MeshInstance>& instances = r.Get().Instances;
+				if (instances.size() >= MeshInstancesComponent::MaxInstances)
+					throw ScriptValueError("A MeshInstances holds at most " + std::to_string(MeshInstancesComponent::MaxInstances) + " copies");
+				instances.push_back(Detail::MakeInstance(position, rotation, scale));
+				return static_cast<int>(instances.size() - 1);
+			}, "Adds a copy at a position relative to the entity, turned by 'rotation' (degrees) and scaled; returns its index",
+			Arg("position"), Arg("rotation", glm::vec3(0.0f)), Arg("scale", glm::vec3(1.0f)));
+		meshInstances.Method("set_instance", [](const MeshInstancesRef& r, int index, const glm::vec3& position, const glm::vec3& rotation, const glm::vec3& scale)
+			{
+				Detail::InstanceAt(r, index) = Detail::MakeInstance(position, rotation, scale);
+			}, "Places copy 'index' again: position, rotation (degrees) and scale", Arg("index"), Arg("position"), Arg("rotation", glm::vec3(0.0f)), Arg("scale", glm::vec3(1.0f)));
+		meshInstances.Method("instance_position", [](const MeshInstancesRef& r, int index) { return Detail::InstanceAt(r, index).Position; }, "Copy 'index''s position, relative to the entity", Arg("index"));
+		meshInstances.Method("instance_rotation", [](const MeshInstancesRef& r, int index) { return glm::degrees(Detail::InstanceAt(r, index).Rotation); }, "Copy 'index''s rotation in degrees", Arg("index"));
+		meshInstances.Method("instance_scale", [](const MeshInstancesRef& r, int index) { return Detail::InstanceAt(r, index).Scale; }, "Copy 'index''s scale", Arg("index"));
+		meshInstances.Method("remove_instance", [](const MeshInstancesRef& r, int index)
+			{
+				Detail::InstanceAt(r, index);
+				std::vector<MeshInstance>& instances = r.Get().Instances;
+				instances.erase(instances.begin() + index);
+			}, "Removes copy 'index'; the copies after it move down one", Arg("index"));
+		meshInstances.Method("clear_instances", [](const MeshInstancesRef& r) { r.Get().Instances.clear(); }, "Removes every copy");
+
+		auto terrainClass = api.template Class<TerrainRef>("Terrain",
+			"Heightmap ground, 'size' meters across and centered on the entity: its shape, painted layers and holes come from a "
+			".bterrain file. It draws in chunks, casts and takes shadows, and collides as static ground without a RigidBody. "
+			"Positions are in the world; changes made while the game runs stay in the running game");
+		terrainClass.Property("terrain", [](const TerrainRef& r) { return r.Get().TerrainPath; },
+			[](const TerrainRef& r, const std::string& v) { r.Get().TerrainPath = Detail::RequireTerrainPath(v); },
+			"The .bterrain file it shows; empty for a flat terrain that lasts while the game runs");
+		terrainClass.Property("size", [](const TerrainRef& r) { return r.Get().Size; },
+			[](const TerrainRef& r, float v) { r.Get().Size = Detail::RangeValue("A Terrain's size", v, TerrainComponent::MinSize, TerrainComponent::MaxSize, "1 to 100000 meters"); },
+			"Meters along each side");
+		terrainClass.Property("cast_shadows", [](const TerrainRef& r) { return r.Get().CastShadows; }, [](const TerrainRef& r, bool v) { r.Get().CastShadows = v; }, "");
+		terrainClass.Property("visible", [](const TerrainRef& r) { return r.Get().Visible; }, [](const TerrainRef& r, bool v) { r.Get().Visible = v; }, "");
+		terrainClass.Property("collision", [](const TerrainRef& r) { return r.Get().Collision; }, [](const TerrainRef& r, bool v) { r.Get().Collision = v; },
+			"Whether bodies and characters stand on it");
+		terrainClass.ReadOnly("resolution", [](const TerrainRef& r) { return static_cast<int>(Detail::GetTerrainPlace(r, false).Data->GetResolution()); },
+			"Cells along each side; its grid has one more height than that along each side");
+		terrainClass.Method("height_at", [](const TerrainRef& r, const glm::vec3& position)
+			{
+				const Detail::TerrainPlace place = Detail::GetTerrainPlace(r, false);
+				const glm::vec2 grid = place.ToGrid(position);
+				const float local = place.Data->SampleHeight(grid.x, grid.y);
+				const glm::vec3 localPoint((grid.x * place.CellSize) - place.Component->Size * 0.5f, local, (grid.y * place.CellSize) - place.Component->Size * 0.5f);
+				return (place.World * glm::vec4(localPoint, 1.0f)).y;
+			}, "The ground's height (world y) under a world position (its y is ignored); past an edge, the edge's", Arg("position"));
+		terrainClass.Method("normal_at", [](const TerrainRef& r, const glm::vec3& position)
+			{
+				const Detail::TerrainPlace place = Detail::GetTerrainPlace(r, false);
+				const glm::vec2 grid = glm::clamp(glm::round(place.ToGrid(position)), glm::vec2(0.0f), glm::vec2(static_cast<float>(place.Data->GetResolution())));
+				const glm::vec3 normal = place.Data->SampleNormal(static_cast<uint32_t>(grid.x), static_cast<uint32_t>(grid.y), place.CellSize);
+				return glm::normalize(glm::transpose(glm::inverse(glm::mat3(place.World))) * normal);
+			}, "The ground's up direction (world space) at the height nearest a world position", Arg("position"));
+		terrainClass.Method("sculpt", [](const TerrainRef& r, const glm::vec3& position, float radius, float amount)
+			{
+				const Detail::TerrainPlace place = Detail::GetTerrainPlace(r, true);
+				place.Data->ApplyBrush(TerrainBrush::Raise, place.ToGrid(position), place.ToSamples(radius), place.ToLocalHeight(amount));
+			}, "Raises the ground by 'amount' meters at a world position, less towards 'radius' meters out (a negative amount lowers it)",
+			Arg("position"), Arg("radius"), Arg("amount"));
+		terrainClass.Method("smooth", [](const TerrainRef& r, const glm::vec3& position, float radius, float strength)
+			{
+				const Detail::TerrainPlace place = Detail::GetTerrainPlace(r, true);
+				place.Data->ApplyBrush(TerrainBrush::Smooth, place.ToGrid(position), place.ToSamples(radius), strength);
+			}, "Evens out bumps within 'radius' meters, 'strength' (0 to 1) of the way at the center", Arg("position"), Arg("radius"), Arg("strength", 0.5f));
+		terrainClass.Method("flatten", [](const TerrainRef& r, const glm::vec3& position, float radius, float height, float strength)
+			{
+				const Detail::TerrainPlace place = Detail::GetTerrainPlace(r, true);
+				const float local = (glm::inverse(place.World) * glm::vec4(position.x, height, position.z, 1.0f)).y;
+				place.Data->ApplyBrush(TerrainBrush::Flatten, place.ToGrid(position), place.ToSamples(radius), strength, local);
+			}, "Moves the ground within 'radius' meters towards a world height, 'strength' (0 to 1) of the way at the center",
+			Arg("position"), Arg("radius"), Arg("height"), Arg("strength", 1.0f));
+		terrainClass.Method("paint", [](const TerrainRef& r, int layer, const glm::vec3& position, float radius, float strength)
+			{
+				Detail::TerrainLayerAt(r, layer);
+				const Detail::TerrainPlace place = Detail::GetTerrainPlace(r, true);
+				place.Data->Paint(static_cast<uint32_t>(layer), place.ToGrid(position), place.ToSamples(radius), strength);
+			}, "Paints a layer within 'radius' meters of a world position, 'strength' (0 to 1) of the way at the center",
+			Arg("layer"), Arg("position"), Arg("radius"), Arg("strength", 1.0f));
+		terrainClass.Method("set_hole", [](const TerrainRef& r, const glm::vec3& position, float radius, bool hole)
+			{
+				const Detail::TerrainPlace place = Detail::GetTerrainPlace(r, true);
+				place.Data->SetHoles(place.ToGrid(position), place.ToSamples(radius), hole);
+			}, "Cuts a hole (or fills one, hole=False) in every cell within 'radius' meters: nothing is drawn there and nothing stands on it",
+			Arg("position"), Arg("radius"), Arg("hole", true));
+		terrainClass.Method("grid_height", [](const TerrainRef& r, int column, int row)
+			{
+				const Detail::TerrainPlace place = Detail::GetTerrainPlace(r, false);
+				return place.Data->GetHeight(Detail::TerrainGridIndex(place, column, "column"), Detail::TerrainGridIndex(place, row, "row"));
+			}, "The height (meters, on the terrain's own scale) of one grid point; column and row are from 0 to 'resolution'",
+			Arg("column"), Arg("row"));
+		terrainClass.Method("set_grid_height", [](const TerrainRef& r, int column, int row, float height)
+			{
+				const Detail::TerrainPlace place = Detail::GetTerrainPlace(r, true);
+				place.Data->SetHeight(Detail::TerrainGridIndex(place, column, "column"), Detail::TerrainGridIndex(place, row, "row"),
+					Detail::RangeValue("A Terrain's height", height, -100000.0f, 100000.0f, "-100000 to 100000 meters"));
+			}, "Sets one grid point's height, for making ground from code (column and row from 0 to 'resolution')",
+			Arg("column"), Arg("row"), Arg("height"));
+		terrainClass.ReadOnly("layer_count", [](const TerrainRef& r) { return static_cast<int>(r.Get().Layers.size()); }, "How many texture layers it has (up to 8)");
+		terrainClass.Method("add_layer", [](const TerrainRef& r, const std::string& albedo, const ColorValue& tint, float tileSize, const std::string& normal)
+			{
+				std::vector<TerrainLayer>& layers = r.Get().Layers;
+				if (layers.size() >= TerrainComponent::MaxLayers)
+					throw ScriptValueError("A Terrain has at most " + std::to_string(TerrainComponent::MaxLayers) + " layers");
+				TerrainLayer layer;
+				layer.AlbedoPath = albedo;
+				layer.NormalPath = normal;
+				layer.Tint = glm::vec3(Detail::EffectColor("Terrain", "add_layer's tint", tint));
+				layer.TileSize = Detail::RangeValue("A Terrain layer's tile_size", tileSize, 0.01f, 100000.0f, "0.01 to 100000 meters");
+				layers.push_back(std::move(layer));
+				return static_cast<int>(layers.size() - 1);
+			}, "Adds a texture layer (an image, or just a tint) whose textures repeat every 'tile_size' meters; returns its index for paint()",
+			Arg("albedo", std::string()), Arg("tint", ColorValue {}), Arg("tile_size", 4.0f), Arg("normal", std::string()));
+		terrainClass.Method("set_layer", [](const TerrainRef& r, int index, const std::string& albedo, const ColorValue& tint, float tileSize, const std::string& normal)
+			{
+				TerrainLayer& layer = Detail::TerrainLayerAt(r, index);
+				layer.AlbedoPath = albedo;
+				layer.NormalPath = normal;
+				layer.Tint = glm::vec3(Detail::EffectColor("Terrain", "set_layer's tint", tint));
+				layer.TileSize = Detail::RangeValue("A Terrain layer's tile_size", tileSize, 0.01f, 100000.0f, "0.01 to 100000 meters");
+			}, "Changes layer 'index''s image, tint, tile size and normal map",
+			Arg("index"), Arg("albedo", std::string()), Arg("tint", ColorValue {}), Arg("tile_size", 4.0f), Arg("normal", std::string()));
+		terrainClass.Method("layer_albedo", [](const TerrainRef& r, int index) { return Detail::TerrainLayerAt(r, index).AlbedoPath; }, "Layer 'index''s image", Arg("index"));
+		terrainClass.Method("layer_tint", [](const TerrainRef& r, int index) { return ColorValue { glm::vec4(Detail::TerrainLayerAt(r, index).Tint, 1.0f) }; },
+			"Layer 'index''s tint", Arg("index"));
+		terrainClass.Method("layer_tile_size", [](const TerrainRef& r, int index) { return Detail::TerrainLayerAt(r, index).TileSize; },
+			"Meters one repeat of layer 'index''s textures covers", Arg("index"));
+		terrainClass.Method("remove_layer", [](const TerrainRef& r, int index)
+			{
+				Detail::TerrainLayerAt(r, index);
+				std::vector<TerrainLayer>& layers = r.Get().Layers;
+				layers.erase(layers.begin() + index);
+			}, "Removes layer 'index'; the layers after it move down one, and what was painted with them shows the next one's paint", Arg("index"));
+		terrainClass.Method("save", [](const TerrainRef& r)
+			{
+				Entity owner = r.GetEntity();
+				if (owner.GetScene()->IsRunning())
+					throw ScriptValueError("A Terrain can't be saved while the game runs: changes made in play stay in play");
+				const std::string& path = r.Get().TerrainPath;
+				if (path.empty())
+					throw ScriptValueError("This Terrain has no .bterrain file to save to; set 'terrain' to one first");
+				owner.GetScene()->GetTerrainData(owner);
+				if (!AssetManager::SaveTerrain(r.Get().RuntimeData, path))
+					throw ScriptValueError("The terrain could not be saved to '" + path + "'");
+			}, "Saves its shape, paint and holes to its .bterrain file (in the editor, not while the game runs)");
+		terrainClass.Method("create_file", [](const TerrainRef& r, const std::string& path, int resolution)
+			{
+				Entity owner = r.GetEntity();
+				if (owner.GetScene()->IsRunning())
+					throw ScriptValueError("A terrain file can't be made while the game runs");
+				if (AssetManager::GetAssetType(path) != AssetType::Terrain)
+					throw ScriptValueError("A terrain file's name ends in .bterrain, not '" + path + "'");
+				const int clamped = static_cast<int>(Detail::RangeValue("A terrain's resolution", static_cast<float>(resolution),
+					static_cast<float>(TerrainData::c_MinResolution), static_cast<float>(TerrainData::c_MaxResolution), "16 to 4096"));
+				if (!AssetManager::SaveTerrain(CreateRef<TerrainData>(static_cast<uint32_t>(clamped)), path))
+					throw ScriptValueError("The terrain file '" + path + "' could not be written");
+				r.Get().TerrainPath = path;
+			}, "Makes a new flat .bterrain file (cells along a side: 16 to 4096) and shows it (in the editor, not while the game runs)",
+			Arg("path"), Arg("resolution", static_cast<int>(TerrainData::c_DefaultResolution)));
+
 		auto meshRenderer = api.template Class<MeshRendererRef>("MeshRenderer", "Draws a mesh (glTF file or Builtin/Cube, Sphere, Plane, Capsule, Cylinder, Cone, Quad)");
 		meshRenderer.Property("mesh", [](const MeshRendererRef& r) { return r.Get().MeshPath; }, [](const MeshRendererRef& r, const std::string& v) { r.Get().MeshPath = v; }, "");
 		meshRenderer.Property("material", [](const MeshRendererRef& r) { return r.Get().MaterialPath; },
@@ -1624,7 +1918,17 @@ namespace Bellows::Scripting {
 			{
 				MeshRendererComponent& c = r.Get();
 				if (c.RuntimeMaterial) return ColorValue { c.RuntimeMaterial->GetProperties().AlbedoColor };
-				if (c.RuntimeMesh && !c.RuntimeMesh->GetMaterials().empty()) return ColorValue { c.RuntimeMesh->GetMaterials()[0]->GetProperties().AlbedoColor };
+				if (c.RuntimeMesh)
+				{
+					// The color the first material is drawn in: this entity's own (the Inspector's Color) or the mesh's.
+					const std::vector<Ref<Material>> used = c.RuntimeMesh->GetUsedMaterials();
+					if (!used.empty())
+					{
+						if (const glm::vec4* own = c.FindMaterialColor(used.front()->GetName()))
+							return ColorValue { *own };
+						return ColorValue { used.front()->GetProperties().AlbedoColor };
+					}
+				}
 				return ColorValue { glm::vec4(1.0f) };
 			},
 			[](const MeshRendererRef& r, const ColorValue& v)
@@ -1645,6 +1949,32 @@ namespace Bellows::Scripting {
 				}
 				c.RuntimeMaterial->EditProperties().AlbedoColor = v.Value;
 			}, "Albedo color; setting it gives the entity its own material");
+		meshRenderer.ReadOnly("material_names", [](const MeshRendererRef& r) { return Detail::MeshMaterialNames(r); },
+			"The names of the mesh's own materials, for set_material_color");
+		meshRenderer.Method("set_material_color", [](const MeshRendererRef& r, const std::string& name, const std::optional<ColorValue>& color)
+			{
+				Detail::RequireMeshMaterial(r, name);
+				MeshRendererComponent& c = r.Get();
+				auto it = std::find_if(c.MaterialColors.begin(), c.MaterialColors.end(), [&name](const MeshMaterialColor& entry) { return entry.Material == name; });
+				if (!color)
+				{
+					if (it != c.MaterialColors.end())
+						c.MaterialColors.erase(it);
+				}
+				else if (it != c.MaterialColors.end())
+					it->Color = color->Value;
+				else
+					c.MaterialColors.push_back({ name, color->Value });
+			}, "Colors one of the mesh's own materials (by name, see material_names) for this entity only: the mesh's other materials, "
+			"and other entities with the mesh, keep theirs. Saved with the scene. None gives it back the mesh's color. Unused while material is set",
+			Arg("material"), Arg("color"));
+		meshRenderer.Method("material_color", [](const MeshRendererRef& r, const std::string& name)
+			{
+				const Ref<Material> meshMaterial = Detail::RequireMeshMaterial(r, name);
+				if (const glm::vec4* color = r.Get().FindMaterialColor(name))
+					return ColorValue { *color };
+				return ColorValue { meshMaterial->GetProperties().AlbedoColor };
+			}, "The color one of the mesh's own materials has on this entity: its set_material_color color, or the mesh's", Arg("material"));
 		meshRenderer.Property("cast_shadows", [](const MeshRendererRef& r) { return r.Get().CastShadows; }, [](const MeshRendererRef& r, bool v) { r.Get().CastShadows = v; }, "");
 		meshRenderer.Property("visible", [](const MeshRendererRef& r) { return r.Get().Visible; }, [](const MeshRendererRef& r, bool v) { r.Get().Visible = v; }, "");
 
@@ -2134,13 +2464,38 @@ namespace Bellows::Scripting {
 		navAgent.Method("stop", [](const NavAgentRef& r) { Detail::NavAgentStop(r); },
 			"Stops walking: it slows to a stop where it is, and sends no 'destination reached'");
 
+		auto navLink = api.template Class<NavLinkRef>("NavLink",
+			"A jump, drop or ladder NavAgents may take between two places on the navmesh that aren't walkably connected. It starts at the "
+			"entity's position and ends at 'end'; both ends go on the ground, within half a meter (past the agents' radius) of the navmesh. "
+			"It's baked into the navmesh, so a change shows after the next bake_navigation");
+		navLink.Property("end", [](const NavLinkRef& r) { return r.Get().End; },
+			[](const NavLinkRef& r, const glm::vec3& v)
+			{
+				if (!std::isfinite(v.x) || !std::isfinite(v.y) || !std::isfinite(v.z))
+					throw ScriptValueError("NavLink.end needs ordinary numbers, not NaN or infinity");
+				if (glm::length(v) > NavLinkComponent::MaxLength)
+					throw ScriptValueError("A NavLink reaches at most 32 meters");
+				r.Get().End = v;
+			}, "Where it ends, in the entity's own space (moving and turning with it), at most 32 meters away");
+		navLink.Property("two_way", [](const NavLinkRef& r) { return r.Get().TwoWay; }, [](const NavLinkRef& r, bool v) { r.Get().TwoWay = v; },
+			"Agents also cross from its end back to its start");
+		navLink.Property("kind", [](const NavLinkRef& r) { return std::string(r.Get().Kind == NavLinkKind::Climb ? "Climb" : "Jump"); },
+			[](const NavLinkRef& r, const std::string& v)
+			{
+				if (v != "Jump" && v != "Climb")
+					throw ScriptValueError("A NavLink's kind is \"Jump\" or \"Climb\", not '" + v + "'");
+				r.Get().Kind = v == "Climb" ? NavLinkKind::Climb : NavLinkKind::Jump;
+			}, "\"Jump\": agents cross in an arc through the air. \"Climb\": straight up or down at the lower end (a ladder), then across");
+
 		auto animator = api.template Class<AnimatorRef>("Animator",
-			"Plays the animation clips of the entity's skinned model (its MeshRenderer's mesh), one at a time, crossfading between them");
+			"Plays the animation clips of the entity's skinned model, or a model whose clips move its parts (its MeshRenderer's mesh), one at a "
+			"time, crossfading between them");
 		animator.Property("start_clip", [](const AnimatorRef& r) { return r.Get().Clip; }, [](const AnimatorRef& r, const std::string& v) { r.Get().Clip = v; },
 			"The clip played when the game starts; empty plays the mesh's first");
 		animator.Property("play_on_start", [](const AnimatorRef& r) { return r.Get().PlayOnStart; }, [](const AnimatorRef& r, bool v) { r.Get().PlayOnStart = v; }, "");
 		animator.Property("loop", [](const AnimatorRef& r) { return r.Get().Loop; }, [](const AnimatorRef& r, bool v) { r.Get().Loop = v; },
-			"When off, a clip stops at its end, holds its last pose and sends 'animation finished'");
+			"When off, a clip stops at its end, holds its last pose and sends 'animation finished'. A clip whose file says whether it loops "
+			"(a glTF animation's extras.magecapFoundry.loop, or a name ending in -loop) plays as its file says");
 		animator.Property("speed", [](const AnimatorRef& r) { return r.Get().Speed; },
 			[](const AnimatorRef& r, float v)
 			{
@@ -2311,14 +2666,26 @@ namespace Bellows::Scripting {
 			[](const ParticleEmitterRef& r, float v) { r.Get().Duration = Detail::ParticleValue("duration", v, Limits::MinDuration, Limits::MaxDuration, "0.05 to 3600"); },
 			"Seconds one cycle lasts, from 0.05 to 3600");
 		particles.Property("rate", [](const ParticleEmitterRef& r) { return r.Get().Rate; },
-			[](const ParticleEmitterRef& r, float v) { r.Get().Rate = Detail::ParticleValue("rate", v, 0.0f, Limits::MaxRate, "0 to 10000"); },
-			"Particles per second while playing, from 0 to 10000");
+			[](const ParticleEmitterRef& r, float v)
+			{
+				const ParticleEmitterComponent& c = r.Get();
+				r.Get().Rate = Detail::ParticleValue("rate", v, 0.0f, c.GetRateLimit(), c.SimulateOnGpu ? "0 to 1000000 on the GPU" : "0 to 10000");
+			},
+			"Particles per second while playing, from 0 to 10000 (1000000 on the GPU)");
 		particles.Property("burst", [](const ParticleEmitterRef& r) { return static_cast<int>(r.Get().Burst); },
-			[](const ParticleEmitterRef& r, int v) { r.Get().Burst = Detail::ParticleCount("burst", v, Limits::MaxBurst); },
-			"Particles sent at once when each cycle starts, from 0 to 10000");
+			[](const ParticleEmitterRef& r, int v) { r.Get().Burst = Detail::ParticleCount("burst", v, r.Get().SimulateOnGpu ? Limits::MaxGpuParticles : Limits::MaxBurst); },
+			"Particles sent at once when each cycle starts, from 0 to 10000 (1000000 on the GPU)");
 		particles.Property("max_particles", [](const ParticleEmitterRef& r) { return static_cast<int>(r.Get().MaxParticles); },
-			[](const ParticleEmitterRef& r, int v) { r.Get().MaxParticles = Detail::ParticleCount("max_particles", v, Limits::MaxMaxParticles); },
-			"The most alive at once, from 0 to 10000; past it no more are born");
+			[](const ParticleEmitterRef& r, int v) { r.Get().MaxParticles = Detail::ParticleCount("max_particles", v, r.Get().GetParticleLimit()); },
+			"The most alive at once, from 0 to 10000 (1000000 on the GPU); past it no more are born");
+		particles.Property("simulate_on_gpu", [](const ParticleEmitterRef& r) { return r.Get().SimulateOnGpu; },
+			[](const ParticleEmitterRef& r, bool v)
+			{
+				// Back on the CPU, counts above its limits come down to them.
+				r.Get().SimulateOnGpu = v;
+				r.Get().Clamp();
+			},
+			"The GPU moves and draws the particles: up to 1000000 alive. particle_count is then a few frames late");
 		particles.Property("lifetime", [](const ParticleEmitterRef& r) { return r.Get().Lifetime; },
 			[](const ParticleEmitterRef& r, float v) { r.Get().Lifetime = Detail::ParticleValue("lifetime", v, Limits::MinLifetime, Limits::MaxLifetime, "0.01 to 600"); },
 			"Seconds each particle lives, from 0.01 to 600");
@@ -2427,16 +2794,21 @@ namespace Bellows::Scripting {
 			"Starts a cycle (sending its burst), whether or not it was playing");
 		particles.Method("stop", [](const ParticleEmitterRef& r, bool clear) { ParticleSystem::Stop(r.Get(), clear); },
 			"Stops sending particles. The live ones live out their lives, unless 'clear' removes them now", Arg("clear", false));
-		particles.Method("emit", [](const ParticleEmitterRef& r, int count) { ParticleSystem::Emit(r.Get(), Detail::ParticleCount("emit count", count, Limits::MaxMaxParticles)); },
-			"Sends 'count' particles at once (up to 10000), playing or not", Arg("count"));
+		particles.Method("emit", [](const ParticleEmitterRef& r, int count) { ParticleSystem::Emit(r.Get(), Detail::ParticleCount("emit count", count, r.Get().GetParticleLimit())); },
+			"Sends 'count' particles at once (up to 10000, or 1000000 on the GPU), playing or not", Arg("count"));
 		particles.ReadOnly("is_playing", [](const ParticleEmitterRef& r)
 			{
 				// One that plays on start counts as playing before its first update.
 				const ParticleEmitterComponent& c = r.Get();
 				return c.RuntimePlaying || (!c.RuntimeStarted && c.PlayOnStart);
 			}, "Whether it's sending particles");
-		particles.ReadOnly("particle_count", [](const ParticleEmitterRef& r) { return static_cast<int>(r.Get().RuntimeParticles.size()); },
-			"How many are alive now");
+		particles.ReadOnly("particle_count", [](const ParticleEmitterRef& r)
+			{
+				const ParticleEmitterComponent& c = r.Get();
+				if (c.SimulateOnGpu)
+					return c.RuntimeGpu ? static_cast<int>(c.RuntimeGpu->GetAliveCount()) : 0;
+				return static_cast<int>(c.RuntimeParticles.size());
+			}, "How many are alive now (on the GPU, as it reported a few frames ago)");
 
 		using TrailLimits = TrailComponent;
 		auto trail = api.template Class<TrailRef>("Trail",
@@ -3444,9 +3816,16 @@ namespace Bellows::Scripting {
 			"The nearest point agents can stand on, within 'search' meters to the side, or None", Arg("point"), Arg("search", 2.0));
 		api.Function("is_navigable", [](const glm::vec3& point) { return Detail::RequireNavMesh().IsNavigable(point); },
 			"True when an agent can stand at the point: over the navmesh, within a step of its surface", Arg("point"));
-		api.Function("bake_navigation", []() { Detail::BakeSceneNavigation(); },
-			"Bakes the scene's navmesh again from its static colliders, for worlds built while the game runs. A big world takes a moment; "
-			"raises an error saying why when there's nothing to walk on");
+		api.Function("bake_navigation", [](const std::optional<glm::vec3>& areaMin, const std::optional<glm::vec3>& areaMax)
+			{ Detail::BakeSceneNavigation(areaMin, areaMax); },
+			"Bakes the scene's navmesh again from its static colliders, terrains and NavLinks, for worlds built while the game runs. With no "
+			"area it bakes the whole scene now (a big world takes a moment) and raises an error saying why when there's nothing to walk on. "
+			"With an area (two opposite corners; only the sides count, not the heights) it bakes just the navmesh's 32 m squares the area "
+			"touches, in the background while the game goes on: the new navmesh takes over a frame or more later and agents walk on, finding "
+			"new paths. Areas asked for while one bakes are baked together after it. Ground beyond what the navmesh covers needs a whole bake",
+			Arg("area_min", std::optional<glm::vec3>()), Arg("area_max", std::optional<glm::vec3>()));
+		api.Function("is_navigation_baking", []() { return RequireContextScene().IsNavigationBaking(); },
+			"True while an area bake_navigation is baking or waiting to");
 		api.Function("raycast", [](const glm::vec3& origin, const glm::vec3& direction, float maxDistance, const std::optional<ScriptEntity>& ignore)
 			-> std::optional<RaycastHit>
 			{
@@ -3867,6 +4246,24 @@ namespace Bellows::Scripting {
 			"Pauses or resumes the game: physics, time() and scripts stop, except scripts marked Run While Paused; the UI still answers. A new scene starts unpaused",
 			Arg("paused", true));
 		api.Function("is_paused", []() { return RequireContextScene().IsGamePaused(); }, "True while the game is paused (set_paused)");
+		api.Function("step_paused", [](int frames)
+			{
+				if (frames < 1 || frames > 10000)
+					throw ScriptValueError("step_paused takes 1 to 10000 frames, not " + std::to_string(frames));
+				Scene& scene = RequireContextScene();
+				if (!scene.IsGamePaused())
+					throw ScriptValueError("step_paused works while the game is paused (set_paused)");
+				scene.StepGame(static_cast<uint32_t>(frames));
+			}, "While the game is paused, runs that many frames of one physics step each, starting next frame: physics, animation, scripts and time() move, then it stays paused",
+			Arg("frames", 1));
+		api.Function("set_time_scale", [](float scale)
+			{
+				if (!(scale >= Scene::c_MinTimeScale && scale <= Scene::c_MaxTimeScale))
+					throw ScriptValueError("set_time_scale takes 0.05 to 32 (1 is normal speed); use set_paused to stop the game");
+				RequireContextScene().SetTimeScale(scale);
+			}, "Sets the game's speed: 2 runs twice as fast, 0.5 at half speed. Physics, animation, navigation, effects, tweens, delta_time() and time() follow it; the UI, sound and real_time() don't. 1 when play starts",
+			Arg("scale"));
+		api.Function("time_scale", []() { return RequireContextScene().GetTimeScale(); }, "The game's speed (set_time_scale); 1 is normal");
 		api.Function("quit", [](int exitCode) { RequestQuit(exitCode); }, "Quits the game (stops play mode in the editor)", Arg("exit_code", 0));
 		api.Function("started_from_editor", []() { return IsStartedFromEditor(); },
 			"True while the game plays in the editor (its viewport, or a game window it started); false in an exported game");

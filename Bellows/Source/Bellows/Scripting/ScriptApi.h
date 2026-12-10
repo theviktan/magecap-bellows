@@ -262,6 +262,8 @@ namespace Bellows::Scripting {
 
 	using TransformRef = ComponentRef<TransformComponent>;
 	using MeshRendererRef = ComponentRef<MeshRendererComponent>;
+	using MeshInstancesRef = ComponentRef<MeshInstancesComponent>;
+	using TerrainRef = ComponentRef<TerrainComponent>;
 	using CameraRef = ComponentRef<CameraComponent>;
 	using Camera2DRef = ComponentRef<Camera2DComponent>;
 	using SpriteRendererRef = ComponentRef<SpriteRendererComponent>;
@@ -288,6 +290,7 @@ namespace Bellows::Scripting {
 	using AnimatorRef = ComponentRef<AnimatorComponent>;
 	using TimelineRef = ComponentRef<TimelineComponent>;
 	using NavAgentRef = ComponentRef<NavAgentComponent>;
+	using NavLinkRef = ComponentRef<NavLinkComponent>;
 	using AudioListenerRef = ComponentRef<AudioListenerComponent>;
 	using TextRef = ComponentRef<TextComponent>;
 	using ParticleEmitterRef = ComponentRef<ParticleEmitterComponent>;
@@ -307,10 +310,10 @@ namespace Bellows::Scripting {
 	using UITextInputRef = ComponentRef<UITextInputComponent>;
 
 	// Any component handle (what get_component and add_component return).
-	using ComponentHandle = std::variant<TransformRef, MeshRendererRef, CameraRef, Camera2DRef, SpriteRendererRef, SpriteAnimatorRef, TileMapRef, DirectionalLightRef, PointLightRef,
+	using ComponentHandle = std::variant<TransformRef, MeshRendererRef, MeshInstancesRef, TerrainRef, CameraRef, Camera2DRef, SpriteRendererRef, SpriteAnimatorRef, TileMapRef, DirectionalLightRef, PointLightRef,
 		SpotLightRef, SkyLightRef, RigidBodyRef, BoxColliderRef, SphereColliderRef, CapsuleColliderRef, MeshColliderRef, JointRef, RagdollRef, CharacterControllerRef,
 		RigidBody2DRef, BoxCollider2DRef, CircleCollider2DRef, CapsuleCollider2DRef,
-		ScriptRef, AudioSourceRef, AnimatorRef, TimelineRef, NavAgentRef, AudioListenerRef, TextRef, ParticleEmitterRef, TrailRef, BeamRef, EffectShapeRef, DecalRef, UICanvasRef, UIRectRef, UIImageRef, UILayoutRef, UIScrollRef,
+		ScriptRef, AudioSourceRef, AnimatorRef, TimelineRef, NavAgentRef, NavLinkRef, AudioListenerRef, TextRef, ParticleEmitterRef, TrailRef, BeamRef, EffectShapeRef, DecalRef, UICanvasRef, UIRectRef, UIImageRef, UILayoutRef, UIScrollRef,
 		UIButtonRef, UIToggleRef, UISliderRef, UIDropdownRef, UITextInputRef>;
 
 	// A handle to a tween (what tween and tween_by return). It keeps the entity and property it was

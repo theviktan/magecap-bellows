@@ -85,6 +85,8 @@ in both languages (Python's `on_event`, ForgeScript's `when <name> with ...`):
 | *an animation event's name* | `entity`, `clip` | A clip played past one of its events: a moment of a 3D model's clip (see [Animation events](#animation-events)) or a frame of a sprite's. The event is sent under the name it was given, like `footstep` or `hit`. |
 | `field changed` | `entity`, `field`, `now`, `before` | An entity script's Inspector field got a different value, after `on_create` (or `when created`), from any script or the Inspector during play: a HUD can show a player's health without checking it every frame. Sent after the script's line has finished, in the same frame. Setting the same value sends nothing. |
 | `destination reached` | `entity`, `reached` | A [`NavAgent`](#navagent) stopped at the end of its path: `reached` is true at its destination, false when it can't get there and stopped as close as it could. |
+| `link reached` | `entity`, `link` | A [`NavAgent`](#navagent) sets off over a [`NavLink`](#navlink) on its path: the agent and the link's entity (to play a jump or climb animation). |
+| `link crossed` | `entity`, `link` | A [`NavAgent`](#navagent) has crossed a [`NavLink`](#navlink) and walks on. |
 | `game quitting` | none | Once, just before a normal quit: the window closing, `quit()`, the end of a `--frames` run, and the editor's Stop. Never when `load_scene` changes the scene (`on_destroy` runs then too for what isn't kept, so it can't tell the two apart; `scene loaded` follows the change). Everything waits for the handlers to finish, so they can still save or use the network. A crash, or stopping a game window from the editor (which ends its program at once), sends nothing. |
 
 ```python
@@ -167,6 +169,8 @@ Members: `w x y z`, `q1 * q2`, `q * vec3` (rotates the vector), `to_euler()`,
 | `time()` | Seconds of game time since play started; it stops while the game is paused. |
 | `frame()` | Frames since play started. |
 | `set_paused(paused=True)` / `is_paused()` | Pauses or resumes the game. While it is paused, physics, `time()` and scripts stop, except scripts marked **Run While Paused** (`ScriptComponent.run_while_paused`), whose `delta_time()` is the real frame time. The UI still answers and every script still gets UI events like `clicked`, so a pause menu works; turn on Run While Paused on its script if it waits or animates (the Inspector warns about a ForgeScript script whose UI handlers wait). ForgeScript waits hold the same way and carry on with the time they had left; a marked script's waits count down in real time. Audio keeps playing. A new scene (`load_scene`) starts unpaused. This is the game's own pause, separate from the editor's Pause button. |
+| `set_time_scale(scale)` / `time_scale()` | The game's speed: `2` runs twice as fast, `0.5` at half speed, from `0.05` to `32` (`1` is normal; others raise `ValueError`, and `set_paused` stops the game). Physics, animation, navigation, particles and other effects, tweens, `delta_time()`, `time()` and ForgeScript waits all follow it, so a sped-up game plays out as it would at normal speed, in fewer frames. The UI, sound and `real_time()` keep real time. Each frame takes at most 5 physics steps for each 1x of speed (50 at 10x), so a PC that can't keep up falls behind instead of slowing to a crawl. It's `1` when play starts, and stays as it is across `load_scene`. |
+| `step_paused(frames=1)` | While the game is paused (`set_paused`), runs that many frames of one physics step each (1/60 s of game time by default), starting next frame: physics, animation, scripts and `time()` move, then it stays paused. For stepping through what happens, a frame at a time. Raises `ValueError` when the game isn't paused, or for fewer than 1 or more than 10,000 frames. |
 | `is_key_down(key)` / `is_key_pressed(key)` / `is_key_released(key)` | Held / went down this frame / went up this frame. `key` is a `Key` value (`Key.W`, `Key.Space`, `Key.LeftShift`, `Key.F1`, `Key.D0`…`Key.D9`, `Key.Up`, …) or its name as a string (`"W"`). |
 | `is_mouse_down(button=MouseButton.Left)` / `is_mouse_pressed(...)` / `is_mouse_released(...)` | Mouse buttons: `MouseButton.Left`, `Right`, `Middle`, `Button3`, `Button4`. |
 | `mouse_position()` | `Vec2` in viewport pixels, top-left origin. |
@@ -317,16 +321,100 @@ than storing components for a long time.
 ### `MeshRenderer`
 `mesh` (asset path: `.gltf`/`.glb` or `Builtin/...`), `material` (asset path, `Material` object or
 `None` for the mesh's own materials), `color` (`Vec4`; setting it gives the entity its own material
-instance), `cast_shadows`, `visible`.
+instance, used for every part of the mesh; reading it gives the color the mesh's first material is drawn
+in, including one set with `set_material_color` or the Inspector), `cast_shadows`, `visible`.
+
+To color one part of a model for one entity (a goblin's skin, while its clothes and eyes keep theirs),
+name the material: `material_names` lists the mesh's own materials, `set_material_color(material, color)`
+sets that material's color on this entity (`None` gives back the mesh's color) and
+`material_color(material)` reads it. Other entities with the same mesh keep their colors, the color is
+saved with the scene, and the Inspector edits the same colors: a mesh with one material (a built-in shape,
+a one-material model) has a **Color** row under **Visible**, and a model with several has a **Material
+Colors** list (right-click a color for **Use the mesh's color**). The color replaces the material's base color and is
+still multiplied by its texture, so a white or gray base texture takes it best. It applies to the mesh's
+own materials, so it isn't used while `material` is set. A name the mesh doesn't have raises `ValueError`
+listing the ones it has.
+
+```python
+skin = bellows.Vec4(0.45, 0.7, 0.35, 1.0)
+self.entity.get_component(bellows.MeshRenderer).set_material_color("Skin", skin)
+```
+
+Mesh Renderers that show the same mesh with the same material are drawn together, in one instanced draw
+call per part, so a thousand identical crates cost about as much to draw as a few. An entity with its own
+material (from `color`, `set_material_color` or its own `material`) is drawn in a batch of its own.
+
+### `MeshInstances`
+Draws many copies of one mesh from one entity: props, trees, a city's buildings. Each copy is placed
+relative to the entity, all copies share `mesh` and `material`, every copy is culled on its own, and the
+ones in view are drawn in instanced batches. Copies are only drawn: they have no colliders, and clicking
+one picks the entity.
+
+`mesh`, `material` (as for `MeshRenderer`; one material for every copy), `cast_shadows`, `visible`, and
+read-only `instance_count`. `add_instance(position, rotation=Vec3(0, 0, 0), scale=Vec3(1, 1, 1))` adds a
+copy (rotation in degrees) and returns its index; `set_instance(index, position, rotation, scale)` places it
+again; `instance_position(index)`, `instance_rotation(index)` (degrees) and `instance_scale(index)` read it;
+`remove_instance(index)` removes it (the copies after it move down one) and `clear_instances()` removes them
+all. An index past the end raises `ValueError` saying how many copies there are. One entity holds up to a
+million copies; they're saved with the scene. The Inspector lists the first 50 to place by hand, with
+**Add Copy** and right-click **Remove Copy**.
+
+```python
+trees = self.entity.get_component(bellows.MeshInstances)
+for x in range(100):
+    for z in range(100):
+        trees.add_instance(bellows.Vec3(x * 4.0, 0.0, z * 4.0), bellows.Vec3(0.0, (x * 37 + z * 11) % 360, 0.0))
+```
+
+### `Terrain`
+Heightmap ground: a square `size` meters across, centered on the entity, whose shape, painted layers and
+holes are kept in a `.bterrain` file. It draws in chunks of 64 cells (each culled on its own), casts and
+takes shadows, and is static ground for physics without a `RigidBody`: bodies and characters stand on it,
+fall through its holes, and rays hit it. Positions given to its methods are world positions; sizes are in
+meters.
+
+`terrain` (the `.bterrain` path; empty for a flat terrain that lasts while the game runs), `size`
+(1 to 100000 meters), `cast_shadows`, `visible`, `collision`, and read-only `resolution` (cells along a
+side; the grid has one more height than that each way) and `layer_count`.
+
+| Method | Description |
+|--------|-------------|
+| `height_at(position)` | The ground's world height under a position (its y is ignored); past an edge, the edge's. |
+| `normal_at(position)` | The ground's up direction at the grid point nearest a position. |
+| `sculpt(position, radius, amount)` | Raises the ground `amount` meters at the center, less towards `radius`; a negative amount digs. |
+| `smooth(position, radius, strength=0.5)` | Evens out bumps, `strength` (0 to 1) of the way at the center. |
+| `flatten(position, radius, height, strength=1)` | Moves the ground towards a world height. |
+| `paint(layer, position, radius, strength=1)` | Paints a layer; the others fade where it goes on. |
+| `set_hole(position, radius, hole=True)` | Cuts holes in the cells within the radius (`hole=False` fills them). |
+| `grid_height(column, row)`, `set_grid_height(column, row, height)` | One grid point's height, for making ground from code; column and row are from 0 to `resolution`. |
+| `add_layer(albedo="", tint=(1, 1, 1), tile_size=4, normal="")` | Adds a texture layer (an image, a tint, or both) that repeats every `tile_size` meters, up to 8; returns its index. |
+| `set_layer(index, albedo, tint, tile_size, normal)`, `layer_albedo(index)`, `layer_tint(index)`, `layer_tile_size(index)`, `remove_layer(index)` | Change, read and remove layers. |
+| `save()`, `create_file(path, resolution=256)` | Save the terrain to its file, or make a new flat one (16 to 4096 cells a side) and show it. Editor only: they raise `ValueError` while the game runs. |
+
+Changes a script makes while the game runs go to the running game's own copy, never the file, so the
+edited scene comes back as it was. Bad values (a layer or grid point that isn't there, a size out of range,
+a path that isn't a `.bterrain`) raise `ValueError` saying what's allowed.
+
+```python
+ground = self.entity.get_component(bellows.Terrain)
+rock = ground.add_layer("Textures/Rock.png", (1, 1, 1), 6)
+ground.sculpt(bellows.Vec3(40, 0, 25), 30, 12)
+ground.paint(rock, bellows.Vec3(40, 0, 25), 12)
+house.transform.translation = bellows.Vec3(10, ground.height_at(bellows.Vec3(10, 0, 5)), 5)
+```
 
 ### `Animator`
 Plays the animation clips of the entity's skinned model (its `MeshRenderer`'s `.gltf`/`.glb` mesh,
 with a skeleton), one at a time. Clips run in game time, so `set_paused(True)` holds them.
 
+A model with no skin whose clips move its parts (MageCap Forge's Foundry doors, sails and wheels, or
+any glTF that animates its nodes) plays the same way: each part a clip moves acts as a bone named
+after its node, and the parts under it move with it. Parts nothing moves stay where they are.
+
 | Member | Description |
 |--------|-------------|
 | `start_clip`, `play_on_start` | The clip or [blend space](#blend-spaces) played when the game starts (empty plays the model's first clip). |
-| `loop` | When off, a clip stops at its end, holds its last pose and sends `animation finished`. |
+| `loop` | When off, a clip stops at its end, holds its last pose and sends `animation finished`. A clip whose file says whether it loops plays as its file says, whatever `loop`, a layer's or a state's Loop are: a glTF animation's `extras.magecapFoundry.loop` (`true` or `false`, as Foundry writes it), or a name ending in `-loop` (Godot's convention; the `-loop` is dropped, so `"Spin-loop"` is played as `"Spin"`). |
 | `speed` | Times as fast, from -10 to 10; negative plays backward. Other values raise `ValueError`. |
 | `time` | Seconds into the clip, held to its length. Set it to 0 to start the clip over. |
 | `root_motion`, `root_bone`, `vertical_root_motion` | [Root motion](#root-motion): the root bone's movement moves and turns the entity, and the model plays in place. `root_bone` is the bone it follows (`""`: the skeleton's first root bone); `vertical_root_motion` takes up and down too. |
@@ -704,6 +792,26 @@ when destination reached with who, reached
 end
 ```
 
+An agent whose path takes a [`NavLink`](#navlink) leaves the crowd at the link, crosses it (an arc
+through the air for a jump; straight up or down at the ladder's foot, then across, for a climb) and
+walks on from the far end. Every script gets **`link reached`** as it sets off and **`link crossed`**
+as it lands, each with the agent and the link's entity, so a game can play a jump or climb animation
+(Python: `on_event(self, name, entity, link)`; ForgeScript: `when link reached with who, link`).
+During a crossing `velocity` is how fast it moves along the arc or ladder.
+
+### `NavLink`
+A jump, drop or ladder agents may take between two places on the navmesh that aren't walkably
+connected: across a gap, down from a ledge, up a wall. It starts at the entity's position and ends at
+`end`; both ends go on the ground, each within half a meter (past the agents' radius) of the navmesh's
+edge, where Detour joins them to it. It's baked into the navmesh, so a change shows after the next bake
+(Scene Settings → Navigation, or `bake_navigation`). The editor draws it as agents will take it.
+
+| Member | Description |
+|--------|-------------|
+| `end` | Where it ends, in the entity's own space (it moves and turns with the entity), at most 32 meters from the start (default 2 m ahead). |
+| `kind` | `"Jump"`: agents cross in an arc, higher for a longer jump. `"Climb"`: straight up or down at the lower end (a ladder), at half their speed, and across at the upper end's height. |
+| `two_way` | Agents also cross from `end` back to the start (default on). |
+
 ### `Camera`
 `projection` (`"Perspective"`/`"Orthographic"`), `fov` (vertical, degrees), `orthographic_size`
 (visible height in meters), `near_clip`, `far_clip`, `primary`.
@@ -932,6 +1040,10 @@ while you edit; play starts each one afresh.
 * Flipbooks (an animated texture sheet): `flipbook_columns` and `flipbook_rows` (1 to 16; frames
   go left to right, then top to bottom), `flipbook_fps` (0 plays the sheet once over each
   particle's life) and `flipbook_random_start`.
+* GPU particles: `simulate_on_gpu` has the GPU move and draw them, so one emitter can keep up to
+  1000000 alive; `rate`, `burst`, `max_particles` and `emit` then go up to 1000000. Everything above
+  works the same, but scripts can't see the particles themselves, and `particle_count` is what the
+  GPU reported a few frames ago. Turning it off brings counts above the CPU's limits down to them.
 * `play()` starts a cycle and its burst, `stop(clear=False)` stops new ones (`clear=True` also
   removes the live ones), `emit(count)` sends `count` at once; read-only `is_playing` and
   `particle_count`.
@@ -1528,7 +1640,8 @@ end
 ## Navigation
 
 Agents walk on a scene's **navmesh**, baked from its static colliders (box, sphere, capsule and mesh
-colliders on static bodies; not triggers or moving bodies) in **Scene Settings → Navigation**, where
+colliders on static bodies; not triggers or moving bodies), its terrains (those with Collision on;
+holes left out) and its [`NavLink`](#navlink)s in **Scene Settings → Navigation**, where
 the agent's radius, height, step height and steepest slope are set. **Bake Navigation** saves it beside
 the scene (`Scenes/Level.bnav`, shipped with the game), and it loads with the scene, `load_scene`
 included. The settings panel says when the navmesh is out of date. Without a navmesh these functions
@@ -1539,7 +1652,8 @@ raise `ValueError` saying how to bake one.
 | `find_path(start, end)` | The corners of the shortest walkable path, both ends included, as a list of `Vec3`; an empty list when either end is off the navmesh or nothing connects them. When the end can't be reached, the path goes as close as it can. |
 | `nearest_navigable_point(point, search=2.0)` | The nearest point an agent can stand on, within `search` meters to the side (0 to 1000), or `None`. |
 | `is_navigable(point)` | True when an agent can stand there: over the navmesh, within a step of its surface. |
-| `bake_navigation()` | Bakes the navmesh again from the static colliders, for worlds built while the game runs (a big world takes a moment). Raises `ValueError` with the reason when there's nothing to walk on. |
+| `bake_navigation(area_min=None, area_max=None)` | Bakes the navmesh again, for worlds built while the game runs. With no area it bakes the whole scene now (a big world takes a moment) and raises `ValueError` with the reason when there's nothing to walk on. With an area (two opposite corners; only the sides count) it bakes just the navmesh's 32 m squares the area touches, on the job system's worker threads while the game goes on; the new navmesh takes over a frame or more later, and agents walk on, finding new paths. Areas asked for while one bakes are baked together after it. Ground beyond what the navmesh covers needs a whole bake. |
+| `is_navigation_baking()` | True while an area `bake_navigation` is baking or waiting to. |
 
 ```python
 class Guard(bellows.Script):

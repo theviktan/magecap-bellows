@@ -1,0 +1,111 @@
+# Worker scripts (1.10.0): 'start worker' runs a script on a VM of its own, 'tell' sends it a message,
+# 'reply' answers, and 'when <worker> says' hears the answer. The tests run without a worker host, so
+# workers handle their messages on this thread, during the next frame's update.
+
+kind Plan
+	set who to ""
+	set spot to vector(0, 0, 0)
+end
+
+set planner to start worker "city_worker"
+say planner                                 # expect: <worker city_worker.forge>
+say type(planner)                           # expect: worker
+tell planner new day with 7, ["ann", "bo"]
+tell planner new day with 8, ["cy"]
+say "sent"                                  # expect: sent
+
+set replies to 0
+when planner says plans ready with plans, hour
+	add 1 to replies
+	say "{hour}: {plans.count} plans, {plans[1].who} at {plans[1].spot}, a {type(plans[1])}"
+end
+
+# Every kind of data makes the trip, as a copy made when the line runs: changing it afterwards changes
+# nothing that was sent.
+set sent to { name: "Ann", tags: set_of(["a", "b"]), line: queue(), board: grid(2, 1, 0), at: vector(1, 2, 3), ok: true, none: nothing }
+sent.line.add("first")
+sent.board.put(2, 1, "x")
+tell planner echo with sent
+set sent.name to "Bob"
+when planner says echoed with value
+	say "{value.name} {value.tags.to_list()} {value.line.peek()} {value.board.at(2, 1)} {value.at} {value.ok} {value.none}"
+end
+
+tell planner count up with [1, 2, 3, 4]
+when planner says counted with total
+	say "counted {total}"
+end
+
+# Mistakes in the worker reach the host as errors and the worker goes on with its next message.
+tell planner divide                         # expect error: Cannot divide number and nothing.
+tell planner sleep                          # expect error: A worker handles each message straight through, so it can't wait.
+tell planner spread                         # expect error: A worker handles each message straight through, so it can't wait.
+tell planner wait for news                  # expect error: A worker handles each message straight through, so it can't wait.
+tell planner start another                  # expect error: A worker can't start another worker.
+tell planner strange kind                   # expect error: The reply 'secret' from the worker 'city_worker.forge' couldn't be read: it carries an object made from the kind 'Secret', and this script has no kind by that name.
+
+# What can't be sent, and lines that only work in their place.
+try
+	tell planner echo with function(x) return x end
+catch problem
+	say problem                             # expect: 'tell' can't send a function. A message carries only data: numbers, text, vectors, lists, maps and objects made from kinds.
+end
+try
+	set loop to [1]
+	add loop to loop
+	tell planner echo with loop
+catch problem
+	say problem                             # expect: 'tell' can't send a value that holds itself, because copying it would never end.
+end
+try
+	reply hello
+catch problem
+	say problem                             # expect: 'reply' only works in a worker's script, to answer the script that started it. To send an event here, use trigger.
+end
+try
+	set n to 3
+	tell n hello
+catch problem
+	say problem                             # expect: 'tell' needs a worker, like: set planner to start worker "Planner.forge", then tell planner new day. This is a number.
+end
+try
+	set missing to start worker "no_such_worker"
+catch problem
+	say problem                             # expect: start worker can't find the script 'no_such_worker'. Write its path the way 'use' does, like: start worker "Planner.forge"
+end
+
+# stop() ends a worker: what it hasn't handled is dropped, and telling it more is an error.
+set short to start worker "city_worker"
+tell short echo with "lost"
+short.stop()
+short.stop()
+when short says echoed with value
+	say "never: {value}"
+end
+try
+	tell short echo with 1
+catch problem
+	say problem                             # expect: This worker was stopped, so it can't be told anything. Start a new one with start worker.
+end
+
+# Without a worker started into the name, 'when bob says hi' is still an event called "bob says hi".
+when bob says hi
+	say "plain event"
+end
+trigger bob says hi                         # expect: plain event
+
+# A function named reply and a variable named tell keep working.
+function reply(x)
+	return x * 2
+end
+set tell to reply(4)
+say tell                                    # expect: 8
+
+# The lines above ran in this frame. On the next one, the worker handles its messages, in order, and its
+# replies and printed lines arrive here, in order too.
+# expect: the worker planned day 1
+# expect: 7: 2 plans, ann at (7, 0, 1), a Plan
+# expect: the worker planned day 2
+# expect: 8: 1 plans, cy at (8, 0, 1), a Plan
+# expect: Ann ["a", "b"] first x (1, 2, 3) true nothing
+# expect: counted 10

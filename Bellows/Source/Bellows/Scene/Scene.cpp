@@ -3,13 +3,16 @@
 
 #include "Bellows/Asset/AssetManager.h"
 #include "Bellows/Audio/AudioEngine.h"
+#include "Bellows/Core/JobSystem.h"
 #include "Bellows/Core/Profiler.h"
 #include "Bellows/Math/Math.h"
 #include "Bellows/Navigation/NavAgents.h"
 #include "Bellows/Navigation/SceneNavigation.h"
 #include "Bellows/Physics/Physics2DWorld.h"
 #include "Bellows/Physics/PhysicsWorld.h"
+#include "Bellows/Renderer/GpuParticles.h"
 #include "Bellows/Renderer/Renderer.h"
+#include "Bellows/Renderer/TerrainRenderData.h"
 #include "Bellows/Scene/AnimatorSystem.h"
 #include "Bellows/Scene/Entity.h"
 #include "Bellows/Scene/ParticleSystem.h"
@@ -31,6 +34,39 @@ namespace Bellows {
 	Scene* Scene::s_ActiveScene = nullptr;
 
 	namespace {
+
+		// Gives the entity its own copy of each mesh material it colors, made once per mesh and kept, so
+		// a color that changes every frame (a tween) only changes the copy's color.
+		void UpdateMeshMaterialColors(MeshRendererComponent& meshRenderer)
+		{
+			MeshMaterialCopies& copies = meshRenderer.RuntimeMeshMaterials;
+			if (meshRenderer.MaterialColors.empty() || !meshRenderer.RuntimeMesh)
+			{
+				copies.Materials.clear();
+				copies.ForMesh.reset();
+				return;
+			}
+			const auto& materials = meshRenderer.RuntimeMesh->GetMaterials();
+			if (copies.ForMesh != meshRenderer.RuntimeMesh)
+			{
+				copies.Materials.assign(materials.size(), nullptr);
+				copies.ForMesh = meshRenderer.RuntimeMesh;
+			}
+			for (size_t index = 0; index < materials.size(); index++)
+			{
+				Ref<Material>& copy = copies.Materials[index];
+				const glm::vec4* color = materials[index] ? meshRenderer.FindMaterialColor(materials[index]->GetName()) : nullptr;
+				if (!color)
+				{
+					copy.reset();
+					continue;
+				}
+				if (!copy)
+					copy = materials[index]->Clone();
+				if (copy->GetProperties().AlbedoColor != *color)
+					copy->EditProperties().AlbedoColor = *color;
+			}
+		}
 
 		std::unordered_map<uint64_t, Scene*>& GetSceneRegistry()
 		{
@@ -116,8 +152,30 @@ namespace Bellows {
 		GetSceneRegistry()[m_SceneID] = this;
 	}
 
+	// An area bake on a worker: what it reads is its own (a copy of the geometry, the navmesh it starts
+	// from, kept alive here), and what it makes waits in Result until the main thread takes it.
+	struct Scene::NavMeshBake
+	{
+		JobHandle Job;
+		Ref<NavMesh> Base;			// The navmesh it rebakes; null for a whole-scene bake
+		Ref<NavMesh> Result;
+		std::string Error;
+	};
+
 	Scene::~Scene()
 	{
+		// An area bake still running reads what this scene keeps alive for it.
+		if (m_NavMeshBake)
+		{
+			try
+			{
+				JobSystem::Wait(m_NavMeshBake->Job);
+			}
+			catch (const std::exception&)
+			{
+				// The scene is going: what the bake made or threw goes with it.
+			}
+		}
 		if (m_IsRunning)
 			OnRuntimeStop();
 		if (s_ActiveScene == this)
@@ -705,6 +763,9 @@ namespace Bellows {
 		m_IsRunning = true;
 		m_IsPaused = false;
 		m_GamePaused = false;
+		m_GameStepping = false;
+		m_GameStepFrames = 0;
+		m_TimeScale = 1.0f;
 		m_Time = 0.0f;
 		m_FrameCount = 0;
 		m_PhysicsAccumulator = 0.0f;
@@ -874,6 +935,7 @@ namespace Bellows {
 		}
 
 		m_GamePaused = false;
+		m_GameStepFrames = 0;
 		ResetUIInput();
 		UpdateRuntimeCaches();
 		if (m_PhysicsWorld)
@@ -898,16 +960,27 @@ namespace Bellows {
 		BW_PROFILE_SCOPE("Scene Update");
 		UpdateRuntimeCaches();
 
+		// A step of the editor's pause, or of the game's (step_paused), is one physics step of game time
+		// whatever the game's speed; otherwise game time is real time times the speed (set_time_scale).
+		// While the game is paused, what still runs (the UI, Run While Paused scripts and tweens) gets
+		// real time.
+		bool step = false;
 		if (m_IsPaused)
 		{
 			if (m_StepFrames == 0)
 				return;
 			m_StepFrames--;
-			timestep = Timestep(m_Settings.FixedTimestep);
+			step = true;
+		}
+		m_GameStepping = m_GamePaused && m_GameStepFrames > 0;
+		if (m_GameStepping)
+		{
+			m_GameStepFrames--;
+			step = true;
 		}
 
 		s_ActiveScene = this;
-		const float deltaTime = timestep.GetSeconds();
+		const float deltaTime = step ? m_Settings.FixedTimestep : IsGamePaused() ? timestep.GetSeconds() : timestep.GetSeconds() * m_TimeScale;
 
 		// The UI goes first, so scripts see this frame's UI events and only the input it left the game.
 		{
@@ -916,7 +989,7 @@ namespace Bellows {
 		}
 
 		// A camera shake and animations run in game time, so a paused game holds them.
-		if (!m_GamePaused)
+		if (!IsGamePaused())
 		{
 			BW_PROFILE_SCOPE("Animation");
 			m_CameraShake.Update(deltaTime);
@@ -930,7 +1003,7 @@ namespace Bellows {
 		// to run while paused move.
 		{
 			BW_PROFILE_SCOPE("Tweens");
-			for (const FinishedTween& finished : m_Tweens->Update(*this, deltaTime, m_GamePaused))
+			for (const FinishedTween& finished : m_Tweens->Update(*this, deltaTime, IsGamePaused()))
 			{
 				Scripting::ScriptEntity entity;
 				entity.SceneID = m_SceneID;
@@ -950,25 +1023,46 @@ namespace Bellows {
 			Scripting::FlushQueuedScriptEvents();
 		}
 
+		// An area bake that finished takes over before agents walk, so they walk on the newest navmesh.
+		UpdateNavigationBakes();
 		// Agents walk after scripts, so a destination set this frame is used, and before physics, so
 		// a kinematic body goes where its agent went.
-		if (!m_GamePaused && m_NavAgents)
+		if (!IsGamePaused() && m_NavAgents)
 		{
 			BW_PROFILE_SCOPE("Navigation");
-			for (const NavAgentArrival& arrival : m_NavAgents->Update(*this, deltaTime))
+			// In steps of at most a 30th of a second, so a sped-up game's agents still steer and stop
+			// where they would at normal speed.
+			const int navSteps = std::max(1, static_cast<int>(std::ceil(deltaTime * 30.0f - 1e-4f)));
+			for (int navStep = 0; navStep < navSteps; navStep++)
 			{
-				Scripting::ScriptEntity entity;
-				entity.SceneID = m_SceneID;
-				entity.ID = arrival.Entity;
-				Scripting::EmitScriptEventAbout(entity, "destination reached", { entity, arrival.Reached });
+				std::vector<NavLinkCrossing> crossings;
+				const std::vector<NavAgentArrival> arrivals = m_NavAgents->Update(*this, deltaTime / static_cast<float>(navSteps), crossings);
+				for (const NavLinkCrossing& crossing : crossings)
+				{
+					Scripting::ScriptEntity entity;
+					entity.SceneID = m_SceneID;
+					entity.ID = crossing.Agent;
+					Scripting::ScriptEntity link;
+					link.SceneID = m_SceneID;
+					link.ID = crossing.Link;
+					Scripting::EmitScriptEventAbout(entity, crossing.Finished ? "link crossed" : "link reached", { entity, link });
+				}
+				for (const NavAgentArrival& arrival : arrivals)
+				{
+					Scripting::ScriptEntity entity;
+					entity.SceneID = m_SceneID;
+					entity.ID = arrival.Entity;
+					Scripting::EmitScriptEventAbout(entity, "destination reached", { entity, arrival.Reached });
+				}
 			}
 		}
 
-		// Fixed-step physics. At most a few steps per frame so a slow frame cannot spiral. The game's
-		// pause holds it (and fixed updates) where it is.
+		// Fixed-step physics. At most a few steps per frame (more when the game runs faster) so a slow
+		// frame cannot spiral: past that, game time falls behind instead. The game's pause holds it (and
+		// fixed updates) where it is.
 		const float fixedTimestep = std::clamp(m_Settings.FixedTimestep, 1.0f / 480.0f, 1.0f / 15.0f);
-		if (!m_GamePaused)
-			m_PhysicsAccumulator = std::min(m_PhysicsAccumulator + deltaTime, fixedTimestep * 5.0f);
+		if (!IsGamePaused())
+			m_PhysicsAccumulator = std::min(m_PhysicsAccumulator + deltaTime, fixedTimestep * 5.0f * std::max(1.0f, m_TimeScale));
 		// Bodies shown between steps go back to physics' own pose for the steps, fixed updates and contacts.
 		const bool interpolate = m_Settings.PhysicsInterpolation;
 		if (interpolate)
@@ -976,7 +1070,7 @@ namespace Bellows {
 			m_PhysicsWorld->RestoreSimulatedPoses();
 			m_Physics2DWorld->RestoreSimulatedPoses();
 		}
-		while (!m_GamePaused && m_PhysicsAccumulator >= fixedTimestep)
+		while (!IsGamePaused() && m_PhysicsAccumulator >= fixedTimestep)
 		{
 			BW_PROFILE_SCOPE("Physics");
 			m_PhysicsWorld->SetGravity(m_Settings.Gravity);
@@ -1015,12 +1109,12 @@ namespace Bellows {
 		}
 		{
 			BW_PROFILE_SCOPE("Ragdolls");
-			UpdateRagdolls(m_GamePaused ? 0.0f : deltaTime);
+			UpdateRagdolls(IsGamePaused() ? 0.0f : deltaTime);
 		}
 
 		// Particles and trails after physics, so they leave from where their entity ended up this frame;
 		// 2D cameras too, so they follow where their target is shown.
-		if (!m_GamePaused)
+		if (!IsGamePaused())
 		{
 			UpdateCameras2D(deltaTime);
 			UpdateParticles(deltaTime);
@@ -1039,12 +1133,13 @@ namespace Bellows {
 		FlushPendingDestroys();
 
 		// time() is game time, so it stops while the game is paused; real_time() keeps going.
-		if (!m_GamePaused)
+		if (!IsGamePaused())
 		{
 			m_Time += deltaTime;
 			m_TileClock += deltaTime;
 		}
 		m_FrameCount++;
+		m_GameStepping = false;
 	}
 
 	namespace {
@@ -1121,6 +1216,106 @@ namespace Bellows {
 		return true;
 	}
 
+	bool Scene::BakeNavigationArea(const AABB& area, std::string& error)
+	{
+		const auto finite = [](const glm::vec3& v) { return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z); };
+		if (!area.IsValid() || !finite(area.Min) || !finite(area.Max))
+		{
+			error = "the area must be a box with its lowest corner below its highest";
+			return false;
+		}
+		if (m_NavMeshBakeQueued)
+		{
+			m_NavMeshBakeQueued->Expand(area.Min);
+			m_NavMeshBakeQueued->Expand(area.Max);
+		}
+		else
+			m_NavMeshBakeQueued = area;
+		UpdateNavigationBakes();
+		return true;
+	}
+
+	bool Scene::IsNavigationBaking() const
+	{
+		return m_NavMeshBake != nullptr || m_NavMeshBakeQueued.has_value();
+	}
+
+	void Scene::FinishNavigationBakes()
+	{
+		while (IsNavigationBaking())
+		{
+			if (m_NavMeshBake)
+			{
+				try
+				{
+					JobSystem::Wait(m_NavMeshBake->Job);
+				}
+				catch (const std::exception&)
+				{
+					// UpdateNavigationBakes reports it.
+				}
+			}
+			UpdateNavigationBakes();
+		}
+	}
+
+	void Scene::UpdateNavigationBakes()
+	{
+		if (m_NavMeshBake)
+		{
+			if (!m_NavMeshBake->Job.IsDone())
+				return;
+			Scope<NavMeshBake> finished = std::move(m_NavMeshBake);
+			// Waiting on a finished job only hands over what it threw.
+			try
+			{
+				JobSystem::Wait(finished->Job);
+			}
+			catch (const std::exception& exception)
+			{
+				finished->Error = exception.what();
+			}
+			if (!finished->Result)
+				BW_CORE_WARN("Navigation: the area couldn't be baked: {}", finished->Error);
+			else if (finished->Base == m_NavMesh)
+				m_NavMesh = std::move(finished->Result);
+			// Otherwise a whole bake (or a scene's navmesh) replaced what it started from: it's left out,
+			// as the newer navmesh already covers the scene as it was then.
+		}
+		if (!m_NavMeshBakeQueued)
+			return;
+
+		// Mesh colliders bake from their meshes, which may not have been loaded yet (an entity made this frame).
+		UpdateRuntimeCaches();
+		const AABB area = *m_NavMeshBakeQueued;
+		m_NavMeshBakeQueued.reset();
+		auto bake = CreateScope<NavMeshBake>();
+		bake->Base = m_NavMesh;
+		Ref<NavMeshGeometry> geometry;
+		if (m_NavMesh)
+		{
+			const AABB bounds = m_NavMesh->GetRebakeBounds(area);
+			if (!bounds.IsValid())
+			{
+				BW_CORE_WARN("Navigation: the area to bake is outside the navmesh; bake the whole scene to cover more ground");
+				return;
+			}
+			geometry = CreateRef<NavMeshGeometry>(CollectNavigationGeometry(*this, &bounds));
+		}
+		else
+			geometry = CreateRef<NavMeshGeometry>(CollectNavigationGeometry(*this));
+		NavMeshBake* state = bake.get();
+		const NavMeshSettings settings = m_Settings.Navigation;
+		bake->Job = JobSystem::Run([state, geometry, area, settings]()
+		{
+			Scope<NavMesh> navMesh = state->Base ? NavMesh::Rebake(*state->Base, *geometry, area, state->Error)
+				: NavMesh::Build(*geometry, settings, state->Error);
+			if (navMesh)
+				state->Result = Ref<NavMesh>(std::move(navMesh));
+		});
+		m_NavMeshBake = std::move(bake);
+	}
+
 	void Scene::OnUpdateEditor(Timestep timestep)
 	{
 		RefreshActiveStates();
@@ -1132,6 +1327,7 @@ namespace Bellows {
 		UpdateTrails(timestep.GetSeconds());
 		UpdateBeams(timestep.GetSeconds());
 		UpdateEffectShapes(timestep.GetSeconds());
+		UpdateNavigationBakes();
 	}
 
 	void Scene::UpdateEffectShapes(float seconds)
@@ -1216,9 +1412,36 @@ namespace Bellows {
 			// the first time it updates, keeping whatever a script already asked of it.
 			const UUID id = entity.GetUUID();
 			if (emitter.RuntimeRandom == 0 || emitter.RuntimeSeed != static_cast<uint64_t>(id))
+			{
+				// A copy's GPU particles stay with the emitter it was copied from.
+				if (emitter.RuntimeSeed != static_cast<uint64_t>(id))
+					emitter.RuntimeGpu = nullptr;
 				ParticleSystem::Seed(emitter, id);
-			ParticleSystem::Update(emitter, GetWorldTransform(entity), m_Settings.Gravity, seconds);
+			}
+			const glm::mat4 transform = GetWorldTransform(entity);
+			ParticleSystem::Update(emitter, transform, m_Settings.Gravity, seconds);
+			StepGpuParticles(emitter, transform);
 		}
+	}
+
+	void Scene::StepGpuParticles(ParticleEmitterComponent& emitter, const glm::mat4& transform)
+	{
+		// Without a GPU (dedicated servers, unit tests) a GPU emitter sends nothing.
+		if (!emitter.SimulateOnGpu || !Renderer::IsInitialized())
+		{
+			emitter.RuntimeGpu = nullptr;
+			emitter.RuntimeGpuSend = 0;
+			emitter.RuntimeGpuStep = 0.0f;
+			return;
+		}
+		const uint32_t capacity = std::max(emitter.MaxParticles, 1u);
+		if (!emitter.RuntimeGpu || emitter.RuntimeGpu->GetCapacity() != capacity)
+			emitter.RuntimeGpu = CreateRef<GpuParticleEmitter>(capacity);
+		emitter.RuntimeGpu->Step(ParticleSystem::GetGpuData(emitter, transform, m_Settings.Gravity), emitter.RuntimeGpuClear);
+		emitter.RuntimeGpuSerial += emitter.RuntimeGpuSend;
+		emitter.RuntimeGpuSend = 0;
+		emitter.RuntimeGpuClear = false;
+		emitter.RuntimeGpuStep = 0.0f;
 	}
 
 	namespace {
@@ -1519,6 +1742,15 @@ namespace Bellows {
 		// The state machines' moves: (entity, state entered, state left), told before the clips' events.
 		std::vector<Told> stateChanges;
 		std::vector<const AnimationEvent*> events;
+		// The animators to pose once every one has moved: posing (the heavy part) runs on the job system.
+		struct ToPose
+		{
+			entt::entity Handle;
+			AnimatorComponent* Animator;
+			const Mesh* PosedMesh;
+			const MeshSkin* Skin;
+		};
+		std::vector<ToPose> toPose;
 		auto animators = m_Registry.view<AnimatorComponent, MeshRendererComponent>(entt::exclude<InactiveComponent>);
 		for (entt::entity handle : animators)
 		{
@@ -1590,10 +1822,18 @@ namespace Bellows {
 
 			if (root.Joint >= 0 && m_IsRunning)
 				ApplyRootMotion(Entity(handle, this), animator, *mesh, seconds);
-			if (ComposeAnimatorPose(Entity(handle, this), animator, *mesh, *skin->Rig, animator.RuntimePose))
+			toPose.push_back({ handle, &animator, mesh.get(), skin });
+		}
+
+		// Each animator's pose touches only its own component, so they're posed side by side. IK casts
+		// physics rays and reads other entities' places: those animators pose on this thread, after.
+		const auto pose = [this](const ToPose& item)
+		{
+			AnimatorComponent& animator = *item.Animator;
+			if (ComposeAnimatorPose(Entity(item.Handle, this), animator, *item.PosedMesh, *item.Skin->Rig, animator.RuntimePose))
 			{
-				skin->Rig->ComputeModelMatrices(animator.RuntimePose, animator.RuntimeModelMatrices);
-				skin->Rig->ComputeSkinMatrices(animator.RuntimeModelMatrices, animator.RuntimeSkinMatrices);
+				item.Skin->Rig->ComputeModelMatrices(animator.RuntimePose, animator.RuntimeModelMatrices);
+				item.Skin->Rig->ComputeSkinMatrices(animator.RuntimeModelMatrices, animator.RuntimeSkinMatrices);
 			}
 			else
 			{
@@ -1601,7 +1841,18 @@ namespace Bellows {
 				animator.RuntimeSkinMatrices.clear();
 				animator.RuntimeModelMatrices.clear();
 			}
-		}
+		};
+		std::vector<const ToPose*> withIK;
+		std::vector<const ToPose*> withoutIK;
+		for (const ToPose& item : toPose)
+			(AnimatorSystem::HasActiveIK(*item.Animator) ? withIK : withoutIK).push_back(&item);
+		JobSystem::ParallelFor(withoutIK.size(), 4, [&](size_t begin, size_t end)
+		{
+			for (size_t i = begin; i < end; i++)
+				pose(*withoutIK[i]);
+		});
+		for (const ToPose* item : withIK)
+			pose(*item);
 
 		for (const Told& change : stateChanges)
 		{
@@ -2131,11 +2382,105 @@ namespace Bellows {
 		}
 	}
 
+	TerrainData* Scene::GetTerrainData(Entity entity)
+	{
+		TerrainComponent* terrain = entity ? entity.TryGetComponent<TerrainComponent>() : nullptr;
+		if (!terrain)
+			return nullptr;
+		if (!terrain->RuntimeData || terrain->LoadedTerrainPath != terrain->TerrainPath)
+		{
+			terrain->RuntimeData = terrain->TerrainPath.empty() ? nullptr : AssetManager::GetTerrain(terrain->TerrainPath);
+			terrain->RuntimeDataOwner = nullptr;
+			if (!terrain->RuntimeData)
+			{
+				// No file (or one that can't be read, already logged): a flat terrain of this scene's own.
+				terrain->RuntimeData = CreateRef<TerrainData>();
+				terrain->RuntimeDataOwner = this;
+			}
+			terrain->LoadedTerrainPath = terrain->TerrainPath;
+		}
+		return terrain->RuntimeData.get();
+	}
+
+	TerrainData* Scene::GetEditableTerrainData(Entity entity)
+	{
+		TerrainData* data = GetTerrainData(entity);
+		if (!data)
+			return nullptr;
+		TerrainComponent& terrain = entity.GetComponent<TerrainComponent>();
+		if (m_IsRunning && terrain.RuntimeDataOwner != this)
+		{
+			terrain.RuntimeData = data->Clone();
+			terrain.RuntimeDataOwner = this;
+			// The renderer's chunks belong to the shared data (and maybe the edited scene); start afresh.
+			terrain.RuntimeRender = nullptr;
+		}
+		return terrain.RuntimeData.get();
+	}
+
+	namespace {
+
+		// The textures of one kind of component about to load: what that kind's system will ask for.
+		template<typename T>
+		void AddTexturesToPreload(entt::registry& registry, TextureColorSpace colorSpace, AssetPreloadList& assets)
+		{
+			auto view = registry.view<T>();
+			for (entt::entity entity : view)
+			{
+				const T& component = view.template get<T>(entity);
+				if (component.LoadedTexturePath != component.TexturePath)
+					assets.Textures.emplace_back(component.TexturePath, colorSpace);
+			}
+		}
+
+	}
+
+	void Scene::PreloadAssets()
+	{
+		// Only what is about to load: opening a scene (or adding many entities) loads its files together.
+		AssetPreloadList assets;
+		auto meshes = m_Registry.view<MeshRendererComponent>();
+		for (entt::entity entity : meshes)
+		{
+			const MeshRendererComponent& meshRenderer = meshes.get<MeshRendererComponent>(entity);
+			if (meshRenderer.LoadedMeshPath != meshRenderer.MeshPath)
+				assets.Meshes.push_back(meshRenderer.MeshPath);
+			if (meshRenderer.LoadedMaterialPath != meshRenderer.MaterialPath)
+				assets.Materials.push_back(meshRenderer.MaterialPath);
+		}
+		auto instanced = m_Registry.view<MeshInstancesComponent>();
+		for (entt::entity entity : instanced)
+		{
+			const MeshInstancesComponent& instances = instanced.get<MeshInstancesComponent>(entity);
+			if (instances.LoadedMeshPath != instances.MeshPath)
+				assets.Meshes.push_back(instances.MeshPath);
+			if (instances.LoadedMaterialPath != instances.MaterialPath)
+				assets.Materials.push_back(instances.MaterialPath);
+		}
+		auto animators = m_Registry.view<AnimatorComponent>();
+		for (entt::entity entity : animators)
+		{
+			const AnimatorComponent& animator = animators.get<AnimatorComponent>(entity);
+			if (animator.RuntimeClipSourcesUsed != animator.ClipSources)
+				assets.Meshes.insert(assets.Meshes.end(), animator.ClipSources.begin(), animator.ClipSources.end());
+		}
+		// Sprites and UI images are used raw; effects and decals are sRGB color.
+		AddTexturesToPreload<SpriteRendererComponent>(m_Registry, TextureColorSpace::Linear, assets);
+		AddTexturesToPreload<UIImageComponent>(m_Registry, TextureColorSpace::Linear, assets);
+		AddTexturesToPreload<ParticleEmitterComponent>(m_Registry, TextureColorSpace::SRGB, assets);
+		AddTexturesToPreload<TrailComponent>(m_Registry, TextureColorSpace::SRGB, assets);
+		AddTexturesToPreload<BeamComponent>(m_Registry, TextureColorSpace::SRGB, assets);
+		AddTexturesToPreload<EffectShapeComponent>(m_Registry, TextureColorSpace::SRGB, assets);
+		AddTexturesToPreload<DecalComponent>(m_Registry, TextureColorSpace::SRGB, assets);
+		AssetManager::Preload(assets);
+	}
+
 	void Scene::UpdateRuntimeCaches()
 	{
 		// Without a GPU (dedicated servers, unit tests) there is nothing to load.
 		if (!Renderer::IsInitialized())
 			return;
+		PreloadAssets();
 
 		auto meshes = m_Registry.view<MeshRendererComponent>();
 		for (entt::entity entity : meshes)
@@ -2150,6 +2495,23 @@ namespace Bellows {
 			{
 				meshRenderer.RuntimeMaterial = AssetManager::GetMaterial(meshRenderer.MaterialPath);
 				meshRenderer.LoadedMaterialPath = meshRenderer.MaterialPath;
+			}
+			UpdateMeshMaterialColors(meshRenderer);
+		}
+
+		auto instanced = m_Registry.view<MeshInstancesComponent>();
+		for (entt::entity entity : instanced)
+		{
+			MeshInstancesComponent& instances = instanced.get<MeshInstancesComponent>(entity);
+			if (instances.LoadedMeshPath != instances.MeshPath)
+			{
+				instances.RuntimeMesh = AssetManager::GetMesh(instances.MeshPath);
+				instances.LoadedMeshPath = instances.MeshPath;
+			}
+			if (instances.LoadedMaterialPath != instances.MaterialPath)
+			{
+				instances.RuntimeMaterial = AssetManager::GetMaterial(instances.MaterialPath);
+				instances.LoadedMaterialPath = instances.MaterialPath;
 			}
 		}
 
@@ -2426,7 +2788,41 @@ namespace Bellows {
 			const AnimatorComponent* animator = m_Registry.try_get<AnimatorComponent>(handle);
 			const bool posed = animator && animator->RuntimeMesh == meshRenderer.RuntimeMesh && !animator->RuntimeSkinMatrices.empty();
 			renderer.SubmitMesh(meshRenderer.RuntimeMesh, GetWorldTransform(entity), entity.GetRenderID(),
-				meshRenderer.RuntimeMaterial, meshRenderer.CastShadows, posed ? &animator->RuntimeSkinMatrices : nullptr);
+				meshRenderer.RuntimeMaterial, meshRenderer.CastShadows, posed ? &animator->RuntimeSkinMatrices : nullptr,
+				meshRenderer.RuntimeMeshMaterials.Materials.empty() ? nullptr : &meshRenderer.RuntimeMeshMaterials.Materials);
+		}
+
+		// Terrains, brought up to date with what changed in their data since the last frame.
+		for (entt::entity handle : m_Registry.view<TerrainComponent>())
+		{
+			Entity entity(handle, this);
+			TerrainComponent& terrain = entity.GetComponent<TerrainComponent>();
+			if (!terrain.Visible || skip(handle))
+				continue;
+			TerrainData* data = GetTerrainData(entity);
+			if (!terrain.RuntimeRender)
+				terrain.RuntimeRender = CreateRef<TerrainRenderData>();
+			terrain.RuntimeRender->Update(*data, terrain);
+			renderer.SubmitTerrain(terrain.RuntimeRender, GetWorldTransform(entity), entity.GetRenderID(), terrain.CastShadows);
+		}
+
+		// Mesh Instances: every copy placed under its entity's transform, drawn in instanced batches.
+		auto instanced = m_Registry.view<MeshInstancesComponent>();
+		std::vector<glm::mat4> instanceTransforms;
+		for (entt::entity handle : instanced)
+		{
+			const MeshInstancesComponent& instances = instanced.get<MeshInstancesComponent>(handle);
+			if (!instances.Visible || !instances.RuntimeMesh || instances.Instances.empty() || skip(handle))
+				continue;
+			Entity entity(handle, this);
+			const glm::mat4 world = GetWorldTransform(entity);
+			instanceTransforms.resize(instances.Instances.size());
+			JobSystem::ParallelFor(instances.Instances.size(), 4096, [&](size_t begin, size_t end)
+			{
+				for (size_t i = begin; i < end; i++)
+					instanceTransforms[i] = world * instances.Instances[i].GetTransform();
+			});
+			renderer.SubmitMeshInstances(instances.RuntimeMesh, instanceTransforms, entity.GetRenderID(), instances.RuntimeMaterial, instances.CastShadows);
 		}
 
 		// Decals, each filling its box scaled by its size.
@@ -2533,7 +2929,15 @@ namespace Bellows {
 				emitter.RuntimeTexture = emitter.TexturePath.empty() ? nullptr : AssetManager::GetTexture(emitter.TexturePath, TextureColorSpace::SRGB);
 				emitter.LoadedTexturePath = emitter.TexturePath;
 			}
-			if (emitter.RuntimeParticles.empty() || skip(handle))
+			if (skip(handle))
+				continue;
+			if (emitter.SimulateOnGpu)
+			{
+				const glm::vec3 center(GetWorldTransform(Entity(handle, this))[3]);
+				renderer.SubmitGpuParticles(emitter.RuntimeGpu, emitter.Blend == ParticleBlend::Additive, emitter.RuntimeTexture, center);
+				continue;
+			}
+			if (emitter.RuntimeParticles.empty())
 				continue;
 
 			const glm::mat4 entityToWorld = GetWorldTransform(Entity(handle, this));

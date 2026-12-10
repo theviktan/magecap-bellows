@@ -132,6 +132,14 @@ namespace ForgeScript {
 		AddToGlobal,     // u16 name                  amount -> ('add x to total' when total is a script variable:
 		                 // GetGlobal, AddTo, SetGlobal and Pop in one step)
 		TakeFromGlobal,  // u16 name                  amount -> ('take x from total', the same way)
+		OverFrames,      // u8 slot of iterable, u8 step: 'for each ... over N frames'. The loop's hidden locals are
+		                 // iterable, position, frames, share, taken (slot..slot+4). Step 0, before the loop:
+		                 // checks the frames and works out the share. Step 1, after each item is taken: counts
+		                 // it, and when this frame's share is used up, pauses the task until the next frame.
+		                 // Step 2, after the loop: pauses the task until the next frame.
+		StartWorker,     // u16 path constant         -> worker ('start worker "Planner.forge"')
+		Tell,            // u16 event name, u8 count  worker values... -> ('tell planner new day with hour')
+		Reply,           // u16 event name, u8 count  values... -> ('reply plans ready with plans', in a worker)
 	};
 
 	enum class NumberTest : uint8_t

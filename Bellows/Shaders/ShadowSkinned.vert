@@ -11,11 +11,10 @@ layout(location = 3) in vec2 a_TexCoord;
 layout(location = 4) in uvec4 a_Joints;
 layout(location = 5) in vec4 a_Weights;
 
-layout(push_constant) uniform ShadowSkinnedBlock
+layout(push_constant) uniform ShadowBlock
 {
 	mat4 LightViewProjection;
 	uvec4 Skin;		// x = the first of the draw's joint matrices
-	vec4 Padding[3];
 } u_Shadow;
 
 layout(location = 0) out vec2 v_TexCoord;

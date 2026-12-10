@@ -52,6 +52,14 @@ namespace Bellows {
 		Ref<AnimationClip> FindClip(std::string_view name) const;
 	};
 
+	// A simpler version of a submesh for drawing it far away: its own triangles over the same vertices.
+	struct SubmeshLod
+	{
+		uint32_t BaseIndex = 0;
+		uint32_t IndexCount = 0;
+		float Error = 0.0f;		// How far (in the submesh's own units) its surface strays from the full detail
+	};
+
 	// A draw range inside a mesh's shared vertex/index buffers.
 	struct Submesh
 	{
@@ -64,6 +72,7 @@ namespace Bellows {
 		AABB BoundingBox;				// Local bounds (before Transform)
 		std::string Name;
 		bool Skinned = false;			// Moved by the mesh's skeleton; Transform is then only the model's turn (its rest pose)
+		std::vector<SubmeshLod> Lods;	// Simpler and simpler versions, made at import (MeshLods); empty for few triangles
 	};
 
 	// Geometry with its default materials. CPU data is kept for physics and picking.
@@ -78,6 +87,8 @@ namespace Bellows {
 		const std::vector<uint32_t>& GetIndices() const { return m_Indices; }
 		const std::vector<Submesh>& GetSubmeshes() const { return m_Submeshes; }
 		const std::vector<Ref<Material>>& GetMaterials() const { return m_Materials; }
+		// The materials its submeshes draw with, in material order; an importer's unused fallback is left out.
+		std::vector<Ref<Material>> GetUsedMaterials() const;
 		const AABB& GetBoundingBox() const { return m_BoundingBox; }
 
 		// The skeleton, weights and clips of a skinned model, or null for a static mesh.
@@ -93,6 +104,7 @@ namespace Bellows {
 		static void GenerateTangents(std::vector<Vertex>& vertices, const std::vector<uint32_t>& indices);
 	private:
 		void Upload();
+		void UploadSkin();
 	private:
 		std::string m_Name;
 		std::vector<Vertex> m_Vertices;

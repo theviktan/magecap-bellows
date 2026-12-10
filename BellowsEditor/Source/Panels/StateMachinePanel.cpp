@@ -410,14 +410,29 @@ namespace Bellows {
 
 	void StateMachinePanel::DrawDetails(AnimatorComponent& animator, const MeshSkin* skin)
 	{
+		// Each entity's state or transition gets its own widget IDs, so a field still being typed in when
+		// another one is picked doesn't carry its text over to it.
+		const std::string entityID = std::to_string(static_cast<uint64_t>(m_Entity));
 		if (m_SelectedState >= 0)
 		{
+			ImGui::PushID(entityID.c_str());
+			ImGui::PushID("State");
+			ImGui::PushID(m_SelectedState);
 			DrawStateDetails(animator, skin, animator.States[static_cast<size_t>(m_SelectedState)]);
+			ImGui::PopID();
+			ImGui::PopID();
+			ImGui::PopID();
 			return;
 		}
 		if (m_SelectedTransition >= 0)
 		{
+			ImGui::PushID(entityID.c_str());
+			ImGui::PushID("Transition");
+			ImGui::PushID(m_SelectedTransition);
 			DrawTransitionDetails(animator, animator.Transitions[static_cast<size_t>(m_SelectedTransition)]);
+			ImGui::PopID();
+			ImGui::PopID();
+			ImGui::PopID();
 			return;
 		}
 		UI::SectionHeader("State Machine");

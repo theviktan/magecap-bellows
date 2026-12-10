@@ -6,6 +6,7 @@
 #include "Bellows/Renderer/Material.h"
 #include "Bellows/Renderer/Mesh.h"
 #include "Bellows/Renderer/ShaderInterop.h"
+#include "Bellows/Renderer/TerrainRenderData.h"
 #include "Bellows/Renderer/Texture.h"
 #include "Bellows/Text/Font.h"
 #include "Bellows/Text/TextLayout.h"
@@ -13,13 +14,17 @@
 #include <glm/glm.hpp>
 #include <nvrhi/nvrhi.h>
 
+#include <functional>
 #include <memory>
+#include <span>
 #include <unordered_map>
 #include <vector>
 
 namespace Bellows {
 
 	class GpuTimer;
+	class GpuParticleEmitter;
+	class OcclusionBuffer;
 
 	enum class Tonemapper : uint8_t
 	{
@@ -66,6 +71,9 @@ namespace Bellows {
 		Tonemapper ToneMapper = Tonemapper::ACES;
 		float Vignette = 0.2f;
 		bool FXAAEnabled = true;
+
+		// Performance
+		bool OcclusionCulling = true;		// Leave out what the biggest things in view hide (the picture stays the same)
 
 		// Editor overlays
 		bool ShowGrid = false;
@@ -156,6 +164,8 @@ namespace Bellows {
 		uint32_t Particles = 0;
 		uint32_t Decals = 0;
 		uint32_t Sprites = 0;			// Quads, each nine-slice piece counting as one
+		uint32_t OccludedDraws = 0;		// Meshes' parts in view but hidden behind others, left out
+		uint32_t OccluderTriangles = 0;	// Triangles drawn into the occlusion buffer
 	};
 
 	// One corner of a sprite quad for SubmitSprites (six per quad: two triangles).
@@ -262,9 +272,19 @@ namespace Bellows {
 		// Submits every submesh of 'mesh'. 'materialOverride' replaces all of the mesh's own materials.
 		// A skinned mesh's skinned submeshes are drawn in the pose 'skinMatrices' gives (one per joint,
 		// from Skeleton::ComputeSkinMatrices), or in its rest pose without them.
+		// 'materialOverride' replaces every submesh's material; otherwise 'meshMaterials', when given,
+		// replaces the mesh's material at each index that isn't null (an entity's own copy of one).
 		void SubmitMesh(const Ref<Mesh>& mesh, const glm::mat4& transform, uint32_t entityID = 0,
 			const Ref<Material>& materialOverride = nullptr, bool castShadows = true,
-			const std::vector<glm::mat4>* skinMatrices = nullptr);
+			const std::vector<glm::mat4>* skinMatrices = nullptr, const std::vector<Ref<Material>>* meshMaterials = nullptr);
+		// Many copies of a mesh, one per world transform, all with one entity ID and material: each is
+		// culled on its own, and copies that survive are drawn in instanced batches. A skinned mesh is
+		// drawn as made.
+		void SubmitMeshInstances(const Ref<Mesh>& mesh, std::span<const glm::mat4> transforms, uint32_t entityID = 0,
+			const Ref<Material>& materialOverride = nullptr, bool castShadows = true);
+		// A terrain's chunks under one world transform, each culled on its own. They draw as plain meshes
+		// in the depth, shadow and ID passes, and blend their layers in the lighting pass.
+		void SubmitTerrain(const Ref<TerrainRenderData>& terrain, const glm::mat4& transform, uint32_t entityID = 0, bool castShadows = true);
 
 		// Overlay lines (drawn after tonemapping, depth-tested against the scene).
 		void SubmitLine(const glm::vec3& from, const glm::vec3& to, const glm::vec4& color);
@@ -296,6 +316,9 @@ namespace Bellows {
 		// Additive ones add light; alpha ones are sorted far to near. Without a texture, each quad is
 		// a soft round dot; a texture's color and alpha are multiplied by the particle's color.
 		void SubmitParticles(const ParticleQuad* quads, size_t count, bool additive, const Ref<Texture2D>& texture = nullptr);
+		// A GPU emitter's particles, as its last step left them; 'center' (world) orders it among the
+		// other emitters, and an alpha emitter's own particles are sorted on the GPU, far to near.
+		void SubmitGpuParticles(const Ref<GpuParticleEmitter>& emitter, bool additive, const Ref<Texture2D>& texture, const glm::vec3& center);
 		// A strip through 'points' (two or more), turned to face the camera along its length, drawn with
 		// the particles. 'repeatTexture' tiles the texture along U past 0 to 1 (scrolling beams, tiled
 		// trails); otherwise U is clamped. Without a texture, the strip fades out toward its edges.
@@ -346,6 +369,22 @@ namespace Bellows {
 			bool Mirrored = false;			// Its transform turns space inside out (a negative scale), so its triangles wind clockwise
 			bool CastShadows = true;
 			float SortKey = 0.0f;
+			nvrhi::IBindingSet* TerrainSet = nullptr;	// A terrain chunk: its layers, for the lighting pass
+			const TerrainRenderData::Chunk* TerrainChunk = nullptr;	// A terrain chunk: itself
+			const TerrainRenderData* Terrain = nullptr;					// and its terrain
+			uint32_t Lod = 0;			// Level of detail: 0 is the full submesh, n is its Lods[n - 1]
+
+			// The triangles it draws: its submesh's, or a simpler level's.
+			void GetIndexRange(uint32_t& baseIndex, uint32_t& indexCount) const;
+		};
+
+		// Draw commands drawn with one draw call: a run of static copies of the same submesh with the same
+		// material (and winding), instanced, or a single skinned draw.
+		struct DrawBatch
+		{
+			uint32_t First = 0;			// Into the pass's draw list
+			uint32_t Count = 0;			// Copies; always 1 for a skinned draw
+			uint32_t FirstInstance = 0;	// Into m_Instances, for a static batch
 		};
 
 		// The pipelines of one mesh pass: static or skinned, for one- or two-sided materials, drawn
@@ -409,6 +448,7 @@ namespace Bellows {
 			bool Additive = true;
 			bool RepeatTexture = false;
 			bool Distort = false;		// Bends the scene behind it (ParticleDistort.frag) instead of drawing color
+			Ref<GpuParticleEmitter> Gpu;	// A GPU emitter's particles, drawn from its storage (no vertices here)
 			glm::vec4 Params[4] {};		// The fragment shader's parameters
 			uint32_t FirstVertex = 0;
 			uint32_t VertexCount = 0;
@@ -462,13 +502,14 @@ namespace Bellows {
 		void UpdateFrameConstants(nvrhi::ICommandList* commandList);
 		void ComputeCascades(ShaderInterop::FrameData& frame);
 
-		void RenderShadows(nvrhi::ICommandList* commandList, const std::vector<DrawCommand>& casters);
+		void RenderShadows(nvrhi::ICommandList* commandList);
 		void RenderPrepass(nvrhi::ICommandList* commandList);
 		void RenderSSAO(nvrhi::ICommandList* commandList);
 		void RenderOpaque(nvrhi::ICommandList* commandList);
 		void RenderSkybox(nvrhi::ICommandList* commandList);
 		void RenderTransparent(nvrhi::ICommandList* commandList);
 		void RenderParticles(nvrhi::ICommandList* commandList);
+		void RenderGpuParticles(nvrhi::ICommandList* commandList, const ParticleDraw& draw, const glm::vec3& cameraRight, const glm::vec3& cameraUp);
 		// Picks the frame's decals and their atlas layers; true when it made the atlas (new binding sets needed).
 		bool PrepareDecals();
 		void UploadDecals(nvrhi::ICommandList* commandList);
@@ -487,10 +528,28 @@ namespace Bellows {
 		nvrhi::IBindingSet* GetPointTextureBindingSet(nvrhi::ITexture* texture, std::shared_ptr<const void> owner);
 		void AddUIQuad(nvrhi::IBindingSet* set, float distanceRange, const glm::vec4* clipRect, const UIVertex (&corners)[4]);
 
+		// Files a draw command in the opaque or transparent list, with its sort key, and widens the scene's bounds.
+		void AddDraw(DrawCommand& draw);
+		// The part of AddDraw that only reads the frame (sort key, level of detail), safe on the job system.
+		void PrepareDraw(DrawCommand& draw) const;
+		// The rest: the scene's bounds and the draw lists.
+		void FileDraw(const DrawCommand& draw);
+		// A world transform as the GPU gets it: relative to the camera (m_RenderOrigin), so a world many
+		// kilometers across keeps its precision where it's seen.
+		glm::mat4 ToRelative(const glm::mat4& world) const;
+		// Draws the biggest opaque things in view into m_Occlusion; false when the view has too few
+		// draws for it to pay.
+		bool BuildOcclusionBuffer();
+		glm::vec3 ToRelative(const glm::vec3& world) const { return world - m_RenderOrigin; }
 		void DrawFullscreen(nvrhi::ICommandList* commandList, nvrhi::IGraphicsPipeline* pipeline, nvrhi::IFramebuffer* framebuffer,
 			nvrhi::IBindingSet* bindingSet, uint32_t width, uint32_t height);
-		void DrawMeshes(nvrhi::ICommandList* commandList, const std::vector<DrawCommand>& draws, nvrhi::IFramebuffer* framebuffer,
-			const MeshPassPipelines& pipelines);
+		void DrawMeshes(nvrhi::ICommandList* commandList, const std::vector<DrawCommand>& draws, const std::vector<DrawBatch>& batches,
+			nvrhi::IFramebuffer* framebuffer, const MeshPassPipelines& pipelines, bool lightingPass = false);
+		// Groups a sorted draw list into batches, writing each static batch's copies to m_Instances.
+		// 'sameWinding' keeps mirrored copies apart, for passes that cull back faces.
+		void BuildBatches(const std::vector<DrawCommand>& draws, std::vector<DrawBatch>& batches, bool sameWinding);
+		void BuildInstanceBatches();
+		void UploadInstances(nvrhi::ICommandList* commandList);
 		void UploadJointMatrices(nvrhi::ICommandList* commandList);
 
 		nvrhi::BindingSetHandle CreatePostProcessSet(nvrhi::IBuffer* constants, std::initializer_list<nvrhi::ITexture*> textures,
@@ -507,6 +566,12 @@ namespace Bellows {
 
 		// Per-frame scene data
 		RenderCamera m_Camera;
+		// Everything the GPU draws is placed relative to the camera, this point, so that far from the world's
+		// origin small things don't jitter: the camera's view without its position, and that view's projection.
+		glm::vec3 m_RenderOrigin { 0.0f };
+		Scope<OcclusionBuffer> m_Occlusion;
+		glm::mat4 m_RelativeView { 1.0f };
+		glm::mat4 m_RelativeViewProjection { 1.0f };
 		EnvironmentSettings m_Environment;
 		Ref<Environment> m_BoundEnvironment;
 		DirectionalLightData m_DirectionalLight;
@@ -515,6 +580,12 @@ namespace Bellows {
 		std::vector<SpotLightData> m_SpotLights;
 		std::vector<DrawCommand> m_OpaqueDraws;
 		std::vector<DrawCommand> m_TransparentDraws;
+		std::vector<DrawCommand> m_ShadowCasters;
+		std::vector<DrawBatch> m_OpaqueBatches;		// Of m_OpaqueDraws, for the prepass and the opaque pass
+		std::vector<DrawBatch> m_TransparentBatches;
+		std::vector<std::vector<DrawCommand>> m_CascadeCasters;	// m_ShadowCasters inside each cascade
+		std::vector<std::vector<DrawBatch>> m_CascadeBatches;
+		std::vector<ShaderInterop::InstanceData> m_Instances;	// Every static batch's copies this frame
 		std::vector<glm::mat4> m_JointMatrices;		// World space, of every skinned draw this frame
 		bool m_WarnedJointLimit = false;
 		std::vector<LineVertex> m_LineVertices;
@@ -538,6 +609,7 @@ namespace Bellows {
 		std::vector<UIDraw> m_UIDraws;
 		std::vector<uint32_t> m_SelectedEntities;
 		std::vector<Ref<Mesh>> m_FrameMeshes;			// Keeps submitted meshes alive until the frame is recorded
+		std::vector<Ref<TerrainRenderData>> m_FrameTerrains;	// And submitted terrains, with their binding sets
 		std::vector<Ref<Material>> m_FrameMaterials;
 		AABB m_SceneBounds;
 		bool m_InScene = false;
@@ -587,6 +659,7 @@ namespace Bellows {
 		nvrhi::GraphicsPipelineHandle m_ShadowPipeline;
 		nvrhi::GraphicsPipelineHandle m_ShadowSkinnedPipeline;
 		MeshPassPipelines m_PrepassPipelines, m_OpaquePipelines, m_TransparentPipelines;
+		nvrhi::GraphicsPipelineHandle m_TerrainPipelines[2];	// The lighting pass of terrain chunks: [mirrored]
 		nvrhi::GraphicsPipelineHandle m_SkyboxPipeline;
 		nvrhi::GraphicsPipelineHandle m_SSAOPipeline, m_SSAOBlurPipeline;
 		nvrhi::GraphicsPipelineHandle m_BloomDownsamplePipeline, m_BloomUpsamplePipeline;
@@ -596,6 +669,7 @@ namespace Bellows {
 		nvrhi::GraphicsPipelineHandle m_SpritePipeline, m_SpriteIDPipeline, m_SpriteDepthPipeline;
 		nvrhi::GraphicsPipelineHandle m_UIPipeline, m_UIIDPipeline;
 		nvrhi::GraphicsPipelineHandle m_ParticleAdditivePipeline, m_ParticleAlphaPipeline, m_ParticleDistortPipeline;
+		nvrhi::GraphicsPipelineHandle m_GpuParticleAdditivePipeline, m_GpuParticleAlphaPipeline;
 		nvrhi::GraphicsPipelineHandle m_DecalCopyPipeline;
 
 		// Constant buffers
@@ -625,6 +699,7 @@ namespace Bellows {
 		nvrhi::BindingSetHandle m_SceneSet;
 		nvrhi::BindingSetHandle m_ShadowSet;
 		nvrhi::BufferHandle m_JointBuffer;			// m_JointMatrices on the GPU; grows as needed
+		nvrhi::BufferHandle m_InstanceBuffer;		// m_Instances on the GPU, the instance stream; grows as needed
 		nvrhi::BindingSetHandle m_SkinSet;
 		nvrhi::BindingSetHandle m_LineSet;
 		nvrhi::BindingSetHandle m_SSAOSet, m_SSAOBlurSetH, m_SSAOBlurSetV;

@@ -27,6 +27,9 @@
 #include "Bellows/Project/Project.h"
 #include "Bellows/Renderer/Mesh.h"
 #include "Bellows/Renderer/Texture.h"
+#include "Bellows/Scene/Components.h"
+#include "Bellows/Scene/Entity.h"
+#include "Bellows/Scene/TerrainData.h"
 #include "Bellows/Scene/Scene.h"
 #include "Bellows/Scene/SceneSerializer.h"
 #include "Bellows/Scene/TileMapSystem.h"
@@ -592,51 +595,67 @@ TEST_CASE("Fuzz: damaged glTF and .glb models are imported or refused, never cra
 	});
 }
 
+namespace {
+
+	// Mutates an animated model (a skinned one, or one whose animations move its parts) as .gltf JSON,
+	// as its buffer and as .glb bytes, and imports each.
+	void FuzzAnimatedModel(const char* file, const char* folderName, uint32_t testSeed)
+	{
+		const Bytes glb = ReadFile(BellowsTests::GetSourceDirectory() / "BellowsTests" / "Data" / file);
+		GLTFSeed seed = SplitGLB(glb);
+		seed.Document["buffers"][0]["uri"] = "Animated.bin";
+		const std::string text = seed.Document.dump();
+		const std::filesystem::path folder = GetFuzzDirectory(folderName);
+		const std::filesystem::path gltfPath = folder / "Animated.gltf";
+		const std::filesystem::path glbPath = folder / "Animated.glb";
+		const std::filesystem::path binPath = folder / "Animated.bin";
+
+		WriteInput(gltfPath, text.data(), text.size());
+		WriteInput(binPath, seed.Buffer.data(), seed.Buffer.size());
+		WriteInput(glbPath, glb.data(), glb.size());
+		const Ref<Mesh> asIs = MeshImporter::ImportGLTF(gltfPath);
+		REQUIRE(asIs);
+		REQUIRE(asIs->GetSkin());
+		REQUIRE(MeshImporter::ImportGLTF(glbPath));
+
+		// 0: the JSON (skin, joints, animations), 1: the buffer (weights, matrices, keys), 2: the .glb's bytes.
+		RunFuzzer(testSeed, 900, 3, [&](Mutator& mutator, size_t target)
+		{
+			Ref<Mesh> mesh;
+			if (target == 0)
+			{
+				const std::string mutated = mutator.MutateJson(seed.Document);
+				WriteInput(gltfPath, mutated.data(), mutated.size());
+				WriteInput(binPath, seed.Buffer.data(), seed.Buffer.size());
+				mesh = MeshImporter::ImportGLTF(gltfPath);
+			}
+			else if (target == 1)
+			{
+				const Bytes buffer = mutator.MutateBytes(seed.Buffer);
+				WriteInput(gltfPath, text.data(), text.size());
+				WriteInput(binPath, buffer.data(), buffer.size());
+				mesh = MeshImporter::ImportGLTF(gltfPath);
+			}
+			else
+			{
+				const Bytes bytes = mutator.MutateBytes(glb);
+				WriteInput(glbPath, bytes.data(), bytes.size());
+				mesh = MeshImporter::ImportGLTF(glbPath);
+			}
+			CheckMesh(mesh);
+		});
+	}
+
+}
+
 TEST_CASE("Fuzz: damaged skinned models are imported or refused, never crash")
 {
-	const Bytes glb = ReadFile(BellowsTests::GetSourceDirectory() / "BellowsTests" / "Data" / "SkinnedColumn.glb");
-	GLTFSeed seed = SplitGLB(glb);
-	seed.Document["buffers"][0]["uri"] = "Skinned.bin";
-	const std::string text = seed.Document.dump();
-	const std::filesystem::path folder = GetFuzzDirectory("SkinnedModels");
-	const std::filesystem::path gltfPath = folder / "Skinned.gltf";
-	const std::filesystem::path glbPath = folder / "Skinned.glb";
-	const std::filesystem::path binPath = folder / "Skinned.bin";
+	FuzzAnimatedModel("SkinnedColumn.glb", "SkinnedModels", 0x534Bu);
+}
 
-	WriteInput(gltfPath, text.data(), text.size());
-	WriteInput(binPath, seed.Buffer.data(), seed.Buffer.size());
-	WriteInput(glbPath, glb.data(), glb.size());
-	const Ref<Mesh> asIs = MeshImporter::ImportGLTF(gltfPath);
-	REQUIRE(asIs);
-	REQUIRE(asIs->GetSkin());
-	REQUIRE(MeshImporter::ImportGLTF(glbPath));
-
-	// 0: the JSON (skin, joints, animations), 1: the buffer (weights, matrices, keys), 2: the .glb's bytes.
-	RunFuzzer(0x534Bu, 900, 3, [&](Mutator& mutator, size_t target)
-	{
-		Ref<Mesh> mesh;
-		if (target == 0)
-		{
-			const std::string mutated = mutator.MutateJson(seed.Document);
-			WriteInput(gltfPath, mutated.data(), mutated.size());
-			WriteInput(binPath, seed.Buffer.data(), seed.Buffer.size());
-			mesh = MeshImporter::ImportGLTF(gltfPath);
-		}
-		else if (target == 1)
-		{
-			const Bytes buffer = mutator.MutateBytes(seed.Buffer);
-			WriteInput(gltfPath, text.data(), text.size());
-			WriteInput(binPath, buffer.data(), buffer.size());
-			mesh = MeshImporter::ImportGLTF(gltfPath);
-		}
-		else
-		{
-			const Bytes bytes = mutator.MutateBytes(glb);
-			WriteInput(glbPath, bytes.data(), bytes.size());
-			mesh = MeshImporter::ImportGLTF(glbPath);
-		}
-		CheckMesh(mesh);
-	});
+TEST_CASE("Fuzz: damaged models with moving parts (Foundry's) are imported or refused, never crash")
+{
+	FuzzAnimatedModel("FoundryMovingParts.glb", "MovingPartModels", 0x4D50u);
 }
 
 TEST_CASE("Fuzz: damaged navmesh files are loaded or refused, never crash")
@@ -652,10 +671,15 @@ TEST_CASE("Fuzz: damaged navmesh files are loaded or refused, never crash")
 	quad({ -0.2f, 3.0f, -10.0f }, { -0.2f, 3.0f, 6.0f }, { 0.2f, 3.0f, 6.0f }, { 0.2f, 3.0f, -10.0f });
 	quad({ -0.2f, 0.0f, -10.0f }, { -0.2f, 3.0f, -10.0f }, { -0.2f, 3.0f, 6.0f }, { -0.2f, 0.0f, 6.0f });
 	quad({ 0.2f, 0.0f, -10.0f }, { 0.2f, 0.0f, 6.0f }, { 0.2f, 3.0f, 6.0f }, { 0.2f, 3.0f, -10.0f });
+	// Links: one over the wall inside a tile, a one-way climb onto it, and one across the tiles' seam.
+	geometry.AddLink({ { -1.0f, 0.0f, -5.0f }, { 1.0f, 0.0f, -5.0f }, true, NavLinkKind::Jump, UUID(11) });
+	geometry.AddLink({ { -1.0f, 0.0f, -8.0f }, { 0.0f, 3.0f, -8.0f }, false, NavLinkKind::Climb, UUID(12) });
+	geometry.AddLink({ { 21.0f, 0.0f, 0.0f }, { 23.0f, 0.0f, 0.0f }, true, NavLinkKind::Jump, UUID(13) });
 	std::string error;
 	const Scope<NavMesh> baked = NavMesh::Build(geometry, {}, error);
 	REQUIRE(baked);
 	REQUIRE(baked->GetTileCount() == 2);
+	REQUIRE(baked->GetLinkCount() == 3);
 	const std::vector<uint8_t> saved = baked->Save();
 	const Bytes seed(saved.begin(), saved.end());
 	const std::filesystem::path path = GetFuzzDirectory("NavMeshes") / "Level.bnav";
@@ -667,7 +691,7 @@ TEST_CASE("Fuzz: damaged navmesh files are loaded or refused, never crash")
 		const Bytes bytes = mutator.MutateBytes(seed);
 		WriteInput(path, bytes.data(), bytes.size());
 		std::string reason;
-		const Scope<NavMesh> navMesh = NavMesh::Load(std::vector<uint8_t>(bytes.begin(), bytes.end()), reason);
+		Scope<NavMesh> navMesh = NavMesh::Load(std::vector<uint8_t>(bytes.begin(), bytes.end()), reason);
 		if (!navMesh)
 		{
 			REQUIRE_FALSE(reason.empty());
@@ -680,6 +704,54 @@ TEST_CASE("Fuzz: damaged navmesh files are loaded or refused, never crash")
 		std::vector<glm::vec3> triangles;
 		navMesh->GetTriangles(triangles);
 		REQUIRE(triangles.size() % 3 == 0);
+		std::vector<glm::vec3> links;
+		navMesh->GetLinks(links);
+		REQUIRE(links.size() == static_cast<size_t>(navMesh->GetLinkCount()) * 2);
+
+		// And agents can walk it, over its links.
+		Scene scene("Fuzz");
+		scene.SetNavMesh(Ref<NavMesh>(navMesh.release()));
+		Entity agent = scene.CreateEntity("Agent");
+		agent.GetComponent<TransformComponent>().Translation = glm::vec3(-5.0f, 0.0f, -5.0f);
+		NavAgentComponent& component = agent.AddComponent<NavAgentComponent>();
+		component.Speed = 20.0f;
+		component.RuntimeDestination = glm::vec3(5.0f, 0.0f, -5.0f);
+		component.RuntimeDestinationChanged = true;
+		scene.OnRuntimeStart();
+		for (int frame = 0; frame < 20; frame++)
+			scene.OnUpdateRuntime(Timestep(1.0f / 20.0f));
+		scene.OnRuntimeStop();
+	});
+}
+
+TEST_CASE("Fuzz: damaged terrain files are loaded or refused, never crash, and what loads samples and sculpts")
+{
+	TerrainData terrain(16);
+	terrain.ApplyBrush(TerrainBrush::Raise, { 8.0f, 8.0f }, 5.0f, 3.0f);
+	terrain.Paint(4, { 4.0f, 4.0f }, 3.0f, 1.0f);
+	terrain.SetHoles({ 12.0f, 12.0f }, 2.0f, true);
+	const std::vector<uint8_t> saved = terrain.Serialize();
+	const Bytes seed(saved.begin(), saved.end());
+	const std::filesystem::path folder = GetFuzzDirectory("Terrains");
+	const std::filesystem::path path = folder / "Ground.bterrain";
+
+	RunFuzzer(0x7E44u, 600, 1, [&](Mutator& mutator, size_t)
+	{
+		const Bytes bytes = mutator.MutateBytes(seed);
+		WriteInput(path, bytes.data(), bytes.size());
+		const Ref<TerrainData> read = AssetManager::LoadTerrainFile(path);
+		if (!read)
+			return;
+		// Whatever loads has ordinary heights everywhere and takes every brush.
+		REQUIRE(read->GetResolution() >= TerrainData::c_MinResolution);
+		REQUIRE(read->GetResolution() <= TerrainData::c_MaxResolution);
+		const float last = static_cast<float>(read->GetResolution());
+		for (const glm::vec2& at : { glm::vec2(0.0f), glm::vec2(last), glm::vec2(3.3f, 7.9f), glm::vec2(-9.0f, 1e9f) })
+			CHECK(std::isfinite(read->SampleHeight(at.x, at.y)));
+		read->ApplyBrush(TerrainBrush::Smooth, { 5.0f, 5.0f }, 4.0f, 1.0f);
+		read->Paint(7, { 9.0f, 9.0f }, 4.0f, 1.0f);
+		read->SetHoles({ 2.0f, 2.0f }, 3.0f, true);
+		CHECK(std::isfinite(read->GetHeightRange().x));
 	});
 }
 

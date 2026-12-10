@@ -26,6 +26,10 @@ joints and weights on the column; "Blob", a mesh bound to a second skin; and ani
 column's mesh node and the hat's shape key. Its clips: "Bend" (2 s, Top turns 90 degrees about Z and back,
 a clean loop) and "Lean" (1 s, Top turns 30 degrees and stays: a loop seam).
 
+BellowsTests/Data/TwoMaterials.glb, for per-entity material colors, is two 1 m squares facing +Z side by
+side on the floor, the left one (x -1 to 0) with the material "Skin" (white) and the right one (x 0 to 1)
+with "Cloth" (blue); not skinned.
+
 They are written by hand (no third-party modules) so the files are the same everywhere:
     python Tools/GenerateTestModels.py
 """
@@ -45,6 +49,7 @@ COLUMN_OUTPUTS = [
 LEG_OUTPUTS = [ROOT / "BellowsTests" / "Data" / "SkinnedLeg.glb"]
 SHORT_LEG_OUTPUTS = [ROOT / "BellowsTests" / "Data" / "SkinnedLegShort.glb"]
 CASES_OUTPUTS = [ROOT / "BellowsTests" / "Data" / "SkinnedImportCases.glb"]
+TWO_MATERIALS_OUTPUTS = [ROOT / "BellowsTests" / "Data" / "TwoMaterials.glb"]
 
 FLOAT, UNSIGNED_BYTE, UNSIGNED_SHORT = 5126, 5121, 5123
 ARRAY_BUFFER, ELEMENT_ARRAY_BUFFER = 34962, 34963
@@ -407,9 +412,38 @@ def build_column() -> bytes:
     return glb(builder, document)
 
 
+def build_two_materials() -> bytes:
+    builder = Builder()
+
+    def square(left: float) -> dict:
+        positions = [left, 0.0, 0.0, left + 1.0, 0.0, 0.0, left + 1.0, 1.0, 0.0, left, 1.0, 0.0]
+        return {
+            "attributes": {
+                "POSITION": builder.floats(positions, "VEC3", ARRAY_BUFFER, bounds=True),
+                "NORMAL": builder.floats([0.0, 0.0, 1.0] * 4, "VEC3", ARRAY_BUFFER),
+            },
+            "indices": builder.add(struct.pack("<6H", 0, 1, 2, 0, 2, 3), UNSIGNED_SHORT, 6, "SCALAR", ELEMENT_ARRAY_BUFFER),
+        }
+
+    skin, cloth = square(-1.0), square(0.0)
+    skin["material"], cloth["material"] = 0, 1
+    document = {
+        "asset": {"version": "2.0", "generator": "MageCap Bellows Tools/GenerateTestModels.py"},
+        "scene": 0,
+        "scenes": [{"nodes": [0]}],
+        "nodes": [{"name": "Squares", "mesh": 0}],
+        "meshes": [{"name": "Squares", "primitives": [skin, cloth]}],
+        "materials": [
+            {"name": "Skin", "pbrMetallicRoughness": {"baseColorFactor": [1.0, 1.0, 1.0, 1.0], "metallicFactor": 0.0, "roughnessFactor": 0.8}},
+            {"name": "Cloth", "pbrMetallicRoughness": {"baseColorFactor": [0.1, 0.2, 0.9, 1.0], "metallicFactor": 0.0, "roughnessFactor": 0.8}},
+        ],
+    }
+    return glb(builder, document)
+
+
 def main() -> None:
     for build, outputs in ((build_column, COLUMN_OUTPUTS), (build_leg, LEG_OUTPUTS), (build_short_leg, SHORT_LEG_OUTPUTS),
-                           (build_cases, CASES_OUTPUTS)):
+                           (build_cases, CASES_OUTPUTS), (build_two_materials, TWO_MATERIALS_OUTPUTS)):
         model = build()
         for output in outputs:
             output.write_bytes(model)

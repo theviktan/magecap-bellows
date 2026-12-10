@@ -252,9 +252,26 @@
 		},
 		{
 			"name": "bake_navigation",
-			"params": [],
+			"params": [
+				{
+					"name": "area_min",
+					"type": "Vec3 | None",
+					"default": null
+				},
+				{
+					"name": "area_max",
+					"type": "Vec3 | None",
+					"default": null
+				}
+			],
 			"returns": "None",
-			"doc": "Bakes the scene's navmesh again from its static colliders, for worlds built while the game runs. A big world takes a moment; raises an error saying why when there's nothing to walk on"
+			"doc": "Bakes the scene's navmesh again from its static colliders, terrains and NavLinks, for worlds built while the game runs. With no area it bakes the whole scene now (a big world takes a moment) and raises an error saying why when there's nothing to walk on. With an area (two opposite corners; only the sides count, not the heights) it bakes just the navmesh's 32 m squares the area touches, in the background while the game goes on: the new navmesh takes over a frame or more later and agents walk on, finding new paths. Areas asked for while one bakes are baked together after it. Ground beyond what the navmesh covers needs a whole bake"
+		},
+		{
+			"name": "is_navigation_baking",
+			"params": [],
+			"returns": "bool",
+			"doc": "True while an area bake_navigation is baking or waiting to"
 		},
 		{
 			"name": "raycast",
@@ -944,6 +961,35 @@
 			"doc": "True while the game is paused (set_paused)"
 		},
 		{
+			"name": "step_paused",
+			"params": [
+				{
+					"name": "frames",
+					"type": "int",
+					"default": 1
+				}
+			],
+			"returns": "None",
+			"doc": "While the game is paused, runs that many frames of one physics step each, starting next frame: physics, animation, scripts and time() move, then it stays paused"
+		},
+		{
+			"name": "set_time_scale",
+			"params": [
+				{
+					"name": "scale",
+					"type": "float"
+				}
+			],
+			"returns": "None",
+			"doc": "Sets the game's speed: 2 runs twice as fast, 0.5 at half speed. Physics, animation, navigation, effects, tweens, delta_time() and time() follow it; the UI, sound and real_time() don't. 1 when play starts"
+		},
+		{
+			"name": "time_scale",
+			"params": [],
+			"returns": "float",
+			"doc": "The game's speed (set_time_scale); 1 is normal"
+		},
+		{
 			"name": "quit",
 			"params": [
 				{
@@ -1582,6 +1628,526 @@
 			]
 		},
 		{
+			"name": "MeshInstances",
+			"doc": "Draws many copies of one mesh from one entity (props, trees, a city's buildings), each placed relative to the entity. Copies share the mesh and material and draw in instanced batches; they have no colliders and are picked as the entity",
+			"members": [
+				{
+					"name": "mesh",
+					"kind": "property",
+					"type": "str",
+					"doc": ""
+				},
+				{
+					"name": "material",
+					"kind": "property",
+					"type": "str",
+					"doc": "Material path (.bmat or runtime material) for every copy; None uses the mesh's own materials"
+				},
+				{
+					"name": "cast_shadows",
+					"kind": "property",
+					"type": "bool",
+					"doc": ""
+				},
+				{
+					"name": "visible",
+					"kind": "property",
+					"type": "bool",
+					"doc": ""
+				},
+				{
+					"name": "instance_count",
+					"kind": "property",
+					"type": "int",
+					"readonly": true,
+					"doc": "How many copies it draws"
+				},
+				{
+					"name": "add_instance",
+					"kind": "method",
+					"params": [
+						{
+							"name": "position",
+							"type": "Vec3"
+						},
+						{
+							"name": "rotation",
+							"type": "Vec3",
+							"default": [
+								0.0,
+								0.0,
+								0.0
+							]
+						},
+						{
+							"name": "scale",
+							"type": "Vec3",
+							"default": [
+								1.0,
+								1.0,
+								1.0
+							]
+						}
+					],
+					"returns": "int",
+					"doc": "Adds a copy at a position relative to the entity, turned by 'rotation' (degrees) and scaled; returns its index"
+				},
+				{
+					"name": "set_instance",
+					"kind": "method",
+					"params": [
+						{
+							"name": "index",
+							"type": "int"
+						},
+						{
+							"name": "position",
+							"type": "Vec3"
+						},
+						{
+							"name": "rotation",
+							"type": "Vec3",
+							"default": [
+								0.0,
+								0.0,
+								0.0
+							]
+						},
+						{
+							"name": "scale",
+							"type": "Vec3",
+							"default": [
+								1.0,
+								1.0,
+								1.0
+							]
+						}
+					],
+					"returns": "None",
+					"doc": "Places copy 'index' again: position, rotation (degrees) and scale"
+				},
+				{
+					"name": "instance_position",
+					"kind": "method",
+					"params": [
+						{
+							"name": "index",
+							"type": "int"
+						}
+					],
+					"returns": "Vec3",
+					"doc": "Copy 'index''s position, relative to the entity"
+				},
+				{
+					"name": "instance_rotation",
+					"kind": "method",
+					"params": [
+						{
+							"name": "index",
+							"type": "int"
+						}
+					],
+					"returns": "Vec3",
+					"doc": "Copy 'index''s rotation in degrees"
+				},
+				{
+					"name": "instance_scale",
+					"kind": "method",
+					"params": [
+						{
+							"name": "index",
+							"type": "int"
+						}
+					],
+					"returns": "Vec3",
+					"doc": "Copy 'index''s scale"
+				},
+				{
+					"name": "remove_instance",
+					"kind": "method",
+					"params": [
+						{
+							"name": "index",
+							"type": "int"
+						}
+					],
+					"returns": "None",
+					"doc": "Removes copy 'index'; the copies after it move down one"
+				},
+				{
+					"name": "clear_instances",
+					"kind": "method",
+					"params": [],
+					"returns": "None",
+					"doc": "Removes every copy"
+				}
+			]
+		},
+		{
+			"name": "Terrain",
+			"doc": "Heightmap ground, 'size' meters across and centered on the entity: its shape, painted layers and holes come from a .bterrain file. It draws in chunks, casts and takes shadows, and collides as static ground without a RigidBody. Positions are in the world; changes made while the game runs stay in the running game",
+			"members": [
+				{
+					"name": "terrain",
+					"kind": "property",
+					"type": "str",
+					"doc": "The .bterrain file it shows; empty for a flat terrain that lasts while the game runs"
+				},
+				{
+					"name": "size",
+					"kind": "property",
+					"type": "float",
+					"doc": "Meters along each side"
+				},
+				{
+					"name": "cast_shadows",
+					"kind": "property",
+					"type": "bool",
+					"doc": ""
+				},
+				{
+					"name": "visible",
+					"kind": "property",
+					"type": "bool",
+					"doc": ""
+				},
+				{
+					"name": "collision",
+					"kind": "property",
+					"type": "bool",
+					"doc": "Whether bodies and characters stand on it"
+				},
+				{
+					"name": "resolution",
+					"kind": "property",
+					"type": "int",
+					"readonly": true,
+					"doc": "Cells along each side; its grid has one more height than that along each side"
+				},
+				{
+					"name": "height_at",
+					"kind": "method",
+					"params": [
+						{
+							"name": "position",
+							"type": "Vec3"
+						}
+					],
+					"returns": "float",
+					"doc": "The ground's height (world y) under a world position (its y is ignored); past an edge, the edge's"
+				},
+				{
+					"name": "normal_at",
+					"kind": "method",
+					"params": [
+						{
+							"name": "position",
+							"type": "Vec3"
+						}
+					],
+					"returns": "Vec3",
+					"doc": "The ground's up direction (world space) at the height nearest a world position"
+				},
+				{
+					"name": "sculpt",
+					"kind": "method",
+					"params": [
+						{
+							"name": "position",
+							"type": "Vec3"
+						},
+						{
+							"name": "radius",
+							"type": "float"
+						},
+						{
+							"name": "amount",
+							"type": "float"
+						}
+					],
+					"returns": "None",
+					"doc": "Raises the ground by 'amount' meters at a world position, less towards 'radius' meters out (a negative amount lowers it)"
+				},
+				{
+					"name": "smooth",
+					"kind": "method",
+					"params": [
+						{
+							"name": "position",
+							"type": "Vec3"
+						},
+						{
+							"name": "radius",
+							"type": "float"
+						},
+						{
+							"name": "strength",
+							"type": "float",
+							"default": 0.5
+						}
+					],
+					"returns": "None",
+					"doc": "Evens out bumps within 'radius' meters, 'strength' (0 to 1) of the way at the center"
+				},
+				{
+					"name": "flatten",
+					"kind": "method",
+					"params": [
+						{
+							"name": "position",
+							"type": "Vec3"
+						},
+						{
+							"name": "radius",
+							"type": "float"
+						},
+						{
+							"name": "height",
+							"type": "float"
+						},
+						{
+							"name": "strength",
+							"type": "float",
+							"default": 1.0
+						}
+					],
+					"returns": "None",
+					"doc": "Moves the ground within 'radius' meters towards a world height, 'strength' (0 to 1) of the way at the center"
+				},
+				{
+					"name": "paint",
+					"kind": "method",
+					"params": [
+						{
+							"name": "layer",
+							"type": "int"
+						},
+						{
+							"name": "position",
+							"type": "Vec3"
+						},
+						{
+							"name": "radius",
+							"type": "float"
+						},
+						{
+							"name": "strength",
+							"type": "float",
+							"default": 1.0
+						}
+					],
+					"returns": "None",
+					"doc": "Paints a layer within 'radius' meters of a world position, 'strength' (0 to 1) of the way at the center"
+				},
+				{
+					"name": "set_hole",
+					"kind": "method",
+					"params": [
+						{
+							"name": "position",
+							"type": "Vec3"
+						},
+						{
+							"name": "radius",
+							"type": "float"
+						},
+						{
+							"name": "hole",
+							"type": "bool",
+							"default": true
+						}
+					],
+					"returns": "None",
+					"doc": "Cuts a hole (or fills one, hole=False) in every cell within 'radius' meters: nothing is drawn there and nothing stands on it"
+				},
+				{
+					"name": "grid_height",
+					"kind": "method",
+					"params": [
+						{
+							"name": "column",
+							"type": "int"
+						},
+						{
+							"name": "row",
+							"type": "int"
+						}
+					],
+					"returns": "float",
+					"doc": "The height (meters, on the terrain's own scale) of one grid point; column and row are from 0 to 'resolution'"
+				},
+				{
+					"name": "set_grid_height",
+					"kind": "method",
+					"params": [
+						{
+							"name": "column",
+							"type": "int"
+						},
+						{
+							"name": "row",
+							"type": "int"
+						},
+						{
+							"name": "height",
+							"type": "float"
+						}
+					],
+					"returns": "None",
+					"doc": "Sets one grid point's height, for making ground from code (column and row from 0 to 'resolution')"
+				},
+				{
+					"name": "layer_count",
+					"kind": "property",
+					"type": "int",
+					"readonly": true,
+					"doc": "How many texture layers it has (up to 8)"
+				},
+				{
+					"name": "add_layer",
+					"kind": "method",
+					"params": [
+						{
+							"name": "albedo",
+							"type": "str",
+							"default": ""
+						},
+						{
+							"name": "tint",
+							"type": "Vec4 | list[float]",
+							"default": [
+								1.0,
+								1.0,
+								1.0,
+								1.0
+							]
+						},
+						{
+							"name": "tile_size",
+							"type": "float",
+							"default": 4.0
+						},
+						{
+							"name": "normal",
+							"type": "str",
+							"default": ""
+						}
+					],
+					"returns": "int",
+					"doc": "Adds a texture layer (an image, or just a tint) whose textures repeat every 'tile_size' meters; returns its index for paint()"
+				},
+				{
+					"name": "set_layer",
+					"kind": "method",
+					"params": [
+						{
+							"name": "index",
+							"type": "int"
+						},
+						{
+							"name": "albedo",
+							"type": "str",
+							"default": ""
+						},
+						{
+							"name": "tint",
+							"type": "Vec4 | list[float]",
+							"default": [
+								1.0,
+								1.0,
+								1.0,
+								1.0
+							]
+						},
+						{
+							"name": "tile_size",
+							"type": "float",
+							"default": 4.0
+						},
+						{
+							"name": "normal",
+							"type": "str",
+							"default": ""
+						}
+					],
+					"returns": "None",
+					"doc": "Changes layer 'index''s image, tint, tile size and normal map"
+				},
+				{
+					"name": "layer_albedo",
+					"kind": "method",
+					"params": [
+						{
+							"name": "index",
+							"type": "int"
+						}
+					],
+					"returns": "str",
+					"doc": "Layer 'index''s image"
+				},
+				{
+					"name": "layer_tint",
+					"kind": "method",
+					"params": [
+						{
+							"name": "index",
+							"type": "int"
+						}
+					],
+					"returns": "Vec4 | list[float]",
+					"doc": "Layer 'index''s tint"
+				},
+				{
+					"name": "layer_tile_size",
+					"kind": "method",
+					"params": [
+						{
+							"name": "index",
+							"type": "int"
+						}
+					],
+					"returns": "float",
+					"doc": "Meters one repeat of layer 'index''s textures covers"
+				},
+				{
+					"name": "remove_layer",
+					"kind": "method",
+					"params": [
+						{
+							"name": "index",
+							"type": "int"
+						}
+					],
+					"returns": "None",
+					"doc": "Removes layer 'index'; the layers after it move down one, and what was painted with them shows the next one's paint"
+				},
+				{
+					"name": "save",
+					"kind": "method",
+					"params": [],
+					"returns": "None",
+					"doc": "Saves its shape, paint and holes to its .bterrain file (in the editor, not while the game runs)"
+				},
+				{
+					"name": "create_file",
+					"kind": "method",
+					"params": [
+						{
+							"name": "path",
+							"type": "str"
+						},
+						{
+							"name": "resolution",
+							"type": "int",
+							"default": 256
+						}
+					],
+					"returns": "None",
+					"doc": "Makes a new flat .bterrain file (cells along a side: 16 to 4096) and shows it (in the editor, not while the game runs)"
+				}
+			]
+		},
+		{
 			"name": "MeshRenderer",
 			"doc": "Draws a mesh (glTF file or Builtin/Cube, Sphere, Plane, Capsule, Cylinder, Cone, Quad)",
 			"members": [
@@ -1602,6 +2168,41 @@
 					"kind": "property",
 					"type": "Vec4 | list[float]",
 					"doc": "Albedo color; setting it gives the entity its own material"
+				},
+				{
+					"name": "material_names",
+					"kind": "property",
+					"type": "list[str]",
+					"readonly": true,
+					"doc": "The names of the mesh's own materials, for set_material_color"
+				},
+				{
+					"name": "set_material_color",
+					"kind": "method",
+					"params": [
+						{
+							"name": "material",
+							"type": "str"
+						},
+						{
+							"name": "color",
+							"type": "Vec4 | list[float] | None"
+						}
+					],
+					"returns": "None",
+					"doc": "Colors one of the mesh's own materials (by name, see material_names) for this entity only: the mesh's other materials, and other entities with the mesh, keep theirs. Saved with the scene. None gives it back the mesh's color. Unused while material is set"
+				},
+				{
+					"name": "material_color",
+					"kind": "method",
+					"params": [
+						{
+							"name": "material",
+							"type": "str"
+						}
+					],
+					"returns": "Vec4 | list[float]",
+					"doc": "The color one of the mesh's own materials has on this entity: its set_material_color color, or the mesh's"
 				},
 				{
 					"name": "cast_shadows",
@@ -2826,8 +3427,32 @@
 			]
 		},
 		{
+			"name": "NavLink",
+			"doc": "A jump, drop or ladder NavAgents may take between two places on the navmesh that aren't walkably connected. It starts at the entity's position and ends at 'end'; both ends go on the ground, within half a meter (past the agents' radius) of the navmesh. It's baked into the navmesh, so a change shows after the next bake_navigation",
+			"members": [
+				{
+					"name": "end",
+					"kind": "property",
+					"type": "Vec3",
+					"doc": "Where it ends, in the entity's own space (moving and turning with it), at most 32 meters away"
+				},
+				{
+					"name": "two_way",
+					"kind": "property",
+					"type": "bool",
+					"doc": "Agents also cross from its end back to its start"
+				},
+				{
+					"name": "kind",
+					"kind": "property",
+					"type": "str",
+					"doc": "\"Jump\": agents cross in an arc through the air. \"Climb\": straight up or down at the lower end (a ladder), then across"
+				}
+			]
+		},
+		{
 			"name": "Animator",
-			"doc": "Plays the animation clips of the entity's skinned model (its MeshRenderer's mesh), one at a time, crossfading between them",
+			"doc": "Plays the animation clips of the entity's skinned model, or a model whose clips move its parts (its MeshRenderer's mesh), one at a time, crossfading between them",
 			"members": [
 				{
 					"name": "start_clip",
@@ -2845,7 +3470,7 @@
 					"name": "loop",
 					"kind": "property",
 					"type": "bool",
-					"doc": "When off, a clip stops at its end, holds its last pose and sends 'animation finished'"
+					"doc": "When off, a clip stops at its end, holds its last pose and sends 'animation finished'. A clip whose file says whether it loops (a glTF animation's extras.magecapFoundry.loop, or a name ending in -loop) plays as its file says"
 				},
 				{
 					"name": "speed",
@@ -3404,19 +4029,25 @@
 					"name": "rate",
 					"kind": "property",
 					"type": "float",
-					"doc": "Particles per second while playing, from 0 to 10000"
+					"doc": "Particles per second while playing, from 0 to 10000 (1000000 on the GPU)"
 				},
 				{
 					"name": "burst",
 					"kind": "property",
 					"type": "int",
-					"doc": "Particles sent at once when each cycle starts, from 0 to 10000"
+					"doc": "Particles sent at once when each cycle starts, from 0 to 10000 (1000000 on the GPU)"
 				},
 				{
 					"name": "max_particles",
 					"kind": "property",
 					"type": "int",
-					"doc": "The most alive at once, from 0 to 10000; past it no more are born"
+					"doc": "The most alive at once, from 0 to 10000 (1000000 on the GPU); past it no more are born"
+				},
+				{
+					"name": "simulate_on_gpu",
+					"kind": "property",
+					"type": "bool",
+					"doc": "The GPU moves and draws the particles: up to 1000000 alive. particle_count is then a few frames late"
 				},
 				{
 					"name": "lifetime",
@@ -3646,7 +4277,7 @@
 						}
 					],
 					"returns": "None",
-					"doc": "Sends 'count' particles at once (up to 10000), playing or not"
+					"doc": "Sends 'count' particles at once (up to 10000, or 1000000 on the GPU), playing or not"
 				},
 				{
 					"name": "is_playing",
@@ -3660,7 +4291,7 @@
 					"kind": "property",
 					"type": "int",
 					"readonly": true,
-					"doc": "How many are alive now"
+					"doc": "How many are alive now (on the GPU, as it reported a few frames ago)"
 				}
 			]
 		},
@@ -6237,6 +6868,34 @@
 				}
 			],
 			"doc": "Sent to every script when a NavAgent stops at the end of its path: reached is false when it couldn't get there"
+		},
+		{
+			"name": "link reached",
+			"values": [
+				{
+					"name": "entity",
+					"type": "Entity"
+				},
+				{
+					"name": "link",
+					"type": "Entity"
+				}
+			],
+			"doc": "Sent to every script when a NavAgent sets off over a NavLink on its path (to play a jump or climb animation): the agent, and the link's entity"
+		},
+		{
+			"name": "link crossed",
+			"values": [
+				{
+					"name": "entity",
+					"type": "Entity"
+				},
+				{
+					"name": "link",
+					"type": "Entity"
+				}
+			],
+			"doc": "Sent to every script when a NavAgent has crossed a NavLink and walks on: the agent, and the link's entity"
 		},
 		{
 			"name": "game quitting",

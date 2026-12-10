@@ -2,6 +2,7 @@
 #include "Bellows/Renderer/Texture.h"
 
 #include "Bellows/Core/FileSystem.h"
+#include "Bellows/Renderer/DeferredGpuWork.h"
 #include "Bellows/Renderer/Renderer.h"
 
 #include <stb_image.h>
@@ -210,9 +211,36 @@ namespace Bellows {
 		const std::optional<DecodedImage> image = Decode(data, size, debugName);
 		if (!image)
 			return nullptr;
-		if (image->HighDynamicRange)
-			return CreateFromFloatPixels(image->Width, image->Height, image->GetPixelsFloat(), colorSpace, debugName, keepHighDynamicRange);
-		return CreateFromRGBA8(image->Width, image->Height, image->GetPixels8(), colorSpace, debugName);
+		return CreateFromDecoded(*image, colorSpace, debugName, keepHighDynamicRange);
+	}
+
+	Ref<Texture2D> Texture2D::CreateFromDecoded(const DecodedImage& image, TextureColorSpace colorSpace, const std::string& debugName,
+		bool keepHighDynamicRange)
+	{
+		if (image.HighDynamicRange)
+			return CreateFromFloatPixels(image.Width, image.Height, image.GetPixelsFloat(), colorSpace, debugName, keepHighDynamicRange);
+		return CreateFromRGBA8(image.Width, image.Height, image.GetPixels8(), colorSpace, debugName);
+	}
+
+	namespace {
+
+		// The mip chain of RGBA8 pixels, made on the CPU: level 0 is the image itself.
+		std::vector<std::vector<uint8_t>> BuildRGBA8Levels(uint32_t width, uint32_t height, const void* pixels, uint32_t mipCount, bool srgb)
+		{
+			std::vector<std::vector<uint8_t>> levels;
+			levels.reserve(mipCount);
+			levels.emplace_back(static_cast<const uint8_t*>(pixels), static_cast<const uint8_t*>(pixels) + static_cast<size_t>(width) * height * 4);
+			uint32_t levelWidth = width;
+			uint32_t levelHeight = height;
+			while (levels.size() < mipCount)
+			{
+				levels.push_back(DownsampleRGBA8(levels.back(), levelWidth, levelHeight, srgb));
+				levelWidth = std::max(levelWidth / 2, 1u);
+				levelHeight = std::max(levelHeight / 2, 1u);
+			}
+			return levels;
+		}
+
 	}
 
 	Ref<Texture2D> Texture2D::CreateFromRGBA8(uint32_t width, uint32_t height, const void* pixels, TextureColorSpace colorSpace,
@@ -223,52 +251,72 @@ namespace Bellows {
 
 		const bool srgb = colorSpace == TextureColorSpace::SRGB;
 		const uint32_t mipCount = generateMips ? CalculateMipCount(width, height) : 1;
-
-		nvrhi::TextureDesc desc;
-		desc.width = width;
-		desc.height = height;
-		desc.mipLevels = mipCount;
-		desc.format = srgb ? nvrhi::Format::SRGBA8_UNORM : nvrhi::Format::RGBA8_UNORM;
-		desc.debugName = debugName;
-		desc.initialState = nvrhi::ResourceStates::ShaderResource;
-		desc.keepInitialState = true;
-
-		nvrhi::IDevice* device = Renderer::GetDevice();
-		nvrhi::TextureHandle handle = device->createTexture(desc);
-		if (!handle)
-		{
-			BW_CORE_ERROR("Failed to create texture '{}'", debugName);
-			return nullptr;
-		}
-
-		Renderer::ExecuteImmediate([&](nvrhi::ICommandList* commandList)
-		{
-			std::vector<uint8_t> level(static_cast<const uint8_t*>(pixels), static_cast<const uint8_t*>(pixels) + static_cast<size_t>(width) * height * 4);
-			uint32_t levelWidth = width;
-			uint32_t levelHeight = height;
-			for (uint32_t mip = 0; mip < mipCount; mip++)
-			{
-				commandList->writeTexture(handle, 0, mip, level.data(), static_cast<size_t>(levelWidth) * 4);
-				if (mip + 1 < mipCount)
-				{
-					level = DownsampleRGBA8(level, levelWidth, levelHeight, srgb);
-					levelWidth = std::max(levelWidth / 2, 1u);
-					levelHeight = std::max(levelHeight / 2, 1u);
-				}
-			}
-		});
+		std::vector<std::vector<uint8_t>> levels = BuildRGBA8Levels(width, height, pixels, mipCount, srgb);
 
 		Ref<Texture2D> texture = CreateRef<Texture2D>();
-		texture->m_Texture = handle;
 		texture->m_Width = width;
 		texture->m_Height = height;
 		texture->m_MipCount = mipCount;
 		texture->m_DebugName = debugName;
-		return texture;
+
+		auto upload = [texture, levels = std::move(levels), srgb]
+		{
+			nvrhi::TextureDesc desc;
+			desc.width = texture->m_Width;
+			desc.height = texture->m_Height;
+			desc.mipLevels = texture->m_MipCount;
+			desc.format = srgb ? nvrhi::Format::SRGBA8_UNORM : nvrhi::Format::RGBA8_UNORM;
+			desc.debugName = texture->m_DebugName;
+			desc.initialState = nvrhi::ResourceStates::ShaderResource;
+			desc.keepInitialState = true;
+
+			nvrhi::TextureHandle handle = Renderer::GetDevice()->createTexture(desc);
+			if (!handle)
+			{
+				BW_CORE_ERROR("Failed to create texture '{}'", texture->m_DebugName);
+				return false;
+			}
+			Renderer::ExecuteImmediate([&](nvrhi::ICommandList* commandList)
+			{
+				uint32_t levelWidth = texture->m_Width;
+				for (uint32_t mip = 0; mip < levels.size(); mip++)
+				{
+					commandList->writeTexture(handle, 0, mip, levels[mip].data(), static_cast<size_t>(levelWidth) * 4);
+					levelWidth = std::max(levelWidth / 2, 1u);
+				}
+			});
+			texture->m_Texture = handle;
+			return true;
+		};
+
+		// Loading on a job system thread: the mips are made here, and the main thread makes the GPU
+		// texture later; the texture is handed out now, without a handle until then.
+		if (DeferredGpuWork::IsDeferring())
+		{
+			DeferredGpuWork::Defer([upload = std::move(upload)] { upload(); });
+			return texture;
+		}
+		return upload() ? texture : nullptr;
 	}
 
 	Ref<Texture2D> Texture2D::CreateFromRGBA32F(uint32_t width, uint32_t height, const float* pixels, const std::string& debugName)
 	{
+		// Loading on a job system thread: handed out now, made on the main thread later.
+		if (DeferredGpuWork::IsDeferring() && width > 0 && height > 0 && pixels)
+		{
+			Ref<Texture2D> texture = CreateRef<Texture2D>();
+			texture->m_Width = width;
+			texture->m_Height = height;
+			texture->m_IsHDR = true;
+			texture->m_DebugName = debugName;
+			std::vector<float> copy(pixels, pixels + static_cast<size_t>(width) * height * 4);
+			DeferredGpuWork::Defer([texture, copy = std::move(copy), width, height, debugName]
+			{
+				if (const Ref<Texture2D> made = CreateFromRGBA32F(width, height, copy.data(), debugName))
+					texture->m_Texture = made->m_Texture;
+			});
+			return texture;
+		}
 		if (width == 0 || height == 0 || !pixels)
 			return nullptr;
 

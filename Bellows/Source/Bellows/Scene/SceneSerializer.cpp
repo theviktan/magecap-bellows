@@ -299,6 +299,79 @@ namespace Bellows {
 				JsonRead(*it, "Material", component.MaterialPath);
 				JsonRead(*it, "CastShadows", component.CastShadows);
 				JsonRead(*it, "Visible", component.Visible);
+				// A material named twice keeps its first color; entries without a name are skipped.
+				if (auto colors = it->find("MaterialColors"); colors != it->end() && colors->is_array())
+				{
+					for (const Json& entry : *colors)
+					{
+						if (!entry.is_object())
+							continue;
+						MeshMaterialColor color;
+						JsonRead(entry, "Material", color.Material);
+						if (color.Material.empty() || component.FindMaterialColor(color.Material) || component.MaterialColors.size() >= MeshRendererComponent::MaxMaterialColors)
+							continue;
+						JsonRead(entry, "Color", color.Color);
+						component.MaterialColors.push_back(color);
+					}
+				}
+			}
+
+			if (auto it = json.find("MeshInstances"); it != json.end())
+			{
+				auto& component = entity.AddOrReplaceComponent<MeshInstancesComponent>();
+				JsonRead(*it, "Mesh", component.MeshPath);
+				JsonRead(*it, "Material", component.MaterialPath);
+				JsonRead(*it, "CastShadows", component.CastShadows);
+				JsonRead(*it, "Visible", component.Visible);
+				// Each copy is nine numbers: position, rotation (radians) and scale. Anything else is skipped.
+				if (auto instances = it->find("Instances"); instances != it->end() && instances->is_array())
+				{
+					component.Instances.reserve(std::min(instances->size(), MeshInstancesComponent::MaxInstances));
+					for (const Json& entry : *instances)
+					{
+						if (component.Instances.size() >= MeshInstancesComponent::MaxInstances)
+							break;
+						if (!entry.is_array() || entry.size() != 9
+							|| !std::all_of(entry.begin(), entry.end(), [](const Json& value) { return value.is_number(); }))
+							continue;
+						float v[9];
+						for (int i = 0; i < 9; i++)
+							v[i] = entry[static_cast<size_t>(i)].get<float>();
+						component.Instances.push_back({ { v[0], v[1], v[2] }, { v[3], v[4], v[5] }, { v[6], v[7], v[8] } });
+					}
+				}
+			}
+
+			if (auto it = json.find("Terrain"); it != json.end())
+			{
+				auto& component = entity.AddOrReplaceComponent<TerrainComponent>();
+				JsonRead(*it, "Path", component.TerrainPath);
+				JsonRead(*it, "Size", component.Size);
+				component.Size = std::clamp(component.Size, TerrainComponent::MinSize, TerrainComponent::MaxSize);
+				JsonRead(*it, "CastShadows", component.CastShadows);
+				JsonRead(*it, "Visible", component.Visible);
+				JsonRead(*it, "Collision", component.Collision);
+				if (auto layers = it->find("Layers"); layers != it->end() && layers->is_array())
+				{
+					component.Layers.clear();
+					for (const Json& entry : *layers)
+					{
+						if (component.Layers.size() >= TerrainComponent::MaxLayers)
+							break;
+						if (!entry.is_object())
+							continue;
+						TerrainLayer layer;
+						JsonRead(entry, "Albedo", layer.AlbedoPath);
+						JsonRead(entry, "Normal", layer.NormalPath);
+						JsonRead(entry, "Tint", layer.Tint);
+						JsonRead(entry, "TileSize", layer.TileSize);
+						JsonRead(entry, "Roughness", layer.Roughness);
+						JsonRead(entry, "Metallic", layer.Metallic);
+						JsonRead(entry, "NormalStrength", layer.NormalStrength);
+						layer.TileSize = std::max(layer.TileSize, 0.01f);
+						component.Layers.push_back(std::move(layer));
+					}
+				}
 			}
 
 			if (auto it = json.find("Camera"); it != json.end())
@@ -1022,6 +1095,17 @@ namespace Bellows {
 				component.Clamp();
 			}
 
+			if (auto it = json.find("NavLink"); it != json.end())
+			{
+				auto& component = entity.AddOrReplaceComponent<NavLinkComponent>();
+				JsonRead(*it, "End", component.End);
+				JsonRead(*it, "TwoWay", component.TwoWay);
+				std::string kind = "Jump";
+				JsonRead(*it, "Kind", kind);
+				component.Kind = kind == "Climb" ? NavLinkKind::Climb : NavLinkKind::Jump;
+				component.Clamp();
+			}
+
 			if (auto it = json.find("AudioSource"); it != json.end())
 			{
 				auto& component = entity.AddOrReplaceComponent<AudioSourceComponent>();
@@ -1083,6 +1167,7 @@ namespace Bellows {
 				component.Blend = ParticleBlendFromString(blend).value_or(component.Blend);
 				JsonRead(*it, "Texture", component.TexturePath);
 				JsonRead(*it, "WorldSpace", component.WorldSpace);
+				JsonRead(*it, "SimulateOnGpu", component.SimulateOnGpu);
 				JsonRead(*it, "Outward", component.Outward);
 				JsonRead(*it, "NoiseStrength", component.NoiseStrength);
 				JsonRead(*it, "NoiseFrequency", component.NoiseFrequency);
@@ -1381,6 +1466,53 @@ namespace Bellows {
 			j["Material"] = c->MaterialPath;
 			j["CastShadows"] = c->CastShadows;
 			j["Visible"] = c->Visible;
+			if (!c->MaterialColors.empty())
+			{
+				Json colors = Json::array();
+				for (const MeshMaterialColor& color : c->MaterialColors)
+					colors.push_back({ { "Material", color.Material }, { "Color", color.Color } });
+				j["MaterialColors"] = colors;
+			}
+		}
+
+		if (const auto* c = entity.TryGetComponent<MeshInstancesComponent>())
+		{
+			Json& j = json["MeshInstances"];
+			j["Mesh"] = c->MeshPath;
+			j["Material"] = c->MaterialPath;
+			j["CastShadows"] = c->CastShadows;
+			j["Visible"] = c->Visible;
+			Json instances = Json::array();
+			for (const MeshInstance& instance : c->Instances)
+			{
+				instances.push_back({ instance.Position.x, instance.Position.y, instance.Position.z, instance.Rotation.x, instance.Rotation.y,
+					instance.Rotation.z, instance.Scale.x, instance.Scale.y, instance.Scale.z });
+			}
+			j["Instances"] = std::move(instances);
+		}
+
+		if (const auto* c = entity.TryGetComponent<TerrainComponent>())
+		{
+			Json& j = json["Terrain"];
+			j["Path"] = c->TerrainPath;
+			j["Size"] = c->Size;
+			j["CastShadows"] = c->CastShadows;
+			j["Visible"] = c->Visible;
+			j["Collision"] = c->Collision;
+			Json layers = Json::array();
+			for (const TerrainLayer& layer : c->Layers)
+			{
+				Json entry;
+				entry["Albedo"] = layer.AlbedoPath;
+				entry["Normal"] = layer.NormalPath;
+				entry["Tint"] = layer.Tint;
+				entry["TileSize"] = layer.TileSize;
+				entry["Roughness"] = layer.Roughness;
+				entry["Metallic"] = layer.Metallic;
+				entry["NormalStrength"] = layer.NormalStrength;
+				layers.push_back(std::move(entry));
+			}
+			j["Layers"] = std::move(layers);
 		}
 
 		if (const auto* c = entity.TryGetComponent<CameraComponent>())
@@ -1758,6 +1890,14 @@ namespace Bellows {
 			j["AvoidOthers"] = c->AvoidOthers;
 		}
 
+		if (const auto* c = entity.TryGetComponent<NavLinkComponent>())
+		{
+			Json& j = json["NavLink"];
+			j["End"] = c->End;
+			j["TwoWay"] = c->TwoWay;
+			j["Kind"] = c->Kind == NavLinkKind::Climb ? "Climb" : "Jump";
+		}
+
 		if (const auto* c = entity.TryGetComponent<AudioSourceComponent>())
 		{
 			Json& j = json["AudioSource"];
@@ -1811,6 +1951,7 @@ namespace Bellows {
 			j["Blend"] = ParticleBlendToString(c->Blend);
 			j["Texture"] = c->TexturePath;
 			j["WorldSpace"] = c->WorldSpace;
+			j["SimulateOnGpu"] = c->SimulateOnGpu;
 			j["Outward"] = c->Outward;
 			j["NoiseStrength"] = c->NoiseStrength;
 			j["NoiseFrequency"] = c->NoiseFrequency;
@@ -2183,6 +2324,7 @@ namespace Bellows {
 		rendering["Tonemapper"] = TonemapperToString(r.ToneMapper);
 		rendering["Vignette"] = r.Vignette;
 		rendering["FXAAEnabled"] = r.FXAAEnabled;
+		rendering["OcclusionCulling"] = r.OcclusionCulling;
 
 		Json& navigation = json["Navigation"];
 		navigation["AgentRadius"] = settings.Navigation.AgentRadius;
@@ -2219,6 +2361,7 @@ namespace Bellows {
 			r.ToneMapper = TonemapperFromString(tonemapper);
 			JsonRead(*it, "Vignette", r.Vignette);
 			JsonRead(*it, "FXAAEnabled", r.FXAAEnabled);
+			JsonRead(*it, "OcclusionCulling", r.OcclusionCulling);
 		}
 		if (auto it = json.find("Navigation"); it != json.end())
 		{

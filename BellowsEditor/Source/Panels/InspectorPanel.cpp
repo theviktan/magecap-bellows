@@ -15,6 +15,7 @@
 #include "Bellows/Asset/AssetManager.h"
 #include "Bellows/Audio/AudioEngine.h"
 #include "Bellows/Core/FileSystem.h"
+#include "Bellows/Renderer/GpuParticles.h"
 #include "Bellows/Scene/AnimatorSystem.h"
 #include "Bellows/Scene/EffectShapeSystem.h"
 #include "Bellows/Scene/EntityTags.h"
@@ -27,9 +28,11 @@
 #include "Bellows/UI/UIWidgets.h"
 
 #include <imgui.h>
+#include <imgui_internal.h>
 #include <imgui_stdlib.h>
 
 #include <fstream>
+#include <optional>
 #include <vector>
 
 namespace Bellows {
@@ -669,11 +672,28 @@ namespace Bellows {
 		// A copy: the editors below may change the Content panel's selection.
 		const std::string asset = m_Editor.m_ContentBrowserPanel->GetSelectedAsset();
 		const AssetType assetType = AssetManager::GetAssetType(asset);
+		// Every entity and asset gets its own widget IDs. With shared ones, a field still being typed in when
+		// the selection changed carried its text over: the next entity got the last one's name or text.
 		if (entity)
 		{
+			const std::string id = std::to_string(static_cast<uint64_t>(entity.GetUUID()));
+			ImGui::PushID(id.c_str());
 			DrawEntity(entity);
+			ImGui::PopID();
 		}
-		else if (assetType == AssetType::Material)
+		else
+		{
+			ImGui::PushID(asset.c_str());
+			DrawAsset(asset, assetType);
+			ImGui::PopID();
+		}
+
+		ImGui::End();
+	}
+
+	void InspectorPanel::DrawAsset(const std::string& asset, AssetType assetType)
+	{
+		if (assetType == AssetType::Material)
 		{
 			ImGui::PushFont(Theme::GetFonts().SemiBold, 0.0f);
 			ImGui::Text(ICON_PALETTE "  %s", asset.c_str());
@@ -708,8 +728,6 @@ namespace Bellows {
 		{
 			UI::CenteredText("Select an entity to see its components.");
 		}
-
-		ImGui::End();
 	}
 
 	void InspectorPanel::DrawEntity(Entity entity)
@@ -789,7 +807,12 @@ namespace Bellows {
 		ImGui::PopFont();
 		ImGui::Spacing();
 
-		ImGui::BeginChild("##Components");
+		// One components area for every entity, so its scroll and which sections are folded stay as they were
+		// when another entity is picked. Inside it, the entity's own ID keeps each entity's fields apart (see
+		// OnImGuiRender), since a child window starts its widget IDs afresh.
+		ImGui::BeginChild(ImHashStr("InspectorComponents"));
+		const std::string entityID = std::to_string(static_cast<uint64_t>(entity.GetUUID()));
+		ImGui::PushID(entityID.c_str());
 
 		DrawComponent<TransformComponent>(m_Editor, entity, ICON_MOVE, "Transform", [&](TransformComponent& c)
 		{
@@ -810,6 +833,9 @@ namespace Bellows {
 		}());
 
 		DrawComponent<MeshRendererComponent>(m_Editor, entity, ICON_BOX, "Mesh Renderer", [&](MeshRendererComponent& c) { DrawMeshRenderer(entity, c); });
+
+		DrawComponent<MeshInstancesComponent>(m_Editor, entity, ICON_BOXES, "Mesh Instances", [&](MeshInstancesComponent& c) { DrawMeshInstances(c); });
+		DrawComponent<TerrainComponent>(m_Editor, entity, ICON_MAP, "Terrain", [&](TerrainComponent& c) { DrawTerrain(entity, c); });
 		DrawComponent<AnimatorComponent>(m_Editor, entity, ICON_PERSON_STANDING, "Animator", [&](AnimatorComponent& c) { DrawAnimator(entity, c); });
 
 		DrawComponent<TimelineComponent>(m_Editor, entity, ICON_CHART_GANTT, "Timeline", [&](TimelineComponent& c)
@@ -866,6 +892,26 @@ namespace Bellows {
 				ImGui::TextWrapped(ICON_TRIANGLE_ALERT "  %s", warning);
 				ImGui::PopStyleColor();
 			}
+		});
+
+		DrawComponent<NavLinkComponent>(m_Editor, entity, ICON_LINK, "Nav Link", [&](NavLinkComponent& c)
+		{
+			if (UI::BeginPropertyGrid("NavLink"))
+			{
+				UI::PropertyVec3("End", c.End, 0.0f, 0.05f, "Where it ends, in the entity's own space; it starts at the entity. Both ends go on the "
+					"ground, within half a meter (past the agents' radius) of the navmesh, at most 32 m apart");
+				const char* kinds[] = { "Jump", "Climb" };
+				int kind = static_cast<int>(c.Kind);
+				if (UI::PropertyCombo("Kind", kind, kinds, 2, "Jump: agents cross in an arc through the air. Climb: straight up or down at the "
+					"lower end (a ladder), then across"))
+					c.Kind = static_cast<NavLinkKind>(kind);
+				UI::Property("Two Way", c.TwoWay, "Agents also cross from the end back to the start");
+				c.Clamp();
+				UI::EndPropertyGrid();
+			}
+			ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+			ImGui::TextWrapped("Agents use it once the navigation is baked again (Scene Settings > Navigation).");
+			ImGui::PopStyleColor();
 		});
 
 		DrawComponent<CameraComponent>(m_Editor, entity, ICON_CAMERA, "Camera", [&](CameraComponent& c)
@@ -1447,9 +1493,11 @@ namespace Bellows {
 				UI::Property("Play On Start", c.PlayOnStart, "Starts by itself when the game starts (and in the editor)");
 				UI::Property("Looping", c.Looping, "Starts a new cycle when one ends; otherwise it stops after one");
 				UI::Property("Duration", c.Duration, 0.05f, Limits::MinDuration, Limits::MaxDuration, "%.2f s", "Seconds one cycle lasts");
-				UI::Property("Rate", c.Rate, 0.5f, 0.0f, Limits::MaxRate, "%.1f / s", "Particles per second while playing");
-				UI::Property("Burst", c.Burst, 0u, Limits::MaxBurst, "Particles sent at once when each cycle starts");
-				UI::Property("Max Particles", c.MaxParticles, 0u, Limits::MaxMaxParticles, "The most alive at once");
+				UI::Property("Simulate on GPU", c.SimulateOnGpu,
+					"The GPU moves and draws them: up to a million at once. Scripts can't see the particles themselves");
+				UI::Property("Rate", c.Rate, 0.5f, 0.0f, c.GetRateLimit(), "%.1f / s", "Particles per second while playing");
+				UI::Property("Burst", c.Burst, 0u, c.SimulateOnGpu ? Limits::MaxGpuParticles : Limits::MaxBurst, "Particles sent at once when each cycle starts");
+				UI::Property("Max Particles", c.MaxParticles, 0u, c.GetParticleLimit(), "The most alive at once");
 				UI::EndPropertyGrid();
 			}
 			UI::SectionHeader("Particles");
@@ -1540,7 +1588,8 @@ namespace Bellows {
 			if (ImGui::Button(ICON_REFRESH_CW "  Restart"))
 				ParticleSystem::Reset(c, entity.GetUUID());
 			ImGui::SameLine();
-			UI::TextMuted((std::to_string(c.RuntimeParticles.size()) + " alive").c_str());
+			const size_t alive = c.SimulateOnGpu ? (c.RuntimeGpu ? c.RuntimeGpu->GetAliveCount() : 0) : c.RuntimeParticles.size();
+			UI::TextMuted((std::to_string(alive) + " alive").c_str());
 		});
 
 		DrawComponent<TrailComponent>(m_Editor, entity, ICON_SPLINE, "Trail", [&](TrailComponent& c)
@@ -2119,6 +2168,7 @@ namespace Bellows {
 		}
 
 		ImGui::Spacing();
+		ImGui::PopID();
 		ImGui::EndChild();
 	}
 
@@ -3254,8 +3304,9 @@ namespace Bellows {
 
 	void InspectorPanel::DrawClipEvents(const std::string& meshPath, AnimatorComponent& c, const Ref<AnimationClip>& clip)
 	{
-		ImGui::PushID("ClipEvents");
 		const std::string key = meshPath + "|" + clip->GetName();
+		ImGui::PushID("ClipEvents");
+		ImGui::PushID(key.c_str());	// Each clip's own widget IDs, so an edit in progress doesn't carry over to another clip
 		if (!m_ClipEventsEditing || m_ClipEventsKey != key)
 		{
 			m_ClipEventsDraft = clip->GetEvents();
@@ -3374,20 +3425,283 @@ namespace Bellows {
 			m_ClipEventsEditing = false;
 		}
 		ImGui::PopID();
+		ImGui::PopID();
+	}
+
+	void InspectorPanel::DrawMeshInstances(MeshInstancesComponent& c)
+	{
+		if (UI::BeginPropertyGrid("MeshInstances"))
+		{
+			UI::PropertyAsset("Mesh", c.MeshPath, AssetType::Mesh, "A glTF model or a built-in shape, drawn once per copy", true);
+			UI::PropertyAsset("Material", c.MaterialPath, AssetType::Material, "Overrides every copy's material");
+			UI::Property("Cast Shadows", c.CastShadows);
+			UI::Property("Visible", c.Visible);
+			UI::EndPropertyGrid();
+		}
+
+		// A city can hold many thousands of copies: the first ones are listed to place by hand, and scripts
+		// (add_instance, set_instance) place any number.
+		constexpr size_t c_ListedCopies = 50;
+		ImGui::PushFont(Theme::GetFonts().Regular, 0.0f);
+		ImGui::TextDisabled("%zu %s, placed relative to the entity", c.Instances.size(), c.Instances.size() == 1 ? "copy" : "copies");
+		ImGui::PopFont();
+
+		std::optional<size_t> removed;
+		for (size_t i = 0; i < std::min(c.Instances.size(), c_ListedCopies); i++)
+		{
+			MeshInstance& instance = c.Instances[i];
+			ImGui::PushID(static_cast<int>(i));
+			const std::string label = "Copy " + std::to_string(i);
+			const bool open = ImGui::TreeNodeEx(label.c_str(), ImGuiTreeNodeFlags_SpanAvailWidth);
+			if (ImGui::BeginPopupContextItem("CopyMenu"))
+			{
+				if (ImGui::MenuItem(ICON_TRASH_2 "  Remove Copy"))
+					removed = i;
+				ImGui::EndPopup();
+			}
+			if (open)
+			{
+				if (UI::BeginPropertyGrid("Copy"))
+				{
+					UI::PropertyVec3("Position", instance.Position);
+					glm::vec3 degrees = glm::degrees(instance.Rotation);
+					if (UI::PropertyVec3("Rotation", degrees, 0.0f, 0.5f))
+						instance.Rotation = glm::radians(degrees);
+					UI::PropertyVec3("Scale", instance.Scale, 1.0f);
+					UI::EndPropertyGrid();
+				}
+				ImGui::TreePop();
+			}
+			ImGui::PopID();
+		}
+		if (c.Instances.size() > c_ListedCopies)
+		{
+			ImGui::PushFont(Theme::GetFonts().Regular, 0.0f);
+			ImGui::TextDisabled("and %zu more (scripts place them all)", c.Instances.size() - c_ListedCopies);
+			ImGui::PopFont();
+		}
+		if (removed)
+		{
+			c.Instances.erase(c.Instances.begin() + static_cast<std::ptrdiff_t>(*removed));
+			m_Editor.CommitChange("Remove copy");
+		}
+
+		// A new copy goes a little past the last one, so it can be seen; the first goes on the entity.
+		if (c.Instances.size() < MeshInstancesComponent::MaxInstances && ImGui::Button(ICON_PLUS "  Add Copy", ImVec2(-FLT_MIN, 0.0f)))
+		{
+			MeshInstance instance = c.Instances.empty() ? MeshInstance {} : c.Instances.back();
+			if (!c.Instances.empty())
+				instance.Position.x += 2.0f;
+			c.Instances.push_back(instance);
+			m_Editor.CommitChange("Add copy");
+		}
+	}
+
+	void InspectorPanel::DrawTerrainTools(Entity entity, TerrainComponent& c)
+	{
+		using TerrainSculpting::TerrainTool;
+		if (c.TerrainPath.empty())
+		{
+			// The tools change a .bterrain file, so the ground keeps its shape with the scene.
+			ImGui::PushFont(Theme::GetFonts().Regular, 0.0f);
+			ImGui::TextDisabled("Make a terrain file to sculpt and paint by hand");
+			ImGui::PopFont();
+			static constexpr const char* c_Resolutions[] = { "128 x 128 cells", "256 x 256 cells", "512 x 512 cells", "1024 x 1024 cells", "2048 x 2048 cells" };
+			static constexpr uint32_t c_ResolutionValues[] = { 128, 256, 512, 1024, 2048 };
+			if (UI::BeginPropertyGrid("NewTerrain"))
+			{
+				UI::PropertyCombo("Resolution", m_NewTerrainResolution, c_Resolutions, IM_ARRAYSIZE(c_Resolutions),
+					"Height points along each side. More is finer ground and a bigger file");
+				UI::EndPropertyGrid();
+			}
+			m_NewTerrainResolution = std::clamp(m_NewTerrainResolution, 0, static_cast<int>(IM_ARRAYSIZE(c_Resolutions)) - 1);
+			if (ImGui::Button(ICON_PLUS "  Create Terrain File", ImVec2(-FLT_MIN, 0.0f)))
+				m_Editor.CreateTerrainFile(entity, c_ResolutionValues[m_NewTerrainResolution]);
+			return;
+		}
+
+		struct ToolButton
+		{
+			TerrainTool Tool;
+			const char* Icon;
+			const char* Tip;
+		};
+		static constexpr ToolButton c_Tools[] = {
+			{ TerrainTool::Select, ICON_MOUSE_POINTER_2, "Select: clicks pick and the gizmo moves" },
+			{ TerrainTool::Raise, ICON_ARROW_UP, "Raise the ground under the brush" },
+			{ TerrainTool::Lower, ICON_ARROW_DOWN, "Lower the ground under the brush" },
+			{ TerrainTool::Smooth, ICON_SPLINE, "Smooth out bumps" },
+			{ TerrainTool::Flatten, ICON_MINUS, "Flatten to the height where the stroke starts" },
+			{ TerrainTool::Paint, ICON_PAINTBRUSH, "Paint the chosen layer" },
+			{ TerrainTool::Holes, ICON_CIRCLE_DASHED, "Cut holes: nothing is drawn there and nothing stands on it" },
+			{ TerrainTool::FillHoles, ICON_CIRCLE_DOT, "Fill holes back in" },
+		};
+		const TerrainTool current = m_Editor.GetTerrainTool();
+		const float width = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x * (IM_ARRAYSIZE(c_Tools) - 1)) / IM_ARRAYSIZE(c_Tools);
+		for (const ToolButton& button : c_Tools)
+		{
+			ImGui::PushID(static_cast<int>(button.Tool));
+			const bool active = button.Tool == current;
+			if (active)
+				ImGui::PushStyleColor(ImGuiCol_Button, Theme::Accent);
+			if (ImGui::Button(button.Icon, ImVec2(std::max(width, 1.0f), 0.0f)))
+				m_Editor.SetTerrainTool(button.Tool);
+			if (active)
+				ImGui::PopStyleColor();
+			if (ImGui::IsItemHovered())
+				ImGui::SetTooltip("%s", button.Tip);
+			ImGui::PopID();
+			ImGui::SameLine();
+		}
+		ImGui::NewLine();
+
+		TerrainSculpting::BrushSettings& brush = m_Editor.GetTerrainBrush();
+		if (UI::BeginPropertyGrid("TerrainBrush"))
+		{
+			UI::PropertySlider("Brush Size", brush.Radius, 0.5f, 200.0f, "%.1f m", "The brush's radius");
+			UI::PropertySlider("Strength", brush.Strength, 0.0f, 1.0f);
+			if (current == TerrainTool::Paint && !c.Layers.empty())
+			{
+				std::vector<std::string> names;
+				for (size_t i = 0; i < c.Layers.size(); i++)
+					names.push_back("Layer " + std::to_string(i) + (c.Layers[i].AlbedoPath.empty() ? "" : "  " + std::filesystem::path(c.Layers[i].AlbedoPath).stem().string()));
+				std::vector<const char*> items;
+				for (const std::string& name : names)
+					items.push_back(name.c_str());
+				int layer = static_cast<int>(std::min<size_t>(brush.Layer, c.Layers.size() - 1));
+				if (UI::PropertyCombo("Layer", layer, items.data(), static_cast<int>(items.size()), "The layer the brush paints"))
+					brush.Layer = static_cast<uint32_t>(layer);
+			}
+			UI::EndPropertyGrid();
+		}
+		if (m_Editor.GetUnsavedTerrains().contains(c.TerrainPath))
+		{
+			ImGui::PushFont(Theme::GetFonts().Regular, 0.0f);
+			ImGui::TextDisabled("Changed: saved with the scene (Ctrl+S)");
+			ImGui::PopFont();
+		}
+	}
+
+	void InspectorPanel::DrawTerrain(Entity entity, TerrainComponent& c)
+	{
+		DrawTerrainTools(entity, c);
+
+		if (UI::BeginPropertyGrid("Terrain"))
+		{
+			UI::PropertyAsset("Terrain File", c.TerrainPath, AssetType::Terrain,
+				"The .bterrain file with its shape, painted layers and holes. Empty: a flat terrain that lasts while the game runs");
+			UI::Property("Size", c.Size, 1.0f, TerrainComponent::MinSize, TerrainComponent::MaxSize, "%.1f m", "Meters along each side, centered on the entity");
+			UI::Property("Cast Shadows", c.CastShadows);
+			UI::Property("Visible", c.Visible);
+			UI::Property("Collision", c.Collision, "Static ground for bodies and characters, without a RigidBody");
+			UI::EndPropertyGrid();
+		}
+
+		ImGui::PushFont(Theme::GetFonts().Regular, 0.0f);
+		if (c.RuntimeData)
+			ImGui::TextDisabled("%u x %u cells, %.2f m each", c.RuntimeData->GetResolution(), c.RuntimeData->GetResolution(), c.GetCellSize(c.RuntimeData->GetResolution()));
+		ImGui::TextDisabled("Layers, painted on with the terrain's weights");
+		ImGui::PopFont();
+
+		std::optional<size_t> removed;
+		for (size_t i = 0; i < c.Layers.size(); i++)
+		{
+			TerrainLayer& layer = c.Layers[i];
+			ImGui::PushID(static_cast<int>(i));
+			const std::string label = "Layer " + std::to_string(i) + (layer.AlbedoPath.empty() ? "" : "  " + std::filesystem::path(layer.AlbedoPath).stem().string());
+			const bool open = ImGui::TreeNodeEx(label.c_str(), ImGuiTreeNodeFlags_SpanAvailWidth | (i == 0 ? ImGuiTreeNodeFlags_DefaultOpen : 0));
+			if (ImGui::BeginPopupContextItem("LayerMenu"))
+			{
+				if (ImGui::MenuItem(ICON_TRASH_2 "  Remove Layer", nullptr, false, c.Layers.size() > 1))
+					removed = i;
+				ImGui::EndPopup();
+			}
+			if (open)
+			{
+				if (UI::BeginPropertyGrid("Layer"))
+				{
+					UI::PropertyAsset("Albedo", layer.AlbedoPath, AssetType::Texture, "The layer's image; without one it's its tint");
+					UI::PropertyAsset("Normal Map", layer.NormalPath, AssetType::Texture);
+					UI::PropertyColor("Tint", layer.Tint);
+					UI::Property("Tile Size", layer.TileSize, 0.05f, 0.01f, 100000.0f, "%.2f m", "Meters one repeat of the layer's textures covers");
+					UI::PropertySlider("Roughness", layer.Roughness, 0.0f, 1.0f);
+					UI::PropertySlider("Metallic", layer.Metallic, 0.0f, 1.0f);
+					UI::PropertySlider("Normal Strength", layer.NormalStrength, 0.0f, 4.0f);
+					UI::EndPropertyGrid();
+				}
+				ImGui::TreePop();
+			}
+			ImGui::PopID();
+		}
+		if (removed)
+		{
+			c.Layers.erase(c.Layers.begin() + static_cast<std::ptrdiff_t>(*removed));
+			m_Editor.CommitChange("Remove terrain layer");
+		}
+		if (c.Layers.size() < TerrainComponent::MaxLayers && ImGui::Button(ICON_PLUS "  Add Layer", ImVec2(-FLT_MIN, 0.0f)))
+		{
+			c.Layers.push_back(TerrainLayer {});
+			m_Editor.CommitChange("Add terrain layer");
+		}
 	}
 
 	void InspectorPanel::DrawMeshRenderer(Entity entity, MeshRendererComponent& c)
 	{
+		const bool hasMaterialOverride = !c.MaterialPath.empty() && AssetManager::GetAssetType(c.MaterialPath) == AssetType::Material;
+
+		// The mesh's own materials, each name once, with the color this entity draws it in. A mesh with one
+		// material (a cube, a one-material model) gets a plain Color row; a model with several gets a list.
+		struct MeshColorRow { std::string Name; glm::vec4 Color; bool Own; };
+		std::vector<MeshColorRow> colorRows;
+		if (!hasMaterialOverride && c.RuntimeMesh)
+		{
+			for (const Ref<Material>& material : c.RuntimeMesh->GetUsedMaterials())
+			{
+				const std::string& name = material->GetName();
+				if (std::any_of(colorRows.begin(), colorRows.end(), [&name](const MeshColorRow& row) { return row.Name == name; }))
+					continue;
+				const glm::vec4* own = c.FindMaterialColor(name);
+				colorRows.push_back({ name, own ? *own : material->GetProperties().AlbedoColor, own != nullptr });
+			}
+		}
+
+		// Edits one row: stores this entity's color for the material, and right-click gives the mesh's back.
+		auto drawColorRow = [&](const char* label, const MeshColorRow& row, const char* tooltip)
+		{
+			glm::vec4 color = row.Color;
+			ImGui::PushID(row.Name.c_str());
+			if (UI::PropertyColor(label, color, false, tooltip))
+			{
+				auto it = std::find_if(c.MaterialColors.begin(), c.MaterialColors.end(), [&row](const MeshMaterialColor& entry) { return entry.Material == row.Name; });
+				if (it != c.MaterialColors.end())
+					it->Color = color;
+				else
+					c.MaterialColors.push_back({ row.Name, color });
+			}
+			if (row.Own && ImGui::BeginPopupContextItem("MaterialColorMenu"))
+			{
+				if (ImGui::MenuItem(ICON_REFRESH_CW "  Use the mesh's color"))
+				{
+					std::erase_if(c.MaterialColors, [&row](const MeshMaterialColor& entry) { return entry.Material == row.Name; });
+					m_Editor.CommitChange("Reset material color");
+				}
+				ImGui::EndPopup();
+			}
+			ImGui::PopID();
+		};
+
 		if (UI::BeginPropertyGrid("MeshRenderer"))
 		{
 			UI::PropertyAsset("Mesh", c.MeshPath, AssetType::Mesh, "A glTF model or a built-in shape", true);
 			UI::PropertyAsset("Material", c.MaterialPath, AssetType::Material, "Overrides every submesh's material");
 			UI::Property("Cast Shadows", c.CastShadows);
 			UI::Property("Visible", c.Visible);
+			if (colorRows.size() == 1)
+				drawColorRow("Color", colorRows.front(), "This entity's color; other entities with the mesh keep theirs. Right-click to use the mesh's color");
 			UI::EndPropertyGrid();
 		}
 
-		if (!c.MaterialPath.empty() && AssetManager::GetAssetType(c.MaterialPath) == AssetType::Material)
+		if (hasMaterialOverride)
 		{
 			if (ImGui::TreeNodeEx("Material Properties", ImGuiTreeNodeFlags_SpanAvailWidth))
 			{
@@ -3400,11 +3714,28 @@ namespace Bellows {
 		{
 			const auto& materials = c.RuntimeMesh->GetMaterials();
 			ImGui::PushFont(Theme::GetFonts().Regular, 0.0f);
-			ImGui::TextDisabled("%zu submesh(es), %zu material(s) from the mesh", c.RuntimeMesh->GetSubmeshes().size(), materials.size());
+			ImGui::TextDisabled("%zu submesh(es), %zu material(s) from the mesh", c.RuntimeMesh->GetSubmeshes().size(), colorRows.size());
 			ImGui::PopFont();
+
+			// A model with several materials (a goblin's skin and clothes): one color each, for this entity.
+			if (colorRows.size() > 1 && ImGui::TreeNodeEx("Material Colors", ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_DefaultOpen))
+			{
+				if (UI::BeginPropertyGrid("MaterialColors"))
+				{
+					for (const MeshColorRow& row : colorRows)
+						drawColorRow(row.Name.c_str(), row, "This entity's color for the material; other entities with the mesh keep theirs. Right-click to use the mesh's color");
+					UI::EndPropertyGrid();
+				}
+				ImGui::TreePop();
+			}
+
 			if (ImGui::Button(ICON_PALETTE "  Create Material Override", ImVec2(-FLT_MIN, 0.0f)))
 			{
-				Ref<Material> material = materials.empty() ? CreateRef<Material>("Material") : materials.front()->Clone();
+				// Starts from the material the mesh draws with, in this entity's color, so the look stays the same.
+				const std::vector<Ref<Material>> used = c.RuntimeMesh->GetUsedMaterials();
+				Ref<Material> material = !used.empty() ? used.front()->Clone() : materials.empty() ? CreateRef<Material>("Material") : materials.front()->Clone();
+				if (!colorRows.empty() && colorRows.front().Own)
+					material->EditProperties().AlbedoColor = colorRows.front().Color;
 				material->SetName(entity.GetName());
 				std::string path = "Materials/" + entity.GetName() + ".bmat";
 				for (int suffix = 1; AssetManager::Exists(path); suffix++)
@@ -3734,6 +4065,8 @@ namespace Bellows {
 		if (m_ComponentFilter.empty())
 			UI::SectionHeader("Rendering");
 		entry.operator()<MeshRendererComponent>(ICON_BOX, "Mesh Renderer", "Rendering");
+		entry.operator()<MeshInstancesComponent>(ICON_BOXES, "Mesh Instances", "Rendering");
+		entry.operator()<TerrainComponent>(ICON_MAP, "Terrain", "Rendering");
 		entry.operator()<AnimatorComponent>(ICON_PERSON_STANDING, "Animator", "Rendering");
 		entry.operator()<TimelineComponent>(ICON_CHART_GANTT, "Timeline", "Rendering");
 		entry.operator()<CameraComponent>(ICON_CAMERA, "Camera", "Rendering");
@@ -3771,6 +4104,7 @@ namespace Bellows {
 			UI::SectionHeader("Behavior");
 		entry.operator()<ScriptComponent>(ICON_FILE_CODE, "Script", "Behavior");
 		entry.operator()<NavAgentComponent>(ICON_FOOTPRINTS, "Nav Agent", "Behavior");
+		entry.operator()<NavLinkComponent>(ICON_LINK, "Nav Link", "Behavior");
 		entry.operator()<AudioSourceComponent>(ICON_VOLUME_2, "Audio Source", "Audio");
 		entry.operator()<AudioListenerComponent>(ICON_MUSIC, "Audio Listener", "Audio");
 		if (m_ComponentFilter.empty())

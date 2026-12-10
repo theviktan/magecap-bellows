@@ -3,7 +3,11 @@
 
 #include "Bellows/Core/Profiler.h"
 #include "Bellows/Math/Math.h"
+#include "Bellows/Renderer/GpuParticles.h"
 #include "Bellows/Renderer/GpuTimer.h"
+#include "Bellows/Core/JobSystem.h"
+#include "Bellows/Renderer/MeshLods.h"
+#include "Bellows/Renderer/OcclusionBuffer.h"
 #include "Bellows/Renderer/Renderer.h"
 
 #include <glm/gtc/constants.hpp>
@@ -117,11 +121,6 @@ namespace Bellows {
 			}
 		};
 
-		glm::mat3 NormalMatrix(const glm::mat4& model)
-		{
-			return glm::transpose(glm::inverse(glm::mat3(model)));
-		}
-
 	}
 
 	const char* TonemapperToString(Tonemapper tonemapper)
@@ -212,7 +211,15 @@ namespace Bellows {
 			nvrhi::VertexAttributeDesc().setName("TANGENT").setFormat(nvrhi::Format::RGBA32_FLOAT).setOffset(offsetof(Vertex, Tangent)).setElementStride(sizeof(Vertex)),
 			nvrhi::VertexAttributeDesc().setName("TEXCOORD").setFormat(nvrhi::Format::RG32_FLOAT).setOffset(offsetof(Vertex, TexCoord)).setElementStride(sizeof(Vertex)),
 		};
-		m_MeshInputLayout = device->createInputLayout(meshAttributes, 4, meshVS);
+		// Static meshes are instanced: buffer 1 is the instance stream, one transform and entity ID per copy.
+		const nvrhi::VertexAttributeDesc staticAttributes[] = {
+			meshAttributes[0], meshAttributes[1], meshAttributes[2], meshAttributes[3],
+			nvrhi::VertexAttributeDesc().setName("MODEL").setFormat(nvrhi::Format::RGBA32_FLOAT).setArraySize(4).setBufferIndex(1)
+				.setOffset(offsetof(ShaderInterop::InstanceData, Model)).setElementStride(sizeof(ShaderInterop::InstanceData)).setIsInstanced(true),
+			nvrhi::VertexAttributeDesc().setName("ENTITY_ID").setFormat(nvrhi::Format::R32_UINT).setBufferIndex(1)
+				.setOffset(offsetof(ShaderInterop::InstanceData, Params)).setElementStride(sizeof(ShaderInterop::InstanceData)).setIsInstanced(true),
+		};
+		m_MeshInputLayout = device->createInputLayout(staticAttributes, 6, meshVS);
 
 		// Skinned meshes add a second stream (buffer 1) of joints and weights.
 		nvrhi::ShaderHandle skinnedVS = Renderer::GetShader("MeshSkinned.vert");
@@ -339,6 +346,22 @@ namespace Bellows {
 			nvrhi::RenderState state;
 			state.depthStencilState.setDepthTestEnable(true).setDepthWriteEnable(false).setDepthFunc(nvrhi::ComparisonFunc::Equal);
 			m_OpaquePipelines = createMeshPass(Renderer::GetShader("PBR.frag"), hdrDepthInfo, state);
+
+			// Terrain chunks: static, one-sided, with the terrain's layers in set 1.
+			nvrhi::ShaderHandle terrainPS = Renderer::GetShader("Terrain.frag");
+			for (int mirrored = 0; mirrored < 2; mirrored++)
+			{
+				state.rasterState = cullBack;
+				state.rasterState.setFrontCounterClockwise(!mirrored);
+				nvrhi::GraphicsPipelineDesc desc;
+				desc.VS = meshVS;
+				desc.PS = terrainPS;
+				desc.inputLayout = m_MeshInputLayout;
+				desc.primType = nvrhi::PrimitiveType::TriangleList;
+				desc.bindingLayouts = { Renderer::GetSceneBindingLayout(), Renderer::GetTerrainBindingLayout() };
+				desc.renderState = state;
+				m_TerrainPipelines[mirrored] = device->createGraphicsPipeline(desc, hdrDepthInfo);
+			}
 		}
 
 		// Transparent
@@ -397,7 +420,7 @@ namespace Bellows {
 		}
 
 		nvrhi::BindingSetDesc shadowSetDesc;
-		shadowSetDesc.addItem(nvrhi::BindingSetItem::PushConstants(c_PushConstantSlot, sizeof(ShaderInterop::ShadowObjectData)));
+		shadowSetDesc.addItem(nvrhi::BindingSetItem::PushConstants(c_PushConstantSlot, sizeof(ShaderInterop::ShadowData)));
 		m_ShadowSet = device->createBindingSet(shadowSetDesc, Renderer::GetShadowBindingLayout());
 
 		// Text: blended over the final image, and opaque glyph pixels into the entity ID image. Neither
@@ -471,6 +494,27 @@ namespace Bellows {
 			desc.PS = Renderer::GetShader("ParticleDistort.frag");
 			m_ParticleDistortPipeline = device->createGraphicsPipeline(desc, hdrDepthInfo);
 		}
+		{
+			// GPU particles: the same blending, their quads built from the emitter's storage.
+			nvrhi::GraphicsPipelineDesc desc;
+			desc.VS = Renderer::GetShader("GpuParticle.vert");
+			desc.PS = Renderer::GetShader("Particle.frag");
+			desc.bindingLayouts = { Renderer::GetGpuParticleDrawLayout() };
+			desc.renderState.rasterState.setCullNone().setDepthClipEnable(true);
+			desc.renderState.depthStencilState.setDepthTestEnable(true).setDepthWriteEnable(false).setDepthFunc(nvrhi::ComparisonFunc::LessOrEqual);
+			nvrhi::BlendState::RenderTarget adding;
+			adding.setBlendEnable(true)
+				.setSrcBlend(nvrhi::BlendFactor::One).setDestBlend(nvrhi::BlendFactor::One)
+				.setSrcBlendAlpha(nvrhi::BlendFactor::Zero).setDestBlendAlpha(nvrhi::BlendFactor::One);
+			desc.renderState.blendState.targets[0] = adding;
+			m_GpuParticleAdditivePipeline = device->createGraphicsPipeline(desc, hdrDepthInfo);
+			nvrhi::BlendState::RenderTarget covering;
+			covering.setBlendEnable(true)
+				.setSrcBlend(nvrhi::BlendFactor::One).setDestBlend(nvrhi::BlendFactor::InvSrcAlpha)
+				.setSrcBlendAlpha(nvrhi::BlendFactor::Zero).setDestBlendAlpha(nvrhi::BlendFactor::One);
+			desc.renderState.blendState.targets[0] = covering;
+			m_GpuParticleAlphaPipeline = device->createGraphicsPipeline(desc, hdrDepthInfo);
+		}
 
 		// Screen UI: on top of everything, so no depth at all.
 		{
@@ -494,10 +538,10 @@ namespace Bellows {
 		m_LineSet = device->createBindingSet(lineSetDesc, Renderer::GetLineBindingLayout());
 
 		BW_CORE_VERIFY(m_ShadowPipeline && m_ShadowSkinnedPipeline && m_SkyboxPipeline
-			&& m_PrepassPipelines.IsComplete() && m_OpaquePipelines.IsComplete() && m_TransparentPipelines.IsComplete()
+			&& m_PrepassPipelines.IsComplete() && m_OpaquePipelines.IsComplete() && m_TransparentPipelines.IsComplete() && m_TerrainPipelines[0] && m_TerrainPipelines[1]
 			&& m_SSAOPipeline && m_SSAOBlurPipeline && m_BloomDownsamplePipeline && m_BloomUpsamplePipeline
 			&& m_TonemapPipeline && m_FXAAPipeline && m_GridPipeline && m_LinePipeline && m_OutlinePipeline
-			&& m_TextPipeline && m_TextIDPipeline && m_SpritePipeline && m_SpriteIDPipeline && m_SpriteDepthPipeline && m_UIPipeline && m_UIIDPipeline && m_ParticleAdditivePipeline && m_ParticleAlphaPipeline && m_ParticleDistortPipeline
+			&& m_TextPipeline && m_TextIDPipeline && m_SpritePipeline && m_SpriteIDPipeline && m_SpriteDepthPipeline && m_UIPipeline && m_UIIDPipeline && m_ParticleAdditivePipeline && m_ParticleAlphaPipeline && m_ParticleDistortPipeline && m_GpuParticleAdditivePipeline && m_GpuParticleAlphaPipeline
 			&& m_DecalCopyPipeline,
 			"SceneRenderer: failed to create one or more pipelines");
 	}
@@ -704,6 +748,11 @@ namespace Bellows {
 		BW_CORE_ASSERT(!m_InScene, "BeginScene called twice without EndScene");
 		m_InScene = true;
 		m_Camera = camera;
+		// The view as seen from the camera's own position, worked out in double precision: subtracting
+		// two big numbers in float would bring back the jitter this removes.
+		m_RenderOrigin = camera.Position;
+		m_RelativeView = glm::mat4(glm::dmat4(camera.View) * glm::translate(glm::dmat4(1.0), glm::dvec3(camera.Position)));
+		m_RelativeViewProjection = camera.Projection * m_RelativeView;
 		m_HasDirectionalLight = false;
 		m_PointLights.clear();
 		m_SpotLights.clear();
@@ -721,6 +770,7 @@ namespace Bellows {
 		m_UIVertices.clear();
 		m_UIDraws.clear();
 		m_FrameMeshes.clear();
+		m_FrameTerrains.clear();
 		m_FrameMaterials.clear();
 		m_SceneBounds = AABB();
 		m_Statistics = {};
@@ -760,7 +810,8 @@ namespace Bellows {
 	}
 
 	void SceneRenderer::SubmitMesh(const Ref<Mesh>& mesh, const glm::mat4& transform, uint32_t entityID,
-		const Ref<Material>& materialOverride, bool castShadows, const std::vector<glm::mat4>* skinMatrices)
+		const Ref<Material>& materialOverride, bool castShadows, const std::vector<glm::mat4>* skinMatrices,
+		const std::vector<Ref<Material>>* meshMaterials)
 	{
 		if (!mesh || !mesh->GetVertexBuffer())
 			return;
@@ -768,6 +819,14 @@ namespace Bellows {
 		m_FrameMeshes.push_back(mesh);
 		if (materialOverride)
 			m_FrameMaterials.push_back(materialOverride);
+		else if (meshMaterials)
+		{
+			for (const Ref<Material>& material : *meshMaterials)
+			{
+				if (material)
+					m_FrameMaterials.push_back(material);
+			}
+		}
 
 		// A skinned mesh's pose goes into the frame's joint matrices once, in world space, shared by its
 		// skinned submeshes (which all share one transform, the model's turn).
@@ -797,6 +856,8 @@ namespace Bellows {
 			draw.MeshPtr = mesh.get();
 			draw.SubmeshIndex = i;
 			draw.MaterialPtr = materialOverride ? materialOverride.get() : materials[submesh.MaterialIndex].get();
+			if (!materialOverride && meshMaterials && submesh.MaterialIndex < meshMaterials->size() && (*meshMaterials)[submesh.MaterialIndex])
+				draw.MaterialPtr = (*meshMaterials)[submesh.MaterialIndex].get();
 			draw.Transform = transform * submesh.Transform;
 			draw.Mirrored = glm::determinant(glm::mat3(draw.Transform)) < 0.0f;
 			draw.EntityID = entityID;
@@ -821,19 +882,246 @@ namespace Bellows {
 					draw.Bounds = poseBounds;
 			}
 
-			const AABB& worldBounds = draw.Bounds;
-			m_SceneBounds.Expand(worldBounds);
-			const glm::vec3 center = worldBounds.GetCenter();
-			draw.SortKey = glm::dot(center - m_Camera.Position, center - m_Camera.Position);
-
-			if (draw.MaterialPtr->GetProperties().Mode == AlphaMode::Blend)
-				m_TransparentDraws.push_back(draw);
-			else
-				m_OpaqueDraws.push_back(draw);
+			AddDraw(draw);
 		}
 		m_Statistics.Meshes++;
 		if (poseTransform)
 			m_Statistics.SkinnedMeshes++;
+	}
+
+	void SceneRenderer::SubmitMeshInstances(const Ref<Mesh>& mesh, std::span<const glm::mat4> transforms, uint32_t entityID,
+		const Ref<Material>& materialOverride, bool castShadows)
+	{
+		if (!mesh || !mesh->GetVertexBuffer() || transforms.empty())
+			return;
+
+		m_FrameMeshes.push_back(mesh);
+		if (materialOverride)
+			m_FrameMaterials.push_back(materialOverride);
+
+		// Thousands of copies: each one's draws are worked out on the job system, straight into their places
+		// in the draw lists (a part goes to the same list for every copy), and the bounds of each piece of
+		// the work are joined after.
+		const auto& submeshes = mesh->GetSubmeshes();
+		const auto& materials = mesh->GetMaterials();
+		const size_t perCopy = submeshes.size();
+		std::vector<Material*> partMaterials(perCopy);
+		std::vector<size_t> slotInCopy(perCopy);
+		size_t opaquePerCopy = 0, transparentPerCopy = 0;
+		std::vector<bool> transparent(perCopy);
+		for (size_t i = 0; i < perCopy; i++)
+		{
+			partMaterials[i] = materialOverride ? materialOverride.get() : materials[submeshes[i].MaterialIndex].get();
+			transparent[i] = partMaterials[i]->GetProperties().Mode == AlphaMode::Blend;
+			slotInCopy[i] = transparent[i] ? transparentPerCopy++ : opaquePerCopy++;
+		}
+		const size_t opaqueBase = m_OpaqueDraws.size(), transparentBase = m_TransparentDraws.size();
+		m_OpaqueDraws.resize(opaqueBase + transforms.size() * opaquePerCopy);
+		m_TransparentDraws.resize(transparentBase + transforms.size() * transparentPerCopy);
+		constexpr size_t c_Grain = 1024;
+		std::vector<AABB> pieceBounds((transforms.size() + c_Grain - 1) / c_Grain);
+		JobSystem::ParallelFor(transforms.size(), c_Grain, [&](size_t begin, size_t end)
+		{
+			AABB bounds;
+			for (size_t copy = begin; copy < end; copy++)
+			{
+				for (uint32_t i = 0; i < perCopy; i++)
+				{
+					const Submesh& submesh = submeshes[i];
+					DrawCommand& draw = transparent[i] ? m_TransparentDraws[transparentBase + copy * transparentPerCopy + slotInCopy[i]]
+						: m_OpaqueDraws[opaqueBase + copy * opaquePerCopy + slotInCopy[i]];
+					draw.MeshPtr = mesh.get();
+					draw.SubmeshIndex = i;
+					draw.MaterialPtr = partMaterials[i];
+					draw.Transform = transforms[copy] * submesh.Transform;
+					draw.Mirrored = glm::determinant(glm::mat3(draw.Transform)) < 0.0f;
+					draw.EntityID = entityID;
+					draw.CastShadows = castShadows;
+					draw.Bounds = submesh.BoundingBox.Transformed(draw.Transform);
+					PrepareDraw(draw);
+					bounds.Expand(draw.Bounds);
+				}
+			}
+			pieceBounds[begin / c_Grain] = bounds;
+		});
+		for (const AABB& bounds : pieceBounds)
+			m_SceneBounds.Expand(bounds);
+		m_Statistics.Meshes += static_cast<uint32_t>(transforms.size());
+	}
+
+	void SceneRenderer::SubmitTerrain(const Ref<TerrainRenderData>& terrain, const glm::mat4& transform, uint32_t entityID, bool castShadows)
+	{
+		if (!terrain || !terrain->GetBindingSet())
+			return;
+		m_FrameTerrains.push_back(terrain);
+		const bool mirrored = glm::determinant(glm::mat3(transform)) < 0.0f;
+		for (const TerrainRenderData::Chunk& chunk : terrain->GetChunks())
+		{
+			if (!chunk.ChunkMesh || !chunk.ChunkMesh->GetVertexBuffer())
+				continue;
+			m_FrameMeshes.push_back(chunk.ChunkMesh);
+			DrawCommand draw;
+			draw.MeshPtr = chunk.ChunkMesh.get();
+			draw.MaterialPtr = terrain->GetBaseMaterial();
+			draw.Transform = transform;
+			draw.Mirrored = mirrored;
+			draw.EntityID = entityID;
+			draw.CastShadows = castShadows;
+			draw.Bounds = chunk.Bounds.Transformed(transform);
+			draw.TerrainSet = terrain->GetBindingSet();
+			draw.TerrainChunk = &chunk;
+			draw.Terrain = terrain.get();
+			AddDraw(draw);
+		}
+		m_Statistics.Meshes++;
+	}
+
+	glm::mat4 SceneRenderer::ToRelative(const glm::mat4& world) const
+	{
+		glm::mat4 relative = world;
+		relative[3] -= glm::vec4(m_RenderOrigin, 0.0f);
+		return relative;
+	}
+
+	bool SceneRenderer::BuildOcclusionBuffer()
+	{
+		// Below this many draws in view, drawing occluders would cost more than it saves.
+		static constexpr size_t c_MinDraws = 64;
+		// A part's bounds must span this much of the view's height (from its center) to hide others.
+		static constexpr float c_MinOccluderSize = 0.04f;
+		static constexpr uint32_t c_MaxTriangles = 32000;
+
+		if (m_OpaqueDraws.size() + m_TransparentDraws.size() < c_MinDraws || m_ViewportWidth == 0 || m_ViewportHeight == 0)
+			return false;
+		BW_PROFILE_SCOPE("Occlusion Buffer");
+
+		// Opaque, unposed parts, biggest in view first. What a part draws this frame (its level of detail)
+		// is what it hides with, so the buffer never holds more than the GPU draws.
+		struct Candidate
+		{
+			const DrawCommand* Draw;
+			float Size;
+			std::span<const Vertex> Vertices;
+			std::span<const uint32_t> Indices;
+			uint32_t BaseVertex;
+			const TerrainRenderData::Chunk* LowSurface;	// A terrain chunk's cheaper stand-in, when it's exact here
+		};
+		// A terrain chunk can hide with its low surface (512 triangles instead of 8192) where that is exact:
+		// seen from a perspective camera's eye above the ground. It hides less than the ground itself, so
+		// the ground goes in while there's room.
+		const bool perspective = m_Camera.Projection[3][3] == 0.0f;
+		std::vector<std::pair<const TerrainRenderData*, bool>> lowSurfaces;
+		const auto useLowSurface = [&](const DrawCommand& draw)
+		{
+			for (const auto& [terrain, usable] : lowSurfaces)
+			{
+				if (terrain == draw.Terrain)
+					return usable;
+			}
+			const glm::mat4 toLocal = glm::inverse(draw.Transform);
+			const glm::vec3 localEye = glm::vec3(toLocal * glm::vec4(m_Camera.Position, 1.0f));
+			const glm::mat3 linear(draw.Transform);
+			const float scale = std::min({ glm::length(linear[0]), glm::length(linear[1]), glm::length(linear[2]) });
+			const bool usable = perspective && scale > 0.0f && draw.Terrain->CanHideWithLowSurfaces(localEye, m_Camera.NearClip / scale);
+			lowSurfaces.emplace_back(draw.Terrain, usable);
+			return usable;
+		};
+		const float viewScale = std::abs(m_Camera.Projection[1][1]);
+		std::vector<Candidate> candidates;
+		for (const DrawCommand& draw : m_OpaqueDraws)
+		{
+			if (draw.Skinned || draw.MaterialPtr->GetProperties().Mode != AlphaMode::Opaque)
+				continue;
+			const float radius = glm::length(draw.Bounds.GetExtents());
+			const float distance = glm::length(draw.Bounds.GetCenter() - m_Camera.Position);
+			const float size = !perspective ? radius * viewScale
+				: distance <= radius ? std::numeric_limits<float>::max() : radius / distance * viewScale;
+			if (size < c_MinOccluderSize)
+				continue;
+			uint32_t baseIndex = 0, indexCount = 0;
+			draw.GetIndexRange(baseIndex, indexCount);
+			const std::vector<uint32_t>& indices = draw.MeshPtr->GetIndices();
+			if (static_cast<size_t>(baseIndex) + indexCount > indices.size())
+				continue;
+			candidates.push_back({ &draw, size, draw.MeshPtr->GetVertices(), std::span(indices).subspan(baseIndex, indexCount),
+				draw.MeshPtr->GetSubmeshes()[draw.SubmeshIndex].BaseVertex, draw.TerrainChunk && useLowSurface(draw) ? draw.TerrainChunk : nullptr });
+		}
+		if (candidates.empty())
+			return false;
+		std::sort(candidates.begin(), candidates.end(), [](const Candidate& a, const Candidate& b) { return a.Size > b.Size; });
+
+		if (!m_Occlusion)
+			m_Occlusion = CreateScope<OcclusionBuffer>();
+		m_Occlusion->Begin(m_ViewportWidth, m_ViewportHeight, m_RelativeViewProjection);
+		uint32_t triangles = 0;
+		for (const Candidate& candidate : candidates)
+		{
+			const DrawCommand& draw = *candidate.Draw;
+			const bool doubleSided = draw.MaterialPtr->GetProperties().DoubleSided;
+			const uint32_t count = static_cast<uint32_t>(candidate.Indices.size() / 3);
+			if (triangles + count <= c_MaxTriangles)
+			{
+				triangles += count;
+				m_Occlusion->AddOccluder(candidate.Vertices, candidate.Indices, candidate.BaseVertex, ToRelative(draw.Transform), draw.Mirrored, doubleSided);
+			}
+			else if (candidate.LowSurface && triangles + candidate.LowSurface->LowIndices.size() / 3 <= c_MaxTriangles)
+			{
+				triangles += static_cast<uint32_t>(candidate.LowSurface->LowIndices.size() / 3);
+				m_Occlusion->AddOccluder(candidate.LowSurface->LowVertices, candidate.LowSurface->LowIndices, 0, ToRelative(draw.Transform),
+					draw.Mirrored, doubleSided);
+			}
+		}
+		m_Occlusion->Finish();
+		m_Statistics.OccluderTriangles = m_Occlusion->GetTriangleCount();
+		return m_Occlusion->GetTriangleCount() > 0;
+	}
+
+	void SceneRenderer::DrawCommand::GetIndexRange(uint32_t& baseIndex, uint32_t& indexCount) const
+	{
+		const Submesh& submesh = MeshPtr->GetSubmeshes()[SubmeshIndex];
+		if (Lod > 0 && Lod <= submesh.Lods.size())
+		{
+			baseIndex = submesh.Lods[Lod - 1].BaseIndex;
+			indexCount = submesh.Lods[Lod - 1].IndexCount;
+			return;
+		}
+		baseIndex = submesh.BaseIndex;
+		indexCount = submesh.IndexCount;
+	}
+
+	void SceneRenderer::AddDraw(DrawCommand& draw)
+	{
+		PrepareDraw(draw);
+		FileDraw(draw);
+	}
+
+	void SceneRenderer::FileDraw(const DrawCommand& draw)
+	{
+		m_SceneBounds.Expand(draw.Bounds);
+		if (draw.MaterialPtr->GetProperties().Mode == AlphaMode::Blend)
+			m_TransparentDraws.push_back(draw);
+		else
+			m_OpaqueDraws.push_back(draw);
+	}
+
+	void SceneRenderer::PrepareDraw(DrawCommand& draw) const
+	{
+		const glm::vec3 center = draw.Bounds.GetCenter();
+		draw.SortKey = glm::dot(center - m_Camera.Position, center - m_Camera.Position);
+
+		// The simplest level of detail that strays less than a pixel from the full one, seen from the
+		// camera at the nearest the part's bounds can be.
+		const Submesh& submesh = draw.MeshPtr->GetSubmeshes()[draw.SubmeshIndex];
+		if (!draw.Skinned && !submesh.Lods.empty() && m_ViewportHeight > 0)
+		{
+			const bool perspective = m_Camera.Projection[3][3] == 0.0f;
+			const float pixelsPerMeter = std::abs(m_Camera.Projection[1][1]) * 0.5f * static_cast<float>(m_ViewportHeight);
+			const float radius = glm::length(draw.Bounds.GetExtents());
+			const float distance = perspective ? std::sqrt(draw.SortKey) - radius : 1.0f;
+			const glm::mat3 linear(draw.Transform);
+			const float scale = std::max({ glm::length(linear[0]), glm::length(linear[1]), glm::length(linear[2]) });
+			draw.Lod = distance > 0.0f ? MeshLods::Select(submesh, scale, distance, pixelsPerMeter) : 0;
+		}
 	}
 
 	void SceneRenderer::SubmitLine(const glm::vec3& from, const glm::vec3& to, const glm::vec4& color)
@@ -931,8 +1219,8 @@ namespace Bellows {
 		const float farClip = std::min(m_Camera.FarClip, std::max(m_Settings.ShadowDistance, nearClip + 1.0f));
 		const float lambda = std::clamp(m_Settings.CascadeSplitLambda, 0.0f, 1.0f);
 
-		// Frustum corners at the near and far plane in world space.
-		const glm::mat4 inverseViewProjection = glm::inverse(m_Camera.Projection * m_Camera.View);
+		// Frustum corners at the near and far plane, relative to the camera like everything the GPU gets.
+		const glm::mat4 inverseViewProjection = glm::inverse(m_RelativeViewProjection);
 		std::array<glm::vec3, 4> nearCorners, farCorners;
 		const glm::vec2 ndcCorners[4] = { { -1, -1 }, { 1, -1 }, { 1, 1 }, { -1, 1 } };
 		for (int i = 0; i < 4; i++)
@@ -994,7 +1282,7 @@ namespace Bellows {
 				{
 					const glm::vec3 corner((i & 1) ? m_SceneBounds.Max.x : m_SceneBounds.Min.x,
 						(i & 2) ? m_SceneBounds.Max.y : m_SceneBounds.Min.y, (i & 4) ? m_SceneBounds.Max.z : m_SceneBounds.Min.z);
-					minimumProjection = std::min(minimumProjection, glm::dot(corner, lightDirection));
+					minimumProjection = std::min(minimumProjection, glm::dot(ToRelative(corner), lightDirection));
 				}
 				const float sphereNear = glm::dot(center, lightDirection) - radius;
 				casterExtension = std::clamp(sphereNear - minimumProjection, 0.0f, 1000.0f);
@@ -1002,14 +1290,15 @@ namespace Bellows {
 
 			glm::mat4 lightView = glm::lookAt(center - lightDirection * (radius + casterExtension), center, up);
 
-			// Snap the cascade origin to whole shadow-map texels.
-			const float texelsPerUnit = shadowMapSize / (radius * 2.0f);
-			glm::vec4 origin = lightView * glm::vec4(0.0f, 0.0f, 0.0f, 1.0f);
-			origin *= texelsPerUnit;
-			const glm::vec2 rounded = glm::round(glm::vec2(origin));
-			const glm::vec2 offset = (rounded - glm::vec2(origin)) / texelsPerUnit;
-			lightView[3][0] += offset.x;
-			lightView[3][1] += offset.y;
+			// Snap the cascade to whole shadow-map texels of the world, so shadow edges hold still as the
+			// camera moves: the world's origin, seen from the camera (where this space has its origin), lands
+			// on a texel corner. Double precision keeps that exact kilometers out.
+			const double texelsPerUnit = static_cast<double>(shadowMapSize) / (static_cast<double>(radius) * 2.0);
+			const glm::dvec4 worldOrigin = glm::dmat4(lightView) * glm::dvec4(-glm::dvec3(m_RenderOrigin), 1.0);
+			const glm::dvec2 texels = glm::dvec2(worldOrigin) * texelsPerUnit;
+			const glm::dvec2 offset = (glm::round(texels) - texels) / texelsPerUnit;
+			lightView[3][0] += static_cast<float>(offset.x);
+			lightView[3][1] += static_cast<float>(offset.y);
 
 			const float depthRange = radius * 2.0f + casterExtension;
 			const glm::mat4 lightProjection = Math::OrthographicProjection(-radius, radius, -radius, radius, 0.0f, depthRange);
@@ -1029,14 +1318,14 @@ namespace Bellows {
 		ShaderInterop::FrameData& frame = m_FrameData;
 		frame = {};
 
-		const glm::mat4 viewProjection = m_Camera.Projection * m_Camera.View;
-		frame.View = m_Camera.View;
+		// The mesh passes work relative to the camera: it sits at the origin of their space.
+		frame.View = m_RelativeView;
 		frame.Projection = m_Camera.Projection;
-		frame.ViewProjection = viewProjection;
-		frame.InverseView = glm::inverse(m_Camera.View);
+		frame.ViewProjection = m_RelativeViewProjection;
+		frame.InverseView = glm::inverse(m_RelativeView);
 		frame.InverseProjection = glm::inverse(m_Camera.Projection);
-		frame.InverseViewProjection = glm::inverse(viewProjection);
-		frame.CameraPosition = glm::vec4(m_Camera.Position, 0.0f);
+		frame.InverseViewProjection = glm::inverse(m_RelativeViewProjection);
+		frame.CameraPosition = glm::vec4(0.0f);
 		frame.ViewportSize = glm::vec4(static_cast<float>(m_ViewportWidth), static_cast<float>(m_ViewportHeight),
 			1.0f / static_cast<float>(m_ViewportWidth), 1.0f / static_cast<float>(m_ViewportHeight));
 		frame.CameraParams = glm::vec4(m_Camera.NearClip, m_Camera.FarClip, m_Settings.Exposure, 0.0f);
@@ -1062,7 +1351,7 @@ namespace Bellows {
 		for (size_t i = 0; i < m_PointLights.size(); i++)
 		{
 			const PointLightData& light = m_PointLights[i];
-			lights.PointLights[i].PositionRange = glm::vec4(light.Position, std::max(light.Range, 0.01f));
+			lights.PointLights[i].PositionRange = glm::vec4(ToRelative(light.Position), std::max(light.Range, 0.01f));
 			lights.PointLights[i].ColorIntensity = glm::vec4(light.Color, light.Intensity);
 		}
 		for (size_t i = 0; i < m_SpotLights.size(); i++)
@@ -1070,7 +1359,7 @@ namespace Bellows {
 			const SpotLightData& light = m_SpotLights[i];
 			const float outer = std::clamp(light.OuterAngle, 0.001f, glm::half_pi<float>() - 0.001f);
 			const float inner = std::clamp(light.InnerAngle, 0.0f, outer);
-			lights.SpotLights[i].PositionRange = glm::vec4(light.Position, std::max(light.Range, 0.01f));
+			lights.SpotLights[i].PositionRange = glm::vec4(ToRelative(light.Position), std::max(light.Range, 0.01f));
 			lights.SpotLights[i].DirectionCosOuter = glm::vec4(glm::normalize(light.Direction), std::cos(outer));
 			lights.SpotLights[i].ColorIntensity = glm::vec4(light.Color, light.Intensity);
 			lights.SpotLights[i].Params = glm::vec4(std::cos(inner), 0.0f, 0.0f, 0.0f);
@@ -1120,22 +1409,69 @@ namespace Bellows {
 		const FrustumPlanes frustum(m_Camera.Projection * m_Camera.View);
 		auto culled = [&frustum](const DrawCommand& draw) { return !frustum.Intersects(draw.Bounds); };
 
-		std::vector<DrawCommand> shadowCasters;
-		shadowCasters.reserve(m_OpaqueDraws.size());
+		m_ShadowCasters.clear();
 		for (const DrawCommand& draw : m_OpaqueDraws)
 		{
 			if (draw.CastShadows)
-				shadowCasters.push_back(draw);
+				m_ShadowCasters.push_back(draw);
 		}
-		m_OpaqueDraws.erase(std::remove_if(m_OpaqueDraws.begin(), m_OpaqueDraws.end(), culled), m_OpaqueDraws.end());
-		m_TransparentDraws.erase(std::remove_if(m_TransparentDraws.begin(), m_TransparentDraws.end(), culled), m_TransparentDraws.end());
-
-		std::sort(m_OpaqueDraws.begin(), m_OpaqueDraws.end(), [](const DrawCommand& a, const DrawCommand& b)
+		// Each draw is tested on the job system; the ones in view are then kept in order.
+		const auto cull = [](std::vector<DrawCommand>& draws, const auto& leaveOut)
 		{
-			if (a.MaterialPtr != b.MaterialPtr)
-				return a.MaterialPtr < b.MaterialPtr;
+			std::vector<uint8_t> outside(draws.size());
+			JobSystem::ParallelFor(draws.size(), 4096, [&](size_t begin, size_t end)
+			{
+				for (size_t i = begin; i < end; i++)
+					outside[i] = leaveOut(draws[i]) ? 1 : 0;
+			});
+			size_t kept = 0;
+			for (size_t i = 0; i < draws.size(); i++)
+			{
+				if (!outside[i])
+				{
+					if (kept != i)
+						draws[kept] = std::move(draws[i]);
+					kept++;
+				}
+			}
+			draws.resize(kept);
+		};
+		cull(m_OpaqueDraws, culled);
+		cull(m_TransparentDraws, culled);
+		// Then what the biggest opaque things in view hide, transparent draws too.
+		if (m_Settings.OcclusionCulling && BuildOcclusionBuffer())
+		{
+			const size_t before = m_OpaqueDraws.size() + m_TransparentDraws.size();
+			const auto hidden = [this](const DrawCommand& draw)
+			{
+				// Bounds are in world space and the buffer is relative to the camera; the subtraction
+				// rounds, so the box grows by more than it could move.
+				AABB box(ToRelative(draw.Bounds.Min), ToRelative(draw.Bounds.Max));
+				const glm::vec3 reach = glm::max(glm::abs(draw.Bounds.Min), glm::abs(draw.Bounds.Max));
+				const float rounding = std::max({ reach.x, reach.y, reach.z, 1.0f }) * 1e-6f;
+				box.Min -= glm::vec3(rounding);
+				box.Max += glm::vec3(rounding);
+				return m_Occlusion->IsOccluded(box);
+			};
+			cull(m_OpaqueDraws, hidden);
+			cull(m_TransparentDraws, hidden);
+			m_Statistics.OccludedDraws = static_cast<uint32_t>(before - m_OpaqueDraws.size() - m_TransparentDraws.size());
+		}
+
+		// Copies of the same submesh with the same material end up side by side, so they draw as one
+		// instanced batch; near to far after that. Shadows don't cull faces, so winding doesn't split them.
+		auto batchOrder = [](const DrawCommand& a, const DrawCommand& b, bool byWinding)
+		{
+			if (a.MaterialPtr != b.MaterialPtr) return a.MaterialPtr < b.MaterialPtr;
+			if (a.MeshPtr != b.MeshPtr) return a.MeshPtr < b.MeshPtr;
+			if (a.SubmeshIndex != b.SubmeshIndex) return a.SubmeshIndex < b.SubmeshIndex;
+			if (a.Lod != b.Lod) return a.Lod < b.Lod;
+			if (a.Skinned != b.Skinned) return b.Skinned;
+			if (byWinding && a.Mirrored != b.Mirrored) return b.Mirrored;
 			return a.SortKey < b.SortKey;
-		});
+		};
+		std::sort(m_OpaqueDraws.begin(), m_OpaqueDraws.end(), [&](const DrawCommand& a, const DrawCommand& b) { return batchOrder(a, b, true); });
+		std::sort(m_ShadowCasters.begin(), m_ShadowCasters.end(), [&](const DrawCommand& a, const DrawCommand& b) { return batchOrder(a, b, false); });
 		std::sort(m_TransparentDraws.begin(), m_TransparentDraws.end(), [](const DrawCommand& a, const DrawCommand& b)
 		{
 			return a.SortKey > b.SortKey;
@@ -1158,17 +1494,19 @@ namespace Bellows {
 		// Material constants and binding sets are refreshed up front.
 		timed("Uploads", [&]
 		{
-			for (const auto* draws : { &m_OpaqueDraws, &m_TransparentDraws, &shadowCasters })
+			for (const auto* draws : { &m_OpaqueDraws, &m_TransparentDraws, &m_ShadowCasters })
 			{
 				for (const DrawCommand& draw : *draws)
 					draw.MaterialPtr->Prepare(commandList);
 			}
 			UpdateFrameConstants(commandList);
+			BuildInstanceBatches();		// After UpdateFrameConstants, which places the shadow cascades
+			UploadInstances(commandList);
 			UploadJointMatrices(commandList);
 			UploadDecals(commandList);
 		});
 
-		timed("Shadows", [&] { RenderShadows(commandList, shadowCasters); });
+		timed("Shadows", [&] { RenderShadows(commandList); });
 		timed("Depth Prepass", [&] { RenderPrepass(commandList); });
 		timed("Ambient Occlusion", [&] { RenderSSAO(commandList); });
 		timed("Opaque", [&] { RenderOpaque(commandList); });
@@ -1189,71 +1527,135 @@ namespace Bellows {
 		Renderer::GetDevice()->executeCommandList(commandList);
 	}
 
-	void SceneRenderer::RenderShadows(nvrhi::ICommandList* commandList, const std::vector<DrawCommand>& casters)
+	void SceneRenderer::RenderShadows(nvrhi::ICommandList* commandList)
 	{
 		commandList->clearDepthStencilTexture(m_ShadowMap, nvrhi::AllSubresources, true, 1.0f, false, 0);
-		if (m_HasDirectionalLight && m_DirectionalLight.CastShadows && m_Settings.ShadowsEnabled)
+		const uint32_t size = m_ShadowMap->getDesc().width;
+		for (size_t cascade = 0; cascade < m_CascadeBatches.size(); cascade++)
 		{
-			for (uint32_t cascade = 0; cascade < m_ShadowFramebuffers.size(); cascade++)
+			const std::vector<DrawCommand>& casters = m_CascadeCasters[cascade];
+			for (const DrawBatch& batch : m_CascadeBatches[cascade])
 			{
-				const glm::mat4& lightViewProjection = m_FrameData.CascadeViewProjection[cascade];
-				const FrustumPlanes cascadeFrustum(lightViewProjection);
-				nvrhi::IFramebuffer* framebuffer = m_ShadowFramebuffers[cascade];
-				const uint32_t size = m_ShadowMap->getDesc().width;
+				const DrawCommand& draw = casters[batch.First];
+				const Submesh& submesh = draw.MeshPtr->GetSubmeshes()[draw.SubmeshIndex];
 
-				for (const DrawCommand& draw : casters)
+				nvrhi::GraphicsState state;
+				state.pipeline = draw.Skinned ? m_ShadowSkinnedPipeline : m_ShadowPipeline;
+				state.framebuffer = m_ShadowFramebuffers[cascade];
+				state.viewport.addViewportAndScissorRect(nvrhi::Viewport(static_cast<float>(size), static_cast<float>(size)));
+				state.bindings = { m_ShadowSet, draw.MaterialPtr->Prepare(commandList) };
+				state.vertexBuffers = { nvrhi::VertexBufferBinding().setBuffer(draw.MeshPtr->GetVertexBuffer()).setSlot(0).setOffset(0) };
+				if (draw.Skinned)
 				{
-					const Submesh& submesh = draw.MeshPtr->GetSubmeshes()[draw.SubmeshIndex];
-					const AABB& bounds = draw.Bounds;
-					// Only cull sideways against the cascade: casters in front of the near plane still cast.
-					bool outside = false;
-					for (int plane = 0; plane < 4 && !outside; plane++)
-					{
-						const glm::vec4& p = cascadeFrustum.Planes[plane];
-						const glm::vec3 positive(p.x >= 0 ? bounds.Max.x : bounds.Min.x, p.y >= 0 ? bounds.Max.y : bounds.Min.y, p.z >= 0 ? bounds.Max.z : bounds.Min.z);
-						outside = glm::dot(glm::vec3(p), positive) + p.w < 0.0f;
-					}
-					if (outside)
-						continue;
-
-					nvrhi::GraphicsState state;
-					state.pipeline = draw.Skinned ? m_ShadowSkinnedPipeline : m_ShadowPipeline;
-					state.framebuffer = framebuffer;
-					state.viewport.addViewportAndScissorRect(nvrhi::Viewport(static_cast<float>(size), static_cast<float>(size)));
-					state.bindings = { m_ShadowSet, draw.MaterialPtr->Prepare(commandList) };
-					state.vertexBuffers = { nvrhi::VertexBufferBinding().setBuffer(draw.MeshPtr->GetVertexBuffer()).setSlot(0).setOffset(0) };
-					if (draw.Skinned)
-					{
-						state.bindings.push_back(m_SkinSet);
-						state.vertexBuffers.push_back(nvrhi::VertexBufferBinding().setBuffer(draw.MeshPtr->GetSkinVertexBuffer()).setSlot(1).setOffset(0));
-					}
-					state.indexBuffer = nvrhi::IndexBufferBinding().setBuffer(draw.MeshPtr->GetIndexBuffer()).setFormat(nvrhi::Format::R32_UINT).setOffset(0);
-					commandList->setGraphicsState(state);
-
-					if (draw.Skinned)
-					{
-						ShaderInterop::ShadowSkinnedData push {};
-						push.LightViewProjection = lightViewProjection;
-						push.Skin.x = draw.JointOffset;
-						commandList->setPushConstants(&push, sizeof(push));
-					}
-					else
-					{
-						ShaderInterop::ShadowObjectData push;
-						push.Model = draw.Transform;
-						push.LightViewProjection = lightViewProjection;
-						commandList->setPushConstants(&push, sizeof(push));
-					}
-
-					nvrhi::DrawArguments args;
-					args.vertexCount = submesh.IndexCount;
-					args.startIndexLocation = submesh.BaseIndex;
-					args.startVertexLocation = submesh.BaseVertex;
-					commandList->drawIndexed(args);
-					m_Statistics.ShadowDrawCalls++;
+					state.bindings.push_back(m_SkinSet);
+					state.vertexBuffers.push_back(nvrhi::VertexBufferBinding().setBuffer(draw.MeshPtr->GetSkinVertexBuffer()).setSlot(1).setOffset(0));
 				}
+				else
+				{
+					state.vertexBuffers.push_back(nvrhi::VertexBufferBinding().setBuffer(m_InstanceBuffer).setSlot(1).setOffset(0));
+				}
+				state.indexBuffer = nvrhi::IndexBufferBinding().setBuffer(draw.MeshPtr->GetIndexBuffer()).setFormat(nvrhi::Format::R32_UINT).setOffset(0);
+				commandList->setGraphicsState(state);
+
+				ShaderInterop::ShadowData push {};
+				push.LightViewProjection = m_FrameData.CascadeViewProjection[cascade];
+				push.Skin.x = draw.Skinned ? draw.JointOffset : 0;
+				commandList->setPushConstants(&push, sizeof(push));
+
+				nvrhi::DrawArguments args;
+				draw.GetIndexRange(args.startIndexLocation, args.vertexCount);
+				args.instanceCount = batch.Count;
+				args.startVertexLocation = submesh.BaseVertex;
+				args.startInstanceLocation = draw.Skinned ? 0 : batch.FirstInstance;
+				commandList->drawIndexed(args);
+				m_Statistics.ShadowDrawCalls++;
 			}
 		}
+	}
+
+	void SceneRenderer::BuildBatches(const std::vector<DrawCommand>& draws, std::vector<DrawBatch>& batches, bool sameWinding)
+	{
+		batches.clear();
+		for (uint32_t i = 0; i < static_cast<uint32_t>(draws.size()); i++)
+		{
+			const DrawCommand& draw = draws[i];
+			const ShaderInterop::InstanceData instance { ToRelative(draw.Transform), glm::uvec4(draw.EntityID, 0u, 0u, 0u) };
+			if (!draw.Skinned && !batches.empty())
+			{
+				DrawBatch& last = batches.back();
+				const DrawCommand& first = draws[last.First];
+				if (!first.Skinned && first.MeshPtr == draw.MeshPtr && first.SubmeshIndex == draw.SubmeshIndex
+					&& first.MaterialPtr == draw.MaterialPtr && first.Lod == draw.Lod && (!sameWinding || first.Mirrored == draw.Mirrored))
+				{
+					m_Instances.push_back(instance);
+					last.Count++;
+					continue;
+				}
+			}
+			batches.push_back({ i, 1, static_cast<uint32_t>(m_Instances.size()) });
+			if (!draw.Skinned)
+				m_Instances.push_back(instance);
+		}
+	}
+
+	void SceneRenderer::BuildInstanceBatches()
+	{
+		m_Instances.clear();
+		BuildBatches(m_OpaqueDraws, m_OpaqueBatches, true);
+		BuildBatches(m_TransparentDraws, m_TransparentBatches, true);
+
+		// Each cascade draws the casters beside its frustum: only sideways culling, so casters in front of
+		// the near plane still cast.
+		const bool shadows = m_HasDirectionalLight && m_DirectionalLight.CastShadows && m_Settings.ShadowsEnabled;
+		const size_t cascades = shadows ? m_ShadowFramebuffers.size() : 0;
+		m_CascadeCasters.resize(cascades);
+		m_CascadeBatches.resize(cascades);
+		for (size_t cascade = 0; cascade < cascades; cascade++)
+		{
+			const FrustumPlanes cascadeFrustum(m_FrameData.CascadeViewProjection[cascade]);
+			std::vector<DrawCommand>& casters = m_CascadeCasters[cascade];
+			casters.clear();
+			for (const DrawCommand& draw : m_ShadowCasters)
+			{
+				// The cascades are relative to the camera, as the copies they draw are.
+				AABB bounds;
+				bounds.Min = ToRelative(draw.Bounds.Min);
+				bounds.Max = ToRelative(draw.Bounds.Max);
+				bool outside = false;
+				for (int plane = 0; plane < 4 && !outside; plane++)
+				{
+					const glm::vec4& p = cascadeFrustum.Planes[plane];
+					const glm::vec3 positive(p.x >= 0 ? bounds.Max.x : bounds.Min.x, p.y >= 0 ? bounds.Max.y : bounds.Min.y, p.z >= 0 ? bounds.Max.z : bounds.Min.z);
+					outside = glm::dot(glm::vec3(p), positive) + p.w < 0.0f;
+				}
+				if (!outside)
+					casters.push_back(draw);
+			}
+			BuildBatches(casters, m_CascadeBatches[cascade], false);
+		}
+	}
+
+	void SceneRenderer::UploadInstances(nvrhi::ICommandList* commandList)
+	{
+		// Room for this frame's copies (at least one, so a static draw always has a stream), growing by
+		// doubling so a growing city doesn't make a new buffer every frame.
+		const size_t needed = std::max<size_t>(m_Instances.size(), 1);
+		const size_t capacity = m_InstanceBuffer ? m_InstanceBuffer->getDesc().byteSize / sizeof(ShaderInterop::InstanceData) : 0;
+		if (needed > capacity)
+		{
+			size_t newCapacity = std::max<size_t>(capacity, 1024);
+			while (newCapacity < needed)
+				newCapacity *= 2;
+			nvrhi::BufferDesc desc;
+			desc.byteSize = newCapacity * sizeof(ShaderInterop::InstanceData);
+			desc.isVertexBuffer = true;
+			desc.debugName = "MeshInstances";
+			desc.initialState = nvrhi::ResourceStates::VertexBuffer;
+			desc.keepInitialState = true;
+			m_InstanceBuffer = Renderer::GetDevice()->createBuffer(desc);
+		}
+		if (!m_Instances.empty())
+			commandList->writeBuffer(m_InstanceBuffer, m_Instances.data(), m_Instances.size() * sizeof(ShaderInterop::InstanceData));
 	}
 
 	void SceneRenderer::UploadJointMatrices(nvrhi::ICommandList* commandList)
@@ -1280,7 +1682,11 @@ namespace Bellows {
 			m_SkinSet = device->createBindingSet(setDesc, Renderer::GetSkinBindingLayout());
 		}
 		if (!m_JointMatrices.empty())
+		{
+			for (glm::mat4& joint : m_JointMatrices)
+				joint = ToRelative(joint);
 			commandList->writeBuffer(m_JointBuffer, m_JointMatrices.data(), m_JointMatrices.size() * sizeof(glm::mat4));
+		}
 	}
 
 	bool SceneRenderer::MeshPassPipelines::IsComplete() const
@@ -1293,12 +1699,13 @@ namespace Bellows {
 		return true;
 	}
 
-	void SceneRenderer::DrawMeshes(nvrhi::ICommandList* commandList, const std::vector<DrawCommand>& draws, nvrhi::IFramebuffer* framebuffer,
-		const MeshPassPipelines& pipelines)
+	void SceneRenderer::DrawMeshes(nvrhi::ICommandList* commandList, const std::vector<DrawCommand>& draws, const std::vector<DrawBatch>& batches,
+		nvrhi::IFramebuffer* framebuffer, const MeshPassPipelines& pipelines, bool lightingPass)
 	{
 		const nvrhi::Viewport viewport(static_cast<float>(m_ViewportWidth), static_cast<float>(m_ViewportHeight));
-		for (const DrawCommand& draw : draws)
+		for (const DrawBatch& batch : batches)
 		{
+			const DrawCommand& draw = draws[batch.First];
 			const Submesh& submesh = draw.MeshPtr->GetSubmeshes()[draw.SubmeshIndex];
 			const bool doubleSided = draw.MaterialPtr->GetProperties().DoubleSided;
 
@@ -1307,33 +1714,44 @@ namespace Bellows {
 			state.framebuffer = framebuffer;
 			state.viewport.addViewportAndScissorRect(viewport);
 			state.bindings = { m_SceneSet, draw.MaterialPtr->Prepare(commandList) };
+			// A terrain chunk blends its layers where it's lit; elsewhere it's a plain mesh.
+			if (lightingPass && draw.TerrainSet)
+			{
+				state.pipeline = m_TerrainPipelines[draw.Mirrored];
+				state.bindings[1] = draw.TerrainSet;
+			}
 			state.vertexBuffers = { nvrhi::VertexBufferBinding().setBuffer(draw.MeshPtr->GetVertexBuffer()).setSlot(0).setOffset(0) };
 			if (draw.Skinned)
 			{
 				state.bindings.push_back(m_SkinSet);
 				state.vertexBuffers.push_back(nvrhi::VertexBufferBinding().setBuffer(draw.MeshPtr->GetSkinVertexBuffer()).setSlot(1).setOffset(0));
 			}
+			else
+			{
+				state.vertexBuffers.push_back(nvrhi::VertexBufferBinding().setBuffer(m_InstanceBuffer).setSlot(1).setOffset(0));
+			}
 			state.indexBuffer = nvrhi::IndexBufferBinding().setBuffer(draw.MeshPtr->GetIndexBuffer()).setFormat(nvrhi::Format::R32_UINT).setOffset(0);
 			commandList->setGraphicsState(state);
 
-			// A skinned draw's joint matrices are already in world space.
+			// A skinned draw's joint matrices are already in world space, and it takes its entity ID from
+			// push constants; static copies read theirs from the instance stream and leave them zero.
 			ShaderInterop::ObjectData push {};
-			push.Model = draw.Skinned ? glm::mat4(1.0f) : draw.Transform;
-			const glm::mat3 normalMatrix = draw.Skinned ? glm::mat3(1.0f) : NormalMatrix(draw.Transform);
-			for (int i = 0; i < 3; i++)
-				push.NormalMatrix[i] = glm::vec4(normalMatrix[i], 0.0f);
-			push.EntityID = draw.EntityID;
-			push.JointOffset = draw.JointOffset;
+			if (draw.Skinned)
+			{
+				push.EntityID = draw.EntityID;
+				push.JointOffset = draw.JointOffset;
+			}
 			commandList->setPushConstants(&push, sizeof(push));
 
 			nvrhi::DrawArguments args;
-			args.vertexCount = submesh.IndexCount;
-			args.startIndexLocation = submesh.BaseIndex;
+			draw.GetIndexRange(args.startIndexLocation, args.vertexCount);
+			args.instanceCount = batch.Count;
 			args.startVertexLocation = submesh.BaseVertex;
+			args.startInstanceLocation = draw.Skinned ? 0 : batch.FirstInstance;
 			commandList->drawIndexed(args);
 
 			m_Statistics.DrawCalls++;
-			m_Statistics.Triangles += submesh.IndexCount / 3;
+			m_Statistics.Triangles += args.vertexCount / 3 * batch.Count;
 		}
 	}
 
@@ -1354,8 +1772,7 @@ namespace Bellows {
 		commandList->clearDepthStencilTexture(m_DepthTexture, nvrhi::AllSubresources, true, 1.0f, false, 0);
 		commandList->clearTextureFloat(m_NormalTexture, nvrhi::AllSubresources, nvrhi::Color(0.5f, 0.5f, 1.0f, 0.0f));
 		commandList->clearTextureUInt(m_EntityIDTexture, nvrhi::AllSubresources, 0);
-		DrawMeshes(commandList, m_OpaqueDraws, m_PrepassFramebuffer,
-			m_PrepassPipelines);
+		DrawMeshes(commandList, m_OpaqueDraws, m_OpaqueBatches, m_PrepassFramebuffer, m_PrepassPipelines);
 	}
 
 	void SceneRenderer::RenderSSAO(nvrhi::ICommandList* commandList)
@@ -1390,15 +1807,16 @@ namespace Bellows {
 	void SceneRenderer::RenderOpaque(nvrhi::ICommandList* commandList)
 	{
 		commandList->clearTextureFloat(m_HDRTexture, nvrhi::AllSubresources, nvrhi::Color(0.0f, 0.0f, 0.0f, 1.0f));
-		DrawMeshes(commandList, m_OpaqueDraws, m_HDRDepthFramebuffer,
-			m_OpaquePipelines);
+		DrawMeshes(commandList, m_OpaqueDraws, m_OpaqueBatches, m_HDRDepthFramebuffer, m_OpaquePipelines, true);
 	}
 
 	void SceneRenderer::RenderSkybox(nvrhi::ICommandList* commandList)
 	{
 		SkyConstants constants;
-		constants.InverseViewProjection = glm::inverse(m_Camera.Projection * m_Camera.View);
-		constants.CameraPosition = glm::vec4(m_Camera.Position, 1.0f);
+		// Only directions matter to the sky, so it uses the camera-relative view: worked out from the
+		// world view, a direction far from the origin would lose its precision.
+		constants.InverseViewProjection = glm::inverse(m_RelativeViewProjection);
+		constants.CameraPosition = glm::vec4(0.0f, 0.0f, 0.0f, 1.0f);
 		constants.Params = glm::vec4(m_Environment.Intensity, m_Environment.Rotation, m_Environment.SkyboxBlur, m_BoundEnvironment ? 1.0f : 0.0f);
 		constants.FallbackZenith = glm::vec4(0.09f, 0.11f, 0.15f, 1.0f);
 		constants.FallbackHorizon = glm::vec4(0.20f, 0.22f, 0.25f, 1.0f);
@@ -1408,8 +1826,7 @@ namespace Bellows {
 
 	void SceneRenderer::RenderTransparent(nvrhi::ICommandList* commandList)
 	{
-		DrawMeshes(commandList, m_TransparentDraws, m_HDRDepthFramebuffer,
-			m_TransparentPipelines);
+		DrawMeshes(commandList, m_TransparentDraws, m_TransparentBatches, m_HDRDepthFramebuffer, m_TransparentPipelines);
 	}
 
 	void SceneRenderer::RenderBloom(nvrhi::ICommandList* commandList)
@@ -1604,6 +2021,20 @@ namespace Bellows {
 		const uint32_t drawn = draw.VertexCount / 6;
 		draw.Distance = glm::length(center / static_cast<float>(drawn) - m_Camera.Position);
 		m_Statistics.Particles += drawn;
+		m_ParticleDraws.push_back(std::move(draw));
+	}
+
+	void SceneRenderer::SubmitGpuParticles(const Ref<GpuParticleEmitter>& emitter, bool additive, const Ref<Texture2D>& texture, const glm::vec3& center)
+	{
+		if (!emitter || !emitter->IsValid() || !emitter->HasStepped())
+			return;
+		ParticleDraw draw;
+		draw.TextureRef = texture ? texture : Renderer::GetWhiteTexture();
+		draw.Params[0] = glm::vec4(texture ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f);
+		draw.Additive = additive;
+		draw.Gpu = emitter;
+		draw.Distance = glm::length(center - m_Camera.Position);
+		m_Statistics.Particles += emitter->GetAliveCount();
 		m_ParticleDraws.push_back(std::move(draw));
 	}
 
@@ -1842,7 +2273,7 @@ namespace Bellows {
 			}
 
 			ShaderInterop::Decal& data = m_DecalData.Decals[count++];
-			data.WorldToDecal = glm::inverse(decal.BoxToWorld);
+			data.WorldToDecal = glm::inverse(ToRelative(decal.BoxToWorld));
 			data.Color = decal.Color;
 			data.Up = glm::vec4(glm::normalize(glm::vec3(decal.BoxToWorld[1])), decal.CosMaxAngle);
 			data.Params = glm::vec4(layer, 0.0f, 0.0f, 0.0f);
@@ -1896,7 +2327,11 @@ namespace Bellows {
 				.setKeepInitialState(true)
 				.setDebugName("ParticleVertices"));
 		}
-		commandList->writeBuffer(m_ParticleVertexBuffer, m_ParticleVertices.data(), m_ParticleVertices.size() * sizeof(ParticleVertex));
+		for (ParticleVertex& vertex : m_ParticleVertices)
+			vertex.Position = ToRelative(vertex.Position);
+		// Only GPU emitters: nothing to upload.
+		if (!m_ParticleVertices.empty())
+			commandList->writeBuffer(m_ParticleVertexBuffer, m_ParticleVertices.data(), m_ParticleVertices.size() * sizeof(ParticleVertex));
 
 		// Emitters far to near, so an alpha emitter in front covers one behind it. Distortion goes first,
 		// bending the scene as it was before any particle, and the glows draw over it.
@@ -1910,9 +2345,17 @@ namespace Bellows {
 			commandList->copyTexture(m_SceneCopyTexture, nvrhi::TextureSlice(), m_HDRTexture, nvrhi::TextureSlice());
 
 		ShaderInterop::TextData constants;
-		constants.ViewProjection = m_Camera.Projection * m_Camera.View;
+		constants.ViewProjection = m_RelativeViewProjection;
+		// The camera's right and up in world space, for GPU particles' quads.
+		const glm::vec3 cameraRight(m_Camera.View[0][0], m_Camera.View[1][0], m_Camera.View[2][0]);
+		const glm::vec3 cameraUp(m_Camera.View[0][1], m_Camera.View[1][1], m_Camera.View[2][1]);
 		for (const ParticleDraw& draw : m_ParticleDraws)
 		{
+			if (draw.Gpu)
+			{
+				RenderGpuParticles(commandList, draw, cameraRight, cameraUp);
+				continue;
+			}
 			nvrhi::GraphicsState state;
 			state.pipeline = draw.Distort ? m_ParticleDistortPipeline : draw.Additive ? m_ParticleAdditivePipeline : m_ParticleAlphaPipeline;
 			state.framebuffer = m_HDRDepthFramebuffer;
@@ -1928,6 +2371,37 @@ namespace Bellows {
 			commandList->draw(nvrhi::DrawArguments().setVertexCount(draw.VertexCount).setStartVertexLocation(draw.FirstVertex));
 			m_Statistics.DrawCalls++;
 		}
+	}
+
+	void SceneRenderer::RenderGpuParticles(nvrhi::ICommandList* commandList, const ParticleDraw& draw, const glm::vec3& cameraRight, const glm::vec3& cameraUp)
+	{
+		GpuParticleEmitter& emitter = *draw.Gpu;
+		const bool sorted = !draw.Additive;
+		if (sorted)
+		{
+			// Far to near from this camera, in the particles' own space.
+			const ShaderInterop::GpuParticleData& data = emitter.GetData();
+			const bool worldSpace = data.Life.z > 0.5f;
+			const glm::vec3 camera = worldSpace ? m_Camera.Position : glm::vec3(glm::inverse(data.EmitterToWorld) * glm::vec4(m_Camera.Position, 1.0f));
+			emitter.Sort(commandList, camera);
+		}
+
+		nvrhi::GraphicsState state;
+		state.pipeline = draw.Additive ? m_GpuParticleAdditivePipeline : m_GpuParticleAlphaPipeline;
+		state.framebuffer = m_HDRDepthFramebuffer;
+		state.viewport.addViewportAndScissorRect(nvrhi::Viewport(static_cast<float>(m_ViewportWidth), static_cast<float>(m_ViewportHeight)));
+		state.bindings = { emitter.GetDrawSet(draw.TextureRef->GetHandle(), Renderer::GetLinearClampSampler(), sorted) };
+		state.indirectParams = emitter.GetArguments();
+		commandList->setGraphicsState(state);
+		ShaderInterop::TextData constants;
+		constants.ViewProjection = m_RelativeViewProjection;
+		constants.Params = draw.Params[0];
+		constants.Params2 = glm::vec4(m_RenderOrigin, 0.0f);
+		constants.Params3 = glm::vec4(cameraRight, 0.0f);
+		constants.Params4 = glm::vec4(cameraUp, 0.0f);
+		commandList->setPushConstants(&constants, sizeof(constants));
+		commandList->drawIndirect(0);
+		m_Statistics.DrawCalls++;
 	}
 
 	nvrhi::IBindingSet* SceneRenderer::GetTextureBindingSet(nvrhi::ITexture* texture, std::shared_ptr<const void> owner, bool repeat)
@@ -2040,10 +2514,12 @@ namespace Bellows {
 				.setKeepInitialState(true)
 				.setDebugName("SpriteVertices"));
 		}
+		for (SpriteVertex& vertex : m_SortedSpriteVertices)
+			vertex.Position = ToRelative(vertex.Position);
 		commandList->writeBuffer(m_SpriteVertexBuffer, m_SortedSpriteVertices.data(), m_SortedSpriteVertices.size() * sizeof(SpriteVertex));
 
 		ShaderInterop::TextData constants {};
-		constants.ViewProjection = m_Camera.Projection * m_Camera.View;
+		constants.ViewProjection = m_RelativeViewProjection;
 		// Colors and IDs in sorted order without writing depth (a higher layer goes over a nearer sprite),
 		// then the depth of all of them.
 		for (const auto& [pipeline, framebuffer] : { std::pair(m_SpritePipeline.Get(), m_FinalDepthFramebuffer.Get()),
@@ -2080,13 +2556,15 @@ namespace Bellows {
 				.setKeepInitialState(true)
 				.setDebugName("TextVertices"));
 		}
+		for (TextVertex& vertex : m_TextVertices)
+			vertex.Position = ToRelative(vertex.Position);
 		commandList->writeBuffer(m_TextVertexBuffer, m_TextVertices.data(), m_TextVertices.size() * sizeof(TextVertex));
 
 		// Without depth writes, nearer text must be drawn last to land on top.
 		std::stable_sort(m_TextDraws.begin(), m_TextDraws.end(), [](const TextDraw& a, const TextDraw& b) { return a.Distance > b.Distance; });
 
 		ShaderInterop::TextData constants;
-		constants.ViewProjection = m_Camera.Projection * m_Camera.View;
+		constants.ViewProjection = m_RelativeViewProjection;
 		for (const auto& [pipeline, framebuffer] : { std::pair(m_TextPipeline.Get(), m_FinalDepthFramebuffer.Get()),
 			std::pair(m_TextIDPipeline.Get(), m_EntityIDDepthFramebuffer.Get()) })
 		{
@@ -2138,6 +2616,8 @@ namespace Bellows {
 					.setKeepInitialState(true)
 					.setDebugName("DebugLines"));
 			}
+			for (LineVertex& vertex : m_LineVertices)
+				vertex.Position = ToRelative(vertex.Position);
 			commandList->writeBuffer(m_LineVertexBuffer, m_LineVertices.data(), m_LineVertices.size() * sizeof(LineVertex));
 
 			nvrhi::GraphicsState state;
@@ -2147,7 +2627,7 @@ namespace Bellows {
 			state.bindings = { m_LineSet };
 			state.vertexBuffers = { nvrhi::VertexBufferBinding().setBuffer(m_LineVertexBuffer).setSlot(0).setOffset(0) };
 			commandList->setGraphicsState(state);
-			commandList->setPushConstants(&viewProjection, sizeof(viewProjection));
+			commandList->setPushConstants(&m_RelativeViewProjection, sizeof(m_RelativeViewProjection));
 			commandList->draw(nvrhi::DrawArguments().setVertexCount(static_cast<uint32_t>(m_LineVertices.size())));
 		}
 	}

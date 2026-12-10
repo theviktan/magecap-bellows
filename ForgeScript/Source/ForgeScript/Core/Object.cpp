@@ -231,6 +231,7 @@ namespace ForgeScript {
 			case ObjectType::Queue:          return "queue";
 			case ObjectType::PriorityQueue:  return "priority queue";
 			case ObjectType::ValueSet:       return "set";
+			case ObjectType::Worker:         return "worker";
 		}
 		return "unknown";
 	}

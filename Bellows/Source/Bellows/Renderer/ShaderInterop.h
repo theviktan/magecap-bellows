@@ -74,29 +74,27 @@ namespace Bellows::ShaderInterop {
 		Decal Decals[MaxDecals];
 	};
 
+	// A skinned draw's push constants in the mesh passes. Static meshes take theirs from InstanceData.
 	struct ObjectData
 	{
-		glm::mat4 Model;
-		glm::vec4 NormalMatrix[3];
 		uint32_t EntityID;
-		uint32_t ObjectFlags;
-		uint32_t JointOffset;	// Skinned draws: the first of the draw's joint matrices
-		uint32_t Padding1;
+		uint32_t JointOffset;	// The first of the draw's joint matrices
+		uint32_t Padding[2];
 	};
 
-	struct ShadowObjectData
+	// One copy of a static mesh in an instanced draw: the per-instance vertex stream (buffer 1) of
+	// Mesh.vert and Shadow.vert.
+	struct InstanceData
 	{
 		glm::mat4 Model;
-		glm::mat4 LightViewProjection;
+		glm::uvec4 Params;		// x = entity ID (render ID, 0 = none)
 	};
 
-	// ShadowSkinned.vert's push constants. The joint matrices are already in world space, so there's no
-	// model matrix; the padding keeps it the size of ShadowObjectData, so one binding set serves both.
-	struct ShadowSkinnedData
+	// The shadow pass's push constants, for static and skinned casters alike.
+	struct ShadowData
 	{
 		glm::mat4 LightViewProjection;
-		glm::uvec4 Skin;		// x = the first of the draw's joint matrices
-		glm::vec4 Padding[3];
+		glm::uvec4 Skin;		// Skinned casters: x = the first of the draw's joint matrices
 	};
 
 	struct MaterialData
@@ -108,6 +106,20 @@ namespace Bellows::ShaderInterop {
 		glm::uvec4 Flags;		// alpha mode, texture bits, unlit (1) or lit (0), unused
 	};
 
+	// A terrain's lighting pass (Terrain.frag, set 1): its layers and how its weight maps line up with it.
+	struct TerrainLayerData
+	{
+		glm::vec4 TintRepeats;	// rgb = tint, w = how many times the layer's texture repeats across the terrain
+		glm::vec4 Params;		// x = roughness, y = metallic, z = normal strength
+	};
+
+	struct TerrainShaderData
+	{
+		TerrainLayerData Layers[8];
+		glm::uvec4 Info;		// x = layer count, y = layers with an albedo texture (bits), z = with a normal map (bits)
+		glm::vec4 WeightUV;		// xy = scale, zw = offset from the terrain's 0-1 coordinates to its weight maps' texel centers
+	};
+
 	// Push constants of the text passes (Text.vert, Text.frag, TextID.frag).
 	struct TextData
 	{
@@ -116,6 +128,31 @@ namespace Bellows::ShaderInterop {
 		glm::vec4 Params2;		// Particles only (effect surfaces), as are the next two
 		glm::vec4 Params3;
 		glm::vec4 Params4;
+	};
+
+	// One GPU particle emitter's settings for its compute passes and its draw (Include/GpuParticles.glsl).
+	constexpr uint32_t MaxGpuParticleKeys = 8;
+
+	struct GpuParticleData
+	{
+		glm::mat4 EmitterToWorld;
+		glm::vec4 Pull;			// xyz: gravity's pull (m/s², in the particles' space); w: speed kept over the step (drag)
+		glm::vec4 Noise;		// x: strength, y: frequency, z: clock, w: phase
+		glm::uvec4 Counts;		// x: particles to send, y: capacity, z: serial of the first, w: seed
+		glm::vec4 Step;			// x: seconds; yzw unused
+		glm::vec4 Shape;		// xyz: shape size; w: shape (0 point, 1 sphere, 2 box, 3 ring, 4 line)
+		glm::vec4 Spawn;		// x: speed, y: speed variation, z: cosine of the spread angle, w: 1 = outward
+		glm::vec4 Life;			// x: lifetime, y: lifetime variation, z: 1 = world space, w: minimum lifetime
+		glm::vec4 Turning;		// Radians: x start rotation, y its variation; per second: z spin, w its variation
+		glm::vec4 Size;			// x: start size, y: end size, z: size curve keys, w: color gradient keys
+		glm::vec4 SizeKeys[MaxGpuParticleKeys];	// x: time, y: value
+		glm::vec4 ColorKeys[MaxGpuParticleKeys];
+		glm::vec4 ColorTimes[MaxGpuParticleKeys / 4];
+		glm::vec4 StartColor;
+		glm::vec4 EndColor;
+		glm::vec4 Look;			// x: intensity, y: facing (0 camera, 1 stretched, 2 flat), z: stretch seconds, w: flipbook fps
+		glm::vec4 Flipbook;		// x: columns, y: rows, z: 1 = random start frame
+		glm::vec4 FlatNormal;	// xyz: the plane flat particles lie in (the emitter's +Y, world)
 	};
 
 	enum MaterialTextureBits : uint32_t
@@ -134,10 +171,12 @@ namespace Bellows::ShaderInterop {
 	static_assert(sizeof(LightData) == MaxPointLights * 32 + MaxSpotLights * 64, "LightData layout mismatch");
 	static_assert(sizeof(Decal) == 112, "Decal layout mismatch");
 	static_assert(sizeof(DecalData) == 16 + MaxDecals * 112, "DecalData layout mismatch");
-	static_assert(sizeof(ObjectData) == 128, "ObjectData must fit the 128-byte push constant minimum");
-	static_assert(sizeof(ShadowObjectData) == 128, "ShadowObjectData must fit the 128-byte push constant minimum");
-	static_assert(sizeof(ShadowSkinnedData) == sizeof(ShadowObjectData), "ShadowSkinnedData shares the shadow pass's push constants");
+	static_assert(sizeof(ObjectData) == 16, "ObjectData layout mismatch");
+	static_assert(sizeof(InstanceData) == 80, "InstanceData layout mismatch");
+	static_assert(sizeof(ShadowData) == 80, "ShadowData layout mismatch");
 	static_assert(sizeof(MaterialData) == 80, "MaterialData layout mismatch");
+	static_assert(sizeof(TerrainShaderData) == 288, "TerrainShaderData layout mismatch");
+	static_assert(sizeof(GpuParticleData) == 64 + 16 * 14 + 16 * 2 * MaxGpuParticleKeys + 16 * (MaxGpuParticleKeys / 4), "GpuParticleData layout mismatch");
 	static_assert(sizeof(TextData) == 128, "TextData layout mismatch");	// The most push constants every GPU takes
 
 }

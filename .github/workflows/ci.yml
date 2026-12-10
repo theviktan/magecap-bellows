@@ -168,6 +168,8 @@ jobs:
           Push-Location $package.FullName
           .\BellowsTests.exe "--test-case-exclude=*[gpu]*"
           $code = $LASTEXITCODE
+          # On a failure, the engine's log says why (a script's Python error, say) before it goes.
+          if ($code -ne 0) { Get-Content BellowsTests.log -Tail 120 -ErrorAction SilentlyContinue }
           Pop-Location
           Remove-Item (Join-Path $package.FullName "BellowsTests.exe"), (Join-Path $package.FullName "*.log") -ErrorAction SilentlyContinue
           Remove-Item (Join-Path $package.FullName "TestOutput") -Recurse -ErrorAction SilentlyContinue

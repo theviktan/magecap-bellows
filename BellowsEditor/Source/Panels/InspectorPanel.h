@@ -4,6 +4,7 @@
 #include "SpriteRegionEditor.h"
 #include "TileSetEditor.h"
 
+#include "Bellows/Asset/AssetManager.h"
 #include "Bellows/Renderer/Material.h"
 #include "Bellows/Scene/Entity.h"
 #include "Bellows/Scripting/ScriptEngine.h"
@@ -29,7 +30,12 @@ namespace Bellows {
 	private:
 		void FlushMaterialSave();
 		void FlushTileSetSave();
+		// What the Inspector shows for an asset picked in the Content panel (a material, tileset or sprite frames).
+		void DrawAsset(const std::string& asset, AssetType assetType);
 		void DrawEntity(Entity entity);
+		void DrawMeshInstances(MeshInstancesComponent& c);
+		void DrawTerrain(Entity entity, TerrainComponent& c);
+		void DrawTerrainTools(Entity entity, TerrainComponent& c);
 		void DrawAddComponentMenu(Entity entity);
 		void DrawTags(Entity entity);
 		void DrawScriptComponent(Entity entity, ScriptComponent& component);
@@ -51,6 +57,7 @@ namespace Bellows {
 		// The first lines of a script's code, for its card: re-read only when the file changes.
 		const std::vector<std::string>& GetScriptPreview(const std::string& scriptPath);
 	private:
+		int m_NewTerrainResolution = 1;	// Index into the Create Terrain File choices (256 cells)
 		struct CachedScriptInfo
 		{
 			ScriptClassInfo Info;

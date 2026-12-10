@@ -7,7 +7,43 @@ with new language or tool features, the patch number with fixes.
 
 Built by MageCap Games. AI tools assist with development; every change is directed, reviewed and tested by a human developer before release.
 
-## 1.9.0 (not released yet)
+## 1.10.0 (not released yet)
+
+- **Spread a long loop over frames** (Ron, 12:47 PM CT Dec 9, the first of the two thread steps
+  planned for Bellows 0.9): `for each citizen in citizens over 15 frames do ... end` shares the items
+  out, the same number each frame (rounded up), so a city of thousands never lands on one frame.
+  - The first share runs right away. The loop waits for the next frame between shares and after the
+    last one, also when the list is empty or after `stop`, so `repeat forever` around it gives one
+    share a frame and never spins without waiting.
+  - It waits like `wait`, so it works where `wait` does; in code that must finish right away (a
+    property, a `sort_by` function) it's an error, checked when the loop starts. The number of frames
+    must be 1 or more.
+  - `over` isn't a reserved word: a script's own `over` and `frames` keep working. Hover help on
+    `each`, the guide, the reference and the VS Code grammar describe it.
+- **Worker scripts: heavy work on other cores** (Ron, 12:47 PM CT Dec 9, the second thread step;
+  its details 2:27 PM CT): `set planner to start worker "Scripts/Planner.forge"` runs a script on a
+  VM of its own, `tell planner new day with hour` sends it a message, `reply plans ready with plans`
+  in the worker answers, and `when planner says plans ready with plans` hears the answer on the main
+  thread, on a later frame. `planner.stop()` ends a worker.
+  - Messages carry copies of data: numbers, text, true and false, `nothing`, vectors, lists, maps,
+    grids, queues, priority queues, sets, and objects made from kinds (matched by the kind's name).
+    Functions, tasks, workers and engine values can't go, and the line that tries says so.
+  - A worker handles each message straight through, one at a time, in order: `wait`, `wait for`,
+    `over ... frames` and timers are mistakes in a worker's script, as are the engine's functions and
+    `self` in MageCap Bellows. A worker can't start another worker.
+  - A mistake in a worker's script is an error on its `start worker` line, at run time and for the
+    checkers (`forgescript --check`, the language server, the Bellows editor). Its run-time errors
+    and `say` lines reach the host like the main script's.
+  - Hosts give workers threads with `VM::SetWorkerHost`; without one (the `forgescript` tool,
+    tests), workers run on the calling thread during `Update`. `VM::HasWorkerWork` tells a host
+    that runs until scripts are done to keep calling `Update`. MageCap Bellows runs them on a thread
+    pool of their own, beside its job system. A worker has no limit on running without a wait, since that limit guards the frame.
+  - `tell`, `reply`, `says` and `worker` aren't reserved words: a script's own names keep working,
+    and `when bob says hi` stays an event called "bob says hi" unless the script starts a worker
+    into `bob`. Event warnings, hover help, the guide and the reference know them, and the VS Code
+    grammar colors `tell`, `reply` and `start worker`.
+
+## 1.9.0 (2026-12-05)
 
 - **Grids, queues, priority queues and sets** (Roadmap 3.0, item 8; Ron, 9:26 PM Nov 28), four new
   kinds of value, each made by a built-in, with no new words or symbols:

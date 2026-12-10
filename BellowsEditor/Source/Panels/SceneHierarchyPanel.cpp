@@ -80,6 +80,7 @@ namespace Bellows {
 			add(!showsLight && (entity.HasComponent<PointLightComponent>() || entity.HasComponent<SpotLightComponent>()), ICON_LIGHTBULB, "Light");
 			add(entity.HasComponent<AnimatorComponent>(), ICON_PERSON_STANDING, "Animation");
 			add(entity.HasComponent<NavAgentComponent>(), ICON_FOOTPRINTS, "Walks the navmesh");
+			add(entity.HasComponent<NavLinkComponent>(), ICON_LINK, "Navigation link");
 			add(entity.HasComponent<ParticleEmitterComponent>(), ICON_FLAME, "Particles");
 			add(entity.HasComponent<TrailComponent>(), ICON_SPLINE, "Trail");
 			add(entity.HasComponent<BeamComponent>(), ICON_ZAP, "Beam");
@@ -130,8 +131,11 @@ namespace Bellows {
 		if (entity.HasComponent<SkyLightComponent>()) return ICON_CLOUD;
 		if (entity.HasComponent<PrefabComponent>()) return ICON_PACKAGE;
 		if (entity.HasComponent<NavAgentComponent>()) return ICON_FOOTPRINTS;
+		if (entity.HasComponent<NavLinkComponent>()) return ICON_LINK;
 		if (entity.HasComponent<AnimatorComponent>()) return ICON_PERSON_STANDING;
 		if (entity.HasComponent<MeshRendererComponent>()) return ICON_BOX;
+		if (entity.HasComponent<MeshInstancesComponent>()) return ICON_BOXES;
+		if (entity.HasComponent<TerrainComponent>()) return ICON_MAP;
 		if (entity.HasComponent<SpriteAnimatorComponent>()) return ICON_FILM;
 		if (entity.HasComponent<SpriteRendererComponent>()) return ICON_IMAGE;
 		if (entity.HasComponent<TileMapComponent>()) return ICON_BRICK_WALL;
@@ -165,7 +169,8 @@ namespace Bellows {
 			|| entity.HasComponent<SpotLightComponent>()) return IM_COL32(250, 210, 90, 255);
 		if (entity.HasComponent<SkyLightComponent>()) return IM_COL32(140, 190, 245, 255);
 		if (entity.HasComponent<PrefabComponent>()) return Theme::Info;
-		if (entity.HasComponent<MeshRendererComponent>()) return IM_COL32(150, 200, 255, 255);
+		if (entity.HasComponent<MeshRendererComponent>() || entity.HasComponent<MeshInstancesComponent>()) return IM_COL32(150, 200, 255, 255);
+		if (entity.HasComponent<TerrainComponent>()) return IM_COL32(150, 190, 110, 255);
 		return Theme::TextMuted;
 	}
 
@@ -1499,6 +1504,16 @@ namespace Bellows {
 			if (ImGui::MenuItem(ICON_CONE "  Cone")) createMesh("Builtin/Cone", "Cone");
 			if (ImGui::MenuItem(ICON_CIRCLE "  Capsule")) createMesh("Builtin/Capsule", "Capsule");
 			if (ImGui::MenuItem(ICON_SQUARE "  Quad")) createMesh("Builtin/Quad", "Quad");
+			ImGui::Separator();
+			if (ImGui::MenuItem(ICON_MAP "  Terrain"))
+			{
+				// Ground to shape with the Inspector's tools, its own .bterrain file made with it.
+				Entity entity = create("Terrain");
+				entity.AddComponent<TerrainComponent>();
+				m_Editor.Select(entity);
+				if (!m_Editor.CreateTerrainFile(entity, TerrainData::c_DefaultResolution))
+					m_Editor.CommitChange("Create terrain");
+			}
 			ImGui::EndMenu();
 		}
 

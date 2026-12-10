@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 
 project(MageCapBellows
-	VERSION 0.8.0
+	VERSION 0.9.0
 	DESCRIPTION "MageCap Bellows - a simple, production-grade 3D game engine"
 	LANGUAGES C CXX)
 

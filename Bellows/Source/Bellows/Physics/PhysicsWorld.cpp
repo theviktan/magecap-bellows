@@ -20,6 +20,7 @@
 #include <Jolt/Physics/Collision/RayCast.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 #include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
+#include <Jolt/Physics/Collision/Shape/HeightFieldShape.h>
 #include <Jolt/Physics/Collision/Shape/MeshShape.h>
 #include <Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h>
 #include <Jolt/Physics/Collision/Shape/SphereShape.h>
@@ -97,6 +98,11 @@ namespace Bellows {
 
 		// Collects contact begin/end notifications from Jolt's worker threads and
 		// reduces them to one enter/exit per body pair.
+		//
+		// Jolt also removes every contact of a body that goes to sleep, and adds them again when it wakes
+		// (ContactListener.h). Bodies resting on each other haven't stopped touching, so a pair that loses
+		// its last contact only ends once the step is over and ResolveEnds sees no dynamic body of it asleep.
+		// A resting pair stays without an event, and ends when its bodies wake and don't touch again.
 		class ContactListener final : public JPH::ContactListener
 		{
 		public:
@@ -113,9 +119,14 @@ namespace Bellows {
 				std::scoped_lock lock(m_Mutex);
 				const uint64_t key = MakeKey(body1.GetID(), body2.GetID());
 				PairState& state = m_Pairs[key];
+				state.BodyA = body1.GetID();
+				state.BodyB = body2.GetID();
 				state.IsTrigger = body1.IsSensor() || body2.IsSensor();
-				if (++state.Count == 1)
+				state.Ending = false;
+				if (++state.Count == 1 && !state.Resting)
 					m_Events.push_back({ true, body1.GetID(), body2.GetID(), state.IsTrigger });
+				state.Resting = false;
+				state.AwakeSteps = 0;
 			}
 
 			void OnContactRemoved(const JPH::SubShapeIDPair& pair) override
@@ -127,8 +138,49 @@ namespace Bellows {
 					return;
 				if (--it->second.Count <= 0)
 				{
-					m_Events.push_back({ false, pair.GetBody1ID(), pair.GetBody2ID(), it->second.IsTrigger });
-					m_Pairs.erase(it);
+					it->second.Count = 0;
+					it->second.Ending = true;
+				}
+			}
+
+			// Decides, after a step, which pairs that lost their last contact really stopped touching. Jolt
+			// says a body is asleep only once the step is over, so this can't happen in OnContactRemoved.
+			void ResolveEnds(JPH::BodyInterface& bodies)
+			{
+				std::scoped_lock lock(m_Mutex);
+				const auto asleep = [&bodies](JPH::BodyID body)
+				{
+					return bodies.IsAdded(body) && bodies.GetMotionType(body) == JPH::EMotionType::Dynamic && !bodies.IsActive(body);
+				};
+				for (auto it = m_Pairs.begin(); it != m_Pairs.end();)
+				{
+					PairState& state = it->second;
+					if (state.Count > 0)
+					{
+						++it;
+						continue;
+					}
+					const bool resting = asleep(state.BodyA) || asleep(state.BodyB);
+					bool ended = false;
+					if (state.Ending)
+					{
+						state.Ending = false;
+						state.Resting = resting;
+						ended = !resting;
+					}
+					else if (state.Resting && !resting)
+					{
+						// Woken, and not touching again. A body woken during a step may only find its
+						// contacts in the next one, so give it that step first.
+						ended = ++state.AwakeSteps > 1;
+					}
+					if (ended)
+					{
+						m_Events.push_back({ false, state.BodyA, state.BodyB, state.IsTrigger });
+						it = m_Pairs.erase(it);
+					}
+					else
+						++it;
 				}
 			}
 
@@ -158,8 +210,13 @@ namespace Bellows {
 		private:
 			struct PairState
 			{
+				JPH::BodyID BodyA;
+				JPH::BodyID BodyB;
 				int Count = 0;
 				bool IsTrigger = false;
+				bool Ending = false;		// Lost its last contact this step; ResolveEnds decides why
+				bool Resting = false;		// Touching, with Jolt's contacts gone while a body sleeps
+				int AwakeSteps = 0;			// Steps a resting pair has been awake without touching again
 			};
 
 			static uint64_t MakeKey(JPH::BodyID a, JPH::BodyID b)
@@ -288,6 +345,16 @@ namespace Bellows {
 		ContactListener Contacts;
 		JPH::PhysicsSystem System;
 		std::unordered_map<UUID, JPH::BodyID> Bodies;
+		// Terrains' bodies, with what each was built from, to know when it's out of date.
+		struct TerrainBody
+		{
+			JPH::BodyID Body;
+			const TerrainData* Data = nullptr;
+			uint64_t Version = 0;
+			glm::mat4 Transform { 1.0f };
+			float Size = 0.0f;
+		};
+		std::unordered_map<UUID, TerrainBody> TerrainBodies;
 		std::unordered_map<UUID, glm::mat4> LastStaticTransforms;
 		// A dynamic body's world pose before its last step and after it. While they differ it moved in the
 		// last step, and InterpolatePoses shows it between them.
@@ -411,6 +478,12 @@ namespace Bellows {
 			bodies.DestroyBody(bodyID);
 		}
 		m_Jolt->Bodies.clear();
+		for (const auto& [owner, terrain] : m_Jolt->TerrainBodies)
+		{
+			bodies.RemoveBody(terrain.Body);
+			bodies.DestroyBody(terrain.Body);
+		}
+		m_Jolt->TerrainBodies.clear();
 		m_Jolt.reset();
 		ShutdownGlobals();
 	}
@@ -472,6 +545,161 @@ namespace Bellows {
 		}
 		for (Entity entity : newCharacters)
 			CreateCharacter(entity);
+
+		SyncTerrains();
+	}
+
+	void PhysicsWorld::SyncTerrains()
+	{
+		std::vector<UUID> stale;
+		for (const auto& [owner, record] : m_Jolt->TerrainBodies)
+		{
+			Entity entity = m_Scene.TryGetEntityByUUID(owner);
+			const TerrainComponent* terrain = entity ? entity.TryGetComponent<TerrainComponent>() : nullptr;
+			if (!terrain || !terrain->Collision || !m_Scene.IsActiveInHierarchy(entity) || m_Scene.IsPendingDestroy(entity))
+				stale.push_back(owner);
+		}
+		for (UUID owner : stale)
+			DestroyTerrainBody(owner);
+
+		std::vector<Entity> terrains;
+		for (entt::entity handle : m_Scene.GetAllEntitiesWith<TerrainComponent>())
+			terrains.emplace_back(handle, &m_Scene);
+		bool added = false;
+		for (Entity entity : terrains)
+		{
+			const TerrainComponent& terrain = entity.GetComponent<TerrainComponent>();
+			if (!terrain.Collision || !m_Scene.IsActiveInHierarchy(entity) || m_Scene.IsPendingDestroy(entity))
+				continue;
+			const TerrainData* data = m_Scene.GetTerrainData(entity);
+			const glm::mat4 world = m_Scene.GetWorldTransform(entity);
+			auto existing = m_Jolt->TerrainBodies.find(entity.GetUUID());
+			if (existing != m_Jolt->TerrainBodies.end())
+			{
+				const JoltState::TerrainBody& record = existing->second;
+				if (record.Data == data && record.Version == data->GetVersion() && record.Transform == world && record.Size == terrain.Size)
+					continue;
+				DestroyTerrainBody(entity.GetUUID());
+			}
+
+			glm::vec3 translation(0.0f), scale(1.0f);
+			glm::quat rotation(1.0f, 0.0f, 0.0f, 0.0f);
+			if (!Math::DecomposeTransform(world, translation, rotation, scale))
+			{
+				BW_CORE_ERROR("Physics: terrain '{}' has a degenerate transform; it has no collision", entity.GetName());
+				continue;
+			}
+			scale = glm::abs(scale);
+
+			// In chunks of 64 cells: a height field where the chunk is whole, a mesh of its triangles where
+			// it has holes, so collision matches the drawn ground cell for cell.
+			const uint32_t resolution = data->GetResolution();
+			const float cellSize = terrain.GetCellSize(resolution);
+			const float half = terrain.Size * 0.5f;
+			constexpr uint32_t chunkCells = 64;
+			JPH::StaticCompoundShapeSettings compound;
+			std::vector<JPH::ShapeRefC> shapes;
+			for (uint32_t firstZ = 0; firstZ < resolution; firstZ += chunkCells)
+			{
+				for (uint32_t firstX = 0; firstX < resolution; firstX += chunkCells)
+				{
+					const uint32_t cellsX = std::min(chunkCells, resolution - firstX), cellsZ = std::min(chunkCells, resolution - firstZ);
+					bool holes = false;
+					for (uint32_t z = 0; z < cellsZ && !holes; z++)
+						for (uint32_t x = 0; x < cellsX && !holes; x++)
+							holes = data->IsHole(firstX + x, firstZ + z);
+					const glm::vec3 origin = glm::vec3(static_cast<float>(firstX) * cellSize - half, 0.0f, static_cast<float>(firstZ) * cellSize - half) * scale;
+
+					JPH::ShapeSettings::ShapeResult result;
+					if (!holes && cellsX == cellsZ)
+					{
+						const uint32_t samples = cellsX + 1;
+						std::vector<float> heights(static_cast<size_t>(samples) * samples);
+						for (uint32_t z = 0; z < samples; z++)
+							for (uint32_t x = 0; x < samples; x++)
+								heights[static_cast<size_t>(z) * samples + x] = data->GetHeight(firstX + x, firstZ + z);
+						result = JPH::HeightFieldShapeSettings(heights.data(), ToJolt(origin),
+							JPH::Vec3(cellSize * scale.x, scale.y, cellSize * scale.z), samples).Create();
+					}
+					else
+					{
+						JPH::VertexList vertices;
+						JPH::IndexedTriangleList triangles;
+						for (uint32_t z = 0; z <= cellsZ; z++)
+						{
+							for (uint32_t x = 0; x <= cellsX; x++)
+							{
+								const glm::vec3 position = origin + glm::vec3(static_cast<float>(x) * cellSize, data->GetHeight(firstX + x, firstZ + z), static_cast<float>(z) * cellSize) * scale;
+								vertices.push_back(JPH::Float3(position.x, position.y, position.z));
+							}
+						}
+						const uint32_t stride = cellsX + 1;
+						for (uint32_t z = 0; z < cellsZ; z++)
+						{
+							for (uint32_t x = 0; x < cellsX; x++)
+							{
+								if (data->IsHole(firstX + x, firstZ + z))
+									continue;
+								const uint32_t a = z * stride + x, b = a + stride;
+								triangles.push_back(JPH::IndexedTriangle(a, b, b + 1));
+								triangles.push_back(JPH::IndexedTriangle(a, b + 1, a + 1));
+							}
+						}
+						if (triangles.empty())
+							continue;
+						result = JPH::MeshShapeSettings(std::move(vertices), std::move(triangles)).Create();
+					}
+					if (result.HasError())
+					{
+						BW_CORE_ERROR("Physics: terrain '{}': {}", entity.GetName(), result.GetError().c_str());
+						continue;
+					}
+					shapes.push_back(result.Get());
+				}
+			}
+			if (shapes.empty())
+				continue;
+			JPH::ShapeRefC shape = shapes.front();
+			if (shapes.size() > 1)
+			{
+				for (const JPH::ShapeRefC& part : shapes)
+					compound.AddShape(JPH::Vec3::sZero(), JPH::Quat::sIdentity(), part);
+				JPH::ShapeSettings::ShapeResult result = compound.Create();
+				if (result.HasError())
+				{
+					BW_CORE_ERROR("Physics: terrain '{}': {}", entity.GetName(), result.GetError().c_str());
+					continue;
+				}
+				shape = result.Get();
+			}
+
+			JPH::BodyCreationSettings settings(shape, JPH::RVec3(translation.x, translation.y, translation.z), ToJolt(rotation),
+				JPH::EMotionType::Static, Layers::NonMoving);
+			settings.mUserData = static_cast<uint64_t>(entity.GetUUID());
+			settings.mFriction = 0.8f;
+			const JPH::BodyID body = m_Jolt->System.GetBodyInterface().CreateAndAddBody(settings, JPH::EActivation::DontActivate);
+			if (body.IsInvalid())
+			{
+				BW_CORE_ERROR("Physics: body limit reached; terrain '{}' has no collision", entity.GetName());
+				continue;
+			}
+			m_Jolt->TerrainBodies[entity.GetUUID()] = { body, data, data->GetVersion(), world, terrain.Size };
+			added = true;
+		}
+		if (added)
+			m_Jolt->System.OptimizeBroadPhase();
+	}
+
+	void PhysicsWorld::DestroyTerrainBody(UUID owner)
+	{
+		auto it = m_Jolt->TerrainBodies.find(owner);
+		if (it == m_Jolt->TerrainBodies.end())
+			return;
+		JPH::BodyInterface& bodies = m_Jolt->System.GetBodyInterface();
+		m_Jolt->Contacts.ForgetBody(it->second.Body);
+		bodies.RemoveBody(it->second.Body);
+		bodies.DestroyBody(it->second.Body);
+		m_Jolt->TerrainBodies.erase(it);
 	}
 
 	void PhysicsWorld::CreateBody(Entity entity)
@@ -715,6 +943,7 @@ namespace Bellows {
 		if (error != JPH::EPhysicsUpdateError::None)
 			BW_CORE_WARN("Physics: update reported error flags {}", static_cast<uint32_t>(error));
 		BreakOverloadedJoints(timestep);
+		m_Jolt->Contacts.ResolveEnds(bodies);
 
 		// Write simulated transforms back to the entities.
 		for (const auto& [uuid, bodyID] : m_Jolt->Bodies)

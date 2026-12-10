@@ -132,6 +132,18 @@
 				},
 				{
 					"name": "keyword.control.forge",
+					"match": "\\bover\\b(?=\\s+\\S.*\\bframes?\\s*(do\\b.*)?(#.*)?$)"
+				},
+				{
+					"name": "keyword.control.forge",
+					"match": "^\\s*(tell)\\b(?=\\s+[A-Za-z_]\\w*\\s+[A-Za-z_\"])|^\\s*(reply)\\b(?=\\s+[A-Za-z_\"])"
+				},
+				{
+					"name": "keyword.control.forge",
+					"match": "(?<=\\bstart\\s)worker\\b(?=\\s*\")"
+				},
+				{
+					"name": "keyword.control.forge",
 					"match": "\\b(if|then|else|otherwise|match|end|while|until|do|repeat|times|forever|for|each|in|from|to|by|stop|skip|return|try|catch|finally|fail|when|trigger|wait|start|use|as|with)\\b"
 				},
 				{

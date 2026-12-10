@@ -225,6 +225,8 @@ namespace Bellows::Scripting {
 		static const std::vector<ComponentInfo> s_Infos = {
 			MakeComponentInfo<TransformComponent>("Transform"),
 			MakeComponentInfo<MeshRendererComponent>("MeshRenderer"),
+			MakeComponentInfo<MeshInstancesComponent>("MeshInstances"),
+			MakeComponentInfo<TerrainComponent>("Terrain"),
 			// A 2D camera rides on a Camera: adding one adds a Camera, and removing the Camera removes it.
 			ComponentInfo {
 				"Camera",
@@ -283,6 +285,7 @@ namespace Bellows::Scripting {
 			MakeComponentInfo<AnimatorComponent>("Animator"),
 			MakeComponentInfo<TimelineComponent>("Timeline"),
 			MakeComponentInfo<NavAgentComponent>("NavAgent"),
+			MakeComponentInfo<NavLinkComponent>("NavLink"),
 			MakeComponentInfo<AudioListenerComponent>("AudioListener"),
 			MakeComponentInfo<TextComponent>("Text"),
 			MakeComponentInfo<ParticleEmitterComponent>("ParticleEmitter"),
@@ -324,6 +327,8 @@ namespace Bellows::Scripting {
 	{
 		if (type == typeid(TransformComponent)) return "Transform";
 		if (type == typeid(MeshRendererComponent)) return "MeshRenderer";
+		if (type == typeid(MeshInstancesComponent)) return "MeshInstances";
+		if (type == typeid(TerrainComponent)) return "Terrain";
 		if (type == typeid(CameraComponent)) return "Camera";
 		if (type == typeid(Camera2DComponent)) return "Camera2D";
 		if (type == typeid(SpriteRendererComponent)) return "SpriteRenderer";
@@ -350,6 +355,7 @@ namespace Bellows::Scripting {
 		if (type == typeid(AnimatorComponent)) return "Animator";
 		if (type == typeid(TimelineComponent)) return "Timeline";
 		if (type == typeid(NavAgentComponent)) return "NavAgent";
+		if (type == typeid(NavLinkComponent)) return "NavLink";
 		if (type == typeid(AudioListenerComponent)) return "AudioListener";
 		if (type == typeid(TextComponent)) return "Text";
 		if (type == typeid(ParticleEmitterComponent)) return "ParticleEmitter";
@@ -578,6 +584,10 @@ namespace Bellows::Scripting {
 				"Sent to every script when an entity script's Inspector field gets a different value during play" },
 			{ "destination reached", { { "entity", "Entity" }, { "reached", "bool" } },
 				"Sent to every script when a NavAgent stops at the end of its path: reached is false when it couldn't get there" },
+			{ "link reached", { { "entity", "Entity" }, { "link", "Entity" } },
+				"Sent to every script when a NavAgent sets off over a NavLink on its path (to play a jump or climb animation): the agent, and the link's entity" },
+			{ "link crossed", { { "entity", "Entity" }, { "link", "Entity" } },
+				"Sent to every script when a NavAgent has crossed a NavLink and walks on: the agent, and the link's entity" },
 			{ "game quitting", {},
 				"Sent to every script once, just before a normal quit, so it can still save" },
 			{ "created", {},

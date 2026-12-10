@@ -8,11 +8,13 @@
 #include "Bellows/Animation/Retargeting.h"
 #include "Bellows/Animation/Timeline.h"
 #include "Bellows/Core/UUID.h"
+#include "Bellows/Navigation/NavMesh.h"
 #include "Bellows/Renderer/Environment.h"
 #include "Bellows/Renderer/Material.h"
 #include "Bellows/Renderer/Mesh.h"
 #include "Bellows/Scene/ScriptField.h"
 #include "Bellows/Scene/SpriteFrames.h"
+#include "Bellows/Scene/TerrainData.h"
 #include "Bellows/Scene/TileCells.h"
 #include "Bellows/Scene/TileSet.h"
 #include "Bellows/Text/Font.h"
@@ -28,9 +30,12 @@
 #include <map>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace Bellows {
+
+	class GpuParticleEmitter;
 
 	// -------------------------------------------------------------------------
 	// Core components (every entity has ID, Tag, Transform and Relationship)
@@ -101,18 +106,137 @@ namespace Bellows {
 	// -------------------------------------------------------------------------
 
 	// Mesh paths are project-relative ("Models/Ship.glb") or built-in ("Builtin/Cube").
+	// A color given to one of a mesh's own materials, by its name, for one entity.
+	struct MeshMaterialColor
+	{
+		std::string Material;				// The material's name in the mesh ("Skin")
+		glm::vec4 Color { 1.0f };			// Replaces its base color (still multiplied by its texture)
+	};
+
+	// An entity's own copies of the mesh materials it colors. A copied component (a duplicate, the play
+	// copy of the scene) starts without them and makes its own, so changing one entity's color never
+	// changes another's.
+	struct MeshMaterialCopies
+	{
+		std::vector<Ref<Material>> Materials;	// Per mesh material: the copy, or null
+		Ref<Mesh> ForMesh;						// The mesh they were made for
+
+		MeshMaterialCopies() = default;
+		MeshMaterialCopies(const MeshMaterialCopies&) {}
+		MeshMaterialCopies(MeshMaterialCopies&&) = default;
+		MeshMaterialCopies& operator=(const MeshMaterialCopies& other)
+		{
+			if (this != &other)
+			{
+				Materials.clear();
+				ForMesh.reset();
+			}
+			return *this;
+		}
+		MeshMaterialCopies& operator=(MeshMaterialCopies&&) = default;
+	};
+
 	struct MeshRendererComponent
 	{
 		std::string MeshPath = "Builtin/Cube";
 		std::string MaterialPath;	// Optional .bmat override for every submesh; empty = the mesh's own materials
 		bool CastShadows = true;
 		bool Visible = true;
+		// Colors for some of the mesh's own materials, for this entity only (a goblin's skin): the mesh's
+		// other materials, and other entities with the mesh, keep theirs. Unused while MaterialPath is set.
+		std::vector<MeshMaterialColor> MaterialColors;
+		static constexpr size_t MaxMaterialColors = 256;
 
 		// Runtime cache (not serialized)
 		Ref<Mesh> RuntimeMesh;
 		Ref<Material> RuntimeMaterial;
 		std::string LoadedMeshPath;
 		std::string LoadedMaterialPath;
+		MeshMaterialCopies RuntimeMeshMaterials;
+
+		// The color for a mesh material, if this entity gives it one.
+		const glm::vec4* FindMaterialColor(std::string_view material) const
+		{
+			for (const MeshMaterialColor& entry : MaterialColors)
+			{
+				if (entry.Material == material)
+					return &entry.Color;
+			}
+			return nullptr;
+		}
+	};
+
+	// One copy a MeshInstancesComponent draws, placed relative to its entity.
+	struct MeshInstance
+	{
+		glm::vec3 Position { 0.0f };
+		glm::vec3 Rotation { 0.0f };	// Euler angles in radians (XYZ order), as TransformComponent's
+		glm::vec3 Scale { 1.0f };
+
+		glm::mat4 GetTransform() const;
+		bool operator==(const MeshInstance&) const = default;
+	};
+
+	// Many copies of one mesh drawn by one entity: props, trees, a city's buildings. Each copy has its
+	// own place; they share the mesh and material, and are culled one by one and drawn in instanced
+	// batches. Copies are only drawn: they have no colliders and are picked as the entity.
+	struct MeshInstancesComponent
+	{
+		std::string MeshPath = "Builtin/Cube";
+		std::string MaterialPath;	// Optional .bmat for every copy; empty = the mesh's own materials
+		bool CastShadows = true;
+		bool Visible = true;
+		std::vector<MeshInstance> Instances;
+		static constexpr size_t MaxInstances = 1000000;
+
+		// Runtime cache (not serialized)
+		Ref<Mesh> RuntimeMesh;
+		Ref<Material> RuntimeMaterial;
+		std::string LoadedMeshPath;
+		std::string LoadedMaterialPath;
+	};
+
+	class TerrainRenderData;
+
+	// One of a terrain's texture layers (grass, rock, sand), painted on with the terrain's weights.
+	struct TerrainLayer
+	{
+		std::string AlbedoPath;			// Optional image; without one the layer is its tint
+		std::string NormalPath;			// Optional normal map
+		glm::vec3 Tint { 1.0f };
+		float TileSize = 4.0f;			// Meters one repeat of the textures covers
+		float Roughness = 0.9f;
+		float Metallic = 0.0f;
+		float NormalStrength = 1.0f;
+
+		bool operator==(const TerrainLayer&) const = default;
+	};
+
+	// A heightmap terrain: a square of ground 'Size' meters across, centered on the entity, its shape,
+	// painted layers and holes in a .bterrain file (TerrainData). It draws in chunks, casts and takes
+	// shadows, and collides as a static height field without a RigidBody.
+	struct TerrainComponent
+	{
+		std::string TerrainPath;		// The .bterrain file; empty = a flat terrain that lives only while it runs
+		float Size = 256.0f;			// Meters along each side
+		std::vector<TerrainLayer> Layers { TerrainLayer { {}, {}, { 0.32f, 0.42f, 0.2f } } };
+		bool CastShadows = true;
+		bool Visible = true;
+		bool Collision = true;
+		static constexpr size_t MaxLayers = 8;
+		static constexpr float MinSize = 1.0f;
+		static constexpr float MaxSize = 100000.0f;
+
+		// Meters between two height samples.
+		float GetCellSize(uint32_t resolution) const { return Size / static_cast<float>(resolution); }
+
+		// Runtime cache (not serialized). The data is the shared asset until a playing scene changes it;
+		// that scene then works on its own copy (RuntimeDataOwner), so play never changes what the edited
+		// scene shows or saves.
+		Ref<TerrainData> RuntimeData;
+		std::string LoadedTerrainPath;
+		const void* RuntimeDataOwner = nullptr;
+		Ref<TerrainRenderData> RuntimeRender;
 	};
 
 	enum class AnimatorParameterType : uint8_t
@@ -264,6 +388,22 @@ namespace Bellows {
 		std::optional<glm::vec3> RuntimeDestination;	// Where it's walking; none = it stands
 		bool RuntimeDestinationChanged = false;			// Not yet handed to the navigation update
 		glm::vec3 RuntimeVelocity { 0.0f };				// m/s, as of the last navigation update
+	};
+
+	// A jump, drop or ladder agents may take between two places on the navmesh that aren't walkably
+	// connected. It starts at the entity's position and ends at End; both ends go on the ground, each
+	// within half a meter (past the agents' radius) of the navmesh's edge. It's baked into the navmesh,
+	// so a change shows after the next bake.
+	struct NavLinkComponent
+	{
+		glm::vec3 End { 0.0f, 0.0f, -2.0f };	// In the entity's own space
+		bool TwoWay = true;						// Agents also cross from End to the start
+		NavLinkKind Kind = NavLinkKind::Jump;
+
+		static constexpr float MaxLength = NavMesh::TileSize;	// Meters, start to end in the world
+
+		// Holds End to MaxLength from the start (and a NaN to the default), as a loaded or edited link needs.
+		void Clamp();
 	};
 
 	enum class ProjectionType : uint8_t
@@ -846,10 +986,17 @@ namespace Bellows {
 		float SpinSpeed = 0.0f;			// Degrees per second
 		float SpinVariation = 0.0f;		// Degrees per second either way
 		bool WorldSpace = true;			// Born particles stay where they are when the entity moves
+		// Moved and drawn by the GPU: up to MaxGpuParticles alive, but scripts can't see the particles
+		// themselves, and their count is a few frames late.
+		bool SimulateOnGpu = false;
 
 		static constexpr uint32_t MaxMaxParticles = 10000;
 		static constexpr uint32_t MaxBurst = 10000;
 		static constexpr float MaxRate = 10000.0f;
+		static constexpr uint32_t MaxGpuParticles = 1000000;	// MaxParticles, Burst and Rate on the GPU
+		// What MaxParticles, Burst, an emit() and Rate may be: more on the GPU.
+		uint32_t GetParticleLimit() const { return SimulateOnGpu ? MaxGpuParticles : MaxMaxParticles; }
+		float GetRateLimit() const { return SimulateOnGpu ? static_cast<float>(MaxGpuParticles) : MaxRate; }
 		static constexpr float MinDuration = 0.05f, MaxDuration = 3600.0f;
 		static constexpr float MinLifetime = 0.01f, MaxLifetime = 600.0f;
 		static constexpr float MaxSpeed = 1000.0f;
@@ -880,6 +1027,11 @@ namespace Bellows {
 		uint32_t RuntimeRandom = 0;			// Random state; 0 = not yet seeded
 		uint64_t RuntimeSeed = 0;			// What RuntimeRandom was seeded from (the entity's UUID)
 		float RuntimeClock = 0.0f;			// Where the swirls are in time (NoiseSpeed)
+		Ref<GpuParticleEmitter> RuntimeGpu;	// SimulateOnGpu: the particles' storage on the GPU
+		uint32_t RuntimeGpuSend = 0;		// SimulateOnGpu: particles to send at the next GPU step
+		uint32_t RuntimeGpuSerial = 0;		// SimulateOnGpu: how many it has sent (each one's random numbers)
+		bool RuntimeGpuClear = false;		// SimulateOnGpu: the next GPU step clears the live particles first
+		float RuntimeGpuStep = 0.0f;		// SimulateOnGpu: seconds the next GPU step moves them
 		Ref<Texture2D> RuntimeTexture;
 		std::string LoadedTexturePath;
 	};
@@ -1275,7 +1427,7 @@ namespace Bellows {
 	{
 	};
 
-	using AllComponents = ComponentGroup<TransformComponent, RelationshipComponent, MeshRendererComponent, AnimatorComponent, NavAgentComponent, CameraComponent, Camera2DComponent,
+	using AllComponents = ComponentGroup<TransformComponent, RelationshipComponent, MeshRendererComponent, MeshInstancesComponent, TerrainComponent, AnimatorComponent, NavAgentComponent, NavLinkComponent, CameraComponent, Camera2DComponent,
 		SpriteRendererComponent, SpriteAnimatorComponent, TimelineComponent, TileMapComponent, DirectionalLightComponent, PointLightComponent, SpotLightComponent, SkyLightComponent,
 		RigidBodyComponent, BoxColliderComponent, SphereColliderComponent, CapsuleColliderComponent, MeshColliderComponent, JointComponent, RagdollComponent, CharacterControllerComponent,
 		RigidBody2DComponent, BoxCollider2DComponent, CircleCollider2DComponent, CapsuleCollider2DComponent,

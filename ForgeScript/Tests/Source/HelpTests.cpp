@@ -67,6 +67,7 @@ TEST_CASE("HelpCoversEveryBuiltInFunctionPhraseAndMethod")
 	CheckMethods(vm.QueueMethods, "queue");
 	CheckMethods(vm.PriorityQueueMethods, "priority queue");
 	CheckMethods(vm.SetMethods, "set");
+	CheckMethods(vm.WorkerMethods, "worker");
 }
 
 TEST_CASE("HelpOnlyDescribesThingsThatExist")
@@ -83,7 +84,7 @@ TEST_CASE("HelpOnlyDescribesThingsThatExist")
 		const std::unordered_map<String*, NativeFunction*>* table = owner == "text" ? &vm.TextMethods
 			: owner == "list" ? &vm.ListMethods : owner == "map" ? &vm.MapMethods : owner == "task" ? &vm.TaskMethods
 			: owner == "grid" ? &vm.GridMethods : owner == "queue" ? &vm.QueueMethods : owner == "priority queue" ? &vm.PriorityQueueMethods
-			: owner == "set" ? &vm.SetMethods : &vm.VectorMethods;
+			: owner == "set" ? &vm.SetMethods : owner == "worker" ? &vm.WorkerMethods : &vm.VectorMethods;
 		return std::any_of(table->begin(), table->end(), [&name](const auto& entry) { return entry.first->Text == name; });
 	};
 	auto contains = [](const std::vector<std::string>& names, const std::string& name)
@@ -100,12 +101,13 @@ TEST_CASE("HelpOnlyDescribesThingsThatExist")
 		{
 			// 'match', 'every', 'after', 'choices', 'property' and 'keep' are not reserved, but they start
 			// statements of their own (see MatchOpensBlock, TimerOpensBlock, IsChoicesAt and the kind body),
-			// so they have their own help.
+			// so they have their own help. So do 'tell', 'reply' and 'says' (IsTellAt, IsReplyAt, the 'when'
+			// of a worker's reply).
 			case HelpEntry::Kind::Keyword:
 				CHECK((contains(keywords, entry.Name) || entry.Name == "match" || entry.Name == "every" || entry.Name == "after" ||
 					entry.Name == "choices" || entry.Name == "shared" || entry.Name == "test" || entry.Name == "expect" ||
 					entry.Name == "property" || entry.Name == "keep" || entry.Name == "contract" || entry.Name == "follows" ||
-					entry.Name == "needs"));
+					entry.Name == "needs" || entry.Name == "tell" || entry.Name == "reply" || entry.Name == "says"));
 				break;
 			case HelpEntry::Kind::Function: CHECK(contains(globals, entry.Name)); break;
 			case HelpEntry::Kind::Phrase: CHECK(contains(phrases, entry.Name)); break;
