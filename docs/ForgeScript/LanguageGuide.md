@@ -979,6 +979,14 @@ add 3 to names         # the editor warns: 'names' is a list of text (names as l
 - `list of` and `map of` say what the items are: `list of number`, `map of text`, and even
   `list of list of number`. A plain `list` or `map` says nothing about the items. These also work for
   values and what a function gives back: `function total(xs as list of number) as number`.
+- (1.10.0) Grids, queues, priority queues and sets are types too: `as grid`, `as queue`,
+  `as priority queue` (or `as priority_queue`, the same) and `as set`. Sets and queues can say what
+  their items are, like lists: `set visited as set of text to set_of([])`,
+  `function search(open as priority queue of Spot)`. The editor checks a set's items when you write them out in `set_of([...])`; items added later
+  with `visited.add(...)` or `open.add(...)` aren't checked.
+- A misspelled type is a mistake (`as nmber`: "Did you mean 'number'?"). For the four types above it's
+  only a warning (`as qeue`: "Did you mean 'queue'?"), because scripts written before 1.10.0 ran with
+  it.
 - The editor warns only about plain values (`5`, `"ten"`, `yes`, `[1, 2]`, `{a: 1}`) of another type,
   whether they come from `set`, `add`, or an item written inside `[ ]` or `{ }`. A value worked out,
   like `1 + 2` or `enemy.health`, is never warned about, so a warning is never a guess.

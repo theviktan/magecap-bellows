@@ -19,6 +19,7 @@
 #include <map>
 #include <set>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <unordered_map>
 #include <unordered_set>
@@ -1793,7 +1794,8 @@ namespace ForgeScript {
 			const size_t targetEnd = m_Pos;
 			std::string type;
 			const Token asToken = Current();
-			if (CheckWord("as") && (Peek(1).Type == TokenType::Identifier || Peek(1).Type == TokenType::Function || Peek(1).Type == TokenType::Kind))
+			if (CheckWord("as") && (Peek(1).Type == TokenType::Identifier || Peek(1).Type == TokenType::Function || Peek(1).Type == TokenType::Kind ||
+				Peek(1).Type == TokenType::Set))
 			{
 				// 'set score as number to 0': only a variable's own name takes a type; a field's goes on its line.
 				const bool field = m_Tokens[targetStart].Type == TokenType::My || m_Tokens[targetStart].Type == TokenType::Self;
@@ -3073,11 +3075,44 @@ namespace ForgeScript {
 			return std::string(std::string("aeiouAEIOU").find(word[0]) != std::string::npos ? "an " : "a ") + word;
 		}
 
-		// 'list of number' is a list where a whole value is compared.
+		// 'list of number' is a list where a whole value is compared. 'priority queue' is one type in two
+		// words (1.10.0).
 		static std::string BaseType(const std::string& type)
 		{
+			if (type == "priority queue" || type.starts_with("priority queue of "))
+				return "priority queue";
 			const size_t space = type.find(' ');
 			return space == std::string::npos ? type : type.substr(0, space);
+		}
+
+		// The kinds of value that hold items, so their type may say what the items are: 'list of text',
+		// 'map of number', and since 1.10.0 'set of text', 'queue of Enemy', 'priority queue of number'.
+		static bool TakesItemType(std::string_view type)
+		{
+			return type == "list" || type == "map" || type == "set" || type == "queue" || type == "priority queue";
+		}
+
+		// The kind of value 1.9.0 added that starts the type at tokens[i], and how many tokens its name
+		// takes: 'set' (the statement word, which after 'as' can only be the kind), 'priority queue' or
+		// 'priority_queue' (the built-in's name, which means the same), 'queue' or 'grid'. Empty for any
+		// other word.
+		std::pair<std::string, size_t> NewKindTypeAt(size_t i) const
+		{
+			if (i >= m_Tokens.size())
+				return {};
+			const Token& token = m_Tokens[i];
+			if (token.Type == TokenType::Set)
+				return { "set", 1 };
+			if (token.Type != TokenType::Identifier)
+				return {};
+			if (token.Lexeme == "priority" && i + 1 < m_Tokens.size() && m_Tokens[i + 1].Type == TokenType::Identifier &&
+				m_Tokens[i + 1].Lexeme == "queue")
+				return { "priority queue", 2 };
+			if (token.Lexeme == "priority_queue")
+				return { "priority queue", 1 };
+			if (token.Lexeme == "queue" || token.Lexeme == "grid")
+				return { std::string(token.Lexeme), 1 };
+			return {};
 		}
 
 		// The type after 'as' at tokens[i], without reading it as the compiler does (no mistakes): for
@@ -3087,10 +3122,20 @@ namespace ForgeScript {
 			if (i >= m_Tokens.size())
 				return {};
 			const Token& token = m_Tokens[i];
-			if ((token.Lexeme == "list" || token.Lexeme == "map") && i + 1 < m_Tokens.size() && m_Tokens[i + 1].Type == TokenType::Of)
+			std::string outer;
+			size_t length = 1;
+			if (token.Lexeme == "list" || token.Lexeme == "map")
+				outer = std::string(token.Lexeme);
+			else
+				std::tie(outer, length) = NewKindTypeAt(i);
+			if (!outer.empty())
 			{
-				const std::string inner = TypeTextAt(i + 2);
-				return inner.empty() ? std::string() : std::string(token.Lexeme) + " of " + inner;
+				if (TakesItemType(outer) && i + length < m_Tokens.size() && m_Tokens[i + length].Type == TokenType::Of)
+				{
+					const std::string inner = TypeTextAt(i + length + 1);
+					return inner.empty() ? std::string() : outer + " of " + inner;
+				}
+				return outer;
 			}
 			if (token.Type == TokenType::Identifier || token.Type == TokenType::Function || token.Type == TokenType::Kind)
 				return std::string(token.Lexeme);
@@ -3150,6 +3195,18 @@ namespace ForgeScript {
 					Warn(m_Tokens[first], said + "this is " + WithArticle(plain) + ".");
 				return;
 			}
+			if (of != std::string::npos && BaseType(type) == "set" && IsBuiltinSetOfList(first, last))
+			{
+				// 'set visited as set of text to set_of(["a", 5])': the list's plain items are checked as a
+				// list of text's would be (1.10.0).
+				const std::string item = type.substr(of + 4);
+				for (const auto& [at, itemType] : PlainItemTypes(first + 2, last - 1))
+				{
+					if (itemType != "nothing" && BaseType(item) != itemType)
+						Warn(m_Tokens[at], said + "this item is " + WithArticle(itemType) + ".");
+				}
+				return;
+			}
 			if (plain.empty() || plain == "nothing")
 				return;
 			if (BaseType(type) != plain)
@@ -3165,6 +3222,26 @@ namespace ForgeScript {
 				if (itemType != "nothing" && BaseType(item) != itemType)
 					Warn(m_Tokens[at], said + "this item is " + WithArticle(itemType) + ".");
 			}
+		}
+
+		// Whether tokens[first] to tokens[last] are 'set_of([ ... ])', one list written out, with set_of
+		// still the built-in: a script that makes its own set_of (a function, a variable, a 'use ... as'
+		// name) names it some other way than a call, and then nothing is checked, so a warning is never a
+		// guess.
+		bool IsBuiltinSetOfList(size_t first, size_t last) const
+		{
+			if (last < first + 4 || m_Tokens[first].Type != TokenType::Identifier || m_Tokens[first].Lexeme != "set_of" ||
+				m_Tokens[first + 1].Type != TokenType::LeftParen || m_Tokens[last].Type != TokenType::RightParen ||
+				PlainValueType(first + 2, last - 1) != "list" || m_Tokens[first + 2].Type != TokenType::LeftBracket)
+				return false;
+			for (size_t i = 0; i + 1 < m_Tokens.size(); i++)
+			{
+				const Token& token = m_Tokens[i];
+				if (token.IsWord() && token.Lexeme == "set_of" &&
+					(m_Tokens[i + 1].Type != TokenType::LeftParen || (i > 0 && m_Tokens[i - 1].Type == TokenType::Function)))
+					return false;
+			}
+			return true;
 		}
 
 		// A second 'as' for one variable that says another type than the first.
@@ -3859,13 +3936,22 @@ namespace ForgeScript {
 			return TypeName();
 		}
 
-		// A type after 'as': a type word, a kind's or a contract's name, or 'list of' / 'map of' a type.
+		// A type after 'as': a type word, a kind's or a contract's name, or a list, map, set, queue or
+		// priority queue 'of' a type.
 		std::string TypeName()
 		{
-			if ((CheckWord("list") || CheckWord("map")) && Peek(1).Type == TokenType::Of)
+			std::string outer;
+			size_t length = 1;
+			if (CheckWord("list") || CheckWord("map"))
+				outer = std::string(Current().Lexeme);
+			else
+				std::tie(outer, length) = NewKindTypeAt(m_Pos);
+			if (!outer.empty())
 			{
-				std::string outer(Current().Lexeme);
-				Advance();
+				for (size_t i = 0; i < length; i++)
+					Advance();
+				if (!TakesItemType(outer) || !Check(TokenType::Of))
+					return outer;
 				Advance(); // of
 				if (Check(TokenType::Function) || Check(TokenType::Kind))
 				{
@@ -3883,8 +3969,11 @@ namespace ForgeScript {
 				return name;
 			}
 			if (type.Type != TokenType::Identifier)
-				ErrorAtCurrent("After 'as', write a type, like: amount as number (or text, boolean, list, map, function, vector, object, or a kind's name)");
+				ErrorAtCurrent("After 'as', write a type, like: amount as number (or text, boolean, list, map, set, queue, priority queue, grid, function, vector, object, or a kind's name)");
 			static const std::vector<std::string_view> c_Types = { "number", "text", "boolean", "list", "map", "vector", "object" };
+			// The kinds 1.9.0 added. A word near one of them ('qeue') passed before 1.10.0 knew them, so
+			// it's a warning with the fix, not a mistake: a script that ran keeps running.
+			static const std::vector<std::string_view> c_NewTypes = { "set", "queue", "priority_queue", "grid" };
 			if (std::find(c_Types.begin(), c_Types.end(), name) == c_Types.end() && std::islower(static_cast<unsigned char>(name[0])))
 			{
 				const std::string closest = ClosestName(name, c_Types);
@@ -3892,6 +3981,13 @@ namespace ForgeScript {
 				{
 					FixTokens(Current(), Current(), "Change to '" + closest + "'", closest);
 					ErrorAtCurrent("'" + name + "' isn't a type. Did you mean '" + closest + "'?");
+				}
+				const std::string closestNew = ClosestName(name, c_NewTypes);
+				if (!closestNew.empty() && m_Options.Warnings)
+				{
+					const std::string fix = closestNew == "priority_queue" ? "priority queue" : closestNew;
+					FixTokens(Current(), Current(), "Change to '" + fix + "'", fix);
+					Warn(Current(), "'" + name + "' isn't a type. Did you mean '" + fix + "'?");
 				}
 			}
 			Advance();
@@ -3986,7 +4082,7 @@ namespace ForgeScript {
 			if (!CheckWord("as"))
 				return;
 			const TokenType next = Peek(1).Type;
-			if (next != TokenType::Identifier && next != TokenType::Function && next != TokenType::Kind)
+			if (next != TokenType::Identifier && next != TokenType::Function && next != TokenType::Kind && next != TokenType::Set)
 				return;
 			m_PendingReturnTypeAt = m_Pos + 1;
 			m_PendingReturnType = ParameterType();

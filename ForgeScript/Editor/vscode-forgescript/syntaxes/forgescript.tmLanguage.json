@@ -102,7 +102,7 @@
 					}
 				},
 				{
-					"match": "^\\s*(set|shared)\\s+([A-Za-z_][A-Za-z0-9_]*)\\s+(as)\\s+((?:(?:list|map)\\s+of\\s+)*[A-Za-z_][A-Za-z0-9_]*)(?=\\s+(to|is)\\b)",
+					"match": "^\\s*(set|shared)\\s+([A-Za-z_][A-Za-z0-9_]*)\\s+(as)\\s+((?:(?:list|map|set|queue|priority\\s+queue)\\s+of\\s+)*(?:priority\\s+queue|[A-Za-z_][A-Za-z0-9_]*))(?=\\s+(to|is)\\b)",
 					"captures": {
 						"1": { "name": "keyword.other.statement.forge" },
 						"2": { "name": "variable.other.forge" },
@@ -111,7 +111,11 @@
 					}
 				},
 				{
-					"match": "\\b(as)\\s+((?:list|map)\\s+of\\s+(?:(?:list|map)\\s+of\\s+)*[A-Za-z_][A-Za-z0-9_]*)",
+					"match": "\\b(as)\\s+((?:list|map|set|queue|priority\\s+queue)\\s+of\\s+(?:(?:list|map|set|queue|priority\\s+queue)\\s+of\\s+)*(?:priority\\s+queue|[A-Za-z_][A-Za-z0-9_]*))",
+					"captures": { "1": { "name": "keyword.control.forge" }, "2": { "name": "entity.name.type.forge" } }
+				},
+				{
+					"match": "\\b(as)\\s+(priority\\s+queue|priority_queue|set|queue|grid)\\b",
 					"captures": { "1": { "name": "keyword.control.forge" }, "2": { "name": "entity.name.type.forge" } }
 				},
 				{

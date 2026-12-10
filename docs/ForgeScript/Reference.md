@@ -6,7 +6,7 @@ Everything in the language on one page. For explanations and examples, see the [
 
 | Statement | Example |
 |---|---|
-| Make / change a variable | `set health to 100`; with a type for the checker (1.8.0): `set score as number to 0`, `set names as list of text to []` (never changes what runs; the checker warns on a plain value or list item of another type) |
+| Make / change a variable | `set health to 100`; with a type for the checker (1.8.0): `set score as number to 0`, `set names as list of text to []`; 1.10.0: `as grid`, `as queue`, `as priority queue` (or `priority_queue`), `as set`, and `set of text`, `queue of Enemy`, `priority queue of Spot` (never changes what runs; the checker warns on a plain value or list item of another type, and on a set's items written out in `set_of([...])`) |
 | Change a property or item | `set enemy.health to 0`, `set list[2] to "x"`, `set my speed to 3` |
 | Take a list apart | `set name, score to entry` (one item per name, exactly), `set x, y, z to position` (a vector: 2 or 3 names), `set a, b to [b, a]` (swaps) |
 | Constant (top level only) | `constant MAX_HP is 100` |
