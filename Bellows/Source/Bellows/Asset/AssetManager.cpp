@@ -309,6 +309,8 @@ namespace Bellows {
 						BW_CORE_ERROR("Failed to load '{}': {}", job.File.string(), error.what());
 						job.Model = nullptr;
 						job.Image = nullptr;
+						// What the failed load recorded points at the objects it made, which are gone with it.
+						job.GpuWork.Clear();
 					}
 				}
 			});

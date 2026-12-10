@@ -25,6 +25,11 @@ namespace Bellows {
 	public:
 		static constexpr uint32_t c_TexelSize = 8;
 		static constexpr float c_Empty = 2.0f;	// Farther than the far plane: not covered
+		// A triangle edge counts a pixel center within 0.01 pixel of it as either side, which covers the
+		// GPU snapping corners to its subpixel grid only when a corner moves less than that: half a step
+		// of 1/64 pixel (6 bits) or finer. Desktop GPUs snap to 1/256; Vulkan allows 1/16.
+		static constexpr uint32_t c_MinSubpixelBits = 6;
+		static bool SupportsSubpixelBits(uint32_t bits) { return bits >= c_MinSubpixelBits; }
 
 		// Starts a frame for a view of 'width' by 'height' pixels: 'viewProjection' takes occluders and
 		// boxes (in one space) to clip space, with depth 0 at the near plane and 1 at the far plane.

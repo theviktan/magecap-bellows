@@ -207,8 +207,9 @@ namespace Bellows {
 			line[0] = -(to.y - from.y);
 			line[1] = to.x - from.x;
 			line[2] = -(line[0] * from.x + line[1] * from.y);
-			// The GPU snaps corners to a fine grid (1/256 of a pixel), so a center this close to an outer
-			// edge might fall either way; one that close to an inner edge is drawn by this triangle or
+			// The GPU snaps corners to its subpixel grid (1/256 of a pixel on desktop GPUs; occlusion culling
+			// is off on GPUs coarser than c_MinSubpixelBits), so a center this close to an outer edge might
+			// fall either way; one that close to an inner edge is drawn by this triangle or
 			// the one beside it.
 			triangle.Margins[edge] = 0.01 * std::sqrt(line[0] * line[0] + line[1] * line[1]);
 			triangle.SampleMargins[edge] = edgeInterior[edge] ? -triangle.Margins[edge] : triangle.Margins[edge];

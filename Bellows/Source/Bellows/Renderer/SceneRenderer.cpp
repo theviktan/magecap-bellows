@@ -8,6 +8,7 @@
 #include "Bellows/Core/JobSystem.h"
 #include "Bellows/Renderer/MeshLods.h"
 #include "Bellows/Renderer/OcclusionBuffer.h"
+#include "Bellows/Renderer/RenderDevice.h"
 #include "Bellows/Renderer/Renderer.h"
 
 #include <glm/gtc/constants.hpp>
@@ -1023,7 +1024,8 @@ namespace Bellows {
 			const glm::vec3 localEye = glm::vec3(toLocal * glm::vec4(m_Camera.Position, 1.0f));
 			const glm::mat3 linear(draw.Transform);
 			const float scale = std::min({ glm::length(linear[0]), glm::length(linear[1]), glm::length(linear[2]) });
-			const bool usable = perspective && scale > 0.0f && draw.Terrain->CanHideWithLowSurfaces(localEye, m_Camera.NearClip / scale);
+			const bool usable = perspective && scale > 0.0f
+				&& draw.Terrain->CanHideWithLowSurfaces(localEye, TerrainRenderData::NearPlaneReach(m_Camera.NearClip, m_Camera.Projection) / scale);
 			lowSurfaces.emplace_back(draw.Terrain, usable);
 			return usable;
 		};
@@ -1440,7 +1442,9 @@ namespace Bellows {
 		cull(m_OpaqueDraws, culled);
 		cull(m_TransparentDraws, culled);
 		// Then what the biggest opaque things in view hide, transparent draws too.
-		if (m_Settings.OcclusionCulling && BuildOcclusionBuffer())
+		// On a GPU that snaps triangles coarser than the buffer's edge margin, nothing is hidden.
+		if (m_Settings.OcclusionCulling && OcclusionBuffer::SupportsSubpixelBits(Renderer::GetRenderDevice().GetSubpixelPrecisionBits())
+			&& BuildOcclusionBuffer())
 		{
 			const size_t before = m_OpaqueDraws.size() + m_TransparentDraws.size();
 			const auto hidden = [this](const DrawCommand& draw)
