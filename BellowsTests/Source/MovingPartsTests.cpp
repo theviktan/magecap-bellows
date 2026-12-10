@@ -17,6 +17,7 @@
 #include <cmath>
 #include <cstring>
 #include <filesystem>
+#include <functional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -70,9 +71,9 @@ namespace {
 	}
 
 	// The fixture written again with its glTF JSON changed by 'edit', for marks the fixture doesn't have.
-	std::filesystem::path EditedFixture(const char* name, const std::function<void(Json&)>& edit)
+	std::filesystem::path EditedFixture(const char* name, const std::function<void(Json&)>& edit, const std::filesystem::path& source = FixturePath())
 	{
-		const Buffer file = FileSystem::ReadBinaryFile(FixturePath());
+		const Buffer file = FileSystem::ReadBinaryFile(source);
 		std::vector<uint8_t> bytes(file.Data(), file.Data() + file.Size());
 		uint32_t jsonLength = 0;
 		std::memcpy(&jsonLength, bytes.data() + 12, 4);
@@ -265,4 +266,93 @@ TEST_CASE("A -loop name marks a clip that loops, its extras win over its name, a
 		CHECK_FALSE(mesh->GetSkin()->FindClip("Open")->GetLoop().has_value());
 		CHECK(mesh->GetSkin()->FindClip("Spin")->GetLoop() == std::optional<bool>(true));	// Its name still says so
 	}
+}
+
+TEST_CASE("A skinned character's clips and clips that move nodes around it play in one model")
+{
+	// The column of Tools/GenerateTestModels.py, put on a "Lift" node that a new clip, "Rise", moves 2 m
+	// along +Z (with Walk's keys): the character as a whole moves, as a Foundry clip on a character block does.
+	const std::filesystem::path column = BellowsTests::GetSourceDirectory() / "BellowsTests" / "Data" / "SkinnedColumn.glb";
+	const std::filesystem::path path = EditedFixture("ColumnOnLift.glb", [](Json& json)
+	{
+		Json& nodes = json["nodes"];
+		const int lift = static_cast<int>(nodes.size());
+		nodes.push_back(Json { { "name", "Lift" }, { "children", Json::array({ 1 }) } });
+		json["scenes"][0]["nodes"] = Json::array({ 0, lift });
+		int walkTranslation = -1;
+		for (const Json& animation : json["animations"])
+		{
+			if (animation["name"] == "Walk")
+			{
+				for (const Json& channel : animation["channels"])
+				{
+					if (channel["target"]["path"] == "translation")
+						walkTranslation = channel["sampler"].get<int>();
+				}
+				json["animations"].push_back(Json { { "name", "Rise" },
+					{ "samplers", Json::array({ animation["samplers"][walkTranslation] }) },
+					{ "channels", Json::array({ Json { { "sampler", 0 }, { "target", Json { { "node", lift }, { "path", "translation" } } } } }) } });
+				break;
+			}
+		}
+		REQUIRE(walkTranslation >= 0);
+	}, column);
+
+	const Ref<Mesh> mesh = LoadMovingParts(path);
+	const MeshSkin& skin = *mesh->GetSkin();
+	const Skeleton& rig = *skin.Rig;
+	REQUIRE(rig.GetJointCount() == 3);
+	const int32_t lift = JointNamed(rig, "Lift");
+	const int32_t base = JointNamed(rig, "Base");
+	const int32_t top = JointNamed(rig, "Top");
+	REQUIRE(lift >= 0);
+	REQUIRE(base >= 0);
+	REQUIRE(top >= 0);
+	// Parents first: the lift carries the skeleton's root.
+	CHECK(rig.GetJoints()[static_cast<size_t>(base)].Parent == lift);
+	CHECK(rig.GetJoints()[static_cast<size_t>(top)].Parent == base);
+	REQUIRE(skin.FindClip("Rise"));
+	REQUIRE(skin.FindClip("Bend"));
+
+	// At rest the column is drawn as before.
+	std::vector<glm::mat4> model, matrices;
+	rig.ComputeModelMatrices(rig.GetRestPose(), model);
+	rig.ComputeSkinMatrices(model, matrices);
+	const glm::vec3 restTop = glm::vec3(matrices[static_cast<size_t>(top)] * glm::vec4(0.0f, 2.0f, 0.0f, 1.0f));
+	CHECK(glm::distance(restTop, glm::vec3(0.0f, 2.0f, 0.0f)) < 1e-4f);
+
+	// Rise carries the whole skinned column 2 m along +Z; Bend, the skeleton's own clip, still bends it.
+	AnimationPlayer player;
+	player.Play(skin.FindClip("Rise"));
+	player.Update(skin.FindClip("Rise")->GetDuration(), 1.0f, false);
+	REQUIRE(player.ComputeSkinMatrices(rig, matrices));
+	const glm::vec3 risen = glm::vec3(matrices[static_cast<size_t>(top)] * glm::vec4(0.0f, 2.0f, 0.0f, 1.0f));
+	CHECK(glm::distance(risen, glm::vec3(0.0f, 2.0f, 2.0f)) < 1e-4f);
+
+	player.Play(skin.FindClip("Bend"));
+	player.Update(1.0f, 1.0f, true);
+	REQUIRE(player.ComputeSkinMatrices(rig, matrices));
+	const glm::vec3 bent = glm::vec3(matrices[static_cast<size_t>(top)] * glm::vec4(0.0f, 2.0f, 0.0f, 1.0f)) - glm::vec3(0.0f, 1.0f, 0.0f);
+	CHECK(glm::degrees(std::atan2(-bent.x, bent.y)) == doctest::Approx(90.0f).epsilon(0.001));
+}
+
+TEST_CASE("A primitive with no whole triangle adds nothing, so the skin keeps one entry per vertex")
+{
+	// The lamp's mesh (the last part read) gets a second primitive whose indices make no whole triangle
+	// (2 of them). It used to leave its vertices in the model without skin entries (the fuzz test found it).
+	const std::filesystem::path path = EditedFixture("MovingPartsEmptyPrimitive.glb", [](Json& json)
+	{
+		Json& lamp = json["meshes"][json["nodes"][5]["mesh"].get<int>()];
+		Json primitive = lamp["primitives"][0];
+		Json accessor = json["accessors"][primitive["indices"].get<int>()];
+		accessor["count"] = 2;
+		accessor.erase("min");
+		accessor.erase("max");
+		primitive["indices"] = static_cast<int>(json["accessors"].size());
+		json["accessors"].push_back(accessor);
+		lamp["primitives"].push_back(primitive);
+	});
+	const Ref<Mesh> mesh = LoadMovingParts(path);
+	CHECK(mesh->GetSkin()->Vertices.size() == mesh->GetVertices().size());
+	CHECK(mesh->GetSubmeshes().size() == 6);
 }

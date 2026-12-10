@@ -409,7 +409,9 @@ with a skeleton), one at a time. Clips run in game time, so `set_paused(True)` h
 
 A model with no skin whose clips move its parts (MageCap Forge's Foundry doors, sails and wheels, or
 any glTF that animates its nodes) plays the same way: each part a clip moves acts as a bone named
-after its node, and the parts under it move with it. Parts nothing moves stay where they are.
+after its node, and the parts under it move with it. Parts nothing moves stay where they are. A
+skinned character's file can mix the two: clips that move nodes outside its skeleton (a block built
+beside it, or the character as a whole) add those nodes as bones too, so one Animator plays both.
 
 | Member | Description |
 |--------|-------------|
