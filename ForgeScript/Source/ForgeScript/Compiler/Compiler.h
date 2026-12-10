@@ -66,6 +66,11 @@ namespace ForgeScript {
 		// Editors (the language server's references and rename) point this at a list to learn which
 		// variable each name means.
 		std::vector<NameUse>* NameUses = nullptr;
+		// A worker's script, compiled by a checker for the script that starts it (VM::CheckWorkerScript):
+		// 'wait', 'wait for', 'over ... frames' and timers are mistakes in it, and so is a name in
+		// WorkerUnavailable that the script doesn't make itself.
+		bool Worker = false;
+		const std::vector<std::string>* WorkerUnavailable = nullptr;
 	};
 
 	// Why 'use "path"' may not load that path, or "" when it may. A script can only use other ForgeScript

@@ -1,0 +1,60 @@
+# The worker the test script 62_workers.forge starts: it plans a day for the people it's told about.
+kind Plan
+	set who to ""
+	set spot to vector(0, 0, 0)
+end
+
+set days to 0
+
+when new day with hour, people
+	add 1 to days
+	set plans to []
+	for each person, position in people do
+		set plan to new Plan()
+		set plan.who to person
+		set plan.spot to vector(hour, 0, position)
+		add plan to plans
+	end
+	say "the worker planned day {days}"
+	reply plans ready with plans, hour
+end
+
+when echo with value
+	reply echoed with value
+end
+
+when count up with numbers
+	set total to 0
+	for each n in numbers do
+		add n to total
+	end
+	reply counted with total
+end
+
+when divide
+	set x to 1 / nothing
+end
+
+when sleep
+	wait 1 second
+end
+
+when spread
+	for each n in [1, 2, 3] over 2 frames do
+	end
+end
+
+when wait for news
+	wait for news
+end
+
+when start another
+	set other to start worker "city_worker"
+end
+
+when strange kind
+	kind Secret
+		set code to 7
+	end
+	reply secret with new Secret()
+end

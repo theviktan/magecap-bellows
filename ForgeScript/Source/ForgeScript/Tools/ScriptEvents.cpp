@@ -27,6 +27,52 @@ namespace ForgeScript {
 			return name;
 		}
 
+		// Whether the script sets 'name' from a worker: 'set name to start worker "..."' (the compiler's
+		// StartsWorkerInto), which makes 'when name says ...' a worker's reply.
+		bool StartsWorkerInto(const std::vector<Token>& tokens, std::string_view name)
+		{
+			for (size_t i = 0; i + 5 < tokens.size(); i++)
+			{
+				if (tokens[i].Type == TokenType::Set && tokens[i + 1].Type == TokenType::Identifier && tokens[i + 1].Lexeme == name &&
+					tokens[i + 2].Type == TokenType::To && tokens[i + 3].Type == TokenType::Start &&
+					tokens[i + 4].Type == TokenType::Identifier && tokens[i + 4].Lexeme == "worker" && tokens[i + 5].Type == TokenType::String)
+				{
+					return true;
+				}
+			}
+			return false;
+		}
+
+		// Whether tokens[i] starts a line (or a one-line block's body), where 'tell' and 'reply' can start
+		// a message.
+		bool StartsStatement(const std::vector<Token>& tokens, size_t i)
+		{
+			if (i == 0)
+				return true;
+			const TokenType before = tokens[i - 1].Type;
+			return before == TokenType::Newline || before == TokenType::Then || before == TokenType::Do || before == TokenType::Else ||
+				before == TokenType::Otherwise;
+		}
+
+		bool IsEventWord(const Token& token)
+		{
+			return (token.IsWord() || token.Type == TokenType::String) && token.Type != TokenType::With;
+		}
+
+		// 'tell planner new day' or 'reply plans ready' starting at tokens[i], read as the compiler's IsTellAt
+		// and IsReplyAt read them.
+		bool IsMessageAt(const std::vector<Token>& tokens, size_t i)
+		{
+			const Token& word = tokens[i];
+			if (word.Type != TokenType::Identifier || !StartsStatement(tokens, i))
+				return false;
+			if (word.Lexeme == "tell")
+				return i + 2 < tokens.size() && tokens[i + 1].Type == TokenType::Identifier && IsEventWord(tokens[i + 2]);
+			if (word.Lexeme == "reply")
+				return i + 1 < tokens.size() && IsEventWord(tokens[i + 1]);
+			return false;
+		}
+
 		// 'when "Start" is clicked' and 'wait for "Start" is clicked': the entity's name and 'is' come
 		// before the event's own name.
 		size_t AfterEntityName(const std::vector<Token>& tokens, size_t i)
@@ -51,7 +97,13 @@ namespace ForgeScript {
 			const bool isWait = token.Type == TokenType::Wait && i + 1 < tokens.size() && tokens[i + 1].Type == TokenType::For;
 			if (isWhen || isWait)
 			{
-				const size_t start = AfterEntityName(tokens, isWhen ? i + 1 : i + 2);
+				size_t start = AfterEntityName(tokens, isWhen ? i + 1 : i + 2);
+				// 'when planner says plans ready' listens for the worker's reply 'plans ready'.
+				if (isWhen && start + 2 < tokens.size() && tokens[start].Type == TokenType::Identifier &&
+					tokens[start + 1].Type == TokenType::Identifier && tokens[start + 1].Lexeme == "says" && StartsWorkerInto(tokens, tokens[start].Lexeme))
+				{
+					start += 2;
+				}
 				const std::string name = EventNameAt(tokens, start, last);
 				if (name.empty())
 					continue;
@@ -84,10 +136,18 @@ namespace ForgeScript {
 				}
 				events.Listeners.push_back(std::move(listener));
 			}
-			else if (token.Type == TokenType::Trigger && i + 1 < tokens.size())
+			else if (token.Type == TokenType::Start && i + 2 < tokens.size() && tokens[i + 1].Type == TokenType::Identifier &&
+				tokens[i + 1].Lexeme == "worker" && tokens[i + 2].Type == TokenType::String)
 			{
-				const std::string name = EventNameAt(tokens, i + 1, last);
-				const Token& first = tokens[i + 1];
+				events.Workers.push_back(tokens[i + 2].Text);
+			}
+			else if ((token.Type == TokenType::Trigger && i + 1 < tokens.size()) || IsMessageAt(tokens, i))
+			{
+				// 'tell planner new day' sends 'new day' to a worker; 'reply plans ready' sends 'plans ready'
+				// back. Both are sent events, like a trigger's.
+				const size_t at = token.Type == TokenType::Trigger ? i + 1 : token.Lexeme == "tell" ? i + 2 : i + 1;
+				const std::string name = EventNameAt(tokens, at, last);
+				const Token& first = tokens[at];
 				const Token& end = tokens[last];
 				if (!name.empty() && first.Line == end.Line)
 				{

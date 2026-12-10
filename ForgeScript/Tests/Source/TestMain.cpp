@@ -19,7 +19,7 @@ namespace ForgeTest {
 
 			ForgeScript::LoadResult result = vm.Load(source, "test.forge");
 			run.Success = result.Success;
-			for (double time = 0; time < options.SimulateSeconds && vm.GetTaskCount() > 0; time += 1.0 / 60.0)
+			for (double time = 0; time < options.SimulateSeconds && (vm.GetTaskCount() > 0 || vm.HasWorkerWork()); time += 1.0 / 60.0)
 				vm.Update(1.0 / 60.0);
 		}
 		return run;

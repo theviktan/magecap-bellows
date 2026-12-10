@@ -1656,6 +1656,56 @@ Because `done` is also `true` when a task fails or is cancelled, `wait until sca
 
 Code the engine calls directly and needs an answer from right away (for example, a sorting function you pass to `sort_by`) cannot `wait`. ForgeScript tells you clearly if this happens; use `start` for code that needs to wait.
 
+### Heavy work on other cores: workers
+
+(1.10.0) Everything above runs on one core, the game's main thread. A big job, like planning the day for 100,000 people in a city, can run on another core instead, in a **worker**: a script of its own that the main script hands work to and hears back from.
+
+The main script starts the worker, tells it things, and hears its replies:
+
+```forge
+set planner to start worker "Scripts/CityPlanner.forge"
+
+when game starts
+	tell planner new day with 7, ["Ann", "Bo"]
+end
+
+when planner says plans ready with plans
+	for each plan in plans do
+		say "{plan.who} goes to {plan.spot}"
+	end
+end
+```
+
+The worker's script, `CityPlanner.forge`, handles each message and replies:
+
+```forge
+kind Plan
+	set who to ""
+	set spot to vector(0, 0, 0)
+end
+
+when new day with hour, people
+	set plans to []
+	for each person, place in people do
+		set plan to new Plan()
+		set plan.who to person
+		set plan.spot to vector(hour, 0, place)
+		add plan to plans
+	end
+	reply plans ready with plans
+end
+```
+
+- **`start worker`** loads the script into a machine of its own, found the way `use` finds a script. A mistake in it is an error on the `start worker` line, and the editor and `forgescript --check` show it there before the game runs.
+- **`tell planner new day with ...`** sends a message. The worker's `when new day` runs on another core.
+- **`reply plans ready with ...`**, in the worker, answers the script that started it. There, `when planner says plans ready` runs on the main thread, on a later frame.
+- **Messages carry copies**, made when the line runs: numbers, text, true and false, `nothing`, vectors, lists, maps, grids, queues, priority queues, sets, and objects made from kinds. An object arrives as an object of the kind with the same name, so write that kind in both scripts (or in a script both `use`). Functions, tasks and entities can't go; send an entity's name instead.
+- **A worker can't touch the game.** It has no `self`, and the engine's functions (`create_entity`, `raycast` and the rest) are mistakes in it. Work out the answer in the worker, reply with it, and change the game in the main script.
+- **A worker handles each message straight through**, one at a time, in the order they were sent. So `wait`, `wait for`, `over ... frames` and timers are mistakes in a worker's script.
+- **Copying costs time.** Keep the worker's data in the worker, send it the changes, and reply with only what the game needs. Copying a whole city back and forth every frame can cost more than the work saves.
+- **`planner.stop()`** ends a worker: it stops at its next instruction, and what it hasn't handled is dropped. A worker also ends when the script that started it ends, and when the game stops.
+- Separate workers run at the same time, each on a core of its own when the computer has one free. In `forgescript` and in tests, workers run on the main thread between frames, with the same results.
+
 ---
 
 ## 14. Handling errors

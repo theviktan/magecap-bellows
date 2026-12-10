@@ -7,6 +7,7 @@
 #include "ForgeScript/Core/Value.h"
 #include "ForgeScript/VM/StringTable.h"
 #include "ForgeScript/VM/Task.h"
+#include "ForgeScript/VM/Worker.h"
 
 #include <chrono>
 #include <functional>
@@ -206,6 +207,28 @@ namespace ForgeScript {
 		void SetErrorHandler(ErrorHandler handler) { m_ErrorHandler = std::move(handler); }
 		void SetModuleLoader(ModuleLoader loader) { m_ModuleLoader = std::move(loader); }
 		void SetTriggerHandler(TriggerHandler handler) { m_TriggerHandler = std::move(handler); }
+		// The threads worker scripts run on ('start worker'). Without one (or with nullptr), workers handle
+		// their messages on the calling thread during Update. Set it before scripts start workers; the
+		// host must outlive this VM's workers' work.
+		void SetWorkerHost(WorkerHost* host) { m_WorkerHost = host; }
+		// Names a worker can't use, with why (the engine's, in MageCap Bellows), so a worker that calls
+		// one hears why instead of only that the name has no value. Copied into each worker started later.
+		void SetWorkerUnavailableNames(std::vector<std::string> names, std::string reason);
+		// Ends the workers a module started (all of them for nullptr): each stops at its next instruction,
+		// and its messages and replies not yet handled are dropped. Unloading a module and destroying the
+		// VM do this too.
+		void StopWorkers(Module* module = nullptr);
+		size_t GetWorkerCount() const { return m_Workers.size(); }
+		// Whether a running worker still has messages to handle or replies to deliver: a host that runs
+		// until scripts are done (forgescript, tests) keeps calling Update while this or GetTaskCount says so.
+		bool HasWorkerWork() const;
+		// For checkers: whether the worker script 'path' would start, as 'start worker' finds it. Its
+		// mistakes, its waits and the names it can't use (those of SetWorkerUnavailableNames, and 'more')
+		// come back in outProblem, naming the worker's file and line.
+		bool CheckWorkerScript(const std::string& path, const std::vector<std::string>* more, std::string& outProblem);
+		// The EventSource the compiler gives 'when planner says ...': a mark no entity name holds, then
+		// the variable's name.
+		static std::string SaysSource(const std::string& variable);
 		// Script variables to report when they change: every write to them in the script ('set', 'add ...
 		// to', 'take ... from', from its functions and handlers), from another script ('other.health = 5')
 		// and from the host (SetGlobal). A write of the same value (==: numbers, text and vectors by
@@ -549,6 +572,7 @@ namespace ForgeScript {
 		std::unordered_map<String*, NativeFunction*> QueueMethods;
 		std::unordered_map<String*, NativeFunction*> PriorityQueueMethods;
 		std::unordered_map<String*, NativeFunction*> SetMethods;
+		std::unordered_map<String*, NativeFunction*> WorkerMethods;
 
 	private:
 		VMConfig m_Config;
@@ -594,6 +618,34 @@ namespace ForgeScript {
 		int m_GCPaused = 0;
 		std::set<std::string> m_YieldingPhraseWords;
 
+		// Workers ('start worker'): those this VM started, which it keeps until they stop, and, when this
+		// VM is itself a worker's, what it shares with the VM that started it.
+		WorkerHost* m_WorkerHost = nullptr;
+		std::vector<WorkerObject*> m_Workers;
+		WorkerShared* m_AsWorker = nullptr;
+		std::vector<std::string> m_WorkerUnavailableNames;
+		std::string m_WorkerUnavailableReason;
+		Value StartWorker(Module* owner, const std::string& path);
+		void Tell(WorkerObject* worker, const std::string& event, const std::vector<Value>& values);
+		void Reply(const std::string& event, const std::vector<Value>& values);
+		// Moves each worker's replies, printed lines and errors into this VM, and without a host, has the
+		// workers handle their messages first. Called at the start of Update.
+		void DeliverWorkerReports();
+		void StopWorker(WorkerObject* worker);
+		void DeliverWorkerReply(WorkerObject* worker, const WorkerMessage& message);
+		// Emit's work, with the test for a handler's or a waiting task's source given: Emit's own matches
+		// an entity's name; a worker's reply matches 'when planner says ...'.
+		bool EmitMatching(Module* module, const std::string& event, const std::vector<Value>& values,
+			const std::function<bool(const std::string&)>& fits);
+		PortableValue ToPortable(const Value& value, const std::string& what);
+		Value FromPortable(const PortableValue& value, Module* scope);
+		// The message a worker's file hears when it uses a name it can't (see SetWorkerUnavailableNames),
+		// or "" when the name isn't one of them.
+		std::string WorkerUnavailableMessage(const std::string& name) const;
+		// The kind named 'name' as a script sees it: one of its own, or of a script it uses (from_data's rule).
+		static Kind* FindKindNamed(Module* scope, const std::string& name);
+		friend void RunWorkerMessages(const std::shared_ptr<WorkerShared>& shared);
+
 		// Debugger state
 		DebugHandler m_DebugHandler;
 		std::unordered_map<std::string, std::vector<int>> m_Breakpoints; // Sorted lines per script.
@@ -616,6 +668,8 @@ namespace ForgeScript {
 		static constexpr uint8_t c_CheckWatch = 2;
 		static constexpr uint8_t c_CheckDebug = 4;
 		static constexpr uint8_t c_CheckCancel = 8;
+		// A worker's VM checks before each instruction whether its worker was stopped.
+		static constexpr uint8_t c_CheckWorkerStop = 16;
 		size_t m_PendingCancels = 0; // running tasks with CancelRequested set
 		uint8_t m_DispatchChecks = 0;
 		void SetDispatchCheck(uint8_t check, bool on) { m_DispatchChecks = on ? (m_DispatchChecks | check) : (m_DispatchChecks & ~check); }

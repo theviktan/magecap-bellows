@@ -1374,6 +1374,15 @@ namespace ForgeScript {
 			target.Name = NameConstant(name);
 			NoteScriptName(at, name, false);
 			WarnIfReachesPrivateName(at, name);
+			if (m_Options.Worker && m_Options.WorkerUnavailable && !IsModuleName(name) &&
+				std::find(m_Options.WorkerUnavailable->begin(), m_Options.WorkerUnavailable->end(), name) != m_Options.WorkerUnavailable->end())
+			{
+				const std::string message = "'" + name + "' can't be used in a worker: it's part of the game engine, which only scripts on the main "
+					"thread can use. Work out what you need here and send it back with reply, then use '" + name + "' in the script that started the worker.";
+				if (at != c_NoToken && at < m_Tokens.size())
+					ErrorAt(m_Tokens[at], message);
+				Error(message);
+			}
 			return target;
 		}
 
@@ -1626,6 +1635,10 @@ namespace ForgeScript {
 						ExpectStatement();
 					else if (TryPhrase(true))
 						EmitOp(OpCode::Pop);
+					else if (IsTellAt(m_Pos))
+						TellStatement();
+					else if (IsReplyAt(m_Pos))
+						ReplyStatement();
 					else if (MatchWithoutChoices())
 					{
 						// Skip the rest of it, so its 'otherwise' and 'end' aren't reported as stray too.
@@ -2214,6 +2227,48 @@ namespace ForgeScript {
 
 		// 'expect' and then a value that can't follow a name ('expect x is 5', 'expect not done'): a line
 		// that was a mistake. 'expect(x)', 'expect - 1' and 'expect[1]' keep their meaning.
+		// 'tell planner new day [with ...]' sends a message to a worker (1.10.0). 'tell' isn't reserved: only
+		// a line of 'tell', a name and then an event's first word is this form, and before 1.10.0 such a line
+		// was a mistake. A phrase of the script's own that starts with 'tell' is tried first.
+		bool IsTellAt(size_t index) const
+		{
+			if (index + 2 >= m_Tokens.size())
+				return false;
+			const Token& word = m_Tokens[index];
+			const Token& name = m_Tokens[index + 1];
+			const Token& event = m_Tokens[index + 2];
+			return word.Type == TokenType::Identifier && word.Lexeme == "tell" && name.Type == TokenType::Identifier &&
+				(event.IsWord() || event.Type == TokenType::String) && event.Type != TokenType::With;
+		}
+
+		// 'reply plans ready [with ...]' answers the script that started a worker (1.10.0). Like 'tell', only
+		// a line of 'reply' and then an event's first word.
+		bool IsReplyAt(size_t index) const
+		{
+			if (index + 1 >= m_Tokens.size())
+				return false;
+			const Token& word = m_Tokens[index];
+			const Token& event = m_Tokens[index + 1];
+			return word.Type == TokenType::Identifier && word.Lexeme == "reply" && (event.IsWord() || event.Type == TokenType::String) &&
+				event.Type != TokenType::With;
+		}
+
+		// Whether the script sets 'name' from a worker somewhere: 'set name to start worker "..."'. Only then
+		// is 'when name says ...' a worker's reply; otherwise it stays an event of that name, as before 1.10.0.
+		bool StartsWorkerInto(std::string_view name) const
+		{
+			for (size_t i = 0; i + 5 < m_Tokens.size(); i++)
+			{
+				if (m_Tokens[i].Type == TokenType::Set && m_Tokens[i + 1].Type == TokenType::Identifier && m_Tokens[i + 1].Lexeme == name &&
+					m_Tokens[i + 2].Type == TokenType::To && m_Tokens[i + 3].Type == TokenType::Start &&
+					m_Tokens[i + 4].Type == TokenType::Identifier && m_Tokens[i + 4].Lexeme == "worker" && m_Tokens[i + 5].Type == TokenType::String)
+				{
+					return true;
+				}
+			}
+			return false;
+		}
+
 		bool IsExpectAt(size_t index) const
 		{
 			if (m_ExpectIsPhrase || index + 1 >= m_Tokens.size())
@@ -3458,6 +3513,8 @@ namespace ForgeScript {
 			// follow the position: the number of frames, the share (worked out when the loop starts) and
 			// how many items this frame's share has had.
 			const bool overFrames = OverFramesAhead() && MatchWord("over");
+			if (overFrames && m_Options.Worker)
+				Error(c_WorkerCantWait);
 			if (overFrames)
 			{
 				Expression();
@@ -4864,7 +4921,19 @@ namespace ForgeScript {
 				Advance();
 				Advance();
 			}
-			std::string event = EventName(source.empty() ? "when game starts" : "when \"Start\" is clicked");
+			// 'when planner says plans ready' runs for a reply from the worker in the variable planner (1.10.0),
+			// when the script starts a worker into that name; see StartsWorkerInto.
+			std::string saidBy;
+			if (source.empty() && Check(TokenType::Identifier) && Peek(1).Type == TokenType::Identifier && Peek(1).Lexeme == "says" &&
+				StartsWorkerInto(Current().Lexeme))
+			{
+				saidBy = std::string(Current().Lexeme);
+				NoteScriptName(m_Pos, saidBy, false);
+				Advance();
+				Advance();
+				source = VM::SaysSource(saidBy);
+			}
+			std::string event = EventName(source.empty() ? "when game starts" : !saidBy.empty() ? "when planner says plans ready" : "when \"Start\" is clicked");
 			std::vector<std::string> params;
 			if (Match(TokenType::With) || Match(TokenType::By))
 			{
@@ -4874,8 +4943,9 @@ namespace ForgeScript {
 				} while (Match(TokenType::Comma) || Match(TokenType::And));
 			}
 			Match(TokenType::Do);
-			FunctionBody(source.empty() ? "when " + event : "when \"" + source + "\" is " + event, ScopeKind::Event, params, opener, "'when'",
-				source);
+			const std::string handlerName = source.empty() ? "when " + event : !saidBy.empty() ? "when " + saidBy + " says " + event :
+				"when \"" + source + "\" is " + event;
+			FunctionBody(handlerName, ScopeKind::Event, params, opener, "'when'", source);
 			EmitWithName(OpCode::OnEvent, event);
 		}
 
@@ -4898,8 +4968,49 @@ namespace ForgeScript {
 			EmitByte(count);
 		}
 
+		// The values after 'with' in a message ('trigger', 'tell', 'reply'), left on the stack.
+		uint8_t MessageValues()
+		{
+			uint8_t count = 0;
+			if (Match(TokenType::With))
+			{
+				do
+				{
+					Expression();
+					if (count == 255)
+						Error("A message can carry at most 255 values.");
+					count++;
+				} while (Match(TokenType::Comma));
+			}
+			return count;
+		}
+
+		void TellStatement()
+		{
+			Advance();
+			const size_t at = m_Pos;
+			const std::string name(Current().Lexeme);
+			Advance();
+			EmitGet(ResolveName(name, at));
+			std::string event = EventName("tell planner new day");
+			const uint8_t count = MessageValues();
+			EmitWithName(OpCode::Tell, event);
+			EmitByte(count);
+		}
+
+		void ReplyStatement()
+		{
+			Advance();
+			std::string event = EventName("reply plans ready");
+			const uint8_t count = MessageValues();
+			EmitWithName(OpCode::Reply, event);
+			EmitByte(count);
+		}
+
 		void WaitStatement()
 		{
+			if (m_Options.Worker)
+				ErrorAtCurrent(c_WorkerCantWait);
 			Advance();
 			if (Match(TokenType::For))
 			{
@@ -5086,6 +5197,8 @@ namespace ForgeScript {
 		void TimerStatement()
 		{
 			Token opener = Current();
+			if (m_Options.Worker)
+				ErrorAtCurrent(c_WorkerCantWait);
 			const bool every = opener.Lexeme == "every";
 			Advance();
 			// A time written as a negative number runs like 0: 'every' then runs once a frame.
@@ -5133,6 +5246,24 @@ namespace ForgeScript {
 		{
 			Token keyword = Current();
 			Advance();
+			// 'start worker "Planner.forge"' (1.10.0) runs the script as a worker, on its own VM and thread.
+			// Before 1.10.0 'start' needed a call here, so no script that worked changes meaning.
+			if (CheckWord("worker") && Peek(1).Type == TokenType::String)
+			{
+				Advance();
+				const Token pathToken = Current();
+				const std::string path = pathToken.Text;
+				Advance();
+				// A checker looks into the worker's script now, the way it finds a missing 'use'.
+				if (m_Options.ReportMissingScripts && !m_Options.Worker)
+				{
+					std::string problem;
+					if (!m_VM.CheckWorkerScript(path, m_Options.BuiltinFunctions, problem))
+						ErrorAt(pathToken, problem);
+				}
+				EmitWithName(OpCode::StartWorker, path);
+				return;
+			}
 			const bool noInvoke = m_NoInvoke;
 			m_NoInvoke = true;
 			m_LastCallPos = static_cast<size_t>(-1);

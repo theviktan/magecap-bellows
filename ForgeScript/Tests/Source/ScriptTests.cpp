@@ -123,8 +123,8 @@ namespace {
 			}
 			vm.SetModuleLoader([folder](const std::string& name, std::string& outName, std::string& outSource)
 			{
-				std::filesystem::path file = folder / (name + ".forge");
-				outName = name + ".forge";
+				std::filesystem::path file = folder / (std::filesystem::path(name).has_extension() ? name : name + ".forge");
+				outName = file.filename().string();
 				return ReadFile(file, outSource);
 			});
 		};
