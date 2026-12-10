@@ -478,6 +478,13 @@ TEST_CASE("The Script Editor colors every ForgeScript keyword, each in one color
 		CHECK(countIn(words.Keywords, keyword) + countIn(words.Declarations, keyword) + countIn(words.Identifiers, keyword) == 1);
 	}
 
+	// Worker scripts' words aren't reserved by the lexer, but they're colored as keywords, as VS Code colors them.
+	for (const char* word : { "tell", "reply", "says", "worker" })
+	{
+		INFO("Worker word: " << std::string(word));
+		CHECK(countIn(words.Keywords, word) == 1);
+	}
+
 	// No word is in a list twice or in two lists, the lexer's or not.
 	std::set<std::string> seen;
 	for (std::span<const char* const> list : { words.Keywords, words.Declarations, words.Identifiers })

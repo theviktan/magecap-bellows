@@ -26,7 +26,10 @@ namespace Bellows {
 			"in", "from", "to", "by", "stop", "skip", "return", "try", "catch", "fail", "wait", "start", "use", "as",
 			"with", "set", "constant", "add", "take", "multiply", "divide", "new", "say", "and", "or", "not", "is",
 			"contains", "of", "above", "below", "at", "least", "most", "greater", "less", "than", "equal", "empty",
-			"second", "seconds", "frame", "frames", "ms", "milliseconds", "minute", "minutes"
+			"second", "seconds", "frame", "frames", "ms", "milliseconds", "minute", "minutes",
+			// Worker scripts' words. The lexer doesn't reserve them (each is a keyword only in its place), but
+			// they're colored everywhere, as VS Code colors them (Ron, Dec 9 2026).
+			"tell", "reply", "says", "worker"
 		};
 		// Words that define something: shown in the declaration color.
 		constexpr const char* c_ForgeDeclarations[] = { "function", "phrase", "kind", "extends", "when", "trigger" };
