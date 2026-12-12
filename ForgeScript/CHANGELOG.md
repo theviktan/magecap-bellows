@@ -7,7 +7,7 @@ with new language or tool features, the patch number with fixes.
 
 Built by MageCap Games. AI tools assist with development; every change is directed, reviewed and tested by a human developer before release.
 
-## 1.10.0 (not released yet)
+## 1.10.0 (2026-12-11)
 
 - **Spread a long loop over frames** (Ron, 12:47 PM CT Dec 9, the first of the two thread steps
   planned for Bellows 0.9): `for each citizen in citizens over 15 frames do ... end` shares the items
