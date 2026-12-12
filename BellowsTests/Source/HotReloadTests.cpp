@@ -127,8 +127,15 @@ TEST_CASE("Saving a Python script during play swaps in its new code and keeps th
 	scene->OnRuntimeStart();
 	ScriptEngine::SetContextScene(scene.get());
 	RunFrames(*scene, 3);
+	// Windows CI once found no 'Counter' from Python here (Dec 11, run 48911747577) and the rerun passed.
+	// If it happens again, these say which part was missing: the entity, the scene scripts see, or the script.
+	const Scene* context = Scripting::GetContextScene();
+	INFO("Scripts see " << (context == scene.get() ? "this test's scene" : context ? "another scene: " + context->GetName() : "no scene")
+		<< "; script errors " << ScriptEngine::GetErrorCount() << ", last: " << ScriptEngine::GetLastError());
+	REQUIRE(scene->FindEntityByName("Counter"));
+	REQUIRE(context == scene.get());
 	const std::string instance = "bellows.find_entity('Counter').script";
-	CHECK(Evaluate(instance + ".count") == "6");
+	REQUIRE(Evaluate(instance + ".count") == "6");
 
 	// New code: the count keeps its value, the Inspector value stays, on_reload runs.
 	Save(assets / "Scripts" / "Counter.py", c_CounterV2);
