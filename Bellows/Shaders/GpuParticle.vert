@@ -20,6 +20,7 @@ layout(push_constant) uniform ParticleBlock
 
 layout(location = 0) out vec2 v_TexCoord;
 layout(location = 1) out vec4 v_Color;
+layout(location = 2) out vec3 v_Relative;	// Camera-relative position, for the fog
 
 void main()
 {
@@ -79,5 +80,6 @@ void main()
 	vec4 rect = ParticleFrameRect(particle);
 	v_TexCoord = vec2(c2.x < 0.0 ? rect.x : rect.z, c2.y < 0.0 ? rect.w : rect.y);
 	v_Color = ParticleColor(particle);
-	gl_Position = u_Particle.ViewProjection * vec4(relative + x * c2.x + y * c2.y, 1.0);
+	v_Relative = relative + x * c2.x + y * c2.y;
+	gl_Position = u_Particle.ViewProjection * vec4(v_Relative, 1.0);
 }

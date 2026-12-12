@@ -48,6 +48,17 @@ namespace Bellows {
 		float ShadowSoftness = 0.03f;		// Light angular size; larger = softer penumbrae
 		float ShadowBias = 0.0003f;
 		float ShadowNormalBias = 1.5f;		// In shadow-map texels
+
+		// Fog: thickens with distance, and optionally lies low (thick up to FogHeight, thinning above it)
+		bool FogEnabled = false;
+		glm::vec3 FogColor { 0.62f, 0.68f, 0.76f };	// Linear
+		float FogDensity = 0.01f;			// Per meter: about 1 / the distance where it's two-thirds thick
+		float FogStart = 0.0f;				// Meters from the camera before it begins
+		float FogHeight = 0.0f;				// World height it's thick up to
+		float FogHeightFalloff = 0.0f;		// How fast it thins above FogHeight, per meter; 0 = the same everywhere
+		float FogSunScatter = 0.0f;			// How much brighter it is looking toward the sun
+		float FogMaxOpacity = 1.0f;			// The most it hides, 0 to 1
+		float FogSky = 1.0f;				// How much it covers the sky, 0 to 1
 		uint32_t ShadowPCFSamples = 16;
 
 		// Contact shadows: the sun's small shadows the shadow map misses, from the depth buffer
@@ -517,6 +528,9 @@ namespace Bellows {
 		void RenderPrepass(nvrhi::ICommandList* commandList);
 		void RenderSSAO(nvrhi::ICommandList* commandList);
 		bool UseContactShadows() const;
+		// The fog settings as the shaders read them (FrameData's FogColor, FogParams, FogParams2); density 0 when off.
+		struct FogShaderParams { glm::vec4 Color { 0.0f }, Params { 0.0f }, Params2 { 0.0f }; };
+		FogShaderParams GetFogShaderParams() const;
 		void RenderContactShadows(nvrhi::ICommandList* commandList);
 		void RenderOpaque(nvrhi::ICommandList* commandList);
 		void RenderSkybox(nvrhi::ICommandList* commandList);
@@ -720,6 +734,7 @@ namespace Bellows {
 		nvrhi::BindingSetHandle m_SkinSet;
 		nvrhi::BindingSetHandle m_LineSet;
 		nvrhi::BindingSetHandle m_SSAOSet, m_SSAOBlurSetH, m_SSAOBlurSetV;
+		nvrhi::BindingSetHandle m_FrameSet;	// The frame's data in set 1 (particles)
 		nvrhi::BindingSetHandle m_ContactShadowSet, m_ContactShadowBlurSetH, m_ContactShadowBlurSetV;
 		nvrhi::BindingSetHandle m_SkySet;
 		std::vector<nvrhi::BindingSetHandle> m_BloomDownsampleSets, m_BloomUpsampleSets;

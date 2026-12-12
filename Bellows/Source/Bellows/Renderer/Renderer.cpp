@@ -30,6 +30,7 @@ namespace Bellows {
 			nvrhi::BindingLayoutHandle ComputeLayout;
 			nvrhi::BindingLayoutHandle LineLayout;
 			nvrhi::BindingLayoutHandle TextLayout;
+			nvrhi::BindingLayoutHandle FrameLayout;
 			nvrhi::BindingLayoutHandle GpuParticleComputeLayout;
 			nvrhi::BindingLayoutHandle GpuParticleDrawLayout;
 
@@ -185,6 +186,15 @@ namespace Bellows {
 				s_Data->TextLayout = device->createBindingLayout(desc);
 			}
 			{
+				// The frame's data in set 1, for passes whose own set has no room for it (the particles' fog).
+				nvrhi::BindingLayoutDesc desc;
+				desc.visibility = nvrhi::ShaderType::All;
+				desc.bindingOffsets = c_NoBindingOffsets;
+				desc.setRegisterSpaceAndDescriptorSet(1);
+				desc.addItem(nvrhi::BindingLayoutItem::VolatileConstantBuffer(0));
+				s_Data->FrameLayout = device->createBindingLayout(desc);
+			}
+			{
 				// A GPU emitter's settings, its particles, lists, counters, draw arguments and sort lists.
 				nvrhi::BindingLayoutDesc desc;
 				desc.visibility = nvrhi::ShaderType::Compute;
@@ -213,7 +223,7 @@ namespace Bellows {
 			}
 
 			return s_Data->SceneLayout && s_Data->MaterialLayout && s_Data->TerrainLayout && s_Data->ShadowLayout && s_Data->SkinLayout && s_Data->MeshUVMapsLayout
-				&& s_Data->PostProcessLayout && s_Data->ComputeLayout && s_Data->LineLayout && s_Data->TextLayout
+				&& s_Data->PostProcessLayout && s_Data->ComputeLayout && s_Data->LineLayout && s_Data->TextLayout && s_Data->FrameLayout
 				&& s_Data->GpuParticleComputeLayout && s_Data->GpuParticleDrawLayout;
 		}
 
@@ -470,6 +480,7 @@ namespace Bellows {
 	nvrhi::IBindingLayout* Renderer::GetComputeBindingLayout() { return s_Data->ComputeLayout; }
 	nvrhi::IBindingLayout* Renderer::GetLineBindingLayout() { return s_Data->LineLayout; }
 	nvrhi::IBindingLayout* Renderer::GetTextBindingLayout() { return s_Data->TextLayout; }
+	nvrhi::IBindingLayout* Renderer::GetFrameBindingLayout() { return s_Data->FrameLayout; }
 	nvrhi::IBindingLayout* Renderer::GetGpuParticleComputeLayout() { return s_Data->GpuParticleComputeLayout; }
 	nvrhi::IBindingLayout* Renderer::GetGpuParticleDrawLayout() { return s_Data->GpuParticleDrawLayout; }
 

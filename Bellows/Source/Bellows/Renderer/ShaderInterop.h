@@ -38,6 +38,10 @@ namespace Bellows::ShaderInterop {
 		glm::vec4 EnvironmentParams;
 		glm::vec4 AmbientColor;
 		glm::vec4 FeatureFlags;
+
+		glm::vec4 FogColor;
+		glm::vec4 FogParams;
+		glm::vec4 FogParams2;
 	};
 
 	struct PointLight
@@ -167,7 +171,7 @@ namespace Bellows::ShaderInterop {
 	};
 
 	static_assert(sizeof(FrameData) % 16 == 0, "FrameData must be 16-byte aligned for std140");
-	static_assert(sizeof(FrameData) == 6 * 64 + 3 * 16 + 2 * 16 + 4 * 64 + 4 * 16 + 3 * 16 + 3 * 16, "FrameData layout mismatch");
+	static_assert(sizeof(FrameData) == 6 * 64 + 3 * 16 + 2 * 16 + 4 * 64 + 4 * 16 + 3 * 16 + 3 * 16 + 3 * 16, "FrameData layout mismatch");
 	static_assert(sizeof(LightData) == MaxPointLights * 32 + MaxSpotLights * 64, "LightData layout mismatch");
 	static_assert(sizeof(Decal) == 112, "Decal layout mismatch");
 	static_assert(sizeof(DecalData) == 16 + MaxDecals * 112, "DecalData layout mismatch");

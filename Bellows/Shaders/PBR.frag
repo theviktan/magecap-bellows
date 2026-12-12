@@ -78,7 +78,7 @@ void main()
 		vec3 unlitEmissive = u_Material.EmissiveColor.rgb;
 		if ((u_Material.Flags.y & TEXTURE_EMISSIVE) != 0u)
 			unlitEmissive *= texture(sampler2D(u_EmissiveMap, s_Material), TextureUV(UV_EMISSIVE)).rgb;
-		o_Color = vec4(albedo + unlitEmissive, alpha);
+		o_Color = vec4(ApplySceneFog(albedo + unlitEmissive, v_WorldPosition), alpha);
 		return;
 	}
 
@@ -113,5 +113,5 @@ void main()
 		emissive *= texture(sampler2D(u_EmissiveMap, s_Material), TextureUV(UV_EMISSIVE)).rgb;
 	color += emissive;
 
-	o_Color = vec4(color, alpha);
+	o_Color = vec4(ApplySceneFog(color, v_WorldPosition), alpha);
 }

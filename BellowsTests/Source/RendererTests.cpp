@@ -471,3 +471,79 @@ TEST_CASE("[gpu] Contact shadows darken the ground where a small thing meets it,
 	CHECK(brighter == 0);
 	CHECK(RenderDevice::GetValidationErrorCount() == 0);
 }
+
+TEST_CASE("[gpu] Fog hides far things more than near ones, lies low when it thins with height, and covers the sky")
+{
+	Application& application = BellowsTests::GetTestApplication();
+	REQUIRE(application.IsValid());
+	RenderDevice::ResetValidationErrorCount();
+
+	// Level, at 2 m: a near cube 4 m away, and far ones 60 m away at the camera's height and below the fog.
+	const RenderCamera camera = MakeCamera(glm::vec3(0.0f, 2.0f, 0.0f), glm::vec3(0.0f, 2.0f, -10.0f), 1.0f);
+	const glm::vec3 nearCube(-1.2f, 2.0f, -4.0f), farHigh(8.0f, 2.0f, -60.0f), farLow(-8.0f, -6.0f, -60.0f);
+	auto render = [&camera, &nearCube, &farHigh, &farLow](auto setFog)
+	{
+		SceneRenderer renderer;
+		renderer.SetViewportSize(256, 256);
+		SceneRendererSettings& settings = renderer.GetSettings();
+		settings.SSAOEnabled = false;
+		settings.Vignette = 0.0f;
+		settings.FogColor = glm::vec3(1.0f, 0.0f, 0.0f);
+		setFog(settings);
+		renderer.BeginScene(camera);
+		renderer.SetEnvironment(EnvironmentSettings {});
+		DirectionalLightData sun;
+		sun.Direction = glm::normalize(glm::vec3(-0.3f, -1.0f, -0.4f));
+		sun.Intensity = 3.0f;
+		renderer.SubmitDirectionalLight(sun);
+		const Ref<Mesh> cube = Renderer::GetPrimitiveMesh(PrimitiveMesh::Cube);
+		renderer.SubmitMesh(cube, glm::translate(glm::mat4(1.0f), nearCube), 1);
+		renderer.SubmitMesh(cube, glm::scale(glm::translate(glm::mat4(1.0f), farHigh), glm::vec3(6.0f)), 2);
+		renderer.SubmitMesh(cube, glm::scale(glm::translate(glm::mat4(1.0f), farLow), glm::vec3(6.0f)), 3);
+		renderer.EndScene();
+		return Renderer::ReadbackTexture(renderer.GetFinalImage());
+	};
+	auto at = [&camera](const Image& image, const glm::vec3& world)
+	{
+		glm::vec2 screen(0.0f);
+		REQUIRE(Math::WorldToScreenPoint(world, camera.Projection * camera.View, glm::vec2(256.0f), screen));
+		REQUIRE(screen.x >= 2.0f);
+		REQUIRE(screen.y >= 2.0f);
+		REQUIRE(screen.x <= 252.0f);
+		REQUIRE(screen.y <= 252.0f);
+		return image.GetAverageColor(static_cast<uint32_t>(screen.x) - 2, static_cast<uint32_t>(screen.y) - 2, 4, 4);
+	};
+	auto redness = [](const glm::vec4& color) { return color.r - 0.5f * (color.g + color.b); };
+	// Up and to the right, clear of the cubes (Fog_Off.png).
+	const glm::vec3 sky = camera.Position + glm::vec3(5.0f, 6.0f, -22.0f);
+
+	const Image off = render([](SceneRendererSettings&) {});
+	// Thick everywhere: 60 m is 95% hidden, 4 m 18%.
+	const Image even = render([](SceneRendererSettings& s) { s.FogEnabled = true; s.FogDensity = 0.05f; });
+	// Thick below 0 m, thinning fast above it: little fog at the camera's height.
+	const Image low = render([](SceneRendererSettings& s) { s.FogEnabled = true; s.FogDensity = 0.3f; s.FogHeightFalloff = 2.0f; });
+	const Image clearSky = render([](SceneRendererSettings& s) { s.FogEnabled = true; s.FogDensity = 0.05f; s.FogSky = 0.0f; });
+	off.SavePNG(BellowsTests::GetTestOutputDirectory() / "Fog_Off.png");
+	even.SavePNG(BellowsTests::GetTestOutputDirectory() / "Fog_Even.png");
+	low.SavePNG(BellowsTests::GetTestOutputDirectory() / "Fog_Low.png");
+
+	// Without fog, nothing is red.
+	CHECK(std::abs(redness(at(off, nearCube))) < 0.05f);
+	CHECK(std::abs(redness(at(off, farHigh))) < 0.05f);
+
+	// Even fog: the far cube is nearly the fog's red, the near one only a little.
+	INFO("near " << redness(at(even, nearCube)) << ", far " << redness(at(even, farHigh)));
+	CHECK(redness(at(even, farHigh)) > 0.6f);
+	CHECK(redness(at(even, nearCube)) > 0.02f);
+	CHECK(redness(at(even, nearCube)) < 0.35f);
+	// The sky is covered, unless Sky is 0.
+	CHECK(redness(at(even, sky)) > 0.6f);
+	CHECK(at(clearSky, sky).r == doctest::Approx(at(off, sky).r).epsilon(0.02));
+
+	// Low fog: the far cube down in it is hidden far more than the one at the camera's height.
+	INFO("low fog: high " << redness(at(low, farHigh)) << ", low " << redness(at(low, farLow)));
+	CHECK(redness(at(low, farLow)) > 0.6f);
+	CHECK(redness(at(low, farHigh)) < 0.4f);
+	CHECK(redness(at(low, farLow)) > redness(at(low, farHigh)) + 0.3f);
+	CHECK(RenderDevice::GetValidationErrorCount() == 0);
+}

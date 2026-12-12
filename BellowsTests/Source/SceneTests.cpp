@@ -275,6 +275,11 @@ TEST_CASE("Scene serialization round-trips every component")
 	scene->GetSettings().Rendering.Exposure = 1.7f;
 	scene->GetSettings().Rendering.ToneMapper = Tonemapper::AgX;
 	scene->GetSettings().Rendering.OcclusionCulling = false;
+	scene->GetSettings().Rendering.FogEnabled = true;
+	scene->GetSettings().Rendering.FogColor = glm::vec3(0.2f, 0.3f, 0.4f);
+	scene->GetSettings().Rendering.FogDensity = 0.03f;
+	scene->GetSettings().Rendering.FogHeightFalloff = 0.5f;
+	scene->GetSettings().Rendering.FogSky = 0.25f;
 	scene->GetSettings().Rendering.ContactShadowsEnabled = true;
 	scene->GetSettings().Rendering.ContactShadowLength = 0.8f;
 	scene->GetSettings().Rendering.ContactShadowThickness = 0.05f;
@@ -299,6 +304,11 @@ TEST_CASE("Scene serialization round-trips every component")
 	CHECK(loaded->GetSettings().Rendering.Exposure == doctest::Approx(1.7f));
 	CHECK_FALSE(loaded->GetSettings().Rendering.OcclusionCulling);
 	const SceneRendererSettings& contact = loaded->GetSettings().Rendering;
+	CHECK(contact.FogEnabled);
+	CHECK(contact.FogColor == glm::vec3(0.2f, 0.3f, 0.4f));
+	CHECK(contact.FogDensity == doctest::Approx(0.03f));
+	CHECK(contact.FogHeightFalloff == doctest::Approx(0.5f));
+	CHECK(contact.FogSky == doctest::Approx(0.25f));
 	CHECK(contact.ContactShadowsEnabled);
 	CHECK(contact.ContactShadowLength == doctest::Approx(0.8f));
 	CHECK(contact.ContactShadowThickness == doctest::Approx(0.05f));

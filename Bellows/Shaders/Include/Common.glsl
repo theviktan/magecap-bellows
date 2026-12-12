@@ -33,6 +33,10 @@ struct FrameData
 	vec4 EnvironmentParams;		// x = intensity, y = rotation (radians), z = prefiltered mip count, w = 1 if an environment exists
 	vec4 AmbientColor;			// Fallback ambient when no environment is present
 	vec4 FeatureFlags;			// x = SSAO enabled, y = SSAO strength, z = point light count, w = spot light count
+
+	vec4 FogColor;				// rgb = color (linear), a = density per meter (0 = no fog)
+	vec4 FogParams;				// x = start distance, y = height it thins above, z = how fast it thins (per meter), w = camera's world height
+	vec4 FogParams2;			// x = sun scatter, y = most it covers (0 to 1), z = how much it covers the sky (0 to 1)
 };
 
 struct PointLight

@@ -62,6 +62,11 @@ namespace Bellows {
 			glm::vec4 Params;
 			glm::vec4 FallbackZenith;
 			glm::vec4 FallbackHorizon;
+			glm::vec4 FogColor;
+			glm::vec4 FogParams;
+			glm::vec4 FogParams2;
+			glm::vec4 SunDirection;
+			glm::vec4 SunColor;
 		};
 
 		struct BloomConstants
@@ -159,6 +164,8 @@ namespace Bellows {
 		m_CommandList = device->createCommandList();
 
 		m_FrameBuffer = CreateVolatileConstantBuffer(sizeof(ShaderInterop::FrameData), "FrameConstants");
+		m_FrameSet = device->createBindingSet(nvrhi::BindingSetDesc().addItem(nvrhi::BindingSetItem::ConstantBuffer(0, m_FrameBuffer)),
+			Renderer::GetFrameBindingLayout());
 		m_LightBuffer = CreateVolatileConstantBuffer(sizeof(ShaderInterop::LightData), "LightConstants");
 		m_DecalBuffer = CreateVolatileConstantBuffer(sizeof(ShaderInterop::DecalData), "DecalConstants");
 		m_DecalCopyConstants = CreateVolatileConstantBuffer(sizeof(glm::vec4), "DecalCopyConstants");
@@ -488,7 +495,7 @@ namespace Bellows {
 			desc.VS = particleVS;
 			desc.PS = Renderer::GetShader("Particle.frag");
 			desc.inputLayout = m_ParticleInputLayout;
-			desc.bindingLayouts = { Renderer::GetTextBindingLayout() };
+			desc.bindingLayouts = { Renderer::GetTextBindingLayout(), Renderer::GetFrameBindingLayout() };
 			desc.renderState.rasterState.setCullNone().setDepthClipEnable(true);
 			desc.renderState.depthStencilState.setDepthTestEnable(true).setDepthWriteEnable(false).setDepthFunc(nvrhi::ComparisonFunc::LessOrEqual);
 			nvrhi::BlendState::RenderTarget particleAdditive;
@@ -514,7 +521,7 @@ namespace Bellows {
 			nvrhi::GraphicsPipelineDesc desc;
 			desc.VS = Renderer::GetShader("GpuParticle.vert");
 			desc.PS = Renderer::GetShader("Particle.frag");
-			desc.bindingLayouts = { Renderer::GetGpuParticleDrawLayout() };
+			desc.bindingLayouts = { Renderer::GetGpuParticleDrawLayout(), Renderer::GetFrameBindingLayout() };
 			desc.renderState.rasterState.setCullNone().setDepthClipEnable(true);
 			desc.renderState.depthStencilState.setDepthTestEnable(true).setDepthWriteEnable(false).setDepthFunc(nvrhi::ComparisonFunc::LessOrEqual);
 			nvrhi::BlendState::RenderTarget adding;
@@ -1369,6 +1376,10 @@ namespace Bellows {
 		frame.AmbientColor = glm::vec4(m_Environment.AmbientColor, 1.0f);
 		frame.FeatureFlags = glm::vec4(m_Settings.SSAOEnabled ? 1.0f : 0.0f, m_Settings.SSAOStrength,
 			static_cast<float>(m_PointLights.size()), static_cast<float>(m_SpotLights.size()));
+		const FogShaderParams fog = GetFogShaderParams();
+		frame.FogColor = fog.Color;
+		frame.FogParams = fog.Params;
+		frame.FogParams2 = fog.Params2;
 
 		commandList->writeBuffer(m_FrameBuffer, &frame, sizeof(frame));
 
@@ -1806,6 +1817,19 @@ namespace Bellows {
 		DrawMeshes(commandList, m_OpaqueDraws, m_OpaqueBatches, m_PrepassFramebuffer, m_PrepassPipelines);
 	}
 
+	SceneRenderer::FogShaderParams SceneRenderer::GetFogShaderParams() const
+	{
+		FogShaderParams fog;
+		const auto finite = [](float value, float fallback) { return std::isfinite(value) ? value : fallback; };
+		const float density = m_Settings.FogEnabled ? std::clamp(finite(m_Settings.FogDensity, 0.0f), 0.0f, 10.0f) : 0.0f;
+		fog.Color = glm::vec4(glm::max(m_Settings.FogColor, glm::vec3(0.0f)), density);
+		fog.Params = glm::vec4(std::max(finite(m_Settings.FogStart, 0.0f), 0.0f), finite(m_Settings.FogHeight, 0.0f),
+			std::clamp(finite(m_Settings.FogHeightFalloff, 0.0f), 0.0f, 10.0f), m_RenderOrigin.y);
+		fog.Params2 = glm::vec4(std::max(finite(m_Settings.FogSunScatter, 0.0f), 0.0f), std::clamp(finite(m_Settings.FogMaxOpacity, 1.0f), 0.0f, 1.0f),
+			std::clamp(finite(m_Settings.FogSky, 1.0f), 0.0f, 1.0f), 0.0f);
+		return fog;
+	}
+
 	bool SceneRenderer::UseContactShadows() const
 	{
 		return m_Settings.ContactShadowsEnabled && m_HasDirectionalLight && m_DirectionalLight.CastShadows && m_Settings.ShadowsEnabled
@@ -1893,6 +1917,11 @@ namespace Bellows {
 		constants.Params = glm::vec4(m_Environment.Intensity, m_Environment.Rotation, m_Environment.SkyboxBlur, m_BoundEnvironment ? 1.0f : 0.0f);
 		constants.FallbackZenith = glm::vec4(0.09f, 0.11f, 0.15f, 1.0f);
 		constants.FallbackHorizon = glm::vec4(0.20f, 0.22f, 0.25f, 1.0f);
+		constants.FogColor = m_FrameData.FogColor;
+		constants.FogParams = m_FrameData.FogParams;
+		constants.FogParams2 = m_FrameData.FogParams2;
+		constants.SunDirection = m_FrameData.DirectionalLightDirection;
+		constants.SunColor = m_FrameData.DirectionalLightColor;
 		commandList->writeBuffer(m_SkyConstants, &constants, sizeof(constants));
 		DrawFullscreen(commandList, m_SkyboxPipeline, m_HDRFramebuffer, m_SkySet, m_ViewportWidth, m_ViewportHeight);
 	}
@@ -2434,10 +2463,14 @@ namespace Bellows {
 			state.pipeline = draw.Distort ? m_ParticleDistortPipeline : draw.Additive ? m_ParticleAdditivePipeline : m_ParticleAlphaPipeline;
 			state.framebuffer = m_HDRDepthFramebuffer;
 			state.viewport.addViewportAndScissorRect(nvrhi::Viewport(static_cast<float>(m_ViewportWidth), static_cast<float>(m_ViewportHeight)));
-			state.bindings = { draw.Distort ? m_SceneCopySet.Get() : GetTextureBindingSet(draw.TextureRef->GetHandle(), draw.TextureRef, draw.RepeatTexture) };
+			state.bindings = { draw.Distort ? m_SceneCopySet.Get() : GetTextureBindingSet(draw.TextureRef->GetHandle(), draw.TextureRef, draw.RepeatTexture),
+				m_FrameSet.Get() };
 			state.vertexBuffers = { nvrhi::VertexBufferBinding().setBuffer(m_ParticleVertexBuffer).setSlot(0).setOffset(0) };
 			commandList->setGraphicsState(state);
 			constants.Params = draw.Params[0];
+			// Particle.frag fogs added light out and covering light over: x + 2 says it's added.
+			if (draw.Additive && !draw.Distort)
+				constants.Params.x += 2.0f;
 			constants.Params2 = draw.Params[1];
 			constants.Params3 = draw.Params[2];
 			constants.Params4 = draw.Params[3];
@@ -2464,12 +2497,14 @@ namespace Bellows {
 		state.pipeline = draw.Additive ? m_GpuParticleAdditivePipeline : m_GpuParticleAlphaPipeline;
 		state.framebuffer = m_HDRDepthFramebuffer;
 		state.viewport.addViewportAndScissorRect(nvrhi::Viewport(static_cast<float>(m_ViewportWidth), static_cast<float>(m_ViewportHeight)));
-		state.bindings = { emitter.GetDrawSet(draw.TextureRef->GetHandle(), Renderer::GetLinearClampSampler(), sorted) };
+		state.bindings = { emitter.GetDrawSet(draw.TextureRef->GetHandle(), Renderer::GetLinearClampSampler(), sorted), m_FrameSet.Get() };
 		state.indirectParams = emitter.GetArguments();
 		commandList->setGraphicsState(state);
 		ShaderInterop::TextData constants;
 		constants.ViewProjection = m_RelativeViewProjection;
 		constants.Params = draw.Params[0];
+		if (draw.Additive)
+			constants.Params.x += 2.0f;
 		constants.Params2 = glm::vec4(m_RenderOrigin, 0.0f);
 		constants.Params3 = glm::vec4(cameraRight, 0.0f);
 		constants.Params4 = glm::vec4(cameraUp, 0.0f);
