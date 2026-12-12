@@ -83,6 +83,11 @@ namespace Bellows {
 			std::vector<Submesh> submeshes, std::vector<Ref<Material>> materials);
 
 		const std::string& GetName() const { return m_Name; }
+		// A submesh's piece name, as an entity hides it (MeshRendererComponent::HiddenParts): its node's name,
+		// or "Part <n>" (counting from 1) for one with no name. Submeshes of one node share their name.
+		std::string GetPartName(size_t submesh) const;
+		// Each piece name once, in submesh order.
+		std::vector<std::string> GetPartNames() const;
 		const std::vector<Vertex>& GetVertices() const { return m_Vertices; }
 		const std::vector<uint32_t>& GetIndices() const { return m_Indices; }
 		const std::vector<Submesh>& GetSubmeshes() const { return m_Submeshes; }

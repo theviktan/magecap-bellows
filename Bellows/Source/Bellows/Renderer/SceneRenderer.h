@@ -274,9 +274,11 @@ namespace Bellows {
 		// from Skeleton::ComputeSkinMatrices), or in its rest pose without them.
 		// 'materialOverride' replaces every submesh's material; otherwise 'meshMaterials', when given,
 		// replaces the mesh's material at each index that isn't null (an entity's own copy of one).
+		// 'hiddenSubmeshes', when given, leaves out each submesh whose entry is nonzero (an entity's hidden pieces).
 		void SubmitMesh(const Ref<Mesh>& mesh, const glm::mat4& transform, uint32_t entityID = 0,
 			const Ref<Material>& materialOverride = nullptr, bool castShadows = true,
-			const std::vector<glm::mat4>* skinMatrices = nullptr, const std::vector<Ref<Material>>* meshMaterials = nullptr);
+			const std::vector<glm::mat4>* skinMatrices = nullptr, const std::vector<Ref<Material>>* meshMaterials = nullptr,
+			const std::vector<uint8_t>* hiddenSubmeshes = nullptr);
 		// Many copies of a mesh, one per world transform, all with one entity ID and material: each is
 		// culled on its own, and copies that survive are drawn in instanced batches. A skinned mesh is
 		// drawn as made.

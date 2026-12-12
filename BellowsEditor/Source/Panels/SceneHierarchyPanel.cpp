@@ -81,6 +81,7 @@ namespace Bellows {
 			add(entity.HasComponent<AnimatorComponent>(), ICON_PERSON_STANDING, "Animation");
 			add(entity.HasComponent<NavAgentComponent>(), ICON_FOOTPRINTS, "Walks the navmesh");
 			add(entity.HasComponent<NavLinkComponent>(), ICON_LINK, "Navigation link");
+			add(entity.HasComponent<BoneAttachmentComponent>(), ICON_PAPERCLIP, "On a bone");
 			add(entity.HasComponent<ParticleEmitterComponent>(), ICON_FLAME, "Particles");
 			add(entity.HasComponent<TrailComponent>(), ICON_SPLINE, "Trail");
 			add(entity.HasComponent<BeamComponent>(), ICON_ZAP, "Beam");
@@ -132,6 +133,7 @@ namespace Bellows {
 		if (entity.HasComponent<PrefabComponent>()) return ICON_PACKAGE;
 		if (entity.HasComponent<NavAgentComponent>()) return ICON_FOOTPRINTS;
 		if (entity.HasComponent<NavLinkComponent>()) return ICON_LINK;
+		if (entity.HasComponent<BoneAttachmentComponent>()) return ICON_PAPERCLIP;
 		if (entity.HasComponent<AnimatorComponent>()) return ICON_PERSON_STANDING;
 		if (entity.HasComponent<MeshRendererComponent>()) return ICON_BOX;
 		if (entity.HasComponent<MeshInstancesComponent>()) return ICON_BOXES;

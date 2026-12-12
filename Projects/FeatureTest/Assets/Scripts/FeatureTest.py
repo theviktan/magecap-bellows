@@ -591,6 +591,10 @@ class FeatureTest(bellows.Script):
         self.check(raises(lambda: setattr(link, "end", bellows.Vec3(40.0, 0.0, 0.0)), ValueError)
                    and raises(lambda: setattr(link, "end", bellows.Vec3(float("nan"), 0.0, 0.0)), ValueError)
                    and raises(lambda: setattr(link, "kind", "Fly"), ValueError) and link.kind == "Climb", "NavLink limits")
+        attachment = entity.add_component(bellows.BoneAttachment)
+        self.check(attachment.bone == "" and attachment.bone_names == [] and not attachment.attached, "BoneAttachment defaults")
+        attachment.bone = "RightHand"
+        self.check(attachment.bone == "RightHand" and not attachment.attached, "BoneAttachment keeps a bone while its parent has no skinned model")
         listener = entity.add_component(bellows.AudioListener)
         listener.active = False
         self.check(not listener.active, "AudioListener properties")
@@ -949,7 +953,7 @@ class FeatureTest(bellows.Script):
         self.check(script.path == "Scripts/Spinner.py" and script.class_name == "Spinner" and script.run_while_paused, "ScriptComponent properties")
 
         expected = ["Transform", "MeshRenderer", "Camera", "Camera2D", "SpriteRenderer", "TileMap", "PointLight", "SpotLight", "RigidBody", "BoxCollider", "SphereCollider",
-                    "CapsuleCollider", "MeshCollider", "Joint", "Ragdoll", "Script", "AudioSource", "Animator", "Timeline", "NavAgent", "NavLink", "AudioListener", "Text", "ParticleEmitter", "Trail", "Beam", "EffectShape", "Decal", "UICanvas", "UIRect", "UIImage",
+                    "CapsuleCollider", "MeshCollider", "Joint", "Ragdoll", "Script", "AudioSource", "Animator", "Timeline", "NavAgent", "NavLink", "BoneAttachment", "AudioListener", "Text", "ParticleEmitter", "Trail", "Beam", "EffectShape", "Decal", "UICanvas", "UIRect", "UIImage",
                     "UILayout", "UIScroll", "UIButton", "UIToggle", "UISlider", "UIDropdown", "UITextInput"]
         self.check(entity.components == expected, f"components list ({entity.components})")
         for name in expected[1:]:
@@ -1035,6 +1039,15 @@ class FeatureTest(bellows.Script):
             self.check(False, "an unknown material name is refused")
         except ValueError:
             self.check(True, "an unknown material name is refused")
+
+        # One piece of a model hidden on one entity, then shown again.
+        parts = lantern.part_names
+        self.check(len(parts) >= 1 and all(lantern.is_part_visible(part) for part in parts), f"part_names lists the mesh's pieces ({parts})")
+        lantern.hide_part(parts[0])
+        self.check(not lantern.is_part_visible(parts[0]) and lantern.visible, "hide_part hides one piece, not the whole mesh")
+        lantern.show_part(parts[0])
+        self.check(lantern.is_part_visible(parts[0]), "show_part draws it again")
+        self.check(raises(lambda: lantern.hide_part("Helmet"), ValueError), "an unknown piece name is refused")
 
         # Many copies of one mesh from one entity, placed relative to it.
         crates = bellows.create_entity("Crate Stack")

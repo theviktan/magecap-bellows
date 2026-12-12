@@ -2247,6 +2247,49 @@
 					"doc": "The color one of the mesh's own materials has on this entity: its set_material_color color, or the mesh's"
 				},
 				{
+					"name": "part_names",
+					"kind": "property",
+					"type": "list[str]",
+					"readonly": true,
+					"doc": "The names of the mesh's pieces (its glTF nodes: \"Sword\", \"Helmet\"), for hide_part"
+				},
+				{
+					"name": "hide_part",
+					"kind": "method",
+					"params": [
+						{
+							"name": "part",
+							"type": "str"
+						}
+					],
+					"returns": "None",
+					"doc": "Stops drawing one piece of the mesh (by name, see part_names) on this entity only; other entities with the mesh still draw it. Saved with the scene"
+				},
+				{
+					"name": "show_part",
+					"kind": "method",
+					"params": [
+						{
+							"name": "part",
+							"type": "str"
+						}
+					],
+					"returns": "None",
+					"doc": "Draws a piece hide_part hid again"
+				},
+				{
+					"name": "is_part_visible",
+					"kind": "method",
+					"params": [
+						{
+							"name": "part",
+							"type": "str"
+						}
+					],
+					"returns": "bool",
+					"doc": "Whether one piece of the mesh is drawn on this entity (visible can still hide the whole mesh)"
+				},
+				{
 					"name": "cast_shadows",
 					"kind": "property",
 					"type": "bool",
@@ -3489,6 +3532,32 @@
 					"kind": "property",
 					"type": "str",
 					"doc": "\"Jump\": agents cross in an arc through the air. \"Climb\": straight up or down at the lower end (a ladder), then across"
+				}
+			]
+		},
+		{
+			"name": "BoneAttachment",
+			"doc": "Puts the entity on a bone of its parent's skinned model, so it moves with that bone through every clip: a sword in a hand, a hat on a head. The entity's own local_position, rotation and scale are its place on the bone",
+			"members": [
+				{
+					"name": "bone",
+					"kind": "property",
+					"type": "str",
+					"doc": "The bone's name in the parent's model (\"RightHand\"); empty puts it back under the parent as usual"
+				},
+				{
+					"name": "bone_names",
+					"kind": "property",
+					"type": "list[str]",
+					"readonly": true,
+					"doc": "The bones of the parent's skinned model (empty when the parent draws none)"
+				},
+				{
+					"name": "attached",
+					"kind": "property",
+					"type": "bool",
+					"readonly": true,
+					"doc": "Whether it's on its bone now: its parent draws a skinned model with that bone"
 				}
 			]
 		},

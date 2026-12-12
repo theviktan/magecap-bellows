@@ -733,21 +733,66 @@ namespace Bellows {
 
 	glm::mat4 Scene::GetWorldTransform(Entity entity)
 	{
-		glm::mat4 transform = entity.GetComponent<TransformComponent>().GetTransform();
+		return GetParentSpace(entity) * entity.GetComponent<TransformComponent>().GetTransform();
+	}
+
+	glm::mat4 Scene::GetParentSpace(Entity entity)
+	{
 		Entity parent = entity.GetParent();
-		while (parent)
+		if (!parent)
+			return glm::mat4(1.0f);
+		glm::mat4 space = GetWorldTransform(parent);
+		if (const BoneAttachmentComponent* attachment = entity.TryGetComponent<BoneAttachmentComponent>(); attachment && !attachment->Bone.empty())
 		{
-			transform = parent.GetComponent<TransformComponent>().GetTransform() * transform;
-			parent = parent.GetParent();
+			if (const std::optional<glm::mat4> bone = GetBoneSpace(parent, attachment->Bone))
+				space = space * *bone;
 		}
-		return transform;
+		return space;
+	}
+
+	std::optional<glm::mat4> Scene::GetBoneSpace(Entity entity, std::string_view bone)
+	{
+		const MeshRendererComponent* meshRenderer = entity.TryGetComponent<MeshRendererComponent>();
+		if (!meshRenderer || !meshRenderer->RuntimeMesh || !meshRenderer->RuntimeMesh->GetSkin())
+			return std::nullopt;
+		const Mesh& mesh = *meshRenderer->RuntimeMesh;
+		const Skeleton& skeleton = *mesh.GetSkin()->Rig;
+		const int32_t joint = skeleton.FindJoint(bone);
+		if (joint < 0)
+			return std::nullopt;
+		// The pose drawn: the Animator's this frame (a ragdoll's included), or the rest pose without one.
+		glm::mat4 model = glm::inverse(skeleton.GetJoints()[static_cast<size_t>(joint)].InverseBind);
+		if (const AnimatorComponent* animator = entity.TryGetComponent<AnimatorComponent>();
+			animator && animator->RuntimeMesh == meshRenderer->RuntimeMesh && animator->RuntimeModelMatrices.size() == skeleton.GetJointCount())
+			model = animator->RuntimeModelMatrices[static_cast<size_t>(joint)];
+		return AnimatorSystem::SkinnedPartTransform(mesh) * model;
 	}
 
 	void Scene::SetWorldTransform(Entity entity, const glm::mat4& worldTransform)
 	{
-		Entity parent = entity.GetParent();
-		const glm::mat4 local = parent ? glm::inverse(GetWorldTransform(parent)) * worldTransform : worldTransform;
+		const glm::mat4 local = entity.GetParent() ? glm::inverse(GetParentSpace(entity)) * worldTransform : worldTransform;
 		entity.GetComponent<TransformComponent>().SetTransform(local);
+	}
+
+	void Scene::UpdateHiddenParts()
+	{
+		for (auto [handle, meshRenderer] : m_Registry.view<MeshRendererComponent>().each())
+		{
+			if (meshRenderer.HiddenParts.empty() || !meshRenderer.RuntimeMesh)
+			{
+				meshRenderer.RuntimeHiddenSubmeshes.clear();
+				meshRenderer.RuntimeHiddenPartsMesh = nullptr;
+				continue;
+			}
+			if (meshRenderer.RuntimeHiddenPartsMesh == meshRenderer.RuntimeMesh && meshRenderer.RuntimeHiddenPartsUsed == meshRenderer.HiddenParts)
+				continue;
+			const Mesh& mesh = *meshRenderer.RuntimeMesh;
+			meshRenderer.RuntimeHiddenSubmeshes.assign(mesh.GetSubmeshes().size(), 0);
+			for (size_t submesh = 0; submesh < mesh.GetSubmeshes().size(); submesh++)
+				meshRenderer.RuntimeHiddenSubmeshes[submesh] = meshRenderer.IsPartHidden(mesh.GetPartName(submesh)) ? 1 : 0;
+			meshRenderer.RuntimeHiddenPartsMesh = meshRenderer.RuntimeMesh;
+			meshRenderer.RuntimeHiddenPartsUsed = meshRenderer.HiddenParts;
+		}
 	}
 
 	glm::vec3 Scene::GetWorldPosition(Entity entity)
@@ -2675,6 +2720,7 @@ namespace Bellows {
 		BW_PROFILE_SCOPE("Scene Render");
 		RefreshActiveStates();
 		UpdateRuntimeCaches();
+		UpdateHiddenParts();
 
 		// Entities of groups hidden in the editor, with everything under them (editor view only).
 		std::unordered_set<entt::entity> hidden;
@@ -2789,7 +2835,8 @@ namespace Bellows {
 			const bool posed = animator && animator->RuntimeMesh == meshRenderer.RuntimeMesh && !animator->RuntimeSkinMatrices.empty();
 			renderer.SubmitMesh(meshRenderer.RuntimeMesh, GetWorldTransform(entity), entity.GetRenderID(),
 				meshRenderer.RuntimeMaterial, meshRenderer.CastShadows, posed ? &animator->RuntimeSkinMatrices : nullptr,
-				meshRenderer.RuntimeMeshMaterials.Materials.empty() ? nullptr : &meshRenderer.RuntimeMeshMaterials.Materials);
+				meshRenderer.RuntimeMeshMaterials.Materials.empty() ? nullptr : &meshRenderer.RuntimeMeshMaterials.Materials,
+				meshRenderer.RuntimeHiddenSubmeshes.empty() ? nullptr : &meshRenderer.RuntimeHiddenSubmeshes);
 		}
 
 		// Terrains, brought up to date with what changed in their data since the last frame.

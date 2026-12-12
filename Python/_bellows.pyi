@@ -404,6 +404,21 @@ class Beam:
         """For 'raycast': the entity it stopped on this frame, or nothing"""
 
 
+class BoneAttachment:
+    """Puts the entity on a bone of its parent's skinned model, so it moves with that bone through every clip: a sword in a hand, a hat on a head. The entity's own local_position, rotation and scale are its place on the bone"""
+    @property
+    def bone(self) -> str:
+        """The bone's name in the parent's model ("RightHand"); empty puts it back under the parent as usual"""
+    @bone.setter
+    def bone(self, value: str) -> None: ...
+    @property
+    def bone_names(self) -> list[str]:
+        """The bones of the parent's skinned model (empty when the parent draws none)"""
+    @property
+    def attached(self) -> bool:
+        """Whether it's on its bone now: its parent draws a skinned model with that bone"""
+
+
 class BoxCollider:
     @property
     def half_extents(self) -> Vec3: ...
@@ -985,6 +1000,8 @@ class Entity:
     @typing.overload
     def get_component(self, component: typing.Literal['NavLink']) -> NavLink | None: ...
     @typing.overload
+    def get_component(self, component: typing.Literal['BoneAttachment']) -> BoneAttachment | None: ...
+    @typing.overload
     def get_component(self, component: typing.Literal['AudioListener']) -> AudioListener | None: ...
     @typing.overload
     def get_component(self, component: typing.Literal['Text']) -> Text | None: ...
@@ -1086,6 +1103,8 @@ class Entity:
     def add_component(self, component: typing.Literal['NavAgent']) -> NavAgent: ...
     @typing.overload
     def add_component(self, component: typing.Literal['NavLink']) -> NavLink: ...
+    @typing.overload
+    def add_component(self, component: typing.Literal['BoneAttachment']) -> BoneAttachment: ...
     @typing.overload
     def add_component(self, component: typing.Literal['AudioListener']) -> AudioListener: ...
     @typing.overload
@@ -1542,6 +1561,15 @@ class MeshRenderer:
         """Colors one of the mesh's own materials (by name, see material_names) for this entity only: the mesh's other materials, and other entities with the mesh, keep theirs. Saved with the scene. None gives it back the mesh's color. Unused while material is set"""
     def material_color(self, material: str) -> Vec4 | typing.Sequence[float]:
         """The color one of the mesh's own materials has on this entity: its set_material_color color, or the mesh's"""
+    @property
+    def part_names(self) -> list[str]:
+        """The names of the mesh's pieces (its glTF nodes: "Sword", "Helmet"), for hide_part"""
+    def hide_part(self, part: str) -> None:
+        """Stops drawing one piece of the mesh (by name, see part_names) on this entity only; other entities with the mesh still draw it. Saved with the scene"""
+    def show_part(self, part: str) -> None:
+        """Draws a piece hide_part hid again"""
+    def is_part_visible(self, part: str) -> bool:
+        """Whether one piece of the mesh is drawn on this entity (visible can still hide the whole mesh)"""
     @property
     def cast_shadows(self) -> bool: ...
     @cast_shadows.setter

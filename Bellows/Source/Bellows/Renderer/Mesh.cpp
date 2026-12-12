@@ -80,6 +80,25 @@ namespace Bellows {
 		});
 	}
 
+	std::string Mesh::GetPartName(size_t submesh) const
+	{
+		if (submesh >= m_Submeshes.size())
+			return {};
+		return m_Submeshes[submesh].Name.empty() ? "Part " + std::to_string(submesh + 1) : m_Submeshes[submesh].Name;
+	}
+
+	std::vector<std::string> Mesh::GetPartNames() const
+	{
+		std::vector<std::string> names;
+		for (size_t submesh = 0; submesh < m_Submeshes.size(); submesh++)
+		{
+			std::string name = GetPartName(submesh);
+			if (std::find(names.begin(), names.end(), name) == names.end())
+				names.push_back(std::move(name));
+		}
+		return names;
+	}
+
 	void Mesh::SetUVMaps(uint32_t count, std::vector<glm::vec2> extraMaps)
 	{
 		count = std::clamp(count, 1u, MaxUVMaps);

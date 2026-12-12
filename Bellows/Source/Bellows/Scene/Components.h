@@ -146,6 +146,11 @@ namespace Bellows {
 		// other materials, and other entities with the mesh, keep theirs. Unused while MaterialPath is set.
 		std::vector<MeshMaterialColor> MaterialColors;
 		static constexpr size_t MaxMaterialColors = 256;
+		// Pieces of the model not drawn, for this entity only, by their names in the mesh (a glTF node's:
+		// "Sword", "Helmet"); Mesh::GetPartName names each submesh. A name the mesh doesn't have is kept, so a
+		// model edited later still hides its piece.
+		std::vector<std::string> HiddenParts;
+		static constexpr size_t MaxHiddenParts = 1024;
 
 		// Runtime cache (not serialized)
 		Ref<Mesh> RuntimeMesh;
@@ -153,6 +158,16 @@ namespace Bellows {
 		std::string LoadedMeshPath;
 		std::string LoadedMaterialPath;
 		MeshMaterialCopies RuntimeMeshMaterials;
+		// One per submesh, 1 for one HiddenParts hides; empty when nothing is hidden. Brought up to date as the
+		// scene is drawn (Scene::UpdateHiddenParts).
+		std::vector<uint8_t> RuntimeHiddenSubmeshes;
+		std::vector<std::string> RuntimeHiddenPartsUsed;
+		Ref<Mesh> RuntimeHiddenPartsMesh;
+
+		bool IsPartHidden(std::string_view part) const
+		{
+			return std::find(HiddenParts.begin(), HiddenParts.end(), part) != HiddenParts.end();
+		}
 
 		// The color for a mesh material, if this entity gives it one.
 		const glm::vec4* FindMaterialColor(std::string_view material) const
@@ -404,6 +419,15 @@ namespace Bellows {
 
 		// Holds End to MaxLength from the start (and a NaN to the default), as a loaded or edited link needs.
 		void Clamp();
+	};
+
+	// Puts the entity on one of its parent's bones: its parent's skinned model (a Mesh Renderer, posed by an
+	// Animator if it has one) carries it, and the entity's own Transform is its place on the bone, so a sword
+	// set once in the editor stays in the hand through every clip. Without a skinned parent, or with a bone
+	// the model doesn't have, the entity sits under its parent as if it had no attachment.
+	struct BoneAttachmentComponent
+	{
+		std::string Bone;	// The bone's name in the parent's model ("RightHand")
 	};
 
 	enum class ProjectionType : uint8_t
@@ -1427,7 +1451,7 @@ namespace Bellows {
 	{
 	};
 
-	using AllComponents = ComponentGroup<TransformComponent, RelationshipComponent, MeshRendererComponent, MeshInstancesComponent, TerrainComponent, AnimatorComponent, NavAgentComponent, NavLinkComponent, CameraComponent, Camera2DComponent,
+	using AllComponents = ComponentGroup<TransformComponent, RelationshipComponent, MeshRendererComponent, MeshInstancesComponent, TerrainComponent, AnimatorComponent, NavAgentComponent, NavLinkComponent, BoneAttachmentComponent, CameraComponent, Camera2DComponent,
 		SpriteRendererComponent, SpriteAnimatorComponent, TimelineComponent, TileMapComponent, DirectionalLightComponent, PointLightComponent, SpotLightComponent, SkyLightComponent,
 		RigidBodyComponent, BoxColliderComponent, SphereColliderComponent, CapsuleColliderComponent, MeshColliderComponent, JointComponent, RagdollComponent, CharacterControllerComponent,
 		RigidBody2DComponent, BoxCollider2DComponent, CircleCollider2DComponent, CapsuleCollider2DComponent,

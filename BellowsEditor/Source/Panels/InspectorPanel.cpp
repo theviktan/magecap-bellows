@@ -914,6 +914,49 @@ namespace Bellows {
 			ImGui::PopStyleColor();
 		});
 
+		DrawComponent<BoneAttachmentComponent>(m_Editor, entity, ICON_PAPERCLIP, "Bone Attachment", [&](BoneAttachmentComponent& c)
+		{
+			// The parent's bones to pick from, when its Mesh Renderer draws a skinned model.
+			std::vector<std::string> bones;
+			Entity parent = entity.GetParent();
+			if (const MeshRendererComponent* meshRenderer = parent ? parent.TryGetComponent<MeshRendererComponent>() : nullptr;
+				meshRenderer && meshRenderer->RuntimeMesh && meshRenderer->RuntimeMesh->GetSkin())
+			{
+				for (const Joint& joint : meshRenderer->RuntimeMesh->GetSkin()->Rig->GetJoints())
+					bones.push_back(joint.Name);
+			}
+			if (UI::BeginPropertyGrid("BoneAttachment"))
+			{
+				const char* tooltip = "The bone of the parent's model this entity rides on. Its own Position, Rotation and Scale are its place on the bone";
+				if (!bones.empty())
+				{
+					// The bone kept in the file stays listed, though the model has no such bone now.
+					std::vector<const char*> items { "(none)" };
+					int selected = 0;
+					for (const std::string& bone : bones)
+					{
+						if (bone == c.Bone)
+							selected = static_cast<int>(items.size());
+						items.push_back(bone.c_str());
+					}
+					if (selected == 0 && !c.Bone.empty())
+					{
+						selected = static_cast<int>(items.size());
+						items.push_back(c.Bone.c_str());
+					}
+					if (UI::PropertyCombo("Bone", selected, items.data(), static_cast<int>(items.size()), tooltip))
+						c.Bone = selected == 0 ? std::string() : std::string(items[static_cast<size_t>(selected)]);
+				}
+				else
+					UI::Property("Bone", c.Bone, tooltip);
+				UI::EndPropertyGrid();
+			}
+			if (bones.empty())
+				UI::TextMutedWrapped("Make this entity a child of one whose Mesh Renderer draws a skinned model, then pick one of its bones.");
+			else if (!c.Bone.empty() && std::find(bones.begin(), bones.end(), c.Bone) == bones.end())
+				UI::TextMutedWrapped("The parent's model has no bone by this name, so the entity sits under the parent as usual.");
+		});
+
 		DrawComponent<CameraComponent>(m_Editor, entity, ICON_CAMERA, "Camera", [&](CameraComponent& c)
 		{
 			if (UI::BeginPropertyGrid("Camera"))
@@ -3701,6 +3744,33 @@ namespace Bellows {
 			UI::EndPropertyGrid();
 		}
 
+		// A model of several pieces (a body, a sword, a helmet): each can be hidden on this entity.
+		if (c.RuntimeMesh)
+		{
+			const std::vector<std::string> parts = c.RuntimeMesh->GetPartNames();
+			if (parts.size() > 1 && ImGui::TreeNodeEx("Pieces", ImGuiTreeNodeFlags_SpanAvailWidth))
+			{
+				if (UI::BeginPropertyGrid("Pieces"))
+				{
+					for (const std::string& part : parts)
+					{
+						bool visible = !c.IsPartHidden(part);
+						ImGui::PushID(part.c_str());
+						if (UI::Property(part.c_str(), visible, "Draw this piece of the model on this entity; other entities with the mesh keep theirs"))
+						{
+							if (visible)
+								std::erase(c.HiddenParts, part);
+							else if (c.HiddenParts.size() < MeshRendererComponent::MaxHiddenParts)
+								c.HiddenParts.push_back(part);
+						}
+						ImGui::PopID();
+					}
+					UI::EndPropertyGrid();
+				}
+				ImGui::TreePop();
+			}
+		}
+
 		if (hasMaterialOverride)
 		{
 			if (ImGui::TreeNodeEx("Material Properties", ImGuiTreeNodeFlags_SpanAvailWidth))
@@ -4120,6 +4190,7 @@ namespace Bellows {
 		entry.operator()<ScriptComponent>(ICON_FILE_CODE, "Script", "Behavior");
 		entry.operator()<NavAgentComponent>(ICON_FOOTPRINTS, "Nav Agent", "Behavior");
 		entry.operator()<NavLinkComponent>(ICON_LINK, "Nav Link", "Behavior");
+		entry.operator()<BoneAttachmentComponent>(ICON_PAPERCLIP, "Bone Attachment", "Behavior");
 		entry.operator()<AudioSourceComponent>(ICON_VOLUME_2, "Audio Source", "Audio");
 		entry.operator()<AudioListenerComponent>(ICON_MUSIC, "Audio Listener", "Audio");
 		if (m_ComponentFilter.empty())
