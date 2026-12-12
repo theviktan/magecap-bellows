@@ -193,7 +193,7 @@ namespace Bellows {
 			JsonRead(*it, "WindowWidth", config.WindowWidth);
 			JsonRead(*it, "WindowHeight", config.WindowHeight);
 			JsonRead(*it, "Fullscreen", config.Fullscreen);
-			JsonRead(*it, "FullscreenShortcut", config.FullscreenShortcut);	// Files from before 0.9.1 have none: on
+			JsonRead(*it, "FullscreenShortcut", config.FullscreenShortcut);	// Files from before 0.10 have none: on
 			JsonRead(*it, "VSync", config.VSync);
 		}
 		if (auto it = json.find("Audio"); it != json.end())
