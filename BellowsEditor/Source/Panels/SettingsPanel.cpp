@@ -236,6 +236,9 @@ namespace Bellows {
 			changed |= UI::Property("Width", config.WindowWidth, 320u, 7680u);
 			changed |= UI::Property("Height", config.WindowHeight, 240u, 4320u);
 			changed |= UI::Property("Fullscreen", config.Fullscreen);
+			changed |= UI::Property("Alt+Enter / F11", config.FullscreenShortcut,
+				"Alt+Enter and F11 switch the game between a window and fullscreen. Turn it off if your game has its own "
+				"fullscreen option; scripts' set_fullscreen works either way");
 			changed |= UI::Property("VSync", config.VSync);
 			UI::EndPropertyGrid();
 		}

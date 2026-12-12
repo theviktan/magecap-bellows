@@ -50,6 +50,9 @@ namespace Bellows {
 		uint32_t WindowWidth = 1600;
 		uint32_t WindowHeight = 900;
 		bool Fullscreen = false;
+		// Alt+Enter and F11 switch the game between a window and fullscreen. Off for a game that has its own
+		// fullscreen option (scripts' set_fullscreen works either way).
+		bool FullscreenShortcut = true;
 		bool VSync = true;
 
 		// Starting volume of each audio bus ("Master", "Music", "Effects"); scripts may change them while playing.

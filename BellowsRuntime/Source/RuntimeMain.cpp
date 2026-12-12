@@ -80,6 +80,7 @@ int main(int argc, char** argv)
 	options.SceneOverride = args.GetValue("--scene");
 	options.SceneFile = args.GetValue("--scene-file");
 	options.StartedByEditor = args.Has("--editor");
+	options.FullscreenShortcut = config.FullscreenShortcut;
 	// A shipped game has no Python time limit, so a long load (generating a world) is never cut off;
 	// a game started by the editor keeps the editor's, so a loop with no end can't hang it.
 	if (!options.StartedByEditor)

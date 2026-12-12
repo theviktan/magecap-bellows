@@ -165,9 +165,9 @@ namespace Bellows {
 		EventDispatcher dispatcher(event);
 		dispatcher.Dispatch<KeyPressedEvent>([this](KeyPressedEvent& e)
 		{
-			// Every game switches fullscreen with Alt+Enter or F11.
+			// Alt+Enter or F11 switches fullscreen, unless the project turned the shortcut off.
 			const bool altDown = Input::IsKeyDown(KeyCode::LeftAlt, InputAccess::Raw) || Input::IsKeyDown(KeyCode::RightAlt, InputAccess::Raw);
-			if (Window::IsFullscreenShortcut(e.GetKeyCode(), altDown, e.IsRepeat()))
+			if (m_Options.FullscreenShortcut && Window::IsFullscreenShortcut(e.GetKeyCode(), altDown, e.IsRepeat()))
 			{
 				if (Window* window = Application::Get().GetWindow())
 				{
