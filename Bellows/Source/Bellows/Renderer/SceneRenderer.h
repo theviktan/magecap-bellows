@@ -48,6 +48,21 @@ namespace Bellows {
 		float ShadowSoftness = 0.03f;		// Light angular size; larger = softer penumbrae
 		float ShadowBias = 0.0003f;
 		float ShadowNormalBias = 1.5f;		// In shadow-map texels
+
+		// Fog: thickens with distance, and optionally lies low (thick up to FogHeight, thinning above it)
+		bool FogEnabled = false;
+		glm::vec3 FogColor { 0.62f, 0.68f, 0.76f };	// Linear
+		float FogDensity = 0.01f;			// Per meter: about 1 / the distance where it's two-thirds thick
+		float FogStart = 0.0f;				// Meters from the camera before it begins
+		float FogHeight = 0.0f;				// World height it's thick up to
+		float FogHeightFalloff = 0.0f;		// How fast it thins above FogHeight, per meter; 0 = the same everywhere
+		float FogSunScatter = 0.0f;			// How much brighter it is looking toward the sun
+		float FogMaxOpacity = 1.0f;			// The most it hides, 0 to 1
+		float FogSky = 1.0f;				// How much it covers the sky, 0 to 1
+
+		// Temporal anti-aliasing: each frame is shifted by a fraction of a pixel and blended with the
+		// last ones, moved to where things are now, for smooth edges that don't shimmer
+		bool TAAEnabled = false;
 		uint32_t ShadowPCFSamples = 16;
 
 		// Contact shadows: the sun's small shadows the shadow map misses, from the depth buffer
@@ -376,6 +391,8 @@ namespace Bellows {
 			AABB Bounds;					// World space; for a skinned draw, of its pose
 			uint32_t EntityID = 0;
 			uint32_t JointOffset = 0;		// Skinned: the first of its joint matrices in m_JointMatrices
+			uint32_t PreviousJointOffset = 0;	// Skinned: last frame's pose, appended to m_JointMatrices (JointOffset if none)
+			glm::mat4 PreviousTransform { 1.0f };	// Where it was last frame (TAA's motion vectors); Transform if it's new
 			bool Skinned = false;
 			bool Mirrored = false;			// Its transform turns space inside out (a negative scale), so its triangles wind clockwise
 			bool CastShadows = true;
@@ -516,7 +533,16 @@ namespace Bellows {
 		void RenderShadows(nvrhi::ICommandList* commandList);
 		void RenderPrepass(nvrhi::ICommandList* commandList);
 		void RenderSSAO(nvrhi::ICommandList* commandList);
+		void RenderTemporalResolve(nvrhi::ICommandList* commandList);
 		bool UseContactShadows() const;
+		// TAA's motion tracking: a draw's key for this frame (see m_MotionTransforms), and frame n's
+		// sub-pixel shift in pixels (-0.5 to 0.5).
+		uint64_t NextMotionKey(uint32_t entityID, const void* part, uint32_t slot);
+		static glm::vec2 TemporalJitter(uint64_t frame);
+		static constexpr uint32_t c_MotionPoseSlot = 0xFFFFFFFEu, c_MotionInstancesSlot = 0xFFFFFFFDu;
+		// The fog settings as the shaders read them (FrameData's FogColor, FogParams, FogParams2); density 0 when off.
+		struct FogShaderParams { glm::vec4 Color { 0.0f }, Params { 0.0f }, Params2 { 0.0f }; };
+		FogShaderParams GetFogShaderParams() const;
 		void RenderContactShadows(nvrhi::ICommandList* commandList);
 		void RenderOpaque(nvrhi::ICommandList* commandList);
 		void RenderSkybox(nvrhi::ICommandList* commandList);
@@ -585,6 +611,20 @@ namespace Bellows {
 		Scope<OcclusionBuffer> m_Occlusion;
 		glm::mat4 m_RelativeView { 1.0f };
 		glm::mat4 m_RelativeViewProjection { 1.0f };
+		// TAA: the camera's projection without its sub-pixel shift, and the view-projection the passes
+		// drawn over the finished frame use (sprites, text, overlays), which aren't shifted.
+		glm::mat4 m_UnjitteredProjection { 1.0f };
+		glm::mat4 m_DisplayViewProjection { 1.0f };
+		glm::dmat4 m_PreviousViewProjection { 1.0 };	// Last frame's unshifted view-projection (world space)
+		bool m_HasPreviousViewProjection = false;
+		uint64_t m_TemporalFrame = 0;					// Picks the frame's sub-pixel shift
+		bool m_TemporalActive = false;					// TAA runs this frame
+		// Where each draw was last frame and is now, keyed by its entity, mesh, submesh and how many
+		// times that combination was drawn before it this frame; and skinned poses by entity and mesh.
+		std::unordered_map<uint64_t, glm::mat4> m_MotionTransforms[2];
+		std::unordered_map<uint64_t, std::vector<glm::mat4>> m_MotionPoses[2];
+		std::unordered_map<uint64_t, uint32_t> m_MotionKeyCounts;
+		uint32_t m_MotionCurrent = 0;					// Which of the pairs is this frame's
 		EnvironmentSettings m_Environment;
 		Ref<Environment> m_BoundEnvironment;
 		DirectionalLightData m_DirectionalLight;
@@ -645,6 +685,14 @@ namespace Bellows {
 		nvrhi::TextureHandle m_NormalTexture;
 		nvrhi::TextureHandle m_EntityIDTexture;
 		nvrhi::TextureHandle m_HDRTexture;
+		nvrhi::TextureHandle m_MotionTexture;		// The prepass's motion vectors (TAA), in UV units
+		nvrhi::TextureHandle m_TemporalHistory[2];	// TAA's blended frames: one read, the other written, in turn
+		nvrhi::FramebufferHandle m_TemporalFramebuffers[2];
+		nvrhi::BindingSetHandle m_TemporalSets[2];	// Set i writes history i, reading history 1 - i
+		nvrhi::BufferHandle m_TemporalConstants;
+		nvrhi::GraphicsPipelineHandle m_TemporalPipeline;
+		uint32_t m_TemporalWrite = 0;
+		bool m_TemporalHistoryValid = false;
 		nvrhi::TextureHandle m_SceneCopyTexture;	// The HDR image just before the particles, for distortion to read
 		nvrhi::BindingSetHandle m_SceneCopySet;
 		nvrhi::TextureHandle m_SSAOTexture;
@@ -720,6 +768,7 @@ namespace Bellows {
 		nvrhi::BindingSetHandle m_SkinSet;
 		nvrhi::BindingSetHandle m_LineSet;
 		nvrhi::BindingSetHandle m_SSAOSet, m_SSAOBlurSetH, m_SSAOBlurSetV;
+		nvrhi::BindingSetHandle m_FrameSet;	// The frame's data in set 1 (particles)
 		nvrhi::BindingSetHandle m_ContactShadowSet, m_ContactShadowBlurSetH, m_ContactShadowBlurSetV;
 		nvrhi::BindingSetHandle m_SkySet;
 		std::vector<nvrhi::BindingSetHandle> m_BloomDownsampleSets, m_BloomUpsampleSets;

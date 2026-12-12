@@ -22,6 +22,9 @@ namespace Bellows {
 		constexpr nvrhi::Format c_NormalFormat = nvrhi::Format::RGBA8_UNORM;
 		constexpr nvrhi::Format c_EntityIDFormat = nvrhi::Format::R32_UINT;
 		constexpr nvrhi::Format c_HDRFormat = nvrhi::Format::RGBA16_FLOAT;
+		constexpr nvrhi::Format c_MotionFormat = nvrhi::Format::RG16_FLOAT;
+		// What the prepass clears motion to: "work it out from the depth" (the sky, and what isn't in it).
+		constexpr float c_NoMotion = 100.0f;
 		constexpr nvrhi::Format c_SSAOFormat = nvrhi::Format::R8_UNORM;
 		constexpr nvrhi::Format c_LDRFormat = nvrhi::Format::RGBA8_UNORM;
 		constexpr uint32_t c_MaxBloomMips = 6;
@@ -38,6 +41,14 @@ namespace Bellows {
 			glm::mat4 InverseProjection;
 			glm::vec4 Params;
 			glm::vec4 TargetSize;
+		};
+
+		struct TemporalConstants
+		{
+			glm::mat4 InverseViewProjection;
+			glm::mat4 PreviousViewProjection;
+			glm::vec4 TargetSize;
+			glm::vec4 Params;
 		};
 
 		struct ContactShadowConstants
@@ -62,6 +73,11 @@ namespace Bellows {
 			glm::vec4 Params;
 			glm::vec4 FallbackZenith;
 			glm::vec4 FallbackHorizon;
+			glm::vec4 FogColor;
+			glm::vec4 FogParams;
+			glm::vec4 FogParams2;
+			glm::vec4 SunDirection;
+			glm::vec4 SunColor;
 		};
 
 		struct BloomConstants
@@ -159,6 +175,8 @@ namespace Bellows {
 		m_CommandList = device->createCommandList();
 
 		m_FrameBuffer = CreateVolatileConstantBuffer(sizeof(ShaderInterop::FrameData), "FrameConstants");
+		m_FrameSet = device->createBindingSet(nvrhi::BindingSetDesc().addItem(nvrhi::BindingSetItem::ConstantBuffer(0, m_FrameBuffer)),
+			Renderer::GetFrameBindingLayout());
 		m_LightBuffer = CreateVolatileConstantBuffer(sizeof(ShaderInterop::LightData), "LightConstants");
 		m_DecalBuffer = CreateVolatileConstantBuffer(sizeof(ShaderInterop::DecalData), "DecalConstants");
 		m_DecalCopyConstants = CreateVolatileConstantBuffer(sizeof(glm::vec4), "DecalCopyConstants");
@@ -166,6 +184,7 @@ namespace Bellows {
 		m_SSAOBlurConstantsH = CreateVolatileConstantBuffer(sizeof(BlurConstants), "SSAOBlurH");
 		m_SSAOBlurConstantsV = CreateVolatileConstantBuffer(sizeof(BlurConstants), "SSAOBlurV");
 		m_ContactShadowConstants = CreateVolatileConstantBuffer(sizeof(ContactShadowConstants), "ContactShadowConstants");
+		m_TemporalConstants = CreateVolatileConstantBuffer(sizeof(TemporalConstants), "TemporalConstants");
 		m_ContactShadowBlurConstantsH = CreateVolatileConstantBuffer(sizeof(BlurConstants), "ContactShadowBlurH");
 		m_ContactShadowBlurConstantsV = CreateVolatileConstantBuffer(sizeof(BlurConstants), "ContactShadowBlurV");
 		m_SkyConstants = CreateVolatileConstantBuffer(sizeof(SkyConstants), "SkyConstants");
@@ -231,8 +250,10 @@ namespace Bellows {
 				.setOffset(offsetof(ShaderInterop::InstanceData, Model)).setElementStride(sizeof(ShaderInterop::InstanceData)).setIsInstanced(true),
 			nvrhi::VertexAttributeDesc().setName("ENTITY_ID").setFormat(nvrhi::Format::R32_UINT).setBufferIndex(1)
 				.setOffset(offsetof(ShaderInterop::InstanceData, Params)).setElementStride(sizeof(ShaderInterop::InstanceData)).setIsInstanced(true),
+			nvrhi::VertexAttributeDesc().setName("PREVIOUS_MODEL").setFormat(nvrhi::Format::RGBA32_FLOAT).setArraySize(4).setBufferIndex(1)
+				.setOffset(offsetof(ShaderInterop::InstanceData, PreviousModel)).setElementStride(sizeof(ShaderInterop::InstanceData)).setIsInstanced(true),
 		};
-		m_MeshInputLayout = device->createInputLayout(staticAttributes, 6, meshVS);
+		m_MeshInputLayout = device->createInputLayout(staticAttributes, 7, meshVS);
 
 		// Skinned meshes add a second stream (buffer 1) of joints and weights.
 		nvrhi::ShaderHandle skinnedVS = Renderer::GetShader("MeshSkinned.vert");
@@ -346,7 +367,7 @@ namespace Bellows {
 		// Depth/normal/ID prepass
 		{
 			nvrhi::FramebufferInfo info;
-			info.addColorFormat(c_NormalFormat).addColorFormat(c_EntityIDFormat).setDepthFormat(c_DepthFormat);
+			info.addColorFormat(c_NormalFormat).addColorFormat(c_EntityIDFormat).addColorFormat(c_MotionFormat).setDepthFormat(c_DepthFormat);
 			nvrhi::RenderState state;
 			state.depthStencilState.setDepthTestEnable(true).setDepthWriteEnable(true).setDepthFunc(nvrhi::ComparisonFunc::Less);
 			m_PrepassPipelines = createMeshPass(Renderer::GetShader("DepthNormal.frag"), info, state);
@@ -401,6 +422,7 @@ namespace Bellows {
 		m_SSAOPipeline = CreateFullscreenPipeline("SSAO.frag", nvrhi::FramebufferInfo().addColorFormat(c_SSAOFormat));
 		m_SSAOBlurPipeline = CreateFullscreenPipeline("SSAOBlur.frag", nvrhi::FramebufferInfo().addColorFormat(c_SSAOFormat));
 		m_ContactShadowPipeline = CreateFullscreenPipeline("ContactShadows.frag", nvrhi::FramebufferInfo().addColorFormat(c_SSAOFormat));
+		m_TemporalPipeline = CreateFullscreenPipeline("TAA.frag", nvrhi::FramebufferInfo().addColorFormat(c_HDRFormat));
 		m_BloomDownsamplePipeline = CreateFullscreenPipeline("BloomDownsample.frag", nvrhi::FramebufferInfo().addColorFormat(c_HDRFormat));
 		m_BloomUpsamplePipeline = CreateFullscreenPipeline("BloomUpsample.frag", nvrhi::FramebufferInfo().addColorFormat(c_HDRFormat), additive);
 		m_TonemapPipeline = CreateFullscreenPipeline("Tonemap.frag", nvrhi::FramebufferInfo().addColorFormat(c_LDRFormat));
@@ -488,7 +510,7 @@ namespace Bellows {
 			desc.VS = particleVS;
 			desc.PS = Renderer::GetShader("Particle.frag");
 			desc.inputLayout = m_ParticleInputLayout;
-			desc.bindingLayouts = { Renderer::GetTextBindingLayout() };
+			desc.bindingLayouts = { Renderer::GetTextBindingLayout(), Renderer::GetFrameBindingLayout() };
 			desc.renderState.rasterState.setCullNone().setDepthClipEnable(true);
 			desc.renderState.depthStencilState.setDepthTestEnable(true).setDepthWriteEnable(false).setDepthFunc(nvrhi::ComparisonFunc::LessOrEqual);
 			nvrhi::BlendState::RenderTarget particleAdditive;
@@ -514,7 +536,7 @@ namespace Bellows {
 			nvrhi::GraphicsPipelineDesc desc;
 			desc.VS = Renderer::GetShader("GpuParticle.vert");
 			desc.PS = Renderer::GetShader("Particle.frag");
-			desc.bindingLayouts = { Renderer::GetGpuParticleDrawLayout() };
+			desc.bindingLayouts = { Renderer::GetGpuParticleDrawLayout(), Renderer::GetFrameBindingLayout() };
 			desc.renderState.rasterState.setCullNone().setDepthClipEnable(true);
 			desc.renderState.depthStencilState.setDepthTestEnable(true).setDepthWriteEnable(false).setDepthFunc(nvrhi::ComparisonFunc::LessOrEqual);
 			nvrhi::BlendState::RenderTarget adding;
@@ -554,7 +576,7 @@ namespace Bellows {
 
 		BW_CORE_VERIFY(m_ShadowPipeline && m_ShadowSkinnedPipeline && m_SkyboxPipeline
 			&& m_PrepassPipelines.IsComplete() && m_OpaquePipelines.IsComplete() && m_TransparentPipelines.IsComplete() && m_TerrainPipelines[0] && m_TerrainPipelines[1]
-			&& m_SSAOPipeline && m_SSAOBlurPipeline && m_ContactShadowPipeline && m_BloomDownsamplePipeline && m_BloomUpsamplePipeline
+			&& m_SSAOPipeline && m_SSAOBlurPipeline && m_ContactShadowPipeline && m_TemporalPipeline && m_BloomDownsamplePipeline && m_BloomUpsamplePipeline
 			&& m_TonemapPipeline && m_FXAAPipeline && m_GridPipeline && m_LinePipeline && m_OutlinePipeline
 			&& m_TextPipeline && m_TextIDPipeline && m_SpritePipeline && m_SpriteIDPipeline && m_SpriteDepthPipeline && m_UIPipeline && m_UIIDPipeline && m_ParticleAdditivePipeline && m_ParticleAlphaPipeline && m_ParticleDistortPipeline && m_GpuParticleAdditivePipeline && m_GpuParticleAlphaPipeline
 			&& m_DecalCopyPipeline,
@@ -586,6 +608,13 @@ namespace Bellows {
 		m_NormalTexture = createTarget(c_NormalFormat, width, height, "SceneNormals", nvrhi::Color(0.0f));
 		m_EntityIDTexture = createTarget(c_EntityIDFormat, width, height, "SceneEntityIDs", nvrhi::Color(0.0f));
 		m_HDRTexture = createTarget(c_HDRFormat, width, height, "SceneHDR", nvrhi::Color(0.0f));
+		m_MotionTexture = createTarget(c_MotionFormat, width, height, "SceneMotion", nvrhi::Color(c_NoMotion));
+		for (int i = 0; i < 2; i++)
+		{
+			m_TemporalHistory[i] = createTarget(c_HDRFormat, width, height, i == 0 ? "TemporalHistory0" : "TemporalHistory1", nvrhi::Color(0.0f));
+			m_TemporalFramebuffers[i] = device->createFramebuffer(nvrhi::FramebufferDesc().addColorAttachment(m_TemporalHistory[i]));
+		}
+		m_TemporalHistoryValid = false;
 		m_SceneCopyTexture = createTarget(c_HDRFormat, width, height, "SceneCopy", nvrhi::Color(0.0f));
 		{
 			nvrhi::BindingSetDesc copyDesc;
@@ -625,7 +654,7 @@ namespace Bellows {
 		}
 
 		m_PrepassFramebuffer = device->createFramebuffer(nvrhi::FramebufferDesc()
-			.addColorAttachment(m_NormalTexture).addColorAttachment(m_EntityIDTexture).setDepthAttachment(m_DepthTexture));
+			.addColorAttachment(m_NormalTexture).addColorAttachment(m_EntityIDTexture).addColorAttachment(m_MotionTexture).setDepthAttachment(m_DepthTexture));
 		m_HDRDepthFramebuffer = device->createFramebuffer(nvrhi::FramebufferDesc()
 			.addColorAttachment(m_HDRTexture)
 			.setDepthAttachment(nvrhi::FramebufferAttachment().setTexture(m_DepthTexture).setReadOnly(true)));
@@ -727,6 +756,8 @@ namespace Bellows {
 		m_SSAOBlurSetH = CreatePostProcessSet(m_SSAOBlurConstantsH, { m_SSAOTexture, m_DepthTexture });
 		m_SSAOBlurSetV = CreatePostProcessSet(m_SSAOBlurConstantsV, { m_SSAOBlurTexture, m_DepthTexture });
 		m_ContactShadowSet = CreatePostProcessSet(m_ContactShadowConstants, { m_DepthTexture, m_NormalTexture });
+		for (int i = 0; i < 2; i++)
+			m_TemporalSets[i] = CreatePostProcessSet(m_TemporalConstants, { m_HDRTexture, m_TemporalHistory[1 - i], m_MotionTexture, m_DepthTexture });
 		m_ContactShadowBlurSetH = CreatePostProcessSet(m_ContactShadowBlurConstantsH, { m_ContactShadowTexture, m_DepthTexture });
 		m_ContactShadowBlurSetV = CreatePostProcessSet(m_ContactShadowBlurConstantsV, { m_ContactShadowBlurTexture, m_DepthTexture });
 		m_SkySet = CreatePostProcessSet(m_SkyConstants, { radiance, m_DepthTexture }, nvrhi::TextureDimension::TextureCube);
@@ -775,7 +806,37 @@ namespace Bellows {
 		// two big numbers in float would bring back the jitter this removes.
 		m_RenderOrigin = camera.Position;
 		m_RelativeView = glm::mat4(glm::dmat4(camera.View) * glm::translate(glm::dmat4(1.0), glm::dvec3(camera.Position)));
-		m_RelativeViewProjection = camera.Projection * m_RelativeView;
+		m_UnjitteredProjection = camera.Projection;
+		// TAA shifts each frame by a different fraction of a pixel (the Halton 2, 3 sequence), so over
+		// eight frames every pixel sees eight spots inside it. Only the passes before the resolve are
+		// shifted: what's drawn over the finished frame uses the display view-projection.
+		m_TemporalActive = m_Settings.TAAEnabled;
+		if (m_TemporalActive)
+		{
+			m_TemporalFrame++;
+			const glm::vec2 shift = TemporalJitter(m_TemporalFrame);
+			const glm::vec2 clipShift(2.0f * shift.x / static_cast<float>(m_ViewportWidth), 2.0f * shift.y / static_cast<float>(m_ViewportHeight));
+			for (int column = 0; column < 4; column++)
+			{
+				m_Camera.Projection[column][0] += clipShift.x * m_Camera.Projection[column][3];
+				m_Camera.Projection[column][1] += clipShift.y * m_Camera.Projection[column][3];
+			}
+			m_MotionCurrent ^= 1u;
+			m_MotionTransforms[m_MotionCurrent].clear();
+			m_MotionPoses[m_MotionCurrent].clear();
+			m_MotionKeyCounts.clear();
+		}
+		else if (m_HasPreviousViewProjection)
+		{
+			for (int i = 0; i < 2; i++)
+			{
+				m_MotionTransforms[i].clear();
+				m_MotionPoses[i].clear();
+			}
+			m_HasPreviousViewProjection = false;
+		}
+		m_RelativeViewProjection = m_Camera.Projection * m_RelativeView;
+		m_DisplayViewProjection = m_UnjitteredProjection * m_RelativeView;
 		m_HasDirectionalLight = false;
 		m_PointLights.clear();
 		m_SpotLights.clear();
@@ -858,7 +919,7 @@ namespace Bellows {
 		if (skin && mesh->GetSkinVertexBuffer())
 		{
 			pose = skinMatrices && skinMatrices->size() == skin->RestSkinMatrices.size() ? skinMatrices : &skin->RestSkinMatrices;
-			if (m_JointMatrices.size() + pose->size() > MaxFrameJoints)
+			if (m_JointMatrices.size() + pose->size() * (m_TemporalActive ? 2 : 1) > MaxFrameJoints)
 			{
 				if (!m_WarnedJointLimit)
 					BW_CORE_WARN("More than {} joints are drawn this frame; the skinned meshes past them are drawn as made", MaxFrameJoints);
@@ -867,6 +928,7 @@ namespace Bellows {
 			}
 		}
 		const size_t jointOffset = m_JointMatrices.size();
+		size_t previousJointOffset = jointOffset;
 		std::optional<glm::mat4> poseTransform;
 		AABB poseBounds;
 
@@ -900,9 +962,24 @@ namespace Bellows {
 						m_JointMatrices.push_back(world);
 						poseBounds.Expand(skin->JointBounds[joint].Transformed(world));
 					}
+					// TAA: last frame's pose follows this one's, for the motion vectors.
+					if (m_TemporalActive)
+					{
+						const uint64_t key = NextMotionKey(entityID, mesh.get(), c_MotionPoseSlot);
+						std::vector<glm::mat4> current(m_JointMatrices.begin() + static_cast<std::ptrdiff_t>(jointOffset), m_JointMatrices.end());
+						const auto& previousPoses = m_MotionPoses[m_MotionCurrent ^ 1u];
+						const auto previous = previousPoses.find(key);
+						if (previous != previousPoses.end() && previous->second.size() == current.size())
+						{
+							previousJointOffset = m_JointMatrices.size();
+							m_JointMatrices.insert(m_JointMatrices.end(), previous->second.begin(), previous->second.end());
+						}
+						m_MotionPoses[m_MotionCurrent][key] = std::move(current);
+					}
 				}
 				draw.Skinned = true;
 				draw.JointOffset = static_cast<uint32_t>(jointOffset);
+				draw.PreviousJointOffset = static_cast<uint32_t>(previousJointOffset);
 				if (poseBounds.IsValid())
 					draw.Bounds = poseBounds;
 			}
@@ -943,6 +1020,17 @@ namespace Bellows {
 		const size_t opaqueBase = m_OpaqueDraws.size(), transparentBase = m_TransparentDraws.size();
 		m_OpaqueDraws.resize(opaqueBase + transforms.size() * opaquePerCopy);
 		m_TransparentDraws.resize(transparentBase + transforms.size() * transparentPerCopy);
+		// TAA: the copies' transforms last frame, if there were as many.
+		const std::vector<glm::mat4>* previousCopies = nullptr;
+		if (m_TemporalActive)
+		{
+			const uint64_t key = NextMotionKey(entityID, mesh.get(), c_MotionInstancesSlot);
+			const auto& previousPoses = m_MotionPoses[m_MotionCurrent ^ 1u];
+			const auto previous = previousPoses.find(key);
+			if (previous != previousPoses.end() && previous->second.size() == transforms.size())
+				previousCopies = &previous->second;
+			m_MotionPoses[m_MotionCurrent][key].assign(transforms.begin(), transforms.end());
+		}
 		constexpr size_t c_Grain = 1024;
 		std::vector<AABB> pieceBounds((transforms.size() + c_Grain - 1) / c_Grain);
 		JobSystem::ParallelFor(transforms.size(), c_Grain, [&](size_t begin, size_t end)
@@ -959,6 +1047,7 @@ namespace Bellows {
 					draw.SubmeshIndex = i;
 					draw.MaterialPtr = partMaterials[i];
 					draw.Transform = transforms[copy] * submesh.Transform;
+					draw.PreviousTransform = previousCopies ? (*previousCopies)[copy] * submesh.Transform : draw.Transform;
 					draw.Mirrored = glm::determinant(glm::mat3(draw.Transform)) < 0.0f;
 					draw.EntityID = entityID;
 					draw.CastShadows = castShadows;
@@ -1117,8 +1206,49 @@ namespace Bellows {
 
 	void SceneRenderer::AddDraw(DrawCommand& draw)
 	{
+		draw.PreviousTransform = draw.Transform;
+		if (m_TemporalActive)
+		{
+			const uint64_t key = NextMotionKey(draw.EntityID, draw.TerrainChunk ? static_cast<const void*>(draw.TerrainChunk) : draw.MeshPtr, draw.SubmeshIndex);
+			const auto& previous = m_MotionTransforms[m_MotionCurrent ^ 1u];
+			if (const auto it = previous.find(key); it != previous.end())
+				draw.PreviousTransform = it->second;
+			m_MotionTransforms[m_MotionCurrent][key] = draw.Transform;
+		}
 		PrepareDraw(draw);
 		FileDraw(draw);
+	}
+
+	uint64_t SceneRenderer::NextMotionKey(uint32_t entityID, const void* part, uint32_t slot)
+	{
+		// Mixed so that nearby IDs and addresses spread over the table (splitmix64's finalizer).
+		const auto mix = [](uint64_t value)
+		{
+			value ^= value >> 30;
+			value *= 0xBF58476D1CE4E5B9ull;
+			value ^= value >> 27;
+			value *= 0x94D049BB133111EBull;
+			return value ^ (value >> 31);
+		};
+		const uint64_t base = mix(mix(static_cast<uint64_t>(entityID) << 32 | slot) ^ reinterpret_cast<uintptr_t>(part));
+		// The same entity, part and slot drawn again this frame (a model submitted twice) is told apart
+		// by how many times it came before.
+		const uint32_t repeat = m_MotionKeyCounts[base]++;
+		return repeat == 0 ? base : mix(base + repeat);
+	}
+
+	glm::vec2 SceneRenderer::TemporalJitter(uint64_t frame)
+	{
+		const auto halton = [](uint64_t index, uint64_t base)
+		{
+			float result = 0.0f;
+			float fraction = 1.0f / static_cast<float>(base);
+			for (; index > 0; index /= base, fraction /= static_cast<float>(base))
+				result += fraction * static_cast<float>(index % base);
+			return result;
+		};
+		const uint64_t index = frame % 8 + 1;
+		return glm::vec2(halton(index, 2) - 0.5f, halton(index, 3) - 0.5f);
 	}
 
 	void SceneRenderer::FileDraw(const DrawCommand& draw)
@@ -1369,6 +1499,14 @@ namespace Bellows {
 		frame.AmbientColor = glm::vec4(m_Environment.AmbientColor, 1.0f);
 		frame.FeatureFlags = glm::vec4(m_Settings.SSAOEnabled ? 1.0f : 0.0f, m_Settings.SSAOStrength,
 			static_cast<float>(m_PointLights.size()), static_cast<float>(m_SpotLights.size()));
+		const FogShaderParams fog = GetFogShaderParams();
+		frame.FogColor = fog.Color;
+		frame.FogParams = fog.Params;
+		frame.FogParams2 = fog.Params2;
+		frame.UnjitteredViewProjection = m_DisplayViewProjection;
+		frame.PreviousViewProjection = m_HasPreviousViewProjection
+			? glm::mat4(m_PreviousViewProjection * glm::translate(glm::dmat4(1.0), glm::dvec3(m_RenderOrigin))) : m_DisplayViewProjection;
+		frame.TemporalParams = glm::vec4(m_TemporalActive ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f);
 
 		commandList->writeBuffer(m_FrameBuffer, &frame, sizeof(frame));
 
@@ -1541,6 +1679,7 @@ namespace Bellows {
 		timed("Sky", [&] { RenderSkybox(commandList); });
 		timed("Transparent", [&] { RenderTransparent(commandList); });
 		timed("Particles", [&] { RenderParticles(commandList); });
+		timed("TAA", [&] { RenderTemporalResolve(commandList); });
 		timed("Bloom", [&] { RenderBloom(commandList); });
 		timed("Tone Mapping", [&] { RenderTonemap(commandList); });
 		timed("Sprites", [&] { RenderSprites(commandList); });
@@ -1553,6 +1692,12 @@ namespace Bellows {
 			m_GpuTimer->End(commandList);
 		commandList->close();
 		Renderer::GetDevice()->executeCommandList(commandList);
+
+		if (m_TemporalActive)
+		{
+			m_PreviousViewProjection = glm::dmat4(m_UnjitteredProjection) * glm::dmat4(m_Camera.View);
+			m_HasPreviousViewProjection = true;
+		}
 	}
 
 	void SceneRenderer::RenderShadows(nvrhi::ICommandList* commandList)
@@ -1608,7 +1753,7 @@ namespace Bellows {
 		for (uint32_t i = 0; i < static_cast<uint32_t>(draws.size()); i++)
 		{
 			const DrawCommand& draw = draws[i];
-			const ShaderInterop::InstanceData instance { ToRelative(draw.Transform), glm::uvec4(draw.EntityID, 0u, 0u, 0u) };
+			const ShaderInterop::InstanceData instance { ToRelative(draw.Transform), glm::uvec4(draw.EntityID, 0u, 0u, 0u), ToRelative(draw.PreviousTransform) };
 			if (!draw.Skinned && !batches.empty())
 			{
 				DrawBatch& last = batches.back();
@@ -1771,6 +1916,7 @@ namespace Bellows {
 			{
 				push.EntityID = draw.EntityID;
 				push.JointOffset = draw.JointOffset;
+				push.PreviousJointOffset = draw.PreviousJointOffset;
 			}
 			commandList->setPushConstants(&push, sizeof(push));
 
@@ -1803,7 +1949,21 @@ namespace Bellows {
 		commandList->clearDepthStencilTexture(m_DepthTexture, nvrhi::AllSubresources, true, 1.0f, false, 0);
 		commandList->clearTextureFloat(m_NormalTexture, nvrhi::AllSubresources, nvrhi::Color(0.5f, 0.5f, 1.0f, 0.0f));
 		commandList->clearTextureUInt(m_EntityIDTexture, nvrhi::AllSubresources, 0);
+		commandList->clearTextureFloat(m_MotionTexture, nvrhi::AllSubresources, nvrhi::Color(c_NoMotion));
 		DrawMeshes(commandList, m_OpaqueDraws, m_OpaqueBatches, m_PrepassFramebuffer, m_PrepassPipelines);
+	}
+
+	SceneRenderer::FogShaderParams SceneRenderer::GetFogShaderParams() const
+	{
+		FogShaderParams fog;
+		const auto finite = [](float value, float fallback) { return std::isfinite(value) ? value : fallback; };
+		const float density = m_Settings.FogEnabled ? std::clamp(finite(m_Settings.FogDensity, 0.0f), 0.0f, 10.0f) : 0.0f;
+		fog.Color = glm::vec4(glm::max(m_Settings.FogColor, glm::vec3(0.0f)), density);
+		fog.Params = glm::vec4(std::max(finite(m_Settings.FogStart, 0.0f), 0.0f), finite(m_Settings.FogHeight, 0.0f),
+			std::clamp(finite(m_Settings.FogHeightFalloff, 0.0f), 0.0f, 10.0f), m_RenderOrigin.y);
+		fog.Params2 = glm::vec4(std::max(finite(m_Settings.FogSunScatter, 0.0f), 0.0f), std::clamp(finite(m_Settings.FogMaxOpacity, 1.0f), 0.0f, 1.0f),
+			std::clamp(finite(m_Settings.FogSky, 1.0f), 0.0f, 1.0f), 0.0f);
+		return fog;
 	}
 
 	bool SceneRenderer::UseContactShadows() const
@@ -1846,6 +2006,28 @@ namespace Bellows {
 		blur.Direction = glm::vec4(0.0f, constants.TargetSize.w, 16.0f, 0.0f);
 		commandList->writeBuffer(m_ContactShadowBlurConstantsV, &blur, sizeof(blur));
 		DrawFullscreen(commandList, m_SSAOBlurPipeline, m_ContactShadowFramebuffer, m_ContactShadowBlurSetV, m_ViewportWidth, m_ViewportHeight);
+	}
+
+	void SceneRenderer::RenderTemporalResolve(nvrhi::ICommandList* commandList)
+	{
+		if (!m_TemporalActive)
+		{
+			m_TemporalHistoryValid = false;
+			return;
+		}
+		TemporalConstants constants;
+		constants.InverseViewProjection = glm::inverse(m_DisplayViewProjection);
+		constants.PreviousViewProjection = m_FrameData.PreviousViewProjection;
+		constants.TargetSize = glm::vec4(static_cast<float>(m_ViewportWidth), static_cast<float>(m_ViewportHeight),
+			1.0f / static_cast<float>(m_ViewportWidth), 1.0f / static_cast<float>(m_ViewportHeight));
+		// A tenth of each new frame goes in: about the last twenty frames show, and edges settle in a few.
+		constants.Params = glm::vec4(m_TemporalHistoryValid ? 1.0f : 0.0f, 0.1f, 0.0f, 0.0f);
+		commandList->writeBuffer(m_TemporalConstants, &constants, sizeof(constants));
+		DrawFullscreen(commandList, m_TemporalPipeline, m_TemporalFramebuffers[m_TemporalWrite], m_TemporalSets[m_TemporalWrite], m_ViewportWidth, m_ViewportHeight);
+		// The blended frame goes on to bloom and tone mapping, and is next frame's history.
+		commandList->copyTexture(m_HDRTexture, nvrhi::TextureSlice(), m_TemporalHistory[m_TemporalWrite], nvrhi::TextureSlice());
+		m_TemporalWrite ^= 1u;
+		m_TemporalHistoryValid = true;
 	}
 
 	void SceneRenderer::RenderSSAO(nvrhi::ICommandList* commandList)
@@ -1893,6 +2075,11 @@ namespace Bellows {
 		constants.Params = glm::vec4(m_Environment.Intensity, m_Environment.Rotation, m_Environment.SkyboxBlur, m_BoundEnvironment ? 1.0f : 0.0f);
 		constants.FallbackZenith = glm::vec4(0.09f, 0.11f, 0.15f, 1.0f);
 		constants.FallbackHorizon = glm::vec4(0.20f, 0.22f, 0.25f, 1.0f);
+		constants.FogColor = m_FrameData.FogColor;
+		constants.FogParams = m_FrameData.FogParams;
+		constants.FogParams2 = m_FrameData.FogParams2;
+		constants.SunDirection = m_FrameData.DirectionalLightDirection;
+		constants.SunColor = m_FrameData.DirectionalLightColor;
 		commandList->writeBuffer(m_SkyConstants, &constants, sizeof(constants));
 		DrawFullscreen(commandList, m_SkyboxPipeline, m_HDRFramebuffer, m_SkySet, m_ViewportWidth, m_ViewportHeight);
 	}
@@ -2434,10 +2621,14 @@ namespace Bellows {
 			state.pipeline = draw.Distort ? m_ParticleDistortPipeline : draw.Additive ? m_ParticleAdditivePipeline : m_ParticleAlphaPipeline;
 			state.framebuffer = m_HDRDepthFramebuffer;
 			state.viewport.addViewportAndScissorRect(nvrhi::Viewport(static_cast<float>(m_ViewportWidth), static_cast<float>(m_ViewportHeight)));
-			state.bindings = { draw.Distort ? m_SceneCopySet.Get() : GetTextureBindingSet(draw.TextureRef->GetHandle(), draw.TextureRef, draw.RepeatTexture) };
+			state.bindings = { draw.Distort ? m_SceneCopySet.Get() : GetTextureBindingSet(draw.TextureRef->GetHandle(), draw.TextureRef, draw.RepeatTexture),
+				m_FrameSet.Get() };
 			state.vertexBuffers = { nvrhi::VertexBufferBinding().setBuffer(m_ParticleVertexBuffer).setSlot(0).setOffset(0) };
 			commandList->setGraphicsState(state);
 			constants.Params = draw.Params[0];
+			// Particle.frag fogs added light out and covering light over: x + 2 says it's added.
+			if (draw.Additive && !draw.Distort)
+				constants.Params.x += 2.0f;
 			constants.Params2 = draw.Params[1];
 			constants.Params3 = draw.Params[2];
 			constants.Params4 = draw.Params[3];
@@ -2464,12 +2655,14 @@ namespace Bellows {
 		state.pipeline = draw.Additive ? m_GpuParticleAdditivePipeline : m_GpuParticleAlphaPipeline;
 		state.framebuffer = m_HDRDepthFramebuffer;
 		state.viewport.addViewportAndScissorRect(nvrhi::Viewport(static_cast<float>(m_ViewportWidth), static_cast<float>(m_ViewportHeight)));
-		state.bindings = { emitter.GetDrawSet(draw.TextureRef->GetHandle(), Renderer::GetLinearClampSampler(), sorted) };
+		state.bindings = { emitter.GetDrawSet(draw.TextureRef->GetHandle(), Renderer::GetLinearClampSampler(), sorted), m_FrameSet.Get() };
 		state.indirectParams = emitter.GetArguments();
 		commandList->setGraphicsState(state);
 		ShaderInterop::TextData constants;
 		constants.ViewProjection = m_RelativeViewProjection;
 		constants.Params = draw.Params[0];
+		if (draw.Additive)
+			constants.Params.x += 2.0f;
 		constants.Params2 = glm::vec4(m_RenderOrigin, 0.0f);
 		constants.Params3 = glm::vec4(cameraRight, 0.0f);
 		constants.Params4 = glm::vec4(cameraUp, 0.0f);
@@ -2593,7 +2786,7 @@ namespace Bellows {
 		commandList->writeBuffer(m_SpriteVertexBuffer, m_SortedSpriteVertices.data(), m_SortedSpriteVertices.size() * sizeof(SpriteVertex));
 
 		ShaderInterop::TextData constants {};
-		constants.ViewProjection = m_RelativeViewProjection;
+		constants.ViewProjection = m_DisplayViewProjection;
 		// Colors and IDs in sorted order without writing depth (a higher layer goes over a nearer sprite),
 		// then the depth of all of them.
 		for (const auto& [pipeline, framebuffer] : { std::pair(m_SpritePipeline.Get(), m_FinalDepthFramebuffer.Get()),
@@ -2638,7 +2831,7 @@ namespace Bellows {
 		std::stable_sort(m_TextDraws.begin(), m_TextDraws.end(), [](const TextDraw& a, const TextDraw& b) { return a.Distance > b.Distance; });
 
 		ShaderInterop::TextData constants;
-		constants.ViewProjection = m_RelativeViewProjection;
+		constants.ViewProjection = m_DisplayViewProjection;
 		for (const auto& [pipeline, framebuffer] : { std::pair(m_TextPipeline.Get(), m_FinalDepthFramebuffer.Get()),
 			std::pair(m_TextIDPipeline.Get(), m_EntityIDDepthFramebuffer.Get()) })
 		{
@@ -2661,7 +2854,7 @@ namespace Bellows {
 
 	void SceneRenderer::RenderOverlays(nvrhi::ICommandList* commandList)
 	{
-		const glm::mat4 viewProjection = m_Camera.Projection * m_Camera.View;
+		const glm::mat4 viewProjection = m_UnjitteredProjection * m_Camera.View;
 
 		if (m_Settings.ShowGrid)
 		{
@@ -2701,7 +2894,7 @@ namespace Bellows {
 			state.bindings = { m_LineSet };
 			state.vertexBuffers = { nvrhi::VertexBufferBinding().setBuffer(m_LineVertexBuffer).setSlot(0).setOffset(0) };
 			commandList->setGraphicsState(state);
-			commandList->setPushConstants(&m_RelativeViewProjection, sizeof(m_RelativeViewProjection));
+			commandList->setPushConstants(&m_DisplayViewProjection, sizeof(m_DisplayViewProjection));
 			commandList->draw(nvrhi::DrawArguments().setVertexCount(static_cast<uint32_t>(m_LineVertices.size())));
 		}
 	}

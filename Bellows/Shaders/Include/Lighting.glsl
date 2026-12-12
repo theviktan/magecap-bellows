@@ -6,6 +6,8 @@
 #ifndef LIGHTING_GLSL
 #define LIGHTING_GLSL
 
+#include "Fog.glsl"
+
 vec3 ShadeSurface(vec3 worldPosition, float viewDepth, vec3 albedo, vec3 N, vec3 geometricNormal, float metallic,
 	float roughness, float occlusion, bool useSSAO, bool applyDecals)
 {
@@ -103,6 +105,17 @@ vec3 ShadeSurface(vec3 worldPosition, float viewDepth, vec3 albedo, vec3 N, vec3
 	color += ambient;
 	return color;
 
+}
+
+// 'color' seen through the scene's fog, at 'relativePosition' (camera-relative).
+vec3 ApplySceneFog(vec3 color, vec3 relativePosition)
+{
+	float fog = FogAmount(relativePosition, u_Frame.FogColor, u_Frame.FogParams, u_Frame.FogParams2);
+	if (fog <= 0.0)
+		return color;
+	vec3 direction = normalize(relativePosition);
+	vec3 inscatter = FogInscatter(direction, u_Frame.FogColor, u_Frame.FogParams2, u_Frame.DirectionalLightDirection, u_Frame.DirectionalLightColor);
+	return mix(color, inscatter, fog);
 }
 
 #endif

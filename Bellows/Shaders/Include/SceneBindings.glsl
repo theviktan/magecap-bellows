@@ -33,7 +33,8 @@ layout(push_constant) uniform ObjectBlock
 {
 	uint EntityID;
 	uint JointOffset;		// The first of the draw's joint matrices in u_Joints
-	uvec2 Padding;
+	uint PreviousJointOffset;	// Its matrices last frame (the same as JointOffset when it had none)
+	uint Padding;
 } u_Object;
 
 struct MaterialData

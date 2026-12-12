@@ -99,5 +99,5 @@ void main()
 	roughness = clamp(roughness, 0.045, 1.0);
 	metallic = clamp(metallic, 0.0, 1.0);
 	vec3 color = ShadeSurface(v_WorldPosition, v_ViewDepth, albedo, N, geometricNormal, metallic, roughness, 1.0, true, true);
-	o_Color = vec4(color, 1.0);
+	o_Color = vec4(ApplySceneFog(color, v_WorldPosition), 1.0);
 }

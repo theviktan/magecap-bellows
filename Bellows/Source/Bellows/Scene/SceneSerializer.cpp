@@ -2341,6 +2341,15 @@ namespace Bellows {
 		rendering["CascadeCount"] = r.CascadeCount;
 		rendering["ShadowDistance"] = r.ShadowDistance;
 		rendering["ShadowSoftness"] = r.ShadowSoftness;
+		rendering["FogEnabled"] = r.FogEnabled;
+		rendering["FogColor"] = r.FogColor;
+		rendering["FogDensity"] = r.FogDensity;
+		rendering["FogStart"] = r.FogStart;
+		rendering["FogHeight"] = r.FogHeight;
+		rendering["FogHeightFalloff"] = r.FogHeightFalloff;
+		rendering["FogSunScatter"] = r.FogSunScatter;
+		rendering["FogMaxOpacity"] = r.FogMaxOpacity;
+		rendering["FogSky"] = r.FogSky;
 		rendering["ContactShadowsEnabled"] = r.ContactShadowsEnabled;
 		rendering["ContactShadowLength"] = r.ContactShadowLength;
 		rendering["ContactShadowThickness"] = r.ContactShadowThickness;
@@ -2356,6 +2365,7 @@ namespace Bellows {
 		rendering["Tonemapper"] = TonemapperToString(r.ToneMapper);
 		rendering["Vignette"] = r.Vignette;
 		rendering["FXAAEnabled"] = r.FXAAEnabled;
+		rendering["TAAEnabled"] = r.TAAEnabled;
 		rendering["OcclusionCulling"] = r.OcclusionCulling;
 
 		Json& navigation = json["Navigation"];
@@ -2381,6 +2391,25 @@ namespace Bellows {
 			JsonRead(*it, "CascadeCount", r.CascadeCount);
 			JsonRead(*it, "ShadowDistance", r.ShadowDistance);
 			JsonRead(*it, "ShadowSoftness", r.ShadowSoftness);
+			JsonRead(*it, "FogEnabled", r.FogEnabled);
+			JsonRead(*it, "FogColor", r.FogColor);
+			JsonRead(*it, "FogDensity", r.FogDensity);
+			JsonRead(*it, "FogStart", r.FogStart);
+			JsonRead(*it, "FogHeight", r.FogHeight);
+			JsonRead(*it, "FogHeightFalloff", r.FogHeightFalloff);
+			JsonRead(*it, "FogSunScatter", r.FogSunScatter);
+			JsonRead(*it, "FogMaxOpacity", r.FogMaxOpacity);
+			JsonRead(*it, "FogSky", r.FogSky);
+			const SceneRendererSettings fogDefaults;
+			const auto fogValue = [](float value, float low, float high, float fallback) { return std::isfinite(value) ? std::clamp(value, low, high) : fallback; };
+			r.FogColor = std::isfinite(r.FogColor.x) && std::isfinite(r.FogColor.y) && std::isfinite(r.FogColor.z) ? glm::max(r.FogColor, glm::vec3(0.0f)) : fogDefaults.FogColor;
+			r.FogDensity = fogValue(r.FogDensity, 0.0f, 10.0f, fogDefaults.FogDensity);
+			r.FogStart = fogValue(r.FogStart, 0.0f, 1e6f, fogDefaults.FogStart);
+			r.FogHeight = fogValue(r.FogHeight, -1e6f, 1e6f, fogDefaults.FogHeight);
+			r.FogHeightFalloff = fogValue(r.FogHeightFalloff, 0.0f, 10.0f, fogDefaults.FogHeightFalloff);
+			r.FogSunScatter = fogValue(r.FogSunScatter, 0.0f, 10.0f, fogDefaults.FogSunScatter);
+			r.FogMaxOpacity = fogValue(r.FogMaxOpacity, 0.0f, 1.0f, fogDefaults.FogMaxOpacity);
+			r.FogSky = fogValue(r.FogSky, 0.0f, 1.0f, fogDefaults.FogSky);
 			JsonRead(*it, "ContactShadowsEnabled", r.ContactShadowsEnabled);
 			JsonRead(*it, "ContactShadowLength", r.ContactShadowLength);
 			JsonRead(*it, "ContactShadowThickness", r.ContactShadowThickness);
@@ -2402,6 +2431,7 @@ namespace Bellows {
 			r.ToneMapper = TonemapperFromString(tonemapper);
 			JsonRead(*it, "Vignette", r.Vignette);
 			JsonRead(*it, "FXAAEnabled", r.FXAAEnabled);
+			JsonRead(*it, "TAAEnabled", r.TAAEnabled);
 			JsonRead(*it, "OcclusionCulling", r.OcclusionCulling);
 		}
 		if (auto it = json.find("Navigation"); it != json.end())

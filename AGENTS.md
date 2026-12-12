@@ -231,7 +231,12 @@ namespace Bellows {
 * Descriptor set *n* = NVRHI `registerSpace` *n* (`setRegisterSpaceAndDescriptorSet`). Set 0 is
   per-frame scene data, set 1 is per-material, set 2 (skinned draws only) the frame's joint matrices, and set 3 (every mesh draw) the mesh's UV maps after
   its first (`Shaders/Include/MeshUVMaps.glsl`; a mesh with one map binds the renderer's empty set).
-  Push constants are per-draw.
+  Push constants are per-draw. Particles, whose set 0 is their texture, read the frame's data from set 1
+  (`Renderer::GetFrameBindingLayout`), for the fog.
+* TAA (`SceneRendererSettings::TAAEnabled`) shifts the projection of every pass before its resolve by a
+  fraction of a pixel each frame; what's drawn over the finished frame (sprites, text, the editor's
+  overlays) uses `m_DisplayViewProjection`, unshifted. The prepass writes motion vectors from each draw's
+  `PreviousTransform` (and a skinned draw's last pose), so a new kind of draw that moves fills those in.
 * Entities are identified by `UUID` (persistent) and drawn with render ID = `entt` handle + 1
   (0 = nothing, used by picking). Scripts (Python and ForgeScript) hold `(sceneID, UUID)` handles,
   never pointers.

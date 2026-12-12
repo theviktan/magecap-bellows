@@ -1,7 +1,8 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
 // Particle color in linear HDR, premultiplied by its alpha: the additive pipeline adds it, the alpha
-// pipeline lays it over what's behind (One, InvSrcAlpha).
+// pipeline lays it over what's behind (One, InvSrcAlpha). The scene's fog fades added light out and
+// turns covering light toward the fog's color.
 
 layout(set = 0, binding = 0) uniform texture2D u_Texture;
 layout(set = 0, binding = 1) uniform sampler s_Texture;
@@ -9,7 +10,7 @@ layout(set = 0, binding = 1) uniform sampler s_Texture;
 layout(push_constant) uniform ParticleBlock
 {
 	mat4 ViewProjection;
-	vec4 Params;	// x: 1 = sample the texture; y: 0 = a soft round dot, 1 = a strip (soft across V),
+	vec4 Params;	// x: 1 = sample the texture, + 2 if it's added (additive); y: 0 = a soft round dot, 1 = a strip (soft across V),
 					// 2 = an effect surface; zw: effect texture offset
 	vec4 Params2;	// Effect: xy texture tiling, z edge fade across V, w dissolve (0 whole to 1 gone)
 	vec4 Params3;	// Effect: rgb dissolve edge color, w dissolve edge width
@@ -17,9 +18,17 @@ layout(push_constant) uniform ParticleBlock
 } u_Particle;
 
 #include "Include/EffectNoise.glsl"
+#include "Common.glsl"
+#include "Fog.glsl"
+
+layout(set = 1, binding = 0, std140) uniform FrameBlock { FrameData u_Frame; };
+
+bool SampleTexture() { return mod(u_Particle.Params.x, 2.0) > 0.5; }
+bool Additive() { return u_Particle.Params.x > 1.5; }
 
 layout(location = 0) in vec2 v_TexCoord;
 layout(location = 1) in vec4 v_Color;
+layout(location = 2) in vec3 v_Relative;
 
 layout(location = 0) out vec4 o_Color;
 
@@ -27,7 +36,7 @@ vec4 EffectSurface()
 {
 	vec2 uv = v_TexCoord;
 	vec4 color = v_Color;
-	if (u_Particle.Params.x > 0.5)
+	if (SampleTexture())
 		color *= texture(sampler2D(u_Texture, s_Texture), uv * u_Particle.Params2.xy + u_Particle.Params.zw);
 
 	// Soft toward both edges across the surface.
@@ -63,7 +72,7 @@ void main()
 	else
 	{
 		vec4 shape;
-		if (u_Particle.Params.x > 0.5)
+		if (SampleTexture())
 		{
 			shape = texture(sampler2D(u_Texture, s_Texture), v_TexCoord);
 		}
@@ -84,5 +93,14 @@ void main()
 	}
 	if (color.a <= 0.0)
 		discard;
+	float fog = FogAmount(v_Relative, u_Frame.FogColor, u_Frame.FogParams, u_Frame.FogParams2);
+	if (fog > 0.0)
+	{
+		if (Additive())
+			color.rgb *= 1.0 - fog;
+		else
+			color.rgb = mix(color.rgb, FogInscatter(normalize(v_Relative), u_Frame.FogColor, u_Frame.FogParams2,
+				u_Frame.DirectionalLightDirection, u_Frame.DirectionalLightColor), fog);
+	}
 	o_Color = vec4(color.rgb * color.a, color.a);
 }

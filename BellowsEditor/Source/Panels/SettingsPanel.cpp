@@ -95,7 +95,10 @@ namespace Bellows {
 			if (UI::PropertyCombo("Tonemapper", tonemapper, tonemappers, 4))
 				rendering.ToneMapper = static_cast<Tonemapper>(tonemapper);
 			UI::PropertySlider("Vignette", rendering.Vignette, 0.0f, 1.0f);
-			UI::Property("FXAA", rendering.FXAAEnabled, "Fast approximate anti-aliasing");
+			UI::Property("FXAA", rendering.FXAAEnabled, "Fast approximate anti-aliasing: smooths edges within each frame");
+			UI::Property("TAA", rendering.TAAEnabled,
+				"Temporal anti-aliasing: blends each frame with the last ones for smooth edges that don't shimmer, even on thin "
+				"things like fences, wires and leaves. With TAA on, FXAA can usually be off");
 			UI::EndPropertyGrid();
 		}
 
@@ -136,6 +139,25 @@ namespace Bellows {
 			UI::PropertySlider("Power", rendering.SSAOPower, 0.5f, 4.0f);
 			UI::Property("Bias", rendering.SSAOBias, 0.001f, 0.0f, 0.2f, "%.3f");
 			UI::Property("Samples", rendering.SSAOSamples, 4u, 64u);
+			UI::EndPropertyGrid();
+		}
+
+		if (ImGui::CollapsingHeader(ICON_CLOUD "  Fog") && UI::BeginPropertyGrid("Fog"))
+		{
+			UI::Property("Enabled", rendering.FogEnabled);
+			if (rendering.FogEnabled)
+			{
+				UI::PropertyColor("Color", rendering.FogColor, false, "The fog's color; match it to the sky's horizon for a soft blend");
+				UI::Property("Density", rendering.FogDensity, 0.0005f, 0.0f, 1.0f, "%.4f",
+					"How thick it is per meter: at 0.01, things 100 m away are about two-thirds hidden");
+				UI::Property("Start", rendering.FogStart, 0.5f, 0.0f, 100000.0f, "%.1f m", "Meters from the camera before the fog begins");
+				UI::Property("Height", rendering.FogHeight, 0.5f, -100000.0f, 100000.0f, "%.1f m", "The world height the fog is thick up to");
+				UI::Property("Height Falloff", rendering.FogHeightFalloff, 0.005f, 0.0f, 10.0f, "%.3f",
+					"How fast it thins above Height, per meter. 0 keeps it the same at every height; 0.1 to 1 makes ground fog");
+				UI::Property("Sun Scatter", rendering.FogSunScatter, 0.01f, 0.0f, 10.0f, "%.2f", "How much brighter it glows looking toward the sun");
+				UI::PropertySlider("Max Opacity", rendering.FogMaxOpacity, 0.0f, 1.0f, "%.2f", "The most it hides, even far away");
+				UI::PropertySlider("Sky", rendering.FogSky, 0.0f, 1.0f, "%.2f", "How much it covers the sky");
+			}
 			UI::EndPropertyGrid();
 		}
 

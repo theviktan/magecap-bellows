@@ -13,6 +13,8 @@
 
 #include <glm/gtc/matrix_transform.hpp>
 
+#include <functional>
+
 using namespace Bellows;
 
 namespace {
@@ -469,5 +471,201 @@ TEST_CASE("[gpu] Contact shadows darken the ground where a small thing meets it,
 		for (uint32_t x = 0; x < 256; x++)
 			brighter += with.GetPixel(x, y).g > without.GetPixel(x, y).g + 2 ? 1 : 0;
 	CHECK(brighter == 0);
+	CHECK(RenderDevice::GetValidationErrorCount() == 0);
+}
+
+TEST_CASE("[gpu] Fog hides far things more than near ones, lies low when it thins with height, and covers the sky")
+{
+	Application& application = BellowsTests::GetTestApplication();
+	REQUIRE(application.IsValid());
+	RenderDevice::ResetValidationErrorCount();
+
+	// Level, at 2 m: a near cube 4 m away, and far ones 60 m away at the camera's height and below the fog.
+	const RenderCamera camera = MakeCamera(glm::vec3(0.0f, 2.0f, 0.0f), glm::vec3(0.0f, 2.0f, -10.0f), 1.0f);
+	const glm::vec3 nearCube(-1.2f, 2.0f, -4.0f), farHigh(8.0f, 2.0f, -60.0f), farLow(-8.0f, -6.0f, -60.0f);
+	auto render = [&camera, &nearCube, &farHigh, &farLow](auto setFog)
+	{
+		SceneRenderer renderer;
+		renderer.SetViewportSize(256, 256);
+		SceneRendererSettings& settings = renderer.GetSettings();
+		settings.SSAOEnabled = false;
+		settings.Vignette = 0.0f;
+		settings.FogColor = glm::vec3(1.0f, 0.0f, 0.0f);
+		setFog(settings);
+		renderer.BeginScene(camera);
+		renderer.SetEnvironment(EnvironmentSettings {});
+		DirectionalLightData sun;
+		sun.Direction = glm::normalize(glm::vec3(-0.3f, -1.0f, -0.4f));
+		sun.Intensity = 3.0f;
+		renderer.SubmitDirectionalLight(sun);
+		const Ref<Mesh> cube = Renderer::GetPrimitiveMesh(PrimitiveMesh::Cube);
+		renderer.SubmitMesh(cube, glm::translate(glm::mat4(1.0f), nearCube), 1);
+		renderer.SubmitMesh(cube, glm::scale(glm::translate(glm::mat4(1.0f), farHigh), glm::vec3(6.0f)), 2);
+		renderer.SubmitMesh(cube, glm::scale(glm::translate(glm::mat4(1.0f), farLow), glm::vec3(6.0f)), 3);
+		renderer.EndScene();
+		return Renderer::ReadbackTexture(renderer.GetFinalImage());
+	};
+	auto at = [&camera](const Image& image, const glm::vec3& world)
+	{
+		glm::vec2 screen(0.0f);
+		REQUIRE(Math::WorldToScreenPoint(world, camera.Projection * camera.View, glm::vec2(256.0f), screen));
+		REQUIRE(screen.x >= 2.0f);
+		REQUIRE(screen.y >= 2.0f);
+		REQUIRE(screen.x <= 252.0f);
+		REQUIRE(screen.y <= 252.0f);
+		return image.GetAverageColor(static_cast<uint32_t>(screen.x) - 2, static_cast<uint32_t>(screen.y) - 2, 4, 4);
+	};
+	auto redness = [](const glm::vec4& color) { return color.r - 0.5f * (color.g + color.b); };
+	// Up and to the right, clear of the cubes (Fog_Off.png).
+	const glm::vec3 sky = camera.Position + glm::vec3(5.0f, 6.0f, -22.0f);
+
+	const Image off = render([](SceneRendererSettings&) {});
+	// Thick everywhere: 60 m is 95% hidden, 4 m 18%.
+	const Image even = render([](SceneRendererSettings& s) { s.FogEnabled = true; s.FogDensity = 0.05f; });
+	// Thick below 0 m, thinning fast above it: little fog at the camera's height.
+	const Image low = render([](SceneRendererSettings& s) { s.FogEnabled = true; s.FogDensity = 0.3f; s.FogHeightFalloff = 2.0f; });
+	const Image clearSky = render([](SceneRendererSettings& s) { s.FogEnabled = true; s.FogDensity = 0.05f; s.FogSky = 0.0f; });
+	off.SavePNG(BellowsTests::GetTestOutputDirectory() / "Fog_Off.png");
+	even.SavePNG(BellowsTests::GetTestOutputDirectory() / "Fog_Even.png");
+	low.SavePNG(BellowsTests::GetTestOutputDirectory() / "Fog_Low.png");
+
+	// Without fog, nothing is red.
+	CHECK(std::abs(redness(at(off, nearCube))) < 0.05f);
+	CHECK(std::abs(redness(at(off, farHigh))) < 0.05f);
+
+	// Even fog: the far cube is nearly the fog's red, the near one only a little.
+	INFO("near " << redness(at(even, nearCube)) << ", far " << redness(at(even, farHigh)));
+	CHECK(redness(at(even, farHigh)) > 0.6f);
+	CHECK(redness(at(even, nearCube)) > 0.02f);
+	CHECK(redness(at(even, nearCube)) < 0.35f);
+	// The sky is covered, unless Sky is 0.
+	CHECK(redness(at(even, sky)) > 0.6f);
+	CHECK(at(clearSky, sky).r == doctest::Approx(at(off, sky).r).epsilon(0.02));
+
+	// Low fog: the far cube down in it is hidden far more than the one at the camera's height.
+	INFO("low fog: high " << redness(at(low, farHigh)) << ", low " << redness(at(low, farLow)));
+	CHECK(redness(at(low, farLow)) > 0.6f);
+	CHECK(redness(at(low, farHigh)) < 0.4f);
+	CHECK(redness(at(low, farLow)) > redness(at(low, farHigh)) + 0.3f);
+	CHECK(RenderDevice::GetValidationErrorCount() == 0);
+}
+
+namespace {
+
+	// A tilted white box over a dark floor and the plain sky, from 'camera', at 'size' pixels square;
+	// with TAA, after 'frames' frames. 'boxAt' places the box each frame (frame number in).
+	Image RenderTemporalScene(const RenderCamera& camera, uint32_t size, bool taa, int frames, const std::function<glm::vec3(int)>& boxAt)
+	{
+		SceneRenderer renderer;
+		renderer.SetViewportSize(size, size);
+		SceneRendererSettings& settings = renderer.GetSettings();
+		settings.SSAOEnabled = false;
+		settings.FXAAEnabled = false;
+		settings.Vignette = 0.0f;
+		settings.BloomIntensity = 0.0f;
+		settings.TAAEnabled = taa;
+		for (int frame = 0; frame < frames; frame++)
+		{
+			renderer.BeginScene(camera);
+			renderer.SetEnvironment(EnvironmentSettings {});
+			DirectionalLightData sun;
+			sun.Direction = glm::normalize(glm::vec3(-0.4f, -1.0f, -0.3f));
+			sun.Intensity = 3.0f;
+			sun.CastShadows = false;
+			renderer.SubmitDirectionalLight(sun);
+			const glm::mat4 box = glm::rotate(glm::translate(glm::mat4(1.0f), boxAt(frame)), glm::radians(27.0f), glm::vec3(0.2f, 1.0f, 0.4f));
+			renderer.SubmitMesh(Renderer::GetPrimitiveMesh(PrimitiveMesh::Cube), box, 1);
+			renderer.EndScene();
+		}
+		return Renderer::ReadbackTexture(renderer.GetFinalImage());
+	}
+
+	// How far 'image' is from 'reference' (0 to 255 per channel, averaged over the three): the most at
+	// any pixel, and how many pixels are off by more than 8.
+	struct PictureDifference
+	{
+		float Most = 0.0f;
+		uint32_t Off = 0;
+	};
+	PictureDifference ComparePictures(const Image& image, const Image& reference, uint32_t size)
+	{
+		PictureDifference difference;
+		for (uint32_t y = 0; y < size; y++)
+			for (uint32_t x = 0; x < size; x++)
+			{
+				const glm::vec4 a(image.GetPixel(x, y)), b(reference.GetPixel(x, y));
+				const float d = (std::abs(a.r - b.r) + std::abs(a.g - b.g) + std::abs(a.b - b.b)) / 3.0f;
+				difference.Most = std::max(difference.Most, d);
+				difference.Off += d > 8.0f ? 1u : 0u;
+			}
+		return difference;
+	}
+
+}
+
+TEST_CASE("[gpu] TAA smooths a still edge toward the supersampled picture, and a moving box leaves no ghost")
+{
+	Application& application = BellowsTests::GetTestApplication();
+	REQUIRE(application.IsValid());
+	RenderDevice::ResetValidationErrorCount();
+	constexpr uint32_t c_TemporalSize = 128;
+	const RenderCamera camera = MakeCamera(glm::vec3(0.0f, 1.0f, 4.0f), glm::vec3(0.0f, 0.3f, 0.0f), 1.0f);
+	const auto still = [](int) { return glm::vec3(0.0f, 0.3f, 0.0f); };
+
+	// Still: 32 frames (four turns of the eight shifts) come much closer to a 4x4 supersampled picture
+	// than one unsmoothed frame does: no pixel far off, and far fewer a little off.
+	const Image reference = RenderTemporalScene(camera, c_TemporalSize * 4, false, 1, still).Resized(c_TemporalSize, c_TemporalSize);
+	const Image plain = RenderTemporalScene(camera, c_TemporalSize, false, 1, still);
+	const Image smoothed = RenderTemporalScene(camera, c_TemporalSize, true, 32, still);
+	reference.SavePNG(BellowsTests::GetTestOutputDirectory() / "TAA_Reference.png");
+	plain.SavePNG(BellowsTests::GetTestOutputDirectory() / "TAA_Off.png");
+	smoothed.SavePNG(BellowsTests::GetTestOutputDirectory() / "TAA_Still.png");
+	const PictureDifference plainError = ComparePictures(plain, reference, c_TemporalSize);
+	const PictureDifference smoothedError = ComparePictures(smoothed, reference, c_TemporalSize);
+	INFO("from the supersampled picture: no AA most " << plainError.Most << ", " << plainError.Off << " off; TAA most "
+		<< smoothedError.Most << ", " << smoothedError.Off << " off");
+	CHECK(smoothedError.Most < plainError.Most * 0.4f);
+	CHECK(smoothedError.Off * 2 < plainError.Off);
+
+	// Moving: the box slides 1.6 m left over 24 frames; at the end, TAA's picture is close to a still
+	// picture of the box where it stopped, so no copy of it trails behind.
+	const auto sliding = [](int frame) { return glm::vec3(0.8f - 1.6f * static_cast<float>(frame) / 23.0f, 0.3f, 0.0f); };
+	const Image moved = RenderTemporalScene(camera, c_TemporalSize, true, 24, sliding);
+	const Image stopped = RenderTemporalScene(camera, c_TemporalSize * 4, false, 1, [&](int) { return sliding(23); }).Resized(c_TemporalSize, c_TemporalSize);
+	moved.SavePNG(BellowsTests::GetTestOutputDirectory() / "TAA_Moving.png");
+	// Where the box was before (its right side, on the floor and sky), nothing of it is left.
+	uint32_t ghostPixels = 0;
+	for (uint32_t y = 0; y < c_TemporalSize; y++)
+		for (uint32_t x = c_TemporalSize / 2 + 8; x < c_TemporalSize; x++)
+		{
+			const glm::vec4 a(moved.GetPixel(x, y)), b(stopped.GetPixel(x, y));
+			ghostPixels += std::abs(a.r - b.r) + std::abs(a.g - b.g) + std::abs(a.b - b.b) > 3.0f * 24.0f ? 1u : 0u;
+		}
+	CHECK(ghostPixels == 0);
+	// And it's where it stopped, not behind or ahead: the box's middle (where the picture differs from
+	// the empty sky) is within this frame's sub-pixel shift (up to half a pixel each way) of the stopped
+	// box's. Its edges show that shift while it moves, as every TAA's do, so they aren't compared pixel
+	// by pixel.
+	const Image sky = RenderTemporalScene(camera, c_TemporalSize, false, 1, [](int) { return glm::vec3(0.0f, -100.0f, 0.0f); });
+	const auto middle = [&sky](const Image& image)
+	{
+		glm::dvec2 sum(0.0);
+		double weight = 0.0;
+		for (uint32_t y = 0; y < c_TemporalSize; y++)
+			for (uint32_t x = 0; x < c_TemporalSize; x++)
+			{
+				const glm::vec4 a(image.GetPixel(x, y)), b(sky.GetPixel(x, y));
+				// Only clearly the box: the sky's own small differences between pictures would pull the
+				// middle toward the picture's.
+				const double d = std::abs(a.r - b.r) + std::abs(a.g - b.g) + std::abs(a.b - b.b);
+				const double w = d > 30.0 ? d : 0.0;
+				sum += glm::dvec2(x, y) * w;
+				weight += w;
+			}
+		return glm::vec2(sum / std::max(weight, 1.0));
+	};
+	const glm::vec2 movedMiddle = middle(moved), stoppedMiddle = middle(stopped);
+	INFO("moving: ghost pixels " << ghostPixels << ", middle " << movedMiddle.x << ", " << movedMiddle.y << " against " << stoppedMiddle.x << ", " << stoppedMiddle.y);
+	CHECK(glm::length(movedMiddle - stoppedMiddle) < 0.75f);
 	CHECK(RenderDevice::GetValidationErrorCount() == 0);
 }
