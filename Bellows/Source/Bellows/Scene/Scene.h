@@ -164,6 +164,14 @@ namespace Bellows {
 		bool ComposeAnimatorPose(Entity entity, AnimatorComponent& animator, const Mesh& mesh, const Skeleton& skeleton, std::vector<JointPose>& pose);
 		void SetWorldTransform(Entity entity, const glm::mat4& worldTransform);
 		glm::vec3 GetWorldPosition(Entity entity);
+		// The space an entity's own Transform is in: its parent's world transform, times the parent's bone
+		// when a BoneAttachmentComponent puts it on one; identity for an entity with no parent.
+		glm::mat4 GetParentSpace(Entity entity);
+		// Where a skinned model's bone is now, in its entity's space (the model's turn, then the bone's
+		// pose: an Animator's this frame, or the rest pose); null when the entity's model has no such bone.
+		std::optional<glm::mat4> GetBoneSpace(Entity entity, std::string_view bone);
+		// Brings each Mesh Renderer's hidden submeshes up to date with its HiddenParts and model.
+		void UpdateHiddenParts();
 
 		// Play mode
 		void OnRuntimeStart();

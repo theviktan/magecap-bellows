@@ -340,6 +340,20 @@ skin = bellows.Vec4(0.45, 0.7, 0.35, 1.0)
 self.entity.get_component(bellows.MeshRenderer).set_material_color("Skin", skin)
 ```
 
+To hide one piece of a model on one entity (a sword the character has put away, a helmet it took off),
+name the piece: `part_names` lists the mesh's pieces (its glTF nodes, by name: `"Body"`, `"Sword"`;
+a node with no name is `"Part 3"`, counting from 1), `hide_part(part)` stops drawing it, `show_part(part)`
+draws it again and `is_part_visible(part)` says which. Other entities with the same mesh still draw it,
+the hidden pieces are saved with the scene, and the Inspector edits the same list: a model of several
+pieces has a **Pieces** list with a switch for each. A hidden piece isn't drawn, casts no shadow and
+can't be picked; its colliders, if any, stay. A name the mesh doesn't have raises `ValueError` listing
+the ones it has.
+
+```python
+sheath = self.entity.get_component(bellows.MeshRenderer)
+sheath.hide_part("Sword")
+```
+
 Mesh Renderers that show the same mesh with the same material are drawn together, in one instanced draw
 call per part, so a thousand identical crates cost about as much to draw as a few. An entity with its own
 material (from `color`, `set_material_color` or its own `material`) is drawn in a batch of its own.
@@ -813,6 +827,30 @@ edge, where Detour joins them to it. It's baked into the navmesh, so a change sh
 | `end` | Where it ends, in the entity's own space (it moves and turns with the entity), at most 32 meters from the start (default 2 m ahead). |
 | `kind` | `"Jump"`: agents cross in an arc, higher for a longer jump. `"Climb"`: straight up or down at the lower end (a ladder), at half their speed, and across at the upper end's height. |
 | `two_way` | Agents also cross from `end` back to the start (default on). |
+
+### `BoneAttachment`
+Puts the entity on one of its parent's bones, so it moves with that bone through every clip: a sword
+in a hand, a hat on a head, a lantern on a belt. Make the entity a child of the character (whose
+Mesh Renderer draws a skinned model), add a Bone Attachment and pick the bone; the entity's own
+Transform (`local_position`, `rotation` and `scale` in scripts) is then its place on the bone, set once in
+the editor. It follows
+the pose drawn: the parent's Animator with its layers, root motion, IK and ragdoll, or the rest pose
+without an Animator. Everything that asks where the entity is (drawing, physics, scripts' `position` and
+`forward`, its own children) sees it on the bone. Without a skinned parent, or with a bone the parent's model
+doesn't have, the entity sits under its parent as usual.
+
+| Member | Description |
+|--------|-------------|
+| `bone` | The bone's name in the parent's model (`"RightHand"`); empty takes it off. A name the parent's model doesn't have raises `ValueError` listing its bones (when the parent has no skinned model yet, any name is kept). |
+| `bone_names` | The bones of the parent's skinned model (empty when the parent draws none). |
+| `attached` | Whether it's on its bone now: the parent draws a skinned model with that bone. |
+
+```python
+# Made under the character, its own place starts at zero: right on the bone.
+sword = bellows.create_entity("Sword", parent=self.entity)
+sword.add_component(bellows.MeshRenderer).mesh = "Models/Sword.glb"
+sword.add_component(bellows.BoneAttachment).bone = "RightHand"
+```
 
 ### `Camera`
 `projection` (`"Perspective"`/`"Orthographic"`), `fov` (vertical, degrees), `orthographic_size`

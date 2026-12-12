@@ -813,7 +813,7 @@ namespace Bellows {
 
 	void SceneRenderer::SubmitMesh(const Ref<Mesh>& mesh, const glm::mat4& transform, uint32_t entityID,
 		const Ref<Material>& materialOverride, bool castShadows, const std::vector<glm::mat4>* skinMatrices,
-		const std::vector<Ref<Material>>* meshMaterials)
+		const std::vector<Ref<Material>>* meshMaterials, const std::vector<uint8_t>* hiddenSubmeshes)
 	{
 		if (!mesh || !mesh->GetVertexBuffer())
 			return;
@@ -853,6 +853,8 @@ namespace Bellows {
 		const auto& materials = mesh->GetMaterials();
 		for (uint32_t i = 0; i < submeshes.size(); i++)
 		{
+			if (hiddenSubmeshes && i < hiddenSubmeshes->size() && (*hiddenSubmeshes)[i])
+				continue;
 			const Submesh& submesh = submeshes[i];
 			DrawCommand draw;
 			draw.MeshPtr = mesh.get();

@@ -314,6 +314,18 @@ namespace Bellows {
 						component.MaterialColors.push_back(color);
 					}
 				}
+				// A piece named twice is kept once; entries that aren't names are skipped.
+				if (auto parts = it->find("HiddenParts"); parts != it->end() && parts->is_array())
+				{
+					for (const Json& entry : *parts)
+					{
+						if (!entry.is_string() || component.HiddenParts.size() >= MeshRendererComponent::MaxHiddenParts)
+							continue;
+						const std::string part = entry.get<std::string>();
+						if (!part.empty() && !component.IsPartHidden(part))
+							component.HiddenParts.push_back(part);
+					}
+				}
 			}
 
 			if (auto it = json.find("MeshInstances"); it != json.end())
@@ -1106,6 +1118,12 @@ namespace Bellows {
 				component.Clamp();
 			}
 
+			if (auto it = json.find("BoneAttachment"); it != json.end())
+			{
+				auto& component = entity.AddOrReplaceComponent<BoneAttachmentComponent>();
+				JsonRead(*it, "Bone", component.Bone);
+			}
+
 			if (auto it = json.find("AudioSource"); it != json.end())
 			{
 				auto& component = entity.AddOrReplaceComponent<AudioSourceComponent>();
@@ -1473,6 +1491,8 @@ namespace Bellows {
 					colors.push_back({ { "Material", color.Material }, { "Color", color.Color } });
 				j["MaterialColors"] = colors;
 			}
+			if (!c->HiddenParts.empty())
+				j["HiddenParts"] = c->HiddenParts;
 		}
 
 		if (const auto* c = entity.TryGetComponent<MeshInstancesComponent>())
@@ -1897,6 +1917,9 @@ namespace Bellows {
 			j["TwoWay"] = c->TwoWay;
 			j["Kind"] = c->Kind == NavLinkKind::Climb ? "Climb" : "Jump";
 		}
+
+		if (const auto* c = entity.TryGetComponent<BoneAttachmentComponent>())
+			json["BoneAttachment"]["Bone"] = c->Bone;
 
 		if (const auto* c = entity.TryGetComponent<AudioSourceComponent>())
 		{

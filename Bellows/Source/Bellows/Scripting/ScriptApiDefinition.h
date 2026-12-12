@@ -757,6 +757,36 @@ namespace Bellows::Scripting {
 			throw ScriptValueError("The mesh of '" + r.GetEntity().GetName() + "' has no material '" + name + "'; it has: " + ListNames(MeshMaterialNames(r)));
 		}
 
+		// The piece names of a MeshRenderer's mesh, for hide_part.
+		inline std::vector<std::string> MeshPartNames(const MeshRendererRef& r)
+		{
+			if (const Ref<Mesh> mesh = AssetManager::GetMesh(r.Get().MeshPath))
+				return mesh->GetPartNames();
+			return {};
+		}
+
+		// 'name' if the mesh has that piece, or a ScriptValueError naming the ones it has.
+		inline void RequireMeshPart(const MeshRendererRef& r, const std::string& name)
+		{
+			const std::vector<std::string> parts = MeshPartNames(r);
+			if (std::find(parts.begin(), parts.end(), name) == parts.end())
+				throw ScriptValueError("The mesh of '" + r.GetEntity().GetName() + "' has no piece '" + name + "'; it has: " + ListNames(parts));
+		}
+
+		// The bones of the skinned model an entity's parent draws (empty without one).
+		inline std::vector<std::string> ParentBones(Entity entity)
+		{
+			std::vector<std::string> names;
+			Entity parent = entity.GetParent();
+			const MeshRendererComponent* meshRenderer = parent ? parent.TryGetComponent<MeshRendererComponent>() : nullptr;
+			if (meshRenderer && meshRenderer->RuntimeMesh && meshRenderer->RuntimeMesh->GetSkin())
+			{
+				for (const Joint& joint : meshRenderer->RuntimeMesh->GetSkin()->Rig->GetJoints())
+					names.push_back(joint.Name);
+			}
+			return names;
+		}
+
 		inline std::vector<std::string> AnimatorClips(const AnimatorRef& r)
 		{
 			std::vector<std::string> names;
@@ -1995,6 +2025,26 @@ namespace Bellows::Scripting {
 					return ColorValue { *color };
 				return ColorValue { meshMaterial->GetProperties().AlbedoColor };
 			}, "The color one of the mesh's own materials has on this entity: its set_material_color color, or the mesh's", Arg("material"));
+		meshRenderer.ReadOnly("part_names", [](const MeshRendererRef& r) { return Detail::MeshPartNames(r); },
+			"The names of the mesh's pieces (its glTF nodes: \"Sword\", \"Helmet\"), for hide_part");
+		meshRenderer.Method("hide_part", [](const MeshRendererRef& r, const std::string& name)
+			{
+				Detail::RequireMeshPart(r, name);
+				MeshRendererComponent& c = r.Get();
+				if (!c.IsPartHidden(name) && c.HiddenParts.size() < MeshRendererComponent::MaxHiddenParts)
+					c.HiddenParts.push_back(name);
+			}, "Stops drawing one piece of the mesh (by name, see part_names) on this entity only; other entities with the mesh still draw it. "
+			"Saved with the scene", Arg("part"));
+		meshRenderer.Method("show_part", [](const MeshRendererRef& r, const std::string& name)
+			{
+				Detail::RequireMeshPart(r, name);
+				std::erase(r.Get().HiddenParts, name);
+			}, "Draws a piece hide_part hid again", Arg("part"));
+		meshRenderer.Method("is_part_visible", [](const MeshRendererRef& r, const std::string& name)
+			{
+				Detail::RequireMeshPart(r, name);
+				return !r.Get().IsPartHidden(name);
+			}, "Whether one piece of the mesh is drawn on this entity (visible can still hide the whole mesh)", Arg("part"));
 		meshRenderer.Property("cast_shadows", [](const MeshRendererRef& r) { return r.Get().CastShadows; }, [](const MeshRendererRef& r, bool v) { r.Get().CastShadows = v; }, "");
 		meshRenderer.Property("visible", [](const MeshRendererRef& r) { return r.Get().Visible; }, [](const MeshRendererRef& r, bool v) { r.Get().Visible = v; }, "");
 
@@ -2506,6 +2556,26 @@ namespace Bellows::Scripting {
 					throw ScriptValueError("A NavLink's kind is \"Jump\" or \"Climb\", not '" + v + "'");
 				r.Get().Kind = v == "Climb" ? NavLinkKind::Climb : NavLinkKind::Jump;
 			}, "\"Jump\": agents cross in an arc through the air. \"Climb\": straight up or down at the lower end (a ladder), then across");
+
+		auto boneAttachment = api.template Class<BoneAttachmentRef>("BoneAttachment",
+			"Puts the entity on a bone of its parent's skinned model, so it moves with that bone through every clip: a sword in a hand, a hat "
+			"on a head. The entity's own local_position, rotation and scale are its place on the bone");
+		boneAttachment.Property("bone", [](const BoneAttachmentRef& r) { return r.Get().Bone; },
+			[](const BoneAttachmentRef& r, const std::string& v)
+			{
+				const std::vector<std::string> bones = Detail::ParentBones(r.GetEntity());
+				if (!v.empty() && !bones.empty() && std::find(bones.begin(), bones.end(), v) == bones.end())
+					throw ScriptValueError("The parent of '" + r.GetEntity().GetName() + "' has no bone '" + v + "'; its bones are: " + Detail::ListNames(bones));
+				r.Get().Bone = v;
+			}, "The bone's name in the parent's model (\"RightHand\"); empty puts it back under the parent as usual");
+		boneAttachment.ReadOnly("bone_names", [](const BoneAttachmentRef& r) { return Detail::ParentBones(r.GetEntity()); },
+			"The bones of the parent's skinned model (empty when the parent draws none)");
+		boneAttachment.ReadOnly("attached", [](const BoneAttachmentRef& r)
+			{
+				Entity entity = r.GetEntity();
+				Entity parent = entity.GetParent();
+				return parent && !r.Get().Bone.empty() && entity.GetScene()->GetBoneSpace(parent, r.Get().Bone).has_value();
+			}, "Whether it's on its bone now: its parent draws a skinned model with that bone");
 
 		auto animator = api.template Class<AnimatorRef>("Animator",
 			"Plays the animation clips of the entity's skinned model, or a model whose clips move its parts (its MeshRenderer's mesh), one at a "

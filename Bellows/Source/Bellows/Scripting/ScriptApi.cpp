@@ -286,6 +286,7 @@ namespace Bellows::Scripting {
 			MakeComponentInfo<TimelineComponent>("Timeline"),
 			MakeComponentInfo<NavAgentComponent>("NavAgent"),
 			MakeComponentInfo<NavLinkComponent>("NavLink"),
+			MakeComponentInfo<BoneAttachmentComponent>("BoneAttachment"),
 			MakeComponentInfo<AudioListenerComponent>("AudioListener"),
 			MakeComponentInfo<TextComponent>("Text"),
 			MakeComponentInfo<ParticleEmitterComponent>("ParticleEmitter"),
@@ -356,6 +357,7 @@ namespace Bellows::Scripting {
 		if (type == typeid(TimelineComponent)) return "Timeline";
 		if (type == typeid(NavAgentComponent)) return "NavAgent";
 		if (type == typeid(NavLinkComponent)) return "NavLink";
+		if (type == typeid(BoneAttachmentComponent)) return "BoneAttachment";
 		if (type == typeid(AudioListenerComponent)) return "AudioListener";
 		if (type == typeid(TextComponent)) return "Text";
 		if (type == typeid(ParticleEmitterComponent)) return "ParticleEmitter";
