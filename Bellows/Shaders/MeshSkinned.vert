@@ -21,6 +21,8 @@ layout(location = 3) out vec2 v_TexCoord;
 layout(location = 4) out float v_ViewDepth;
 layout(location = 5) flat out uint v_EntityID;
 layout(location = 6) out vec4 v_UVMaps[UV_MAP_VECTORS];	// UV maps 1 to 7 (locations 6 to 9)
+layout(location = 10) out vec4 v_CurrentClip;	// Unshifted, now and in last frame's pose: motion vectors
+layout(location = 11) out vec4 v_PreviousClip;
 
 // The prepass and lighting pass must produce bit-identical depth for EQUAL depth testing.
 invariant gl_Position;
@@ -38,6 +40,9 @@ void main()
 	LoadUVMaps(a_TexCoord, v_UVMaps);
 	v_ViewDepth = -(u_Frame.View * worldPosition).z;
 	v_EntityID = u_Object.EntityID;
+
+	v_CurrentClip = u_Frame.UnjitteredViewProjection * worldPosition;
+	v_PreviousClip = u_Frame.PreviousViewProjection * (SkinMatrix(u_Object.PreviousJointOffset, a_Joints, a_Weights) * vec4(a_Position, 1.0));
 
 	gl_Position = u_Frame.ViewProjection * worldPosition;
 }

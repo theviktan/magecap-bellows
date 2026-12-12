@@ -37,6 +37,10 @@ struct FrameData
 	vec4 FogColor;				// rgb = color (linear), a = density per meter (0 = no fog)
 	vec4 FogParams;				// x = start distance, y = height it thins above, z = how fast it thins (per meter), w = camera's world height
 	vec4 FogParams2;			// x = sun scatter, y = most it covers (0 to 1), z = how much it covers the sky (0 to 1)
+
+	mat4 UnjitteredViewProjection;	// ViewProjection without TAA's sub-pixel shift
+	mat4 PreviousViewProjection;	// Last frame's, unshifted, taking this frame's camera-relative positions
+	vec4 TemporalParams;			// x = 1 when TAA is on (the prepass writes motion vectors)
 };
 
 struct PointLight

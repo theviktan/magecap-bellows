@@ -95,7 +95,10 @@ namespace Bellows {
 			if (UI::PropertyCombo("Tonemapper", tonemapper, tonemappers, 4))
 				rendering.ToneMapper = static_cast<Tonemapper>(tonemapper);
 			UI::PropertySlider("Vignette", rendering.Vignette, 0.0f, 1.0f);
-			UI::Property("FXAA", rendering.FXAAEnabled, "Fast approximate anti-aliasing");
+			UI::Property("FXAA", rendering.FXAAEnabled, "Fast approximate anti-aliasing: smooths edges within each frame");
+			UI::Property("TAA", rendering.TAAEnabled,
+				"Temporal anti-aliasing: blends each frame with the last ones for smooth edges that don't shimmer, even on thin "
+				"things like fences, wires and leaves. With TAA on, FXAA can usually be off");
 			UI::EndPropertyGrid();
 		}
 

@@ -12,6 +12,7 @@ layout(location = 2) in vec4 a_Tangent;
 layout(location = 3) in vec2 a_TexCoord;
 layout(location = 4) in mat4 a_Model;		// Per instance (locations 4 to 7)
 layout(location = 8) in uint a_EntityID;	// Per instance
+layout(location = 9) in mat4 a_PreviousModel;	// Per instance (locations 9 to 12): last frame's transform
 
 layout(location = 0) out vec3 v_WorldPosition;
 layout(location = 1) out vec3 v_Normal;
@@ -20,6 +21,8 @@ layout(location = 3) out vec2 v_TexCoord;
 layout(location = 4) out float v_ViewDepth;
 layout(location = 5) flat out uint v_EntityID;
 layout(location = 6) out vec4 v_UVMaps[UV_MAP_VECTORS];	// UV maps 1 to 7 (locations 6 to 9)
+layout(location = 10) out vec4 v_CurrentClip;	// Unshifted, now and last frame: the prepass's motion vectors
+layout(location = 11) out vec4 v_PreviousClip;
 
 // The prepass and lighting pass must produce bit-identical depth for EQUAL depth testing.
 invariant gl_Position;
@@ -41,6 +44,9 @@ void main()
 	LoadUVMaps(a_TexCoord, v_UVMaps);
 	v_ViewDepth = -(u_Frame.View * worldPosition).z;
 	v_EntityID = a_EntityID;
+
+	v_CurrentClip = u_Frame.UnjitteredViewProjection * worldPosition;
+	v_PreviousClip = u_Frame.PreviousViewProjection * (a_PreviousModel * vec4(a_Position, 1.0));
 
 	gl_Position = u_Frame.ViewProjection * worldPosition;
 }
