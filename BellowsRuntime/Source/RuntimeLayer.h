@@ -17,6 +17,7 @@ namespace Bellows {
 		std::string SceneOverride;				// Asset path of a scene to start instead of the project's start scene
 		std::filesystem::path SceneFile;		// A scene file to start from (the editor's unsaved scene), anywhere on disk
 		bool StartedByEditor = false;			// Play in a game window: F8 stops the game, as in the editor
+		bool FullscreenShortcut = true;			// Alt+Enter and F11 switch fullscreen (the project's setting)
 		uint64_t ScreenshotFrame = 0;			// Saves a screenshot after this frame (0 = never)
 		std::filesystem::path ScreenshotPath;
 	};

@@ -87,8 +87,8 @@ can drive end to end.
   **UI view** shows the game's screen at a chosen size (1080p, 4K, portrait, ...) with handles to move
   and resize the selected rect and drag its anchors, and the Inspector has Godot-style anchor presets.
   **Create → UI** also makes whole screens to start from: a Main Menu and a HUD. A UI theme can give
-  the widgets click, toggle, hover and focus sounds. Every game switches to fullscreen and back with
-  Alt+Enter or F11.
+  the widgets click, toggle, hover and focus sounds. Games switch to fullscreen and back with Alt+Enter
+  or F11 (a project setting turns that off).
 * **Hierarchy groups**: file top-level entities under groups, folders with an icon, a color and a
   note saying what they're for (**New group** at the top of the Hierarchy, then drag entities onto
   it or right-click → **Move to Group**). Groups never move or parent anything; children follow

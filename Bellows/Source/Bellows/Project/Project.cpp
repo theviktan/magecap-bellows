@@ -193,6 +193,7 @@ namespace Bellows {
 			JsonRead(*it, "WindowWidth", config.WindowWidth);
 			JsonRead(*it, "WindowHeight", config.WindowHeight);
 			JsonRead(*it, "Fullscreen", config.Fullscreen);
+			JsonRead(*it, "FullscreenShortcut", config.FullscreenShortcut);	// Files from before 0.9.1 have none: on
 			JsonRead(*it, "VSync", config.VSync);
 		}
 		if (auto it = json.find("Audio"); it != json.end())
@@ -269,6 +270,7 @@ namespace Bellows {
 		runtime["WindowWidth"] = m_Config.WindowWidth;
 		runtime["WindowHeight"] = m_Config.WindowHeight;
 		runtime["Fullscreen"] = m_Config.Fullscreen;
+		runtime["FullscreenShortcut"] = m_Config.FullscreenShortcut;
 		runtime["VSync"] = m_Config.VSync;
 		Json& audio = json["Audio"];
 		for (const auto& [bus, volume] : m_Config.BusVolumes)

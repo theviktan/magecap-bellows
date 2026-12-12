@@ -193,6 +193,8 @@ TEST_CASE("Projects are created, saved and loaded")
 
 	project->GetConfig().WindowWidth = 1024;
 	project->GetConfig().Fullscreen = true;
+	CHECK(project->GetConfig().FullscreenShortcut);	// On unless a project turns it off
+	project->GetConfig().FullscreenShortcut = false;
 	project->GetConfig().BusVolumes["Music"] = 0.3f;
 	// New projects start with the default input actions.
 	CHECK(project->GetConfig().InputActions == InputMap::GetDefaultActions());
@@ -205,6 +207,7 @@ TEST_CASE("Projects are created, saved and loaded")
 	CHECK(loaded->GetConfig().Name == "Created Game");
 	CHECK(loaded->GetConfig().WindowWidth == 1024);
 	CHECK(loaded->GetConfig().Fullscreen);
+	CHECK_FALSE(loaded->GetConfig().FullscreenShortcut);
 	CHECK(loaded->GetConfig().BusVolumes["Music"] == doctest::Approx(0.3f));
 	CHECK(loaded->GetConfig().BusVolumes["Effects"] == doctest::Approx(1.0f));
 	CHECK(loaded->GetConfig().InputActions == project->GetConfig().InputActions);
