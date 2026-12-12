@@ -1242,6 +1242,9 @@ namespace Bellows {
 				auto& component = entity.AddOrReplaceComponent<TrailComponent>();
 				JsonRead(*it, "Emitting", component.Emitting);
 				JsonRead(*it, "Lifetime", component.Lifetime);
+				std::string facing = TrailFacingToString(component.Facing);
+				JsonRead(*it, "Facing", facing);
+				component.Facing = TrailFacingFromString(facing).value_or(component.Facing);
 				JsonRead(*it, "MinDistance", component.MinDistance);
 				JsonRead(*it, "MaxPoints", component.MaxPoints);
 				JsonRead(*it, "StartWidth", component.StartWidth);
@@ -2055,6 +2058,7 @@ namespace Bellows {
 			Json& j = json["Trail"];
 			j["Emitting"] = c->Emitting;
 			j["Lifetime"] = c->Lifetime;
+			j["Facing"] = TrailFacingToString(c->Facing);
 			j["MinDistance"] = c->MinDistance;
 			j["MaxPoints"] = c->MaxPoints;
 			j["StartWidth"] = c->StartWidth;
@@ -2337,6 +2341,11 @@ namespace Bellows {
 		rendering["CascadeCount"] = r.CascadeCount;
 		rendering["ShadowDistance"] = r.ShadowDistance;
 		rendering["ShadowSoftness"] = r.ShadowSoftness;
+		rendering["ContactShadowsEnabled"] = r.ContactShadowsEnabled;
+		rendering["ContactShadowLength"] = r.ContactShadowLength;
+		rendering["ContactShadowThickness"] = r.ContactShadowThickness;
+		rendering["ContactShadowStrength"] = r.ContactShadowStrength;
+		rendering["ContactShadowSteps"] = r.ContactShadowSteps;
 		rendering["SSAOEnabled"] = r.SSAOEnabled;
 		rendering["SSAORadius"] = r.SSAORadius;
 		rendering["SSAOStrength"] = r.SSAOStrength;
@@ -2372,6 +2381,15 @@ namespace Bellows {
 			JsonRead(*it, "CascadeCount", r.CascadeCount);
 			JsonRead(*it, "ShadowDistance", r.ShadowDistance);
 			JsonRead(*it, "ShadowSoftness", r.ShadowSoftness);
+			JsonRead(*it, "ContactShadowsEnabled", r.ContactShadowsEnabled);
+			JsonRead(*it, "ContactShadowLength", r.ContactShadowLength);
+			JsonRead(*it, "ContactShadowThickness", r.ContactShadowThickness);
+			JsonRead(*it, "ContactShadowStrength", r.ContactShadowStrength);
+			JsonRead(*it, "ContactShadowSteps", r.ContactShadowSteps);
+			r.ContactShadowLength = std::isfinite(r.ContactShadowLength) ? std::clamp(r.ContactShadowLength, 0.01f, 10.0f) : 0.5f;
+			r.ContactShadowThickness = std::isfinite(r.ContactShadowThickness) ? std::clamp(r.ContactShadowThickness, 0.001f, 10.0f) : 0.1f;
+			r.ContactShadowStrength = std::isfinite(r.ContactShadowStrength) ? std::clamp(r.ContactShadowStrength, 0.0f, 1.0f) : 1.0f;
+			r.ContactShadowSteps = std::clamp(r.ContactShadowSteps, 4u, 64u);
 			JsonRead(*it, "SSAOEnabled", r.SSAOEnabled);
 			JsonRead(*it, "SSAORadius", r.SSAORadius);
 			JsonRead(*it, "SSAOStrength", r.SSAOStrength);

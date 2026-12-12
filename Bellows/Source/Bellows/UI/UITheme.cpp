@@ -287,6 +287,28 @@ namespace Bellows {
 		read.Number(json, "FocusRingWidth", theme.FocusRingWidth, "", 0.0f);
 		read.Number(json, "FocusRingGap", theme.FocusRingGap, "", 0.0f);
 		read.Widgets(json, theme.Widgets, "", nullptr);
+		if (auto it = json.find("Sounds"); it != json.end())
+		{
+			if (!it->is_object())
+				read.Warn("Sounds", "an object of sounds, like { \"Click\": \"Audio/Click.wav\" }");
+			else
+			{
+				const std::pair<const char*, std::string*> sounds[] = { { "Click", &theme.Sounds.Click }, { "Toggle", &theme.Sounds.Toggle },
+					{ "Hover", &theme.Sounds.Hover }, { "Focus", &theme.Sounds.Focus } };
+				for (const auto& [name, path] : sounds)
+				{
+					if (auto sound = it->find(name); sound != it->end())
+					{
+						if (sound->is_string())
+							*path = sound->get<std::string>();
+						else
+							read.Warn(std::string("Sounds.") + name, "an audio file's asset path (\"\" for none)");
+					}
+				}
+				read.Number(*it, "Volume", theme.Sounds.Volume, "Sounds", 0.0f);
+				theme.Sounds.Volume = std::min(theme.Sounds.Volume, 1.0f);
+			}
+		}
 
 		if (auto it = json.find("Classes"); it != json.end())
 		{
@@ -353,6 +375,8 @@ namespace Bellows {
 			classes[name] = std::move(entry);
 		}
 		json["Classes"] = std::move(classes);
+		json["Sounds"] = { { "Click", theme.Sounds.Click }, { "Toggle", theme.Sounds.Toggle }, { "Hover", theme.Sounds.Hover },
+			{ "Focus", theme.Sounds.Focus }, { "Volume", theme.Sounds.Volume } };
 		return json.dump(1, '\t') + "\n";
 	}
 

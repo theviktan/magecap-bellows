@@ -130,6 +130,8 @@ namespace Bellows {
 			Blend = defaults.Blend;
 		if (TextureMode != TrailTextureMode::Stretch && TextureMode != TrailTextureMode::Tile)
 			TextureMode = defaults.TextureMode;
+		if (Facing != TrailFacing::Camera && Facing != TrailFacing::Entity && Facing != TrailFacing::Ground)
+			Facing = defaults.Facing;
 		TileLength = ClampOrDefault(TileLength, MinTileLength, MaxTileLength, defaults.TileLength);
 		ClampCurve(WidthCurve, MaxWidth);
 		ClampGradient(ColorGradient);

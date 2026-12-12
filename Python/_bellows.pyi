@@ -2675,7 +2675,7 @@ class Timeline:
 
 
 class Trail:
-    """A ribbon that follows the entity, left behind where it has been and fading out: sword slashes, comet tails, spell streaks. It faces the camera along its length, and shows in the editor too when you move the entity"""
+    """A ribbon that follows the entity, left behind where it has been and fading out: sword slashes, comet tails, spell streaks, tire tracks. It faces the camera, spreads along the entity's up, or lies flat (facing), and shows in the editor too when you move the entity"""
     @property
     def emitting(self) -> bool:
         """Leaves new points while the entity moves; off, the trail lets go of the entity and shrinks away"""
@@ -2686,6 +2686,11 @@ class Trail:
         """Seconds each point lasts: how long the trail is, in time"""
     @lifetime.setter
     def lifetime(self, value: float) -> None: ...
+    @property
+    def facing(self) -> str:
+        """'camera' turns it to the camera; 'entity' spreads it along the entity's up (Y) as it was at each point, for a sword's swipe; 'ground' lays it flat, facing up, for tire tracks"""
+    @facing.setter
+    def facing(self, value: str) -> None: ...
     @property
     def min_distance(self) -> float:
         """Meters the entity moves before the trail leaves another point (smaller is smoother)"""
@@ -3388,6 +3393,9 @@ def is_action_released(action: str) -> bool:
 
 def is_bus_muted(bus: str) -> bool: ...
 
+def is_fullscreen() -> bool:
+    """Whether the game fills the screen. Alt+Enter and F11 switch it too. Always false while playing in the editor's viewport"""
+
 def is_gamepad_down(button: str) -> bool:
     """True while the gamepad button ("A", "Start", "DPadLeft", ...) is held"""
 
@@ -3504,6 +3512,9 @@ def set_bus_muted(bus: str, muted: bool = True) -> None:
 
 def set_bus_volume(bus: str, volume: float) -> None:
     """Sets a bus's volume (1 = normal, 0 = silent)"""
+
+def set_fullscreen(fullscreen: bool) -> bool:
+    """Fills the screen (on the monitor the window is on) or goes back to a window. Returns false where that can't happen: playing in the editor's viewport, or with no window"""
 
 def set_gravity(gravity: Vec3 | typing.Sequence[float]) -> None: ...
 

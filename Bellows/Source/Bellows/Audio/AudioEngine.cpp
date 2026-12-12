@@ -27,6 +27,8 @@ namespace Bellows {
 			bool Initialized = false;
 			bool NullDevice = false;
 			std::vector<ma_sound*> OneShots;	// Fire-and-forget sounds, released once finished
+			uint64_t OneShotCount = 0;
+			std::string LastOneShot;
 			Bus Buses[3] = { { "Master" }, { "Music" }, { "Effects" } };
 		};
 
@@ -213,6 +215,16 @@ namespace Bellows {
 		return s_Audio.Initialized && bus && bus->GroupReady ? &bus->Group : nullptr;
 	}
 
+	uint64_t AudioEngine::GetOneShotCount()
+	{
+		return s_Audio.OneShotCount;
+	}
+
+	const std::string& AudioEngine::GetLastOneShot()
+	{
+		return s_Audio.LastOneShot;
+	}
+
 	bool AudioEngine::PlayOneShot(const std::string& path, float volume, const std::string& bus)
 	{
 		if (!s_Audio.Initialized)
@@ -235,6 +247,8 @@ namespace Bellows {
 
 		ma_sound_set_volume(sound, volume);
 		ma_sound_start(sound);
+		s_Audio.OneShotCount++;
+		s_Audio.LastOneShot = path;
 
 		ReleaseOneShots(false);
 		s_Audio.OneShots.push_back(sound);

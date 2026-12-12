@@ -1002,6 +1002,23 @@
 			"doc": "Quits the game (stops play mode in the editor)"
 		},
 		{
+			"name": "is_fullscreen",
+			"params": [],
+			"returns": "bool",
+			"doc": "Whether the game fills the screen. Alt+Enter and F11 switch it too. Always false while playing in the editor's viewport"
+		},
+		{
+			"name": "set_fullscreen",
+			"params": [
+				{
+					"name": "fullscreen",
+					"type": "bool"
+				}
+			],
+			"returns": "bool",
+			"doc": "Fills the screen (on the monitor the window is on) or goes back to a window. Returns false where that can't happen: playing in the editor's viewport, or with no window"
+		},
+		{
 			"name": "started_from_editor",
 			"params": [],
 			"returns": "bool",
@@ -4408,7 +4425,7 @@
 		},
 		{
 			"name": "Trail",
-			"doc": "A ribbon that follows the entity, left behind where it has been and fading out: sword slashes, comet tails, spell streaks. It faces the camera along its length, and shows in the editor too when you move the entity",
+			"doc": "A ribbon that follows the entity, left behind where it has been and fading out: sword slashes, comet tails, spell streaks, tire tracks. It faces the camera, spreads along the entity's up, or lies flat (facing), and shows in the editor too when you move the entity",
 			"members": [
 				{
 					"name": "emitting",
@@ -4421,6 +4438,12 @@
 					"kind": "property",
 					"type": "float",
 					"doc": "Seconds each point lasts: how long the trail is, in time"
+				},
+				{
+					"name": "facing",
+					"kind": "property",
+					"type": "str",
+					"doc": "'camera' turns it to the camera; 'entity' spreads it along the entity's up (Y) as it was at each point, for a sword's swipe; 'ground' lays it flat, facing up, for tire tracks"
 				},
 				{
 					"name": "min_distance",

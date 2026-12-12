@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Bellows/Core/Events.h"
+#include "Bellows/Core/KeyCodes.h"
 
 #include <functional>
 #include <string>
@@ -48,6 +49,12 @@ namespace Bellows {
 		void SetEventCallback(const EventCallbackFn& callback) { m_Data.EventCallback = callback; }
 		void Maximize();
 		void SetCursorLocked(bool locked);
+		// Fullscreen on the monitor the window is mostly on, at its desktop resolution; back to a window
+		// puts it where it was, at the size it had.
+		bool IsFullscreen() const;
+		void SetFullscreen(bool fullscreen);
+		// The built-in shortcut games switch fullscreen with: Alt+Enter (either Enter) or F11, not a repeat.
+		static bool IsFullscreenShortcut(KeyCode key, bool altDown, bool isRepeat);
 
 		GLFWwindow* GetNativeWindow() const { return m_Window; }
 
@@ -67,6 +74,7 @@ namespace Bellows {
 
 		GLFWwindow* m_Window = nullptr;
 		WindowData m_Data;
+		int m_WindowedX = 0, m_WindowedY = 0, m_WindowedWidth = 0, m_WindowedHeight = 0;
 	};
 
 }

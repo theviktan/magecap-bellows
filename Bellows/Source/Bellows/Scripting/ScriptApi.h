@@ -202,6 +202,12 @@ namespace Bellows::Scripting {
 	// Returns the image the player sees right now (the game view, without editor overlays), or
 	// nullopt when nothing has been drawn yet.
 	void SetScreenshotHandler(std::function<std::optional<Image>()> handler);
+	// The game window's fullscreen, for set_fullscreen and is_fullscreen. Without them (a game playing
+	// in the editor's viewport, a headless run) a game is never fullscreen.
+	void SetFullscreenHandlers(std::function<bool()> isFullscreen, std::function<void(bool)> setFullscreen);
+	bool IsFullscreen();
+	// False when nothing can go fullscreen here.
+	bool RequestFullscreen(bool fullscreen);
 	void RequestQuit(int exitCode);
 	bool RequestLoadScene(const std::string& path);
 

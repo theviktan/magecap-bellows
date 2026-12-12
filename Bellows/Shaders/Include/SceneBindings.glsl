@@ -25,6 +25,7 @@ layout(set = 0, binding = 10, std140) uniform DecalBlock
 	Decal u_Decals[MAX_DECALS];
 };
 layout(set = 0, binding = 11) uniform texture2DArray u_DecalAtlas;
+layout(set = 0, binding = 12) uniform texture2D u_ContactShadows;	// The sun's, 1 lit; read when CameraParams.w is 1
 
 // A skinned draw's push constants. Static meshes are instanced: Mesh.vert reads each copy's transform and
 // entity ID from its instance stream instead.

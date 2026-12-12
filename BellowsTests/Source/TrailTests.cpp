@@ -83,7 +83,8 @@ TEST_CASE("A trail's strip runs from the entity to the tail, sized, colored and 
 	trail.StartColor = glm::vec4(1.0f, 0.5f, 0.0f, 1.0f);
 	trail.EndColor = glm::vec4(0.0f, 0.0f, 1.0f, 0.0f);
 	trail.Intensity = 2.0f;
-	trail.RuntimePoints = { { glm::vec3(0.0f, 0.0f, 0.0f), 1.0f }, { glm::vec3(1.0f, 0.0f, 0.0f), 0.5f }, { glm::vec3(2.0f, 0.0f, 0.0f), 0.0f } };
+	trail.RuntimePoints = { { glm::vec3(0.0f, 0.0f, 0.0f), glm::vec3(0.0f, 1.0f, 0.0f), 1.0f }, { glm::vec3(1.0f, 0.0f, 0.0f), glm::vec3(0.0f, 1.0f, 0.0f), 0.5f },
+		{ glm::vec3(2.0f, 0.0f, 0.0f), glm::vec3(0.0f, 1.0f, 0.0f), 0.0f } };
 
 	std::vector<StripPoint> strip;
 	TrailSystem::BuildStrip(trail, glm::vec3(4.0f, 0.0f, 0.0f), strip);
@@ -122,6 +123,64 @@ TEST_CASE("A trail's strip runs from the entity to the tail, sized, colored and 
 	CHECK(strip.empty());
 }
 
+TEST_CASE("A trail faces the camera, spreads along the entity's up as it was, or lies flat on the ground")
+{
+	CHECK(TrailFacingFromString("camera") == TrailFacing::Camera);
+	CHECK(TrailFacingFromString("entity") == TrailFacing::Entity);
+	CHECK(TrailFacingFromString("ground") == TrailFacing::Ground);
+	CHECK_FALSE(TrailFacingFromString("Ground"));
+	CHECK(std::string(TrailFacingToString(TrailFacing::Ground)) == "ground");
+
+	TrailComponent trail;
+	trail.Lifetime = 10.0f;
+	trail.MinDistance = 0.1f;
+	// Along +X, the entity turning from up (+Y) to pointing at the viewer (+Z) and scaled 3 times on the way.
+	TrailSystem::Update(trail, glm::vec3(0.0f), 0.1f, glm::vec3(0.0f, 1.0f, 0.0f));
+	TrailSystem::Update(trail, glm::vec3(1.0f, 0.0f, 0.0f), 0.1f, glm::vec3(0.0f, 0.0f, 3.0f));
+	REQUIRE(trail.RuntimePoints.size() == 2);
+	CHECK(trail.RuntimePoints[1].Up == glm::vec3(0.0f, 0.0f, 1.0f));	// Kept one long
+
+	std::vector<StripPoint> strip;
+	SUBCASE("Camera: no side given, so the renderer turns each point to the camera")
+	{
+		TrailSystem::BuildStrip(trail, glm::vec3(2.0f, 0.0f, 0.0f), strip, glm::vec3(1.0f, 0.0f, 0.0f));
+		REQUIRE(strip.size() == 3);
+		for (const StripPoint& point : strip)
+			CHECK(point.Side == glm::vec3(0.0f));
+	}
+	SUBCASE("Entity: each point keeps the entity's up from when it was left; the head has it now")
+	{
+		trail.Facing = TrailFacing::Entity;
+		TrailSystem::BuildStrip(trail, glm::vec3(2.0f, 0.0f, 0.0f), strip, glm::vec3(2.0f, 0.0f, 0.0f));
+		REQUIRE(strip.size() == 3);
+		CHECK(strip[0].Side == glm::vec3(1.0f, 0.0f, 0.0f));
+		CHECK(strip[1].Side == glm::vec3(0.0f, 0.0f, 1.0f));
+		CHECK(strip[2].Side == glm::vec3(0.0f, 1.0f, 0.0f));
+		// An entity scaled to nothing has no up: the renderer turns that point to the camera.
+		TrailSystem::BuildStrip(trail, glm::vec3(2.0f, 0.0f, 0.0f), strip, glm::vec3(0.0f));
+		CHECK(strip[0].Side == glm::vec3(0.0f));
+	}
+	SUBCASE("Ground: level and across the way it runs, even where it climbs")
+	{
+		trail.Facing = TrailFacing::Ground;
+		TrailSystem::BuildStrip(trail, glm::vec3(2.0f, 1.0f, 0.0f), strip);
+		REQUIRE(strip.size() == 3);
+		for (const StripPoint& point : strip)
+		{
+			CHECK(point.Side.y == 0.0f);
+			CHECK(std::abs(point.Side.x) < 1e-6f);
+			CHECK(std::abs(std::abs(point.Side.z) - 1.0f) < 1e-6f);
+		}
+		// Straight up: no level side, so the renderer fills it in from a neighbor.
+		TrailComponent pole;
+		pole.Facing = TrailFacing::Ground;
+		TrailSystem::Update(pole, glm::vec3(0.0f), 0.1f);
+		TrailSystem::BuildStrip(pole, glm::vec3(0.0f, 2.0f, 0.0f), strip);
+		REQUIRE(strip.size() == 2);
+		CHECK(strip[0].Side == glm::vec3(0.0f));
+	}
+}
+
 TEST_CASE("Trails are clamped, saved and loaded, and run in the editor and in play")
 {
 	TrailComponent bad;
@@ -131,6 +190,7 @@ TEST_CASE("Trails are clamped, saved and loaded, and run in the editor and in pl
 	bad.StartWidth = 1e9f;
 	bad.Blend = static_cast<ParticleBlend>(9);
 	bad.TextureMode = static_cast<TrailTextureMode>(9);
+	bad.Facing = static_cast<TrailFacing>(9);
 	bad.TileLength = 0.0f;
 	for (int i = 0; i < 10; i++)
 		bad.WidthCurve.push_back({ 1.0f, 2.0f });
@@ -141,6 +201,7 @@ TEST_CASE("Trails are clamped, saved and loaded, and run in the editor and in pl
 	CHECK(bad.StartWidth == TrailComponent::MaxWidth);
 	CHECK(bad.Blend == ParticleBlend::Additive);
 	CHECK(bad.TextureMode == TrailTextureMode::Stretch);
+	CHECK(bad.Facing == TrailFacing::Camera);
 	CHECK(bad.TileLength == TrailComponent::MinTileLength);
 	CHECK(bad.WidthCurve.size() == ParticleEmitterComponent::MaxCurveKeys);
 
@@ -160,6 +221,7 @@ TEST_CASE("Trails are clamped, saved and loaded, and run in the editor and in pl
 	trail.TexturePath = "Textures/Slash.png";
 	trail.TextureMode = TrailTextureMode::Tile;
 	trail.TileLength = 0.25f;
+	trail.Facing = TrailFacing::Ground;
 	trail.Emitting = false;
 
 	// The editor shows it when the entity moves.
@@ -206,6 +268,7 @@ TEST_CASE("Trails are clamped, saved and loaded, and run in the editor and in pl
 	CHECK(read.TexturePath == "Textures/Slash.png");
 	CHECK(read.TextureMode == TrailTextureMode::Tile);
 	CHECK(read.TileLength == 0.25f);
+	CHECK(read.Facing == TrailFacing::Ground);
 	CHECK(read.RuntimePoints.empty());
 	CHECK(SceneSerializer::SerializeToJson(loaded)["Entities"].dump() == json["Entities"].dump());
 
@@ -216,6 +279,7 @@ TEST_CASE("Trails are clamped, saved and loaded, and run in the editor and in pl
 		if (entity.contains("Trail"))
 		{
 			entity["Trail"]["TextureMode"] = "wrap";
+			entity["Trail"]["Facing"] = "sideways";
 			entity["Trail"]["Blend"] = "glow";
 			entity["Trail"]["WidthCurve"] = Json::parse(R"([[0, 1], "x", [1]])");
 		}
@@ -225,6 +289,14 @@ TEST_CASE("Trails are clamped, saved and loaded, and run in the editor and in pl
 	Entity fixedSword = fixed.TryGetEntityByUUID(sword.GetUUID());
 	REQUIRE(fixedSword);
 	CHECK(fixedSword.GetComponent<TrailComponent>().TextureMode == TrailTextureMode::Stretch);
+	CHECK(fixedSword.GetComponent<TrailComponent>().Facing == TrailFacing::Camera);
+	// A scene from before facings faces the camera.
+	Json older = json;
+	for (Json& entity : older["Entities"])
+		entity["Trail"].erase("Facing");
+	Scene old("Old");
+	REQUIRE(SceneSerializer::DeserializeFromJson(old, older));
+	CHECK(old.TryGetEntityByUUID(sword.GetUUID()).GetComponent<TrailComponent>().Facing == TrailFacing::Camera);
 	CHECK(fixedSword.GetComponent<TrailComponent>().Blend == ParticleBlend::Additive);
 	CHECK(fixedSword.GetComponent<TrailComponent>().WidthCurve.size() == 1);
 }
@@ -317,6 +389,63 @@ TEST_CASE("[gpu] A trail draws as a strip along where its entity has been, soft 
 	for (uint32_t x = 0; x < c_Size; x++)
 		red += IsRed(cleared.GetPixel(x, c_Size / 2)) ? 1 : 0;
 	CHECK(red == 0);
+
+	CHECK(RenderDevice::GetValidationErrorCount() == 0);
+}
+
+TEST_CASE("[gpu] A ground trail lies flat and an entity trail spreads along the entity's up")
+{
+	Application& application = BellowsTests::GetTestApplication();
+	REQUIRE(application.IsValid());
+	RenderDevice::ResetValidationErrorCount();
+
+	SceneRenderer renderer;
+	renderer.SetViewportSize(c_Size, c_Size);
+
+	Scene scene("Facing");
+	PlainSettings(scene);
+	Entity mover = scene.CreateEntity("Mover");
+	TrailComponent& trail = mover.AddComponent<TrailComponent>();
+	trail.Lifetime = 100.0f;
+	trail.MinDistance = 0.1f;
+	trail.StartWidth = trail.EndWidth = 1.0f;
+	trail.StartColor = trail.EndColor = glm::vec4(1.0f, 0.0f, 0.0f, 1.0f);
+	trail.Blend = ParticleBlend::Alpha;
+	for (int step = 0; step <= 20; step++)
+	{
+		mover.GetTransform().Translation = glm::vec3(-1.5f + 0.15f * static_cast<float>(step), 0.0f, 0.0f);
+		scene.OnUpdateEditor(Timestep(0.016f));
+	}
+	const auto redRows = [](const Image& image)
+	{
+		uint32_t rows = 0;
+		for (uint32_t y = 0; y < c_Size; y++)
+			rows += IsRed(image.GetPixel(c_Size / 2, y)) ? 1 : 0;
+		return rows;
+	};
+
+	// The camera looks along -Z at the same height, so a strip lying flat is seen edge on: almost nothing.
+	const uint32_t facingCamera = redRows(Draw(renderer, scene));
+	trail.Facing = TrailFacing::Ground;
+	const Image ground = Draw(renderer, scene);
+	ground.SavePNG(BellowsTests::GetTestOutputDirectory() / "Trail_Ground_EdgeOn.png");
+	CHECK(facingCamera >= 5);
+	CHECK(redRows(ground) <= 2);
+
+	// Entity: the mover's up turned to point at the camera (+Z) leaves it edge on too; upright, as tall
+	// as facing the camera.
+	trail.Facing = TrailFacing::Entity;
+	for (TrailPoint& point : trail.RuntimePoints)
+		point.Up = glm::vec3(0.0f, 0.0f, 1.0f);
+	mover.GetTransform().SetRotation(glm::quat(glm::vec3(glm::radians(90.0f), 0.0f, 0.0f)));
+	const Image edgeOn = Draw(renderer, scene);
+	CHECK(redRows(edgeOn) <= 2);
+	for (TrailPoint& point : trail.RuntimePoints)
+		point.Up = glm::vec3(0.0f, 1.0f, 0.0f);
+	mover.GetTransform().SetRotation(glm::quat(1.0f, 0.0f, 0.0f, 0.0f));
+	const Image upright = Draw(renderer, scene);
+	upright.SavePNG(BellowsTests::GetTestOutputDirectory() / "Trail_Entity_Upright.png");
+	CHECK(redRows(upright) + 1 >= facingCamera);
 
 	CHECK(RenderDevice::GetValidationErrorCount() == 0);
 }

@@ -4,6 +4,7 @@
 #include "Bellows/Core/Application.h"
 #include "Bellows/Core/Events.h"
 #include "Bellows/Core/Input.h"
+#include "Bellows/Core/Window.h"
 #include "Bellows/Math/Math.h"
 #include "Bellows/Renderer/RenderDevice.h"
 #include "Bellows/Renderer/Renderer.h"
@@ -39,6 +40,14 @@ namespace Bellows {
 			m_PendingScene = path;
 			return true;
 		});
+		// The game window, when there is one (a headless run has none).
+		Scripting::SetFullscreenHandlers(
+			[]() { const Window* window = Application::Get().GetWindow(); return window && window->IsFullscreen(); },
+			[](bool fullscreen)
+			{
+				if (Window* window = Application::Get().GetWindow())
+					window->SetFullscreen(fullscreen);
+			});
 		// The last frame drawn is the one on screen while scripts run.
 		ScriptEngine::SetScreenshotHandler([this]() -> std::optional<Image>
 		{
@@ -69,6 +78,7 @@ namespace Bellows {
 		ScriptEngine::SetQuitHandler(nullptr);
 		ScriptEngine::SetLoadSceneHandler(nullptr);
 		ScriptEngine::SetScreenshotHandler(nullptr);
+		Scripting::SetFullscreenHandlers(nullptr, nullptr);
 		Scripting::SetStartedFromEditor(false);
 	}
 
@@ -152,13 +162,22 @@ namespace Bellows {
 
 	void RuntimeLayer::OnEvent(Event& event)
 	{
-		// The game window takes the keyboard focus when it opens, so the editor's stop key has to work here too.
-		if (!m_Options.StartedByEditor)
-			return;
 		EventDispatcher dispatcher(event);
-		dispatcher.Dispatch<KeyPressedEvent>([](KeyPressedEvent& e)
+		dispatcher.Dispatch<KeyPressedEvent>([this](KeyPressedEvent& e)
 		{
-			if (e.GetKeyCode() != KeyCode::F8 || e.IsRepeat())
+			// Every game switches fullscreen with Alt+Enter or F11.
+			const bool altDown = Input::IsKeyDown(KeyCode::LeftAlt, InputAccess::Raw) || Input::IsKeyDown(KeyCode::RightAlt, InputAccess::Raw);
+			if (Window::IsFullscreenShortcut(e.GetKeyCode(), altDown, e.IsRepeat()))
+			{
+				if (Window* window = Application::Get().GetWindow())
+				{
+					window->SetFullscreen(!window->IsFullscreen());
+					BW_CORE_INFO("Runtime: {} with {}", window->IsFullscreen() ? "fullscreen" : "windowed", e.GetKeyCode() == KeyCode::F11 ? "F11" : "Alt+Enter");
+				}
+				return true;
+			}
+			// The game window takes the keyboard focus when it opens, so the editor's stop key has to work here too.
+			if (!m_Options.StartedByEditor || e.GetKeyCode() != KeyCode::F8 || e.IsRepeat())
 				return false;
 			BW_CORE_INFO("Runtime: stopped with F8");
 			Application::Get().Close(0);

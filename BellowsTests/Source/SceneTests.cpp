@@ -275,6 +275,11 @@ TEST_CASE("Scene serialization round-trips every component")
 	scene->GetSettings().Rendering.Exposure = 1.7f;
 	scene->GetSettings().Rendering.ToneMapper = Tonemapper::AgX;
 	scene->GetSettings().Rendering.OcclusionCulling = false;
+	scene->GetSettings().Rendering.ContactShadowsEnabled = true;
+	scene->GetSettings().Rendering.ContactShadowLength = 0.8f;
+	scene->GetSettings().Rendering.ContactShadowThickness = 0.05f;
+	scene->GetSettings().Rendering.ContactShadowStrength = 0.6f;
+	scene->GetSettings().Rendering.ContactShadowSteps = 24;
 	Entity root = scene->CreateEntity("Root");
 	Entity child = scene->CreateChildEntity(root, "Child");
 	scene->CreateChildEntity(root, "Second Child");
@@ -293,6 +298,12 @@ TEST_CASE("Scene serialization round-trips every component")
 	CHECK(loaded->GetSettings().Rendering.ToneMapper == Tonemapper::AgX);
 	CHECK(loaded->GetSettings().Rendering.Exposure == doctest::Approx(1.7f));
 	CHECK_FALSE(loaded->GetSettings().Rendering.OcclusionCulling);
+	const SceneRendererSettings& contact = loaded->GetSettings().Rendering;
+	CHECK(contact.ContactShadowsEnabled);
+	CHECK(contact.ContactShadowLength == doctest::Approx(0.8f));
+	CHECK(contact.ContactShadowThickness == doctest::Approx(0.05f));
+	CHECK(contact.ContactShadowStrength == doctest::Approx(0.6f));
+	CHECK(contact.ContactShadowSteps == 24);
 
 	// Serializing the loaded scene reproduces the original document exactly.
 	CHECK(SceneSerializer::SerializeToJson(*loaded).dump() == SceneSerializer::SerializeToJson(*scene).dump());

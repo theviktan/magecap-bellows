@@ -17,6 +17,24 @@ namespace Bellows {
 		return std::nullopt;
 	}
 
+	const char* TrailFacingToString(TrailFacing facing)
+	{
+		switch (facing)
+		{
+			case TrailFacing::Entity: return "entity";
+			case TrailFacing::Ground: return "ground";
+			default: return "camera";
+		}
+	}
+
+	std::optional<TrailFacing> TrailFacingFromString(std::string_view text)
+	{
+		if (text == "camera") return TrailFacing::Camera;
+		if (text == "entity") return TrailFacing::Entity;
+		if (text == "ground") return TrailFacing::Ground;
+		return std::nullopt;
+	}
+
 }
 
 namespace Bellows::TrailSystem {
@@ -31,9 +49,16 @@ namespace Bellows::TrailSystem {
 			return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
 		}
 
+		// 'v' made one long, or zero when it has no direction (a scale of 0 on the entity).
+		glm::vec3 Direction(const glm::vec3& v)
+		{
+			const float length = glm::length(v);
+			return IsFinite(v) && length > 1e-6f ? v / length : glm::vec3(0.0f);
+		}
+
 	}
 
-	void Update(TrailComponent& trail, const glm::vec3& position, float seconds)
+	void Update(TrailComponent& trail, const glm::vec3& position, float seconds, const glm::vec3& up)
 	{
 		seconds = std::isfinite(seconds) ? std::clamp(seconds, 0.0f, c_MaxStep) : 0.0f;
 		std::vector<TrailPoint>& points = trail.RuntimePoints;
@@ -46,7 +71,7 @@ namespace Bellows::TrailSystem {
 		if (!trail.Emitting || !IsFinite(position))
 			return;
 		if (points.empty() || glm::distance(points.back().Position, position) >= trail.MinDistance)
-			points.push_back({ position, 0.0f });
+			points.push_back({ position, Direction(up), 0.0f });
 		if (points.size() > trail.MaxPoints)
 			points.erase(points.begin(), points.begin() + static_cast<std::ptrdiff_t>(points.size() - trail.MaxPoints));
 	}
@@ -56,7 +81,7 @@ namespace Bellows::TrailSystem {
 		trail.RuntimePoints.clear();
 	}
 
-	void BuildStrip(const TrailComponent& trail, const glm::vec3& head, std::vector<StripPoint>& outPoints)
+	void BuildStrip(const TrailComponent& trail, const glm::vec3& head, std::vector<StripPoint>& outPoints, const glm::vec3& headUp)
 	{
 		outPoints.clear();
 		const std::vector<TrailPoint>& points = trail.RuntimePoints;
@@ -67,7 +92,7 @@ namespace Bellows::TrailSystem {
 		outPoints.reserve(count);
 
 		// Newest to oldest, starting at the entity itself so the trail never lags behind it.
-		const auto add = [&](const glm::vec3& position, float age)
+		const auto add = [&](const glm::vec3& position, const glm::vec3& up, float age)
 		{
 			const float t = std::clamp(age / trail.Lifetime, 0.0f, 1.0f);
 			StripPoint point;
@@ -79,12 +104,28 @@ namespace Bellows::TrailSystem {
 			color.g *= trail.Intensity;
 			color.b *= trail.Intensity;
 			point.Color = color;
+			if (trail.Facing == TrailFacing::Entity)
+				point.Side = up;
 			outPoints.push_back(point);
 		};
 		if (withHead)
-			add(head, 0.0f);
+			add(head, Direction(headUp), 0.0f);
 		for (auto it = points.rbegin(); it != points.rend(); ++it)
-			add(it->Position, it->Age);
+			add(it->Position, it->Up, it->Age);
+
+		// Flat on the ground: across the way it runs, level. Where it runs straight up or down (or two
+		// points are in the same place), the renderer gives a point its neighbor's side.
+		if (trail.Facing == TrailFacing::Ground)
+		{
+			const size_t last = outPoints.size() - 1;
+			for (size_t i = 0; i <= last; i++)
+			{
+				const glm::vec3 along = outPoints[i < last ? i + 1 : i].Position - outPoints[i > 0 ? i - 1 : i].Position;
+				const glm::vec3 side(-along.z, 0.0f, along.x);
+				const float length = glm::length(side);
+				outPoints[i].Side = length > 1e-6f ? side / length : glm::vec3(0.0f);
+			}
+		}
 
 		// U by distance along the trail: stretched once over its length, or tiled by TileLength.
 		float travelled = 0.0f;

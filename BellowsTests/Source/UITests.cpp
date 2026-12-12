@@ -1,5 +1,10 @@
 #include <doctest/doctest.h>
 
+#include "TestUtilities.h"
+
+#include "Bellows/Asset/AssetManager.h"
+#include "Bellows/Audio/AudioEngine.h"
+#include "Bellows/Core/FileSystem.h"
 #include "Bellows/Core/Input.h"
 #include "Bellows/Core/InputMap.h"
 #include "Bellows/Scene/Components.h"
@@ -9,6 +14,8 @@
 #include "Bellows/UI/UILayout.h"
 #include "Bellows/UI/UIWidgets.h"
 
+#include <cstring>
+#include <filesystem>
 #include <functional>
 #include <string>
 #include <vector>
@@ -789,6 +796,98 @@ TEST_CASE("Layouts and scroll areas place, clip and scroll a scene's UI")
 		ui.Frame();
 		CHECK_FALSE(ui.SceneRef->GetUIRectPlacement(rows[1]));
 	}
+}
+
+namespace {
+
+	// A tenth of a second of silence as a 16-bit mono WAV file, for the theme's sounds.
+	void WriteSilentWav(const std::filesystem::path& path)
+	{
+		constexpr uint32_t sampleRate = 22050, samples = sampleRate / 10;
+		std::vector<uint8_t> file(44 + samples * 2, 0);
+		const auto put32 = [&](size_t at, uint32_t value) { std::memcpy(file.data() + at, &value, 4); };
+		const auto put16 = [&](size_t at, uint16_t value) { std::memcpy(file.data() + at, &value, 2); };
+		std::memcpy(file.data(), "RIFF", 4);
+		put32(4, static_cast<uint32_t>(file.size() - 8));
+		std::memcpy(file.data() + 8, "WAVEfmt ", 8);
+		put32(16, 16);
+		put16(20, 1);
+		put16(22, 1);
+		put32(24, sampleRate);
+		put32(28, sampleRate * 2);
+		put16(32, 2);
+		put16(34, 16);
+		std::memcpy(file.data() + 36, "data", 4);
+		put32(40, samples * 2);
+		std::filesystem::create_directories(path.parent_path());
+		REQUIRE(FileSystem::WriteBinaryFile(path, file.data(), file.size()));
+	}
+
+}
+
+TEST_CASE("A canvas's theme plays its sounds: a click, a toggle, the pointer onto a widget and keys moving focus")
+{
+	REQUIRE(AudioEngine::IsInitialized());
+	const std::filesystem::path assets = BellowsTests::GetTestOutputDirectory() / "UIThemeSounds";
+	for (const char* name : { "Click", "Toggle", "Hover", "Focus" })
+		WriteSilentWav(assets / "Audio" / (std::string(name) + ".wav"));
+	std::filesystem::create_directories(assets / "Themes");
+	REQUIRE(FileSystem::WriteTextFile(assets / "Themes" / "Loud.btheme", R"({ "Sounds": { "Click": "Audio/Click.wav",
+		"Toggle": "Audio/Toggle.wav", "Hover": "Audio/Hover.wav", "Focus": "Audio/Focus.wav", "Volume": 0.5 } })"));
+	AssetManager::SetAssetDirectory(assets);
+
+	UIInputScene ui;
+	ui.Canvas.GetComponent<UICanvasComponent>().Theme = "Themes/Loud.btheme";
+	// A toggle at the panel's bottom left, (150, 315)-(350, 345), and a button after it, (380, 315)-(450, 345):
+	// Tab goes from the toggle to the button.
+	Entity toggle = ui.AddRect("Music", ui.Panel, { 50.0f, 215.0f }, { 250.0f, 245.0f });
+	toggle.AddComponent<UIToggleComponent>();
+	Entity button = ui.AddRect("Go", ui.Panel, { 280.0f, 215.0f }, { 350.0f, 245.0f });
+	button.AddComponent<UIButtonComponent>();
+	ui.Frame();
+	uint64_t count = AudioEngine::GetOneShotCount();
+	const auto played = [&](const char* sound)
+	{
+		const bool one = AudioEngine::GetOneShotCount() == count + 1 && AudioEngine::GetLastOneShot() == std::string("Audio/") + sound + ".wav";
+		count = AudioEngine::GetOneShotCount();
+		return one;
+	};
+	const auto nothing = [&] { return AudioEngine::GetOneShotCount() == count; };
+
+	// The pointer onto the button: Hover; over the panel (not a widget): nothing.
+	ui.Frame([] { Input::InjectMousePosition(glm::vec2(200.0f, 380.0f)); });
+	CHECK(nothing());
+	ui.Frame([] { Input::InjectMousePosition(glm::vec2(400.0f, 330.0f)); });
+	CHECK(played("Hover"));
+	ui.Frame();
+	CHECK(nothing());	// Still on it: once
+
+	// A click: Click, once for the press and release.
+	ui.Frame([] { Input::InjectMouseButton(MouseButton::Left, true); });
+	ui.Frame([] { Input::InjectMouseButton(MouseButton::Left, false); });
+	CHECK(played("Click"));
+
+	// The toggle: Hover as the pointer arrives, then Toggle for the click, not Click as well.
+	ui.Frame([] { Input::InjectMousePosition(glm::vec2(200.0f, 330.0f)); });
+	CHECK(played("Hover"));
+	ui.Frame([] { Input::InjectMouseButton(MouseButton::Left, true); });
+	ui.Frame([] { Input::InjectMouseButton(MouseButton::Left, false); });
+	CHECK(played("Toggle"));
+	CHECK(toggle.GetComponent<UIToggleComponent>().On);
+
+	// Keys moving the focus: Focus; Enter on a focused button: Click.
+	ui.Tap(KeyCode::Tab);
+	CHECK(played("Focus"));
+	CHECK(ui.SceneRef->GetUIFocused() == button);
+	ui.Tap(KeyCode::Enter);
+	CHECK(played("Click"));
+
+	// A theme without sounds plays none.
+	ui.Canvas.GetComponent<UICanvasComponent>().Theme.clear();
+	ui.Frame();
+	ui.Click(glm::vec2(400.0f, 330.0f));
+	CHECK(nothing());
+	AssetManager::SetAssetDirectory({});
 }
 
 TEST_CASE("UI widgets: toggles flip, sliders drag and step, dropdowns open and pick")

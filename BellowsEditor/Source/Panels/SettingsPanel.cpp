@@ -113,6 +113,17 @@ namespace Bellows {
 			UI::Property("Samples", rendering.ShadowPCFSamples, 4u, 64u);
 			UI::Property("Depth Bias", rendering.ShadowBias, 0.00001f, 0.0f, 0.01f, "%.5f");
 			UI::Property("Normal Bias", rendering.ShadowNormalBias, 0.05f, 0.0f, 10.0f, "%.2f");
+			UI::Property("Contact Shadows", rendering.ContactShadowsEnabled,
+				"The sun's small shadows the shadow map is too coarse for: where feet meet the floor, under a cup, along the foot of a wall");
+			if (rendering.ContactShadowsEnabled)
+			{
+				UI::Property("Contact Length", rendering.ContactShadowLength, 0.01f, 0.01f, 10.0f, "%.2f m",
+					"How far toward the sun each surface looks; longer catches bigger shadows but can show gaps");
+				UI::Property("Contact Thickness", rendering.ContactShadowThickness, 0.01f, 0.001f, 10.0f, "%.2f m",
+					"How thick things are taken to be behind what the camera sees; too much puts shadows behind thin things");
+				UI::PropertySlider("Contact Strength", rendering.ContactShadowStrength, 0.0f, 1.0f, "%.2f");
+				UI::Property("Contact Steps", rendering.ContactShadowSteps, 4u, 64u, "More steps are smoother and cost more");
+			}
 			UI::EndPropertyGrid();
 		}
 

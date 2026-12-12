@@ -1642,6 +1642,13 @@ namespace Bellows {
 			{
 				UI::Property("Emitting", c.Emitting, "Leaves new points while the entity moves; off, the trail lets go and shrinks away");
 				UI::Property("Lifetime", c.Lifetime, 0.01f, Limits::MinLifetime, Limits::MaxLifetime, "%.2f s", "Seconds each point lasts: how long the trail is, in time");
+				static const char* const s_Facings[] = { "Camera", "Entity", "Ground" };
+				int facing = static_cast<int>(c.Facing);
+				if (UI::PropertyCombo("Facing", facing, s_Facings, 3,
+					"Camera: turned to the camera all along. Entity: spread along the entity's up (Y) as it was at each point, for a "
+					"sword's swipe (put the entity at the middle of the blade, Start Width the blade's length). Ground: flat, facing up, "
+					"for tire tracks"))
+					c.Facing = static_cast<TrailFacing>(facing);
 				UI::Property("Min Distance", c.MinDistance, 0.005f, Limits::MinMinDistance, Limits::MaxMinDistance, "%.3f m",
 					"Meters the entity moves before another point is left (smaller is smoother)");
 				UI::Property("Max Points", c.MaxPoints, 2u, Limits::MaxMaxPoints, "The most points it keeps; the oldest go first");

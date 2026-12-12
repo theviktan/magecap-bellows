@@ -20,7 +20,7 @@ struct FrameData
 	mat4 InverseViewProjection;
 	vec4 CameraPosition;		// xyz = world position, w = time in seconds
 	vec4 ViewportSize;			// xy = size, zw = 1 / size
-	vec4 CameraParams;			// x = near, y = far, z = exposure, w = unused
+	vec4 CameraParams;			// x = near, y = far, z = exposure, w = 1 if the sun has contact shadows
 
 	vec4 DirectionalLightDirection;	// xyz = direction the light travels (world), w = intensity
 	vec4 DirectionalLightColor;		// rgb = color, a = 1 if shadows are enabled
