@@ -162,3 +162,30 @@ TEST_CASE("A button's colors are its own once set, and its theme's otherwise")
 	CHECK(Near(button.GetColor(UIWidgetState::Focused, style), glm::vec4(1.0f, 0.0f, 0.0f, 1.0f)));	// Focus looks normal
 	CHECK(Near(button.GetColor(UIWidgetState::Pressed, style), UIColors::Accent));
 }
+
+TEST_CASE("A theme's sounds read and write with it; values of the wrong kind keep none")
+{
+	std::string warnings;
+	const std::optional<UITheme> theme = ParseUITheme(
+		R"({ "Sounds": { "Click": "Audio/Click.wav", "Hover": "Audio/Hover.ogg", "Toggle": 3, "Volume": 7 } })", nullptr, &warnings);
+	REQUIRE(theme);
+	CHECK(theme->Sounds.Click == "Audio/Click.wav");
+	CHECK(theme->Sounds.Hover == "Audio/Hover.ogg");
+	CHECK(theme->Sounds.Toggle.empty());
+	CHECK(theme->Sounds.Focus.empty());
+	CHECK(theme->Sounds.Volume == 1.0f);	// Held to 1
+	CHECK(warnings.find("Sounds.Toggle") != std::string::npos);
+
+	// The default theme has none, and a written theme reads back the same.
+	CHECK(GetDefaultUITheme().Sounds == UIThemeSounds {});
+	const std::optional<UITheme> again = ParseUITheme(WriteUITheme(*theme));
+	REQUIRE(again);
+	CHECK(again->Sounds == theme->Sounds);
+
+	const std::optional<UITheme> bad = ParseUITheme(R"({ "Sounds": "Audio/Click.wav" })", nullptr, &warnings);
+	REQUIRE(bad);
+	CHECK(bad->Sounds == UIThemeSounds {});
+	const std::optional<UITheme> quiet = ParseUITheme(R"({ "Sounds": { "Volume": -1 } })", nullptr, &warnings);
+	REQUIRE(quiet);
+	CHECK(quiet->Sounds.Volume == 1.0f);
+}

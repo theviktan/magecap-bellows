@@ -278,6 +278,57 @@ namespace Bellows {
 		glfwMaximizeWindow(m_Window);
 	}
 
+	bool Window::IsFullscreen() const
+	{
+		return m_Window && glfwGetWindowMonitor(m_Window) != nullptr;
+	}
+
+	void Window::SetFullscreen(bool fullscreen)
+	{
+		if (!m_Window || fullscreen == IsFullscreen())
+			return;
+		if (!fullscreen)
+		{
+			const int width = m_WindowedWidth > 0 ? m_WindowedWidth : 1280;
+			const int height = m_WindowedHeight > 0 ? m_WindowedHeight : 720;
+			glfwSetWindowMonitor(m_Window, nullptr, m_WindowedX, m_WindowedY, width, height, GLFW_DONT_CARE);
+			return;
+		}
+		glfwGetWindowPos(m_Window, &m_WindowedX, &m_WindowedY);
+		glfwGetWindowSize(m_Window, &m_WindowedWidth, &m_WindowedHeight);
+		// The monitor holding most of the window, so a game on a second monitor goes fullscreen there.
+		int monitorCount = 0;
+		GLFWmonitor** monitors = glfwGetMonitors(&monitorCount);
+		GLFWmonitor* best = glfwGetPrimaryMonitor();
+		long long bestArea = -1;
+		for (int i = 0; i < monitorCount; i++)
+		{
+			const GLFWvidmode* mode = glfwGetVideoMode(monitors[i]);
+			if (!mode)
+				continue;
+			int monitorX = 0, monitorY = 0;
+			glfwGetMonitorPos(monitors[i], &monitorX, &monitorY);
+			const long long overlapX = std::max(0, std::min(m_WindowedX + m_WindowedWidth, monitorX + mode->width) - std::max(m_WindowedX, monitorX));
+			const long long overlapY = std::max(0, std::min(m_WindowedY + m_WindowedHeight, monitorY + mode->height) - std::max(m_WindowedY, monitorY));
+			if (overlapX * overlapY > bestArea)
+			{
+				bestArea = overlapX * overlapY;
+				best = monitors[i];
+			}
+		}
+		const GLFWvidmode* mode = best ? glfwGetVideoMode(best) : nullptr;
+		if (!mode)
+			return;
+		glfwSetWindowMonitor(m_Window, best, 0, 0, mode->width, mode->height, mode->refreshRate);
+	}
+
+	bool Window::IsFullscreenShortcut(KeyCode key, bool altDown, bool isRepeat)
+	{
+		if (isRepeat)
+			return false;
+		return key == KeyCode::F11 || (altDown && (key == KeyCode::Enter || key == KeyCode::KPEnter));
+	}
+
 	void Window::SetCursorLocked(bool locked)
 	{
 		glfwSetInputMode(m_Window, GLFW_CURSOR, locked ? GLFW_CURSOR_DISABLED : GLFW_CURSOR_NORMAL);

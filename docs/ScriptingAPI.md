@@ -233,6 +233,7 @@ if bellows.is_action_pressed("jump") and self.on_ground:
 | `scene_name()`, `is_playing()` | Current scene name; whether the game is running. |
 | `load_scene(path)` | Switches to another scene at the end of the frame. Returns `False` if it does not exist. Entities marked `keep_across_scenes` stay, with their children, scripts (no second `on_create`), physics and playing sounds; everything else is destroyed (`on_destroy` runs). If the new scene has an entity with a kept entity's ID (the player placed in every level), the kept one stays and the scene's copy is left out. `time()` keeps counting (a kept ForgeScript script's `wait` finishes on time; a wait in a script that goes is cancelled), the game starts unpaused, and every script then gets `scene loaded`. A kept script still holding an entity from the old scene gets the usual "no longer exists" error when it uses it. |
 | `quit(exit_code=0)` | Quits the game (in the editor: stops play mode). |
+| `is_fullscreen()`, `set_fullscreen(on)` | Whether the game fills the screen, and switching it: fullscreen goes to the monitor the window is mostly on, at its desktop resolution, and back to a window puts it where it was. Players can switch it in every game with **Alt+Enter** or **F11**. `set_fullscreen` returns `False` where nothing can go fullscreen: playing in the editor's viewport (a game window started from the editor can), or a headless run. A project's **Fullscreen** setting still decides how the game starts. |
 | `started_from_editor()` | `True` while the game plays in the editor: in its viewport, or in a game window the editor started. `False` in an exported game or a runtime started by hand. For tools that should behave differently while you develop (a crash reporter that ignores editor runs). |
 | `get_gravity()` / `set_gravity(Vec3)` | Scene gravity (default `(0, -9.81, 0)`). |
 | `raycast(origin, direction, max_distance=1000, ignore=None)` | First physics collider hit, as a `RaycastHit` (`entity`, `point`, `normal`, `distance`) or `None`. Play mode only. `ignore` is an entity the ray passes through, usually the caster: a ray that starts inside a collider hits it at distance 0, so a ground check from a player's middle passes its own entity: `ignore=self.entity` in a Python script (where `self` is the script), `raycast(my position, vector(0, -1, 0), 1.1, ignore: self)` in ForgeScript (1.9.0 and later; in order, `self` is the fourth value). From ForgeScript, every function, method and constructor here takes its values by these names too. |
@@ -1118,11 +1119,14 @@ playing`.
 
 ### `Trail`
 A ribbon that follows the entity, left behind where it has been and fading out: sword slashes,
-comet tails, spell streaks, tire marks. It faces the camera along its length and is drawn with the
-particles. It records in the editor too, so moving the entity shows it; play starts each trail empty.
+comet tails, spell streaks, tire marks. It is drawn with the particles. It records in the editor too, so moving the entity shows it; play starts each trail empty.
 * `emitting` (leaves new points while the entity moves; off, the trail lets go and shrinks away),
   `lifetime` (seconds each point lasts, 0.01 to 60: how long the trail is in time), `min_distance`
   (meters moved before another point, 0.001 to 100; smaller is smoother), `max_points` (2 to 4096).
+* `facing`: `"camera"` (the default) turns it to the camera all along; `"entity"` spreads it along the
+  entity's up (its Y) as it was at each point, for a sword's swipe (put the entity at the middle of the
+  blade, pointing along it, with `start_width` the blade's length); `"ground"` lays it flat, facing up,
+  for tire tracks and footprints (it stays level, so on a slope keep the entity just above the ground).
 * `start_width` and `end_width` (meters across at the entity and at the tail), or `width_curve`:
   up to 8 `[time, width]` keys, 0 at the entity to 1 at the tail, the width multiplying
   `start_width`.
@@ -1132,7 +1136,7 @@ particles. It records in the editor too, so moving the entity shows it; play sta
   once along the whole trail, `"tile"` repeats it every `tile_length` meters.
 * `clear()` forgets every point (after a teleport); read-only `point_count`.
 
-Values out of range, NaN, an unknown blend or texture mode, or a malformed curve key raise `ValueError`.
+Values out of range, NaN, an unknown blend, texture mode or facing, or a malformed curve key raise `ValueError`.
 
 ```python
 slash = sword_tip.add_component("Trail")
@@ -1340,6 +1344,11 @@ the label keeps its own `color`, at half strength while its widget isn't interac
     states that differ after it. A slider's track is its `Background` and its knob its `Text` with its
     `Border`; a dropdown list's highlighted row is its `Hover` background.
   - `Classes`: `{ "danger": { "Toggle": { ... } } }`, each starting from the theme's own styles.
+  - `Sounds`: audio files (project paths) played on the Effects bus when the player uses the UI:
+    `Click` (a button pressed, a dropdown option chosen), `Toggle` (a toggle switched), `Hover` (the
+    pointer moving onto a widget that can be used), `Focus` (keys or a gamepad moving the focus), and
+    `Volume` from 0 to 1 (1 if not given). Leave one out for silence. Each plays at most once a frame,
+    and a script setting a value plays nothing. The built-in theme has no sounds.
   Wrong values are reported in the Console and keep the built-in value. A theme that can't be read
   draws with the built-in one. Edited themes are picked up when reloaded (Content panel, or
   `bellows.editor.reload_asset`).
@@ -1348,7 +1357,8 @@ the label keeps its own `color`, at half strength while its widget isn't interac
 {
 	"Accent": "#00C8FF",
 	"Toggle": { "CornerRadius": 2, "Normal": { "Background": "#101820", "Border": "#00C8FF" } },
-	"Classes": { "danger": { "Dropdown": { "Normal": { "Background": "#B03030" } } } }
+	"Classes": { "danger": { "Dropdown": { "Normal": { "Background": "#B03030" } } } },
+	"Sounds": { "Click": "Audio/UI/Click.wav", "Hover": "Audio/UI/Tick.wav", "Volume": 0.6 }
 }
 ```
 

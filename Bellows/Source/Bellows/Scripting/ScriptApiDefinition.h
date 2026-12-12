@@ -2903,12 +2903,22 @@ namespace Bellows::Scripting {
 		using TrailLimits = TrailComponent;
 		auto trail = api.template Class<TrailRef>("Trail",
 			"A ribbon that follows the entity, left behind where it has been and fading out: sword slashes, comet tails, spell "
-			"streaks. It faces the camera along its length, and shows in the editor too when you move the entity");
+			"streaks, tire tracks. It faces the camera, spreads along the entity's up, or lies flat (facing), and shows in the editor too "
+			"when you move the entity");
 		trail.Property("emitting", [](const TrailRef& r) { return r.Get().Emitting; }, [](const TrailRef& r, bool v) { r.Get().Emitting = v; },
 			"Leaves new points while the entity moves; off, the trail lets go of the entity and shrinks away");
 		trail.Property("lifetime", [](const TrailRef& r) { return r.Get().Lifetime; },
 			[](const TrailRef& r, float v) { r.Get().Lifetime = Detail::RangeValue("A Trail's lifetime", v, TrailLimits::MinLifetime, TrailLimits::MaxLifetime, "0.01 to 60"); },
 			"Seconds each point lasts: how long the trail is, in time");
+		trail.Property("facing", [](const TrailRef& r) { return std::string(TrailFacingToString(r.Get().Facing)); },
+			[](const TrailRef& r, const std::string& v)
+			{
+				const std::optional<TrailFacing> facing = TrailFacingFromString(v);
+				if (!facing)
+					throw ScriptValueError("Unknown trail facing '" + v + "'. Facings: camera, entity, ground");
+				r.Get().Facing = *facing;
+			}, "'camera' turns it to the camera; 'entity' spreads it along the entity's up (Y) as it was at each point, "
+			"for a sword's swipe; 'ground' lays it flat, facing up, for tire tracks");
 		trail.Property("min_distance", [](const TrailRef& r) { return r.Get().MinDistance; },
 			[](const TrailRef& r, float v) { r.Get().MinDistance = Detail::RangeValue("A Trail's min_distance", v, TrailLimits::MinMinDistance, TrailLimits::MaxMinDistance, "0.001 to 100"); },
 			"Meters the entity moves before the trail leaves another point (smaller is smoother)");
@@ -4355,6 +4365,11 @@ namespace Bellows::Scripting {
 			Arg("scale"));
 		api.Function("time_scale", []() { return RequireContextScene().GetTimeScale(); }, "The game's speed (set_time_scale); 1 is normal");
 		api.Function("quit", [](int exitCode) { RequestQuit(exitCode); }, "Quits the game (stops play mode in the editor)", Arg("exit_code", 0));
+		api.Function("is_fullscreen", []() { return IsFullscreen(); },
+			"Whether the game fills the screen. Alt+Enter and F11 switch it too. Always false while playing in the editor's viewport");
+		api.Function("set_fullscreen", [](bool fullscreen) { return RequestFullscreen(fullscreen); },
+			"Fills the screen (on the monitor the window is on) or goes back to a window. Returns false where that can't happen: "
+			"playing in the editor's viewport, or with no window", Arg("fullscreen"));
 		api.Function("started_from_editor", []() { return IsStartedFromEditor(); },
 			"True while the game plays in the editor (its viewport, or a game window it started); false in an exported game");
 

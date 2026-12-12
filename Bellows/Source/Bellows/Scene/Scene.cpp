@@ -1442,7 +1442,10 @@ namespace Bellows {
 		BW_PROFILE_SCOPE("Trails");
 		auto trails = m_Registry.view<TrailComponent>(entt::exclude<InactiveComponent>);
 		for (entt::entity handle : trails)
-			TrailSystem::Update(trails.get<TrailComponent>(handle), glm::vec3(GetWorldTransform(Entity(handle, this))[3]), seconds);
+		{
+			const glm::mat4 world = GetWorldTransform(Entity(handle, this));
+			TrailSystem::Update(trails.get<TrailComponent>(handle), glm::vec3(world[3]), seconds, glm::vec3(world[1]));
+		}
 	}
 
 	void Scene::UpdateParticles(float seconds)
@@ -3069,7 +3072,8 @@ namespace Bellows {
 			}
 			if (trail.RuntimePoints.empty() || skip(handle))
 				continue;
-			TrailSystem::BuildStrip(trail, glm::vec3(GetWorldTransform(Entity(handle, this))[3]), strip);
+			const glm::mat4 world = GetWorldTransform(Entity(handle, this));
+			TrailSystem::BuildStrip(trail, glm::vec3(world[3]), strip, glm::vec3(world[1]));
 			renderer.SubmitStrip(strip.data(), strip.size(), trail.Blend == ParticleBlend::Additive, trail.RuntimeTexture,
 				trail.TextureMode == TrailTextureMode::Tile);
 		}

@@ -23,6 +23,8 @@ namespace Bellows::Scripting {
 		Scene* s_ContextScene = nullptr;
 		uint64_t s_ContextSceneID = 0;
 		std::function<void(int)> s_QuitHandler;
+		std::function<bool()> s_IsFullscreenHandler;
+		std::function<void(bool)> s_SetFullscreenHandler;
 		bool s_StartedFromEditor = false;
 		std::function<bool(const std::string&)> s_LoadSceneHandler;
 		std::function<std::optional<Image>()> s_ScreenshotHandler;
@@ -100,6 +102,25 @@ namespace Bellows::Scripting {
 	bool IsStartedFromEditor() { return s_StartedFromEditor; }
 	void SetLoadSceneHandler(std::function<bool(const std::string&)> handler) { s_LoadSceneHandler = std::move(handler); }
 	void SetScreenshotHandler(std::function<std::optional<Image>()> handler) { s_ScreenshotHandler = std::move(handler); }
+
+	void SetFullscreenHandlers(std::function<bool()> isFullscreen, std::function<void(bool)> setFullscreen)
+	{
+		s_IsFullscreenHandler = std::move(isFullscreen);
+		s_SetFullscreenHandler = std::move(setFullscreen);
+	}
+
+	bool IsFullscreen()
+	{
+		return s_IsFullscreenHandler ? s_IsFullscreenHandler() : false;
+	}
+
+	bool RequestFullscreen(bool fullscreen)
+	{
+		if (!s_SetFullscreenHandler)
+			return false;
+		s_SetFullscreenHandler(fullscreen);
+		return true;
+	}
 
 	void RequestQuit(int exitCode)
 	{

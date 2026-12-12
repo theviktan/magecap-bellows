@@ -2,6 +2,7 @@
 #include "Bellows/Scene/Scene.h"
 
 #include "Bellows/Asset/AssetManager.h"
+#include "Bellows/Audio/AudioEngine.h"
 #include "Bellows/Core/InputMap.h"
 #include "Bellows/Scene/Entity.h"
 #include "Bellows/Scripting/ScriptApi.h"
@@ -797,6 +798,51 @@ namespace Bellows {
 		}
 	}
 
+	void Scene::PlayUISounds(const std::vector<UIEvent>& events, UUID hovered, bool navigated)
+	{
+		enum class Sound { Click = 0, Toggle, Hover, Focus, Count };
+		// UUID() makes a new random ID, so each starts as 0 (none) by hand.
+		std::array<UUID, static_cast<size_t>(Sound::Count)> sources;
+		sources.fill(UUID(0));
+		const auto want = [&](Sound sound, UUID source)
+		{
+			if (!sources[static_cast<size_t>(sound)])
+				sources[static_cast<size_t>(sound)] = source;
+		};
+		for (const UIEvent& event : events)
+		{
+			const UIElement* element = FindUIElement(event.Source);
+			if (!element)
+				continue;
+			const bool toggle = m_Registry.all_of<UIToggleComponent>(element->Handle);
+			// A toggle's click is its switch; a dropdown's choice is a click too.
+			if (event.Name == "clicked" && !toggle)
+				want(Sound::Click, event.Source);
+			else if (event.Name == "changed" && toggle)
+				want(Sound::Toggle, event.Source);
+			else if (event.Name == "changed" && m_Registry.all_of<UIDropdownComponent>(element->Handle))
+				want(Sound::Click, event.Source);
+			else if (event.Name == "focused" && navigated)
+				want(Sound::Focus, event.Source);
+		}
+		if (hovered)
+			want(Sound::Hover, hovered);
+
+		for (size_t sound = 0; sound < sources.size(); sound++)
+		{
+			const UUID source = sources[sound];
+			if (!source)
+				continue;
+			const UIElement* element = FindUIElement(source);
+			if (!element)
+				continue;
+			const UIThemeSounds& sounds = GetUITheme(*element).Sounds;
+			const std::string* path[] = { &sounds.Click, &sounds.Toggle, &sounds.Hover, &sounds.Focus };
+			if (!path[sound]->empty() && sounds.Volume > 0.0f)
+				AudioEngine::PlayOneShot(*path[sound], sounds.Volume, "Effects");
+		}
+	}
+
 	void Scene::ResetUIInput()
 	{
 		m_UIOpenDropdown = 0;
@@ -816,6 +862,8 @@ namespace Bellows {
 		std::vector<UIEvent> events;
 		const bool modal = m_UIModalCanvas != entt::null;
 		const UUID focusedBefore = m_UIFocused;
+		const UUID hoveredBefore = m_UIHovered;
+		bool navigated = false;
 
 		// Focus on something hidden, disabled or behind a modal canvas is let go.
 		if (m_UIFocused && !CanTakeUIFocus(m_UIFocused))
@@ -852,6 +900,7 @@ namespace Bellows {
 				m_UIPointerOwner = UIPointerOwner::None;
 			m_UICapture = InputCapture { true, true, true };
 			Input::SetCapture(m_UICapture);
+			PlayUISounds(events, 0, false);
 			EmitUIEvents(events);
 			return;
 		}
@@ -971,6 +1020,7 @@ namespace Bellows {
 			{
 				const int index = current < 0 ? (next ? 0 : count - 1) : (current + (next ? 1 : count - 1)) % count;
 				ChangeUIFocus(focusables[static_cast<size_t>(index)], events);
+				navigated = true;
 			}
 			else if (const UIElement* focused = FindUIElement(m_UIFocused);
 				focused && m_Registry.all_of<UISliderComponent>(focused->Handle) && (pressed("ui_left") || pressed("ui_right")))
@@ -993,7 +1043,10 @@ namespace Bellows {
 					// With nothing focused yet (a modal canvas just opened) the first press picks the first one.
 					const int index = current < 0 ? 0 : FindUINavigationTarget(rects[static_cast<size_t>(current)], rects, direction, current);
 					if (index >= 0)
+					{
 						ChangeUIFocus(focusables[static_cast<size_t>(index)], events);
+						navigated = true;
+					}
 					break;
 				}
 			}
@@ -1021,6 +1074,15 @@ namespace Bellows {
 			ScrollUIIntoView(m_UIFocused);
 		m_UICapture = capture;
 		Input::SetCapture(capture);
+		// The pointer moving onto a widget that can be used (not a panel or a disabled widget).
+		UUID hoverEntered = 0;
+		if (m_UIHovered && m_UIHovered != hoveredBefore)
+		{
+			const UIElement* hovered = FindUIElement(m_UIHovered);
+			if (hovered && hovered->Interactable && IsUIWidget(hovered->Handle))
+				hoverEntered = m_UIHovered;
+		}
+		PlayUISounds(events, hoverEntered, navigated);
 		EmitUIEvents(events);
 	}
 

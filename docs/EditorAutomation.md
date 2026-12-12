@@ -228,8 +228,8 @@ Scope names include `Events`, the layer names (`EditorLayer`), `Scene Update` wi
 the game is paused, and `Physics` can run several times in one frame or not at all.
 
 GPU scope names: `Viewport` (the editor viewport's renderer; `Scene` in a game) with its passes
-`Uploads`, `Shadows`, `Depth Prepass`, `Ambient Occlusion`, `Opaque`, `Sky`, `Transparent`,
-`Bloom`, `Tone Mapping`, `Text`, `Overlays`, `Game UI` and `Selection Outline` inside it, then
+`Uploads`, `Shadows`, `Depth Prepass`, `Ambient Occlusion`, `Contact Shadows`, `Opaque`, `Sky`,
+`Transparent`, `Particles`, `Bloom`, `Tone Mapping`, `Sprites`, `Text`, `Overlays`, `Game UI` and `Selection Outline` inside it, then
 `Editor UI`.
 
 ## Recipe: an agent builds and verifies a game

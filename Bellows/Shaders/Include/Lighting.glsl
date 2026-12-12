@@ -1,6 +1,7 @@
 // The lighting every lit surface shares (PBR.frag, Terrain.frag): the sun with its soft shadows,
 // point and spot lights, image-based or flat ambient light with SSAO, and decals. Positions are in the
-// mesh passes' camera-relative space. Returns the lit color without emissive.
+// mesh passes' camera-relative space. Returns the lit color without emissive. 'useSSAO' also takes the
+// sun's contact shadows: both come from the depth prepass, which transparent surfaces aren't in.
 
 #ifndef LIGHTING_GLSL
 #define LIGHTING_GLSL
@@ -31,6 +32,8 @@ vec3 ShadeSurface(vec3 worldPosition, float viewDepth, vec3 albedo, vec3 N, vec3
 	{
 		vec3 L = normalize(-u_Frame.DirectionalLightDirection.xyz);
 		float shadow = ComputeDirectionalShadow(worldPosition, geometricNormal, viewDepth, gl_FragCoord.xy);
+		if (u_Frame.CameraParams.w > 0.5 && useSSAO)
+			shadow *= textureLod(sampler2D(u_ContactShadows, s_PointClamp), screenUV, 0.0).r;
 		vec3 radiance = u_Frame.DirectionalLightColor.rgb * sunIntensity * shadow;
 		color += EvaluateLight(N, V, L, radiance, albedo, metallic, roughness, F0);
 	}

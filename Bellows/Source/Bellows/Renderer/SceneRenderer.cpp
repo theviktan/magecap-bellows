@@ -40,6 +40,15 @@ namespace Bellows {
 			glm::vec4 TargetSize;
 		};
 
+		struct ContactShadowConstants
+		{
+			glm::mat4 Projection;
+			glm::mat4 InverseProjection;
+			glm::vec4 LightDirection;
+			glm::vec4 Params;
+			glm::vec4 TargetSize;
+		};
+
 		struct BlurConstants
 		{
 			glm::mat4 InverseProjection;
@@ -156,6 +165,9 @@ namespace Bellows {
 		m_SSAOConstants = CreateVolatileConstantBuffer(sizeof(SSAOConstants), "SSAOConstants");
 		m_SSAOBlurConstantsH = CreateVolatileConstantBuffer(sizeof(BlurConstants), "SSAOBlurH");
 		m_SSAOBlurConstantsV = CreateVolatileConstantBuffer(sizeof(BlurConstants), "SSAOBlurV");
+		m_ContactShadowConstants = CreateVolatileConstantBuffer(sizeof(ContactShadowConstants), "ContactShadowConstants");
+		m_ContactShadowBlurConstantsH = CreateVolatileConstantBuffer(sizeof(BlurConstants), "ContactShadowBlurH");
+		m_ContactShadowBlurConstantsV = CreateVolatileConstantBuffer(sizeof(BlurConstants), "ContactShadowBlurV");
 		m_SkyConstants = CreateVolatileConstantBuffer(sizeof(SkyConstants), "SkyConstants");
 		m_TonemapConstants = CreateVolatileConstantBuffer(sizeof(TonemapConstants), "TonemapConstants");
 		m_FXAAConstants = CreateVolatileConstantBuffer(sizeof(FXAAConstants), "FXAAConstants");
@@ -388,6 +400,7 @@ namespace Bellows {
 		m_SkyboxPipeline = CreateFullscreenPipeline("Skybox.frag", nvrhi::FramebufferInfo().addColorFormat(c_HDRFormat));
 		m_SSAOPipeline = CreateFullscreenPipeline("SSAO.frag", nvrhi::FramebufferInfo().addColorFormat(c_SSAOFormat));
 		m_SSAOBlurPipeline = CreateFullscreenPipeline("SSAOBlur.frag", nvrhi::FramebufferInfo().addColorFormat(c_SSAOFormat));
+		m_ContactShadowPipeline = CreateFullscreenPipeline("ContactShadows.frag", nvrhi::FramebufferInfo().addColorFormat(c_SSAOFormat));
 		m_BloomDownsamplePipeline = CreateFullscreenPipeline("BloomDownsample.frag", nvrhi::FramebufferInfo().addColorFormat(c_HDRFormat));
 		m_BloomUpsamplePipeline = CreateFullscreenPipeline("BloomUpsample.frag", nvrhi::FramebufferInfo().addColorFormat(c_HDRFormat), additive);
 		m_TonemapPipeline = CreateFullscreenPipeline("Tonemap.frag", nvrhi::FramebufferInfo().addColorFormat(c_LDRFormat));
@@ -541,7 +554,7 @@ namespace Bellows {
 
 		BW_CORE_VERIFY(m_ShadowPipeline && m_ShadowSkinnedPipeline && m_SkyboxPipeline
 			&& m_PrepassPipelines.IsComplete() && m_OpaquePipelines.IsComplete() && m_TransparentPipelines.IsComplete() && m_TerrainPipelines[0] && m_TerrainPipelines[1]
-			&& m_SSAOPipeline && m_SSAOBlurPipeline && m_BloomDownsamplePipeline && m_BloomUpsamplePipeline
+			&& m_SSAOPipeline && m_SSAOBlurPipeline && m_ContactShadowPipeline && m_BloomDownsamplePipeline && m_BloomUpsamplePipeline
 			&& m_TonemapPipeline && m_FXAAPipeline && m_GridPipeline && m_LinePipeline && m_OutlinePipeline
 			&& m_TextPipeline && m_TextIDPipeline && m_SpritePipeline && m_SpriteIDPipeline && m_SpriteDepthPipeline && m_UIPipeline && m_UIIDPipeline && m_ParticleAdditivePipeline && m_ParticleAlphaPipeline && m_ParticleDistortPipeline && m_GpuParticleAdditivePipeline && m_GpuParticleAlphaPipeline
 			&& m_DecalCopyPipeline,
@@ -589,6 +602,8 @@ namespace Bellows {
 		m_SSAOHeight = std::max(height / ssaoDivisor, 1u);
 		m_SSAOTexture = createTarget(c_SSAOFormat, m_SSAOWidth, m_SSAOHeight, "SSAO", nvrhi::Color(1.0f));
 		m_SSAOBlurTexture = createTarget(c_SSAOFormat, m_SSAOWidth, m_SSAOHeight, "SSAOBlur", nvrhi::Color(1.0f));
+		m_ContactShadowTexture = createTarget(c_SSAOFormat, width, height, "ContactShadows", nvrhi::Color(1.0f));
+		m_ContactShadowBlurTexture = createTarget(c_SSAOFormat, width, height, "ContactShadowsBlur", nvrhi::Color(1.0f));
 
 		m_BloomMips.clear();
 		m_BloomFramebuffers.clear();
@@ -617,6 +632,8 @@ namespace Bellows {
 		m_HDRFramebuffer = device->createFramebuffer(nvrhi::FramebufferDesc().addColorAttachment(m_HDRTexture));
 		m_SSAOFramebuffer = device->createFramebuffer(nvrhi::FramebufferDesc().addColorAttachment(m_SSAOTexture));
 		m_SSAOBlurFramebuffer = device->createFramebuffer(nvrhi::FramebufferDesc().addColorAttachment(m_SSAOBlurTexture));
+		m_ContactShadowFramebuffer = device->createFramebuffer(nvrhi::FramebufferDesc().addColorAttachment(m_ContactShadowTexture));
+		m_ContactShadowBlurFramebuffer = device->createFramebuffer(nvrhi::FramebufferDesc().addColorAttachment(m_ContactShadowBlurTexture));
 		m_LDRFramebuffer = device->createFramebuffer(nvrhi::FramebufferDesc().addColorAttachment(m_LDRTexture));
 		m_FinalFramebuffer = device->createFramebuffer(nvrhi::FramebufferDesc().addColorAttachment(m_FinalTexture));
 		m_FinalDepthFramebuffer = device->createFramebuffer(nvrhi::FramebufferDesc().addColorAttachment(m_FinalTexture).setDepthAttachment(m_DepthTexture));
@@ -702,12 +719,16 @@ namespace Bellows {
 		sceneDesc.addItem(nvrhi::BindingSetItem::ConstantBuffer(10, m_DecalBuffer));
 		sceneDesc.addItem(nvrhi::BindingSetItem::Texture_SRV(11, m_DecalAtlas ? m_DecalAtlas.Get() : Renderer::GetBlackTextureArray(),
 			nvrhi::Format::UNKNOWN, nvrhi::AllSubresources, nvrhi::TextureDimension::Texture2DArray));
+		sceneDesc.addItem(nvrhi::BindingSetItem::Texture_SRV(12, m_ContactShadowTexture));
 		sceneDesc.addItem(nvrhi::BindingSetItem::PushConstants(c_PushConstantSlot, sizeof(ShaderInterop::ObjectData)));
 		m_SceneSet = device->createBindingSet(sceneDesc, Renderer::GetSceneBindingLayout());
 
 		m_SSAOSet = CreatePostProcessSet(m_SSAOConstants, { m_DepthTexture, m_NormalTexture });
 		m_SSAOBlurSetH = CreatePostProcessSet(m_SSAOBlurConstantsH, { m_SSAOTexture, m_DepthTexture });
 		m_SSAOBlurSetV = CreatePostProcessSet(m_SSAOBlurConstantsV, { m_SSAOBlurTexture, m_DepthTexture });
+		m_ContactShadowSet = CreatePostProcessSet(m_ContactShadowConstants, { m_DepthTexture, m_NormalTexture });
+		m_ContactShadowBlurSetH = CreatePostProcessSet(m_ContactShadowBlurConstantsH, { m_ContactShadowTexture, m_DepthTexture });
+		m_ContactShadowBlurSetV = CreatePostProcessSet(m_ContactShadowBlurConstantsV, { m_ContactShadowBlurTexture, m_DepthTexture });
 		m_SkySet = CreatePostProcessSet(m_SkyConstants, { radiance, m_DepthTexture }, nvrhi::TextureDimension::TextureCube);
 
 		m_BloomDownsampleSets.clear();
@@ -1333,9 +1354,8 @@ namespace Bellows {
 		frame.CameraPosition = glm::vec4(0.0f);
 		frame.ViewportSize = glm::vec4(static_cast<float>(m_ViewportWidth), static_cast<float>(m_ViewportHeight),
 			1.0f / static_cast<float>(m_ViewportWidth), 1.0f / static_cast<float>(m_ViewportHeight));
-		frame.CameraParams = glm::vec4(m_Camera.NearClip, m_Camera.FarClip, m_Settings.Exposure, 0.0f);
-
 		const bool castShadows = m_HasDirectionalLight && m_DirectionalLight.CastShadows && m_Settings.ShadowsEnabled;
+		frame.CameraParams = glm::vec4(m_Camera.NearClip, m_Camera.FarClip, m_Settings.Exposure, UseContactShadows() ? 1.0f : 0.0f);
 		if (m_HasDirectionalLight)
 		{
 			frame.DirectionalLightDirection = glm::vec4(m_DirectionalLight.Direction, m_DirectionalLight.Intensity);
@@ -1516,6 +1536,7 @@ namespace Bellows {
 		timed("Shadows", [&] { RenderShadows(commandList); });
 		timed("Depth Prepass", [&] { RenderPrepass(commandList); });
 		timed("Ambient Occlusion", [&] { RenderSSAO(commandList); });
+		timed("Contact Shadows", [&] { RenderContactShadows(commandList); });
 		timed("Opaque", [&] { RenderOpaque(commandList); });
 		timed("Sky", [&] { RenderSkybox(commandList); });
 		timed("Transparent", [&] { RenderTransparent(commandList); });
@@ -1783,6 +1804,48 @@ namespace Bellows {
 		commandList->clearTextureFloat(m_NormalTexture, nvrhi::AllSubresources, nvrhi::Color(0.5f, 0.5f, 1.0f, 0.0f));
 		commandList->clearTextureUInt(m_EntityIDTexture, nvrhi::AllSubresources, 0);
 		DrawMeshes(commandList, m_OpaqueDraws, m_OpaqueBatches, m_PrepassFramebuffer, m_PrepassPipelines);
+	}
+
+	bool SceneRenderer::UseContactShadows() const
+	{
+		return m_Settings.ContactShadowsEnabled && m_HasDirectionalLight && m_DirectionalLight.CastShadows && m_Settings.ShadowsEnabled
+			&& m_DirectionalLight.Intensity > 0.0f;
+	}
+
+	void SceneRenderer::RenderContactShadows(nvrhi::ICommandList* commandList)
+	{
+		// Off, the surfaces don't read it (CameraParams.w), so nothing is drawn.
+		if (!UseContactShadows())
+			return;
+		const glm::vec3 towardSun = -glm::vec3(m_RelativeView * glm::vec4(m_DirectionalLight.Direction, 0.0f));
+		const float length = glm::length(towardSun);
+		if (!(length > 1e-6f))
+		{
+			commandList->clearTextureFloat(m_ContactShadowTexture, nvrhi::AllSubresources, nvrhi::Color(1.0f));
+			return;
+		}
+
+		ContactShadowConstants constants;
+		constants.Projection = m_Camera.Projection;
+		constants.InverseProjection = glm::inverse(m_Camera.Projection);
+		constants.LightDirection = glm::vec4(towardSun / length, std::clamp(m_Settings.ContactShadowLength, 0.01f, 10.0f));
+		constants.Params = glm::vec4(std::clamp(m_Settings.ContactShadowThickness, 0.001f, 10.0f),
+			static_cast<float>(std::clamp(m_Settings.ContactShadowSteps, 4u, 64u)), std::clamp(m_Settings.ContactShadowStrength, 0.0f, 1.0f), 0.0f);
+		constants.TargetSize = glm::vec4(static_cast<float>(m_ViewportWidth), static_cast<float>(m_ViewportHeight),
+			1.0f / static_cast<float>(m_ViewportWidth), 1.0f / static_cast<float>(m_ViewportHeight));
+		commandList->writeBuffer(m_ContactShadowConstants, &constants, sizeof(constants));
+		DrawFullscreen(commandList, m_ContactShadowPipeline, m_ContactShadowFramebuffer, m_ContactShadowSet, m_ViewportWidth, m_ViewportHeight);
+
+		// Each pixel starts its march at a different point, which leaves a fine grain: a small blur that
+		// keeps to one surface (the SSAO blur) smooths it out.
+		BlurConstants blur;
+		blur.InverseProjection = constants.InverseProjection;
+		blur.Direction = glm::vec4(constants.TargetSize.z, 0.0f, 16.0f, 0.0f);
+		commandList->writeBuffer(m_ContactShadowBlurConstantsH, &blur, sizeof(blur));
+		DrawFullscreen(commandList, m_SSAOBlurPipeline, m_ContactShadowBlurFramebuffer, m_ContactShadowBlurSetH, m_ViewportWidth, m_ViewportHeight);
+		blur.Direction = glm::vec4(0.0f, constants.TargetSize.w, 16.0f, 0.0f);
+		commandList->writeBuffer(m_ContactShadowBlurConstantsV, &blur, sizeof(blur));
+		DrawFullscreen(commandList, m_SSAOBlurPipeline, m_ContactShadowFramebuffer, m_ContactShadowBlurSetV, m_ViewportWidth, m_ViewportHeight);
 	}
 
 	void SceneRenderer::RenderSSAO(nvrhi::ICommandList* commandList)
@@ -2062,9 +2125,9 @@ namespace Bellows {
 		draw.RepeatTexture = repeatTexture;
 		draw.FirstVertex = static_cast<uint32_t>(m_ParticleVertices.size());
 
-		// Each point's side: across the strip's direction there and the view to it, so the strip shows
-		// its face to the camera all along. Where it can't be told (two points in the same place, or
-		// looking straight down the strip), a point takes its neighbor's.
+		// Each point's side: the one it gives, or else across the strip's direction there and the view
+		// to it, so the strip shows its face to the camera all along. Where it can't be told (two points
+		// in the same place, or looking straight down the strip), a point takes its neighbor's.
 		std::vector<glm::vec3>& sides = m_StripSides;
 		std::vector<uint8_t>& known = m_StripSideKnown;
 		sides.assign(count, glm::vec3(0.0f));
@@ -2072,7 +2135,8 @@ namespace Bellows {
 		for (size_t i = 0; i < count; i++)
 		{
 			const glm::vec3 along = points[i + 1 < count ? i + 1 : i].Position - points[i > 0 ? i - 1 : i].Position;
-			const glm::vec3 side = glm::cross(along, m_Camera.Position - points[i].Position);
+			const bool given = glm::dot(points[i].Side, points[i].Side) > 1e-12f;
+			const glm::vec3 side = given ? points[i].Side : glm::cross(along, m_Camera.Position - points[i].Position);
 			const float length = glm::length(side);
 			if (length > 1e-8f && std::isfinite(length))
 			{

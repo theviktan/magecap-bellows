@@ -79,7 +79,7 @@ TEST_CASE("[gpu] A timed renderer reports each pass's GPU time to the frame that
 	// still waiting.
 	const auto& history = Profiler::GetHistory();
 	REQUIRE(history.size() == frameCount);
-	const std::set<std::string> passes = { "Uploads", "Shadows", "Depth Prepass", "Ambient Occlusion", "Opaque", "Sky",
+	const std::set<std::string> passes = { "Uploads", "Shadows", "Depth Prepass", "Ambient Occlusion", "Contact Shadows", "Opaque", "Sky",
 		"Transparent", "Particles", "Bloom", "Tone Mapping", "Sprites", "Text", "Overlays", "Game UI", "Selection Outline" };
 	for (size_t i = 0; i < history.size(); i++)
 	{

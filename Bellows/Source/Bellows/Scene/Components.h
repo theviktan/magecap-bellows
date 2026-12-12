@@ -1067,20 +1067,30 @@ namespace Bellows {
 		Tile,			// Repeated every TileLength meters (chains, footprints, dashes)
 	};
 
+	// Which way a trail's ribbon faces.
+	enum class TrailFacing : uint8_t
+	{
+		Camera = 0,	// Turned to the camera all along (comet tails, spell streaks)
+		Entity,		// Spread along the entity's up (Y) as it was at each point (a sword's swipe)
+		Ground,		// Flat, facing up (tire tracks, footprints, a snail's path)
+	};
+
 	// One recorded point of a trail.
 	struct TrailPoint
 	{
 		glm::vec3 Position { 0.0f };	// World space
+		glm::vec3 Up { 0.0f, 1.0f, 0.0f };	// The entity's up (Y) there, in world space, for TrailFacing::Entity
 		float Age = 0.0f;				// Seconds since it was left
 	};
 
 	// A ribbon that follows the entity, left behind where it has been and fading out (sword slashes,
-	// comet tails, spell streaks, tire marks). It faces the camera along its length and is drawn with
-	// the particles (see TrailSystem).
+	// comet tails, spell streaks, tire marks). It faces the way Facing says and is drawn with the
+	// particles (see TrailSystem).
 	struct TrailComponent
 	{
 		bool Emitting = true;			// Leaves new points while it moves; off, the trail shrinks away
 		float Lifetime = 0.5f;			// Seconds a point lasts: how long the trail is in time
+		TrailFacing Facing = TrailFacing::Camera;
 		float MinDistance = 0.05f;		// Meters it moves before it leaves another point
 		uint32_t MaxPoints = 256;		// The oldest points go first past this
 

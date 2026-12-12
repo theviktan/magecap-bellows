@@ -424,6 +424,9 @@ namespace Bellows {
 		void KeepUITextCaretVisible(const UIElement& element);
 		void SubmitUITextInput(SceneRenderer& renderer, const UIElement& element, const glm::vec4& clip);
 		void EmitUIEvents(const std::vector<UIEvent>& events);
+		// The theme sounds for this frame's UI events: Click, Toggle, Focus (when 'navigated' moved the focus)
+		// and Hover (for 'hovered', the widget the pointer just moved onto, or 0). Each at most once a frame.
+		void PlayUISounds(const std::vector<UIEvent>& events, UUID hovered, bool navigated);
 		void ResetUIInput();
 	private:
 		uint64_t m_SceneID = 0;

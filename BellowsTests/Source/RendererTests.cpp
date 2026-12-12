@@ -405,3 +405,69 @@ TEST_CASE("[gpu] MageCap Foundry's starter house renders cleanly: textures, glas
 	CHECK(houseRenderer.ReadEntityID(240, 135) == 5u);
 	CHECK(RenderDevice::GetValidationErrorCount() == 0);
 }
+
+TEST_CASE("[gpu] Contact shadows darken the ground where a small thing meets it, which the shadow map misses")
+{
+	Application& application = BellowsTests::GetTestApplication();
+	REQUIRE(application.IsValid());
+	RenderDevice::ResetValidationErrorCount();
+
+	// An 8 cm cube on the ground, the sun from +X at 45 degrees, and one coarse cascade (16 cm texels)
+	// that can't show its shadow: it falls toward -X, out to about x = -0.12.
+	const RenderCamera camera = MakeCamera(glm::vec3(0.0f, 0.9f, 0.9f), glm::vec3(0.0f), 1.0f);
+	auto render = [&camera](bool contact)
+	{
+		SceneRenderer renderer;
+		renderer.SetViewportSize(256, 256);
+		SceneRendererSettings& settings = renderer.GetSettings();
+		settings.SSAOEnabled = false;
+		settings.FXAAEnabled = false;
+		settings.Vignette = 0.0f;
+		settings.ShadowMapSize = 1024;
+		settings.CascadeCount = 1;
+		settings.ContactShadowsEnabled = contact;
+		for (int frame = 0; frame < 2; frame++)
+		{
+			renderer.BeginScene(camera);
+			renderer.SetEnvironment(EnvironmentSettings {});
+			DirectionalLightData sun;
+			sun.Direction = glm::normalize(glm::vec3(-1.0f, -1.0f, 0.0f));
+			sun.Intensity = 3.0f;
+			renderer.SubmitDirectionalLight(sun);
+			renderer.SubmitMesh(Renderer::GetPrimitiveMesh(PrimitiveMesh::Cube),
+				glm::scale(glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 0.04f, 0.0f)), glm::vec3(0.08f)), 1);
+			renderer.SubmitMesh(Renderer::GetPrimitiveMesh(PrimitiveMesh::Plane), glm::scale(glm::mat4(1.0f), glm::vec3(10.0f)), 2);
+			renderer.EndScene();
+		}
+		return Renderer::ReadbackTexture(renderer.GetFinalImage());
+	};
+
+	const Image without = render(false);
+	const Image with = render(true);
+	REQUIRE(without.IsValid());
+	REQUIRE(with.IsValid());
+	without.SavePNG(BellowsTests::GetTestOutputDirectory() / "ContactShadows_Off.png");
+	with.SavePNG(BellowsTests::GetTestOutputDirectory() / "ContactShadows_On.png");
+
+	auto ground = [&camera](const Image& image, float worldX)
+	{
+		glm::vec2 screen(0.0f);
+		REQUIRE(Math::WorldToScreenPoint(glm::vec3(worldX, 0.0f, 0.0f), camera.Projection * camera.View, glm::vec2(256.0f), screen));
+		return image.GetAverageColor(static_cast<uint32_t>(screen.x) - 2, static_cast<uint32_t>(screen.y) - 2, 4, 4).g;
+	};
+	// Beside the cube on the shadow side: lit without contact shadows, dark with them.
+	const float off = ground(without, -0.07f);
+	const float on = ground(with, -0.07f);
+	INFO("off " << off << ", on " << on);
+	CHECK(on < off * 0.75f);
+	// On the sunny side and far away, the same.
+	CHECK(ground(with, 0.1f) == doctest::Approx(ground(without, 0.1f)).epsilon(0.03));
+	CHECK(ground(with, -0.4f) == doctest::Approx(ground(without, -0.4f)).epsilon(0.03));
+	// They only ever take light away.
+	uint32_t brighter = 0;
+	for (uint32_t y = 0; y < 256; y++)
+		for (uint32_t x = 0; x < 256; x++)
+			brighter += with.GetPixel(x, y).g > without.GetPixel(x, y).g + 2 ? 1 : 0;
+	CHECK(brighter == 0);
+	CHECK(RenderDevice::GetValidationErrorCount() == 0);
+}

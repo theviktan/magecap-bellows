@@ -48,6 +48,10 @@ namespace Bellows {
 
 		// Fire-and-forget 2D sound (UI clicks, pickups). Path is absolute or project-relative.
 		static bool PlayOneShot(const std::string& path, float volume = 1.0f, const std::string& bus = "Effects");
+		// How many one-shots have started since the engine started, with the path of the last (for tests
+		// and diagnostics).
+		static uint64_t GetOneShotCount();
+		static const std::string& GetLastOneShot();
 
 		static void SetListener(const glm::vec3& position, const glm::vec3& forward, const glm::vec3& up);
 	};

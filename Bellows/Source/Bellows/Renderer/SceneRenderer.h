@@ -50,6 +50,13 @@ namespace Bellows {
 		float ShadowNormalBias = 1.5f;		// In shadow-map texels
 		uint32_t ShadowPCFSamples = 16;
 
+		// Contact shadows: the sun's small shadows the shadow map misses, from the depth buffer
+		bool ContactShadowsEnabled = false;
+		float ContactShadowLength = 0.5f;		// Meters it looks toward the sun from each surface
+		float ContactShadowThickness = 0.1f;	// Meters a surface is taken to be thick behind what's seen of it
+		float ContactShadowStrength = 1.0f;		// 0 to 1
+		uint32_t ContactShadowSteps = 16;		// 4 to 64
+
 		// Ambient occlusion
 		bool SSAOEnabled = true;
 		bool SSAOHalfResolution = true;
@@ -205,6 +212,8 @@ namespace Bellows {
 		float Width = 0.1f;				// Meters across
 		glm::vec4 Color { 1.0f };		// Linear RGB (may be above 1 to glow) and alpha
 		float U = 0.0f;
+		// The way across the strip, in world space; zero turns it to the camera there.
+		glm::vec3 Side { 0.0f };
 	};
 
 	// One corner of an effect surface (an EffectShape): where it is in the world, the way it faces,
@@ -507,6 +516,8 @@ namespace Bellows {
 		void RenderShadows(nvrhi::ICommandList* commandList);
 		void RenderPrepass(nvrhi::ICommandList* commandList);
 		void RenderSSAO(nvrhi::ICommandList* commandList);
+		bool UseContactShadows() const;
+		void RenderContactShadows(nvrhi::ICommandList* commandList);
 		void RenderOpaque(nvrhi::ICommandList* commandList);
 		void RenderSkybox(nvrhi::ICommandList* commandList);
 		void RenderTransparent(nvrhi::ICommandList* commandList);
@@ -637,6 +648,7 @@ namespace Bellows {
 		nvrhi::TextureHandle m_SceneCopyTexture;	// The HDR image just before the particles, for distortion to read
 		nvrhi::BindingSetHandle m_SceneCopySet;
 		nvrhi::TextureHandle m_SSAOTexture;
+		nvrhi::TextureHandle m_ContactShadowTexture, m_ContactShadowBlurTexture;
 		nvrhi::TextureHandle m_SSAOBlurTexture;
 		nvrhi::TextureHandle m_LDRTexture;
 		nvrhi::TextureHandle m_FinalTexture;
@@ -648,6 +660,7 @@ namespace Bellows {
 		nvrhi::FramebufferHandle m_HDRDepthFramebuffer;		// HDR color + read-only depth
 		nvrhi::FramebufferHandle m_HDRFramebuffer;
 		nvrhi::FramebufferHandle m_SSAOFramebuffer;
+		nvrhi::FramebufferHandle m_ContactShadowFramebuffer, m_ContactShadowBlurFramebuffer;
 		nvrhi::FramebufferHandle m_SSAOBlurFramebuffer;
 		nvrhi::FramebufferHandle m_LDRFramebuffer;
 		nvrhi::FramebufferHandle m_FinalFramebuffer;
@@ -664,6 +677,7 @@ namespace Bellows {
 		nvrhi::GraphicsPipelineHandle m_TerrainPipelines[2];	// The lighting pass of terrain chunks: [mirrored]
 		nvrhi::GraphicsPipelineHandle m_SkyboxPipeline;
 		nvrhi::GraphicsPipelineHandle m_SSAOPipeline, m_SSAOBlurPipeline;
+		nvrhi::GraphicsPipelineHandle m_ContactShadowPipeline;
 		nvrhi::GraphicsPipelineHandle m_BloomDownsamplePipeline, m_BloomUpsamplePipeline;
 		nvrhi::GraphicsPipelineHandle m_TonemapPipeline, m_FXAAPipeline;
 		nvrhi::GraphicsPipelineHandle m_GridPipeline, m_LinePipeline, m_OutlinePipeline;
@@ -682,6 +696,7 @@ namespace Bellows {
 		nvrhi::TextureHandle m_DecalAtlas;			// Made when the first decal image is drawn
 		std::vector<nvrhi::FramebufferHandle> m_DecalAtlasFramebuffers;	// [layer * mips + mip]
 		nvrhi::BufferHandle m_SSAOConstants, m_SSAOBlurConstantsH, m_SSAOBlurConstantsV;
+		nvrhi::BufferHandle m_ContactShadowConstants, m_ContactShadowBlurConstantsH, m_ContactShadowBlurConstantsV;
 		nvrhi::BufferHandle m_SkyConstants;
 		std::vector<nvrhi::BufferHandle> m_BloomConstants;
 		nvrhi::BufferHandle m_TonemapConstants, m_FXAAConstants;
@@ -705,6 +720,7 @@ namespace Bellows {
 		nvrhi::BindingSetHandle m_SkinSet;
 		nvrhi::BindingSetHandle m_LineSet;
 		nvrhi::BindingSetHandle m_SSAOSet, m_SSAOBlurSetH, m_SSAOBlurSetV;
+		nvrhi::BindingSetHandle m_ContactShadowSet, m_ContactShadowBlurSetH, m_ContactShadowBlurSetV;
 		nvrhi::BindingSetHandle m_SkySet;
 		std::vector<nvrhi::BindingSetHandle> m_BloomDownsampleSets, m_BloomUpsampleSets;
 		nvrhi::BindingSetHandle m_TonemapSet, m_FXAASet;

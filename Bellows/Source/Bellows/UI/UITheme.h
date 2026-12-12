@@ -36,6 +36,19 @@ namespace Bellows {
 	enum class UIThemeWidget : uint8_t { Panel = 0, Button, Toggle, Slider, Dropdown, DropdownList, TextInput };
 	constexpr size_t UIThemeWidgetCount = 7;
 
+	// Sounds a theme plays for common actions on its canvas's UI, as audio asset paths (empty: none). They
+	// play on the Effects bus, not in the world.
+	struct UIThemeSounds
+	{
+		std::string Click;		// A button or dropdown clicked (pointer, Enter or a gamepad's accept), an option chosen
+		std::string Toggle;		// A toggle switched on or off (instead of Click)
+		std::string Hover;		// The pointer moving onto a widget that can be used
+		std::string Focus;		// Keys or a gamepad moving the focus to another widget
+		float Volume = 1.0f;	// 0 to 1
+
+		bool operator==(const UIThemeSounds&) const = default;
+	};
+
 	// A UI theme: the look every widget on a canvas gets unless it sets its own. Stored as a .btheme
 	// asset (JSON) that lists only what it changes from the default; "Builtin/MageCap.btheme" is the
 	// default itself, built into the engine.
@@ -52,6 +65,7 @@ namespace Bellows {
 		// Named variants ("primary", "danger") that a UIRect picks with its style class: complete widget
 		// styles, starting from the theme's own and changed by the file.
 		std::map<std::string, std::map<UIThemeWidget, UIWidgetStyle>> Classes;
+		UIThemeSounds Sounds;
 
 		const UIWidgetStyle& Get(UIThemeWidget widget) const { return Widgets[static_cast<size_t>(widget)]; }
 		UIWidgetStyle& Get(UIThemeWidget widget) { return Widgets[static_cast<size_t>(widget)]; }

@@ -85,6 +85,8 @@ namespace Bellows {
 				// Decals: their list and the atlas of their images.
 				desc.addItem(nvrhi::BindingLayoutItem::VolatileConstantBuffer(10));
 				desc.addItem(nvrhi::BindingLayoutItem::Texture_SRV(11));
+				// The sun's contact shadows (SceneRenderer::RenderContactShadows).
+				desc.addItem(nvrhi::BindingLayoutItem::Texture_SRV(12));
 				desc.addItem(nvrhi::BindingLayoutItem::PushConstants(c_PushConstantSlot, sizeof(ShaderInterop::ObjectData)));
 				s_Data->SceneLayout = device->createBindingLayout(desc);
 			}
