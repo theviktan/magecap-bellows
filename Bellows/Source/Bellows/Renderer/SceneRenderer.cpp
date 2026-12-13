@@ -26,7 +26,9 @@ namespace Bellows {
 		// What the prepass clears motion to: "work it out from the depth" (the sky, and what isn't in it).
 		constexpr float c_NoMotion = 100.0f;
 		constexpr nvrhi::Format c_SSAOFormat = nvrhi::Format::R8_UNORM;
-		constexpr nvrhi::Format c_LDRFormat = nvrhi::Format::RGBA8_UNORM;
+		// 16-bit so that, with HDR on, highlights can go above 1.0 (UI white); in SDR it holds the same
+		// 0 to 1 picture, and the screen's 8 bits come at the end.
+		constexpr nvrhi::Format c_LDRFormat = nvrhi::Format::RGBA16_FLOAT;
 		constexpr uint32_t c_MaxBloomMips = 6;
 		constexpr uint32_t c_VolatileVersions = 64;
 		// Each decal image is resampled into one square layer of this size (with its mips).
@@ -106,6 +108,7 @@ namespace Bellows {
 		{
 			glm::vec4 Params;
 			glm::vec4 Params2;
+			glm::vec4 Highlights;	// HDR::HighlightCurve: knee, knee input, slope, peak (peak 0 = SDR)
 		};
 
 		struct FXAAConstants
@@ -2448,12 +2451,19 @@ namespace Bellows {
 		// Sharpened when TAA is on or the picture was drawn smaller, which both soften it.
 		const float sharpness = std::isfinite(m_Settings.Sharpness) ? std::clamp(m_Settings.Sharpness, 0.0f, 1.0f) : 0.0f;
 		tonemap.Params2 = glm::vec4(m_Settings.BloomEnabled ? 1.0f : 0.0f, m_TemporalActive || m_Upscaling ? sharpness : 0.0f, 0.0f, 0.0f);
+		tonemap.Highlights = glm::vec4(0.0f);
+		if (m_DisplayOutput.HDR)
+		{
+			const HDR::HighlightCurve curve = HDR::ComputeHighlightCurve(static_cast<uint32_t>(m_Settings.ToneMapper),
+				m_DisplayOutput.PeakNits, m_DisplayOutput.UINits);
+			tonemap.Highlights = glm::vec4(curve.Knee, curve.KneeInput, curve.Slope, curve.Peak);
+		}
 		commandList->writeBuffer(m_TonemapConstants, &tonemap, sizeof(tonemap));
 		DrawFullscreen(commandList, m_TonemapPipeline, m_LDRFramebuffer, m_TonemapSet, m_ViewportWidth, m_ViewportHeight);
 
 		FXAAConstants fxaa;
 		fxaa.TexelSize = glm::vec4(1.0f / static_cast<float>(m_ViewportWidth), 1.0f / static_cast<float>(m_ViewportHeight), 0.0f, 0.0f);
-		fxaa.Params = glm::vec4(m_Settings.FXAAEnabled ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f);
+		fxaa.Params = glm::vec4(m_Settings.FXAAEnabled ? 1.0f : 0.0f, m_DisplayOutput.HDR ? 1.0f : 0.0f, 0.0f, 0.0f);
 		commandList->writeBuffer(m_FXAAConstants, &fxaa, sizeof(fxaa));
 		DrawFullscreen(commandList, m_FXAAPipeline, m_FinalFramebuffer, m_FXAASet, m_ViewportWidth, m_ViewportHeight);
 	}

@@ -195,6 +195,10 @@ TEST_CASE("Projects are created, saved and loaded")
 	project->GetConfig().Fullscreen = true;
 	CHECK(project->GetConfig().FullscreenShortcut);	// On unless a project turns it off
 	project->GetConfig().FullscreenShortcut = false;
+	CHECK_FALSE(project->GetConfig().HDR);	// Off unless a project turns it on
+	project->GetConfig().HDR = true;
+	project->GetConfig().HDRPeakBrightness = 1500.0f;
+	project->GetConfig().HDRUIBrightness = 240.0f;
 	project->GetConfig().BusVolumes["Music"] = 0.3f;
 	// New projects start with the default input actions.
 	CHECK(project->GetConfig().InputActions == InputMap::GetDefaultActions());
@@ -208,6 +212,9 @@ TEST_CASE("Projects are created, saved and loaded")
 	CHECK(loaded->GetConfig().WindowWidth == 1024);
 	CHECK(loaded->GetConfig().Fullscreen);
 	CHECK_FALSE(loaded->GetConfig().FullscreenShortcut);
+	CHECK(loaded->GetConfig().HDR);
+	CHECK(loaded->GetConfig().HDRPeakBrightness == doctest::Approx(1500.0f));
+	CHECK(loaded->GetConfig().HDRUIBrightness == doctest::Approx(240.0f));
 	CHECK(loaded->GetConfig().BusVolumes["Music"] == doctest::Approx(0.3f));
 	CHECK(loaded->GetConfig().BusVolumes["Effects"] == doctest::Approx(1.0f));
 	CHECK(loaded->GetConfig().InputActions == project->GetConfig().InputActions);

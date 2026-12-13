@@ -54,6 +54,11 @@ namespace Bellows {
 		// fullscreen option (scripts' set_fullscreen works either way).
 		bool FullscreenShortcut = true;
 		bool VSync = true;
+		// HDR output (HDROutput.h), in the game and the editor, on screens that take it. Brightness in
+		// nits: the brightest highlights, and white in UI, sprites and text.
+		bool HDR = false;
+		float HDRPeakBrightness = 1000.0f;
+		float HDRUIBrightness = 200.0f;
 
 		// Starting volume of each audio bus ("Master", "Music", "Effects"); scripts may change them while playing.
 		std::map<std::string, float> BusVolumes = { { "Master", 1.0f }, { "Music", 1.0f }, { "Effects", 1.0f } };
@@ -82,6 +87,8 @@ namespace Bellows {
 		bool Save();
 		// Sets the audio buses to the project's starting volumes, unmuted (at game and play start).
 		void ApplyAudioSettings() const;
+		// Turns HDR on or off on the running application's screen, with the project's brightness.
+		void ApplyDisplaySettings() const;
 		// Makes the project's input actions the ones scripts see.
 		void ApplyInputSettings() const;
 		// Hands ModelFrontFaces to the AssetManager, for models without their own import settings.

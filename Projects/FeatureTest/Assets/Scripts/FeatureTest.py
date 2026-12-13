@@ -1473,6 +1473,29 @@ class FeatureTest(bellows.Script):
         bellows.set_render_scale(1.0)
         bellows.set_sharpness(0.25)
 
+        # HDR: these runs have no HDR screen (headless, or the editor's), so it stays off.
+        self.check(not bellows.is_hdr_supported() and not bellows.is_hdr(), "no HDR screen in the test run")
+        self.check(not bellows.set_hdr(True) and not bellows.is_hdr(), "set_hdr(True) can't turn HDR on without an HDR screen")
+        peak, ui = bellows.get_hdr_peak_brightness(), bellows.get_hdr_ui_brightness()
+        self.check(close(peak, 1000.0) and close(ui, 200.0), "HDR brightness defaults")
+        # A game's own window may change them; playing in the editor's viewport may not (the editor follows
+        # Project Settings).
+        may_change = bellows.set_hdr(False)
+        if may_change:
+            self.check(bellows.set_hdr_peak_brightness(1500.0) and bellows.set_hdr_ui_brightness(250.0), "HDR brightness can be set")
+            self.check(close(bellows.get_hdr_peak_brightness(), 1500.0) and close(bellows.get_hdr_ui_brightness(), 250.0), "HDR brightness is kept")
+            bellows.set_hdr_peak_brightness(50.0)
+            self.check(close(bellows.get_hdr_peak_brightness(), 400.0) and close(bellows.get_hdr_ui_brightness(), 250.0), "the peak stays in range")
+            bellows.set_hdr_ui_brightness(480.0)
+            self.check(close(bellows.get_hdr_ui_brightness(), 400.0), "UI white is never brighter than the peak")
+            bellows.set_hdr_peak_brightness(peak)
+            bellows.set_hdr_ui_brightness(ui)
+        else:
+            self.check(not bellows.set_hdr_peak_brightness(1500.0) and close(bellows.get_hdr_peak_brightness(), peak),
+                       "the editor's HDR brightness follows Project Settings")
+        self.check(raises(lambda: bellows.set_hdr_peak_brightness(float("nan")), ValueError), "a peak brightness that isn't a number is refused")
+        self.check(raises(lambda: bellows.set_hdr_ui_brightness(float("inf")), ValueError), "a UI brightness that isn't a number is refused")
+
     def test_physics_2d(self):
         # 2D bodies (Box2D) live in their own world: a ball on a ground strip, away from the 3D scene.
         ground = bellows.create_entity("Ground 2D")

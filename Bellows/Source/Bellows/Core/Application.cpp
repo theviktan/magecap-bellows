@@ -7,6 +7,7 @@
 #include "Bellows/Core/JobSystem.h"
 #include "Bellows/Core/Profiler.h"
 #include "Bellows/ImGui/ImGuiLayer.h"
+#include "Bellows/Renderer/Blitter.h"
 #include "Bellows/Renderer/RenderDevice.h"
 #include "Bellows/Renderer/Renderer.h"
 #include "Bellows/Scripting/ScriptEngine.h"
@@ -74,6 +75,7 @@ namespace Bellows {
 
 		if (!Renderer::Init(*m_RenderDevice))
 			return;
+		m_HDREncoder = CreateScope<Blitter>();
 
 		// Headless runs (tests, automation, servers) never open an audio device.
 		if (m_Specification.EnableAudio && !AudioEngine::IsInitialized())
@@ -110,6 +112,7 @@ namespace Bellows {
 			AudioEngine::Shutdown();
 		// Cached assets own GPU resources and must go before the device.
 		AssetManager::ClearCache();
+		m_HDREncoder.reset();
 		Renderer::Shutdown();
 		m_RenderDevice.reset();
 		m_Window.reset();
@@ -228,6 +231,17 @@ namespace Bellows {
 				captures.swap(m_BackBufferCaptures);
 				for (const auto& capture : captures)
 					capture(image);
+			}
+
+			if (m_RenderDevice->IsHDR())
+			{
+				BW_PROFILE_SCOPE("HDR Output");
+				const HDR::DisplayOutput output = m_RenderDevice->GetDisplayOutput();
+				Renderer::ExecuteImmediate([&](nvrhi::ICommandList* commandList)
+				{
+					m_HDREncoder->EncodeHDR10(commandList, m_RenderDevice->GetCurrentBackBuffer(),
+						m_RenderDevice->GetSwapchainFramebuffer(), output.UINits, output.PeakNits);
+				});
 			}
 
 			BW_PROFILE_SCOPE("Present");

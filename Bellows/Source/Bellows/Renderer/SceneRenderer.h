@@ -4,6 +4,7 @@
 #include "Bellows/Math/AABB.h"
 #include "Bellows/Renderer/AreaLights.h"
 #include "Bellows/Renderer/Environment.h"
+#include "Bellows/Renderer/HDROutput.h"
 #include "Bellows/Renderer/Material.h"
 #include "Bellows/Renderer/Mesh.h"
 #include "Bellows/Renderer/ShaderInterop.h"
@@ -407,6 +408,10 @@ namespace Bellows {
 		void EndScene();
 
 		nvrhi::ITexture* GetFinalImage() const;
+		// What the finished frame is for: an HDR screen, or SDR (the default). With HDR on, the final
+		// image's highlights go above 1.0 (UI white) up to the peak, for the HDR10 pass to send on.
+		void SetDisplayOutput(const HDR::DisplayOutput& output) { m_DisplayOutput = output; }
+		const HDR::DisplayOutput& GetDisplayOutput() const { return m_DisplayOutput; }
 		nvrhi::ITexture* GetEntityIDImage() const;
 		nvrhi::ITexture* GetHDRImage() const;
 
@@ -769,6 +774,7 @@ namespace Bellows {
 		nvrhi::TextureHandle m_SSAOTexture;
 		nvrhi::TextureHandle m_ContactShadowTexture, m_ContactShadowBlurTexture;
 		nvrhi::TextureHandle m_SSAOBlurTexture;
+		HDR::DisplayOutput m_DisplayOutput;
 		nvrhi::TextureHandle m_LDRTexture;
 		nvrhi::TextureHandle m_FinalTexture;
 		std::vector<nvrhi::TextureHandle> m_BloomMips;

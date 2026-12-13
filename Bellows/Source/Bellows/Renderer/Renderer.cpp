@@ -655,6 +655,61 @@ namespace Bellows {
 		return image;
 	}
 
+	std::vector<glm::vec4> Renderer::ReadbackTextureFloat(nvrhi::ITexture* texture)
+	{
+		std::vector<glm::vec4> pixels;
+		if (!texture)
+			return pixels;
+
+		const nvrhi::TextureDesc& sourceDesc = texture->getDesc();
+		const nvrhi::Format format = sourceDesc.format;
+		if (format != nvrhi::Format::RGBA16_FLOAT && format != nvrhi::Format::RGBA32_FLOAT)
+		{
+			BW_CORE_ERROR("ReadbackTextureFloat: unsupported format {}", static_cast<int>(format));
+			return pixels;
+		}
+
+		nvrhi::TextureDesc stagingDesc;
+		stagingDesc.width = sourceDesc.width;
+		stagingDesc.height = sourceDesc.height;
+		stagingDesc.format = format;
+		stagingDesc.debugName = "ReadbackStaging";
+
+		nvrhi::IDevice* device = GetDevice();
+		nvrhi::StagingTextureHandle staging = device->createStagingTexture(stagingDesc, nvrhi::CpuAccessMode::Read);
+		if (!staging)
+			return pixels;
+
+		ExecuteImmediate([&](nvrhi::ICommandList* commandList)
+		{
+			commandList->copyTexture(staging, nvrhi::TextureSlice(), texture, nvrhi::TextureSlice());
+		}, true);
+
+		size_t rowPitch = 0;
+		const auto* mapped = static_cast<const uint8_t*>(device->mapStagingTexture(staging, nvrhi::TextureSlice(), nvrhi::CpuAccessMode::Read, &rowPitch));
+		if (!mapped)
+			return pixels;
+
+		pixels.resize(static_cast<size_t>(sourceDesc.width) * sourceDesc.height);
+		for (uint32_t y = 0; y < sourceDesc.height; y++)
+		{
+			const uint8_t* row = mapped + rowPitch * y;
+			for (uint32_t x = 0; x < sourceDesc.width; x++)
+			{
+				glm::vec4& pixel = pixels[static_cast<size_t>(y) * sourceDesc.width + x];
+				if (format == nvrhi::Format::RGBA32_FLOAT)
+					std::memcpy(&pixel, row + x * sizeof(glm::vec4), sizeof(glm::vec4));
+				else
+				{
+					const auto* halves = reinterpret_cast<const uint16_t*>(row) + x * 4;
+					pixel = glm::vec4(HalfToFloat(halves[0]), HalfToFloat(halves[1]), HalfToFloat(halves[2]), HalfToFloat(halves[3]));
+				}
+			}
+		}
+		device->unmapStagingTexture(staging);
+		return pixels;
+	}
+
 	uint32_t Renderer::ReadbackPixelUInt(nvrhi::ITexture* texture, uint32_t x, uint32_t y)
 	{
 		if (!texture)

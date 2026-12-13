@@ -3,10 +3,13 @@
 
 #include "Bellows/Asset/AssetManager.h"
 #include "Bellows/Audio/AudioEngine.h"
+#include "Bellows/Core/Application.h"
 #include "Bellows/Core/FileSystem.h"
 #include "Bellows/Core/InputMap.h"
 #include "Bellows/Project/ProjectExporter.h"
 #include "Bellows/Project/ProjectTemplates.h"
+#include "Bellows/Renderer/HDROutput.h"
+#include "Bellows/Renderer/RenderDevice.h"
 #include "Bellows/Serialization/JsonUtils.h"
 
 #include <cctype>
@@ -195,6 +198,12 @@ namespace Bellows {
 			JsonRead(*it, "Fullscreen", config.Fullscreen);
 			JsonRead(*it, "FullscreenShortcut", config.FullscreenShortcut);	// Files from before 0.10 have none: on
 			JsonRead(*it, "VSync", config.VSync);
+			// Files from before 0.10 have none: off, at the default brightness.
+			JsonRead(*it, "HDR", config.HDR);
+			JsonRead(*it, "HDRPeakBrightness", config.HDRPeakBrightness);
+			JsonRead(*it, "HDRUIBrightness", config.HDRUIBrightness);
+			config.HDRPeakBrightness = HDR::ClampPeakNits(config.HDRPeakBrightness);
+			config.HDRUIBrightness = HDR::ClampUINits(config.HDRUIBrightness, config.HDRPeakBrightness);
 		}
 		if (auto it = json.find("Audio"); it != json.end())
 		{
@@ -248,6 +257,15 @@ namespace Bellows {
 		}
 	}
 
+	void Project::ApplyDisplaySettings() const
+	{
+		if (!Application::HasInstance() || !Application::Get().IsValid())
+			return;
+		RenderDevice& device = Application::Get().GetRenderDevice();
+		device.SetHDRBrightness(m_Config.HDRPeakBrightness, m_Config.HDRUIBrightness);
+		device.SetHDR(m_Config.HDR);
+	}
+
 	void Project::ApplyInputSettings() const
 	{
 		InputMap::SetActions(m_Config.InputActions);
@@ -272,6 +290,9 @@ namespace Bellows {
 		runtime["Fullscreen"] = m_Config.Fullscreen;
 		runtime["FullscreenShortcut"] = m_Config.FullscreenShortcut;
 		runtime["VSync"] = m_Config.VSync;
+		runtime["HDR"] = m_Config.HDR;
+		runtime["HDRPeakBrightness"] = m_Config.HDRPeakBrightness;
+		runtime["HDRUIBrightness"] = m_Config.HDRUIBrightness;
 		Json& audio = json["Audio"];
 		for (const auto& [bus, volume] : m_Config.BusVolumes)
 			audio[bus] = volume;

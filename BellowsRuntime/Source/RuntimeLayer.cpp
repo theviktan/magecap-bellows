@@ -30,6 +30,9 @@ namespace Bellows {
 		m_Project->ApplyAudioSettings();
 		m_Project->ApplyInputSettings();
 		m_Project->ApplyImportSettings();
+		m_Project->ApplyDisplaySettings();
+		// The game's window is its own, so its scripts may turn HDR on and off (a settings menu).
+		Scripting::SetHDRDevice(&Application::Get().GetRenderDevice(), true);
 
 		Scripting::SetStartedFromEditor(m_Options.StartedByEditor);
 		ScriptEngine::SetQuitHandler([](int exitCode) { Application::Get().Close(exitCode); });
@@ -79,6 +82,7 @@ namespace Bellows {
 		ScriptEngine::SetLoadSceneHandler(nullptr);
 		ScriptEngine::SetScreenshotHandler(nullptr);
 		Scripting::SetFullscreenHandlers(nullptr, nullptr);
+		Scripting::SetHDRDevice(nullptr, false);
 		Scripting::SetStartedFromEditor(false);
 	}
 
@@ -131,6 +135,7 @@ namespace Bellows {
 		Input::SetViewportRect(glm::vec2(0.0f), glm::vec2(static_cast<float>(width), static_cast<float>(height)));
 		m_Scene->OnViewportResize(width, height);
 		m_Renderer->SetViewportSize(width, height);
+		m_Renderer->SetDisplayOutput(device.GetDisplayOutput());
 
 		m_Scene->OnUpdateRuntime(timestep);
 

@@ -7,7 +7,7 @@
 layout(set = 0, binding = 0, std140) uniform FXAABlock
 {
 	vec4 TexelSize;		// xy = 1 / size
-	vec4 Params;		// x = enabled
+	vec4 Params;		// x = enabled, y = 1 with an HDR screen (highlights above 1.0)
 } u_FXAA;
 
 layout(set = 0, binding = 1) uniform texture2D u_Source;
@@ -17,7 +17,10 @@ layout(location = 0) out vec4 o_Color;
 
 float Luma(vec3 color)
 {
-	return dot(color, vec3(0.299, 0.587, 0.114));
+	float luma = dot(color, vec3(0.299, 0.587, 0.114));
+	// HDR highlights pressed back toward 0..1, where FXAA's edge thresholds are tuned, keeping UI
+	// white at 1.
+	return u_FXAA.Params.y > 0.5 ? 2.0 * luma / (1.0 + luma) : luma;
 }
 
 vec3 Sample(vec2 uv)

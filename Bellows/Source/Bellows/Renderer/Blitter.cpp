@@ -11,27 +11,41 @@ namespace Bellows {
 			.setByteSize(16).setIsConstantBuffer(true).setIsVolatile(true).setMaxVersions(16).setDebugName("BlitConstants"));
 	}
 
-	nvrhi::GraphicsPipelineHandle Blitter::GetPipeline(nvrhi::IFramebuffer* framebuffer)
+	nvrhi::GraphicsPipelineHandle Blitter::GetPipeline(Pass pass, nvrhi::IFramebuffer* framebuffer)
 	{
 		const nvrhi::FramebufferInfo& info = framebuffer->getFramebufferInfo();
-		for (const auto& [pipelineInfo, pipeline] : m_Pipelines)
+		for (const PipelineEntry& entry : m_Pipelines)
 		{
-			if (pipelineInfo == info)
-				return pipeline;
+			if (entry.Kind == pass && entry.Info == info)
+				return entry.Pipeline;
 		}
 
 		nvrhi::GraphicsPipelineDesc desc;
 		desc.VS = Renderer::GetShader("Fullscreen.vert");
-		desc.PS = Renderer::GetShader("Blit.frag");
+		desc.PS = Renderer::GetShader(pass == Pass::HDR10 ? "HDR10Encode.frag" : "Blit.frag");
 		desc.bindingLayouts = { Renderer::GetPostProcessBindingLayout() };
 		desc.renderState.rasterState.setCullNone().setDepthClipEnable(true);
 		desc.renderState.depthStencilState.setDepthTestEnable(false).setDepthWriteEnable(false);
 		nvrhi::GraphicsPipelineHandle pipeline = Renderer::GetDevice()->createGraphicsPipeline(desc, info);
-		m_Pipelines.emplace_back(info, pipeline);
+		m_Pipelines.push_back({ pass, info, pipeline });
 		return pipeline;
 	}
 
 	void Blitter::Blit(nvrhi::ICommandList* commandList, nvrhi::ITexture* source, nvrhi::IFramebuffer* destination)
+	{
+		const float unused[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+		Draw(commandList, Pass::Copy, source, destination, unused);
+	}
+
+	void Blitter::EncodeHDR10(nvrhi::ICommandList* commandList, nvrhi::ITexture* source, nvrhi::IFramebuffer* destination,
+		float uiNits, float peakNits)
+	{
+		const float constants[4] = { uiNits, peakNits, 0.0f, 0.0f };
+		Draw(commandList, Pass::HDR10, source, destination, constants);
+	}
+
+	void Blitter::Draw(nvrhi::ICommandList* commandList, Pass pass, nvrhi::ITexture* source, nvrhi::IFramebuffer* destination,
+		const float (&constants)[4])
 	{
 		auto it = m_BindingSets.find(source);
 		if (it == m_BindingSets.end())
@@ -52,12 +66,11 @@ namespace Bellows {
 			it = m_BindingSets.emplace(source, std::make_pair(nvrhi::TextureHandle(source), bindingSet)).first;
 		}
 
-		const float unused[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
-		commandList->writeBuffer(m_Constants, unused, sizeof(unused));
+		commandList->writeBuffer(m_Constants, constants, sizeof(constants));
 
 		const nvrhi::FramebufferInfoEx& info = destination->getFramebufferInfo();
 		nvrhi::GraphicsState state;
-		state.pipeline = GetPipeline(destination);
+		state.pipeline = GetPipeline(pass, destination);
 		state.framebuffer = destination;
 		state.viewport.addViewportAndScissorRect(nvrhi::Viewport(static_cast<float>(info.width), static_cast<float>(info.height)));
 		state.bindings = { it->second.second };

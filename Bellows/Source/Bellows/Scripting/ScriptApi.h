@@ -33,6 +33,12 @@
 #include <variant>
 #include <vector>
 
+namespace Bellows {
+
+	class RenderDevice;
+
+}
+
 namespace Bellows::Scripting {
 
 	// A mistake in the values a script passed (a missing asset, an unknown name, a hierarchy cycle).
@@ -208,6 +214,17 @@ namespace Bellows::Scripting {
 	bool IsFullscreen();
 	// False when nothing can go fullscreen here.
 	bool RequestFullscreen(bool fullscreen);
+	// The screen whose HDR scripts see (is_hdr, set_hdr, the brightness), and whether they may change
+	// it: a game's window may, the editor (whose screen follows Project Settings) may not. Null: none.
+	void SetHDRDevice(RenderDevice* device, bool scriptsMayChange);
+	bool IsHDRSupported();
+	bool IsHDR();
+	// Whether HDR is now on (asked for on) or off (asked for off); false when it can't change here.
+	bool RequestHDR(bool enabled);
+	float GetHDRPeakBrightness();
+	float GetHDRUIBrightness();
+	// False when the brightness can't change here; values are kept in range (HDR::ClampPeakNits, ClampUINits).
+	bool RequestHDRBrightness(float peakNits, float uiNits);
 	void RequestQuit(int exitCode);
 	bool RequestLoadScene(const std::string& path);
 
