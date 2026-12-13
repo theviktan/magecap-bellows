@@ -2080,6 +2080,32 @@ namespace Bellows::Scripting {
 		spotLight.Property("inner_angle", [](const SpotLightRef& r) { return glm::degrees(r.Get().InnerAngle); }, [](const SpotLightRef& r, float v) { r.Get().InnerAngle = glm::radians(v); }, "Degrees");
 		spotLight.Property("outer_angle", [](const SpotLightRef& r) { return glm::degrees(r.Get().OuterAngle); }, [](const SpotLightRef& r, float v) { r.Get().OuterAngle = glm::radians(v); }, "Degrees");
 
+		auto areaLight = api.template Class<AreaLightRef>("AreaLight",
+			"Light from a shape with a size: soft light and shaped highlights. Rectangles and disks shine along the entity's forward (-Z)");
+		areaLight.Property("shape", [](const AreaLightRef& r) { return std::string(AreaLightShapeName(r.Get().Shape)); },
+			[](const AreaLightRef& r, const std::string& v)
+			{
+				const std::optional<AreaLightShape> shape = AreaLightShapeFromName(v);
+				if (!shape)
+					throw ScriptValueError("An area light's shape is \"Rectangle\", \"Disk\", \"Sphere\" or \"Tube\", not '" + v + "'");
+				r.Get().Shape = *shape;
+			}, "\"Rectangle\", \"Disk\", \"Sphere\" or \"Tube\"");
+		areaLight.Property("color", [](const AreaLightRef& r) { return r.Get().Color; }, [](const AreaLightRef& r, const glm::vec3& v) { r.Get().Color = v; }, "");
+		areaLight.Property("intensity", [](const AreaLightRef& r) { return r.Get().Intensity; }, [](const AreaLightRef& r, float v) { r.Get().Intensity = std::max(v, 0.0f); },
+			"From far away, as bright straight in front as a point light of this intensity");
+		areaLight.Property("range", [](const AreaLightRef& r) { return r.Get().Range; }, [](const AreaLightRef& r, float v) { r.Get().Range = std::clamp(v, 0.01f, 1000.0f); }, "Meters");
+		areaLight.Property("width", [](const AreaLightRef& r) { return r.Get().Width; }, [](const AreaLightRef& r, float v) { r.Get().Width = std::clamp(v, 0.001f, 1000.0f); },
+			"Meters along the entity's X (rectangles)");
+		areaLight.Property("height", [](const AreaLightRef& r) { return r.Get().Height; }, [](const AreaLightRef& r, float v) { r.Get().Height = std::clamp(v, 0.001f, 1000.0f); },
+			"Meters along the entity's Y (rectangles)");
+		areaLight.Property("radius", [](const AreaLightRef& r) { return r.Get().Radius; }, [](const AreaLightRef& r, float v) { r.Get().Radius = std::clamp(v, 0.001f, 1000.0f); },
+			"Meters (disks, spheres, tubes)");
+		areaLight.Property("length", [](const AreaLightRef& r) { return r.Get().Length; }, [](const AreaLightRef& r, float v) { r.Get().Length = std::clamp(v, 0.0f, 1000.0f); },
+			"Meters of a tube's straight part, along the entity's X");
+		areaLight.Property("two_sided", [](const AreaLightRef& r) { return r.Get().TwoSided; }, [](const AreaLightRef& r, bool v) { r.Get().TwoSided = v; },
+			"Rectangles and disks shine from both faces");
+		areaLight.Property("cast_shadows", [](const AreaLightRef& r) { return r.Get().CastShadows; }, [](const AreaLightRef& r, bool v) { r.Get().CastShadows = v; }, "");
+
 		auto skyLight = api.template Class<SkyLightRef>("SkyLight", "Environment lighting: an HDRI (.hdr) or the procedural sky");
 		skyLight.Property("environment", [](const SkyLightRef& r) { return r.Get().EnvironmentPath; }, [](const SkyLightRef& r, const std::string& v) { r.Get().EnvironmentPath = v; }, "");
 		skyLight.Property("intensity", [](const SkyLightRef& r) { return r.Get().Intensity; }, [](const SkyLightRef& r, float v) { r.Get().Intensity = std::max(v, 0.0f); }, "");

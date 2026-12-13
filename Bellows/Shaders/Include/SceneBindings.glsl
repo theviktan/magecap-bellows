@@ -10,6 +10,7 @@ layout(set = 0, binding = 1, std140) uniform LightBlock
 {
 	PointLight u_PointLights[MAX_POINT_LIGHTS];
 	SpotLight u_SpotLights[MAX_SPOT_LIGHTS];
+	AreaLight u_AreaLights[MAX_AREA_LIGHTS];
 };
 layout(set = 0, binding = 2) uniform texture2DArray u_ShadowMap;
 layout(set = 0, binding = 3) uniform texture2D u_SSAO;
@@ -26,6 +27,11 @@ layout(set = 0, binding = 10, std140) uniform DecalBlock
 };
 layout(set = 0, binding = 11) uniform texture2DArray u_DecalAtlas;
 layout(set = 0, binding = 12) uniform texture2D u_ContactShadows;	// The sun's, 1 lit; read when CameraParams.w is 1
+// Area lights (AreaLights.glsl): the polygon tables (AreaLights.h), and their shadow maps, six faces each.
+layout(set = 0, binding = 13) uniform texture2D u_LTCMatrix;		// Fetched texel by texel (32-bit floats)
+layout(set = 0, binding = 14) uniform texture2D u_LTCAmplitude;
+layout(set = 0, binding = 15) uniform texture2DArray u_AreaShadowMap;
+layout(set = 0, binding = 16, std140) uniform AreaShadowBlock { mat4 u_AreaShadowFaces[MAX_SHADOWED_AREA_LIGHTS * 6]; };
 
 // A skinned draw's push constants. Static meshes are instanced: Mesh.vert reads each copy's transform and
 // entity ID from its instance stream instead.

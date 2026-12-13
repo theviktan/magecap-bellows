@@ -3,6 +3,7 @@
 
 #include "Bellows/Core/FileSystem.h"
 #include "Bellows/Core/Platform.h"
+#include "Bellows/Renderer/AreaLights.h"
 #include "Bellows/Renderer/RenderDevice.h"
 #include "Bellows/Renderer/ShaderInterop.h"
 
@@ -46,6 +47,7 @@ namespace Bellows {
 			nvrhi::TextureHandle BlackCube;
 			nvrhi::TextureHandle BlackArray;
 			nvrhi::TextureHandle BRDFLut;
+			nvrhi::TextureHandle LTCMatrix, LTCAmplitude;
 
 			std::unordered_map<PrimitiveMesh, Ref<Mesh>> Primitives;
 		};
@@ -88,6 +90,11 @@ namespace Bellows {
 				desc.addItem(nvrhi::BindingLayoutItem::Texture_SRV(11));
 				// The sun's contact shadows (SceneRenderer::RenderContactShadows).
 				desc.addItem(nvrhi::BindingLayoutItem::Texture_SRV(12));
+				// Area lights: the polygon tables, the shadow map and its faces' matrices.
+				desc.addItem(nvrhi::BindingLayoutItem::Texture_SRV(13));
+				desc.addItem(nvrhi::BindingLayoutItem::Texture_SRV(14));
+				desc.addItem(nvrhi::BindingLayoutItem::Texture_SRV(15));
+				desc.addItem(nvrhi::BindingLayoutItem::VolatileConstantBuffer(16));
 				desc.addItem(nvrhi::BindingLayoutItem::PushConstants(c_PushConstantSlot, sizeof(ShaderInterop::ObjectData)));
 				s_Data->SceneLayout = device->createBindingLayout(desc);
 			}
@@ -366,6 +373,38 @@ namespace Bellows {
 			return true;
 		}
 
+		// The area lights' tables (AreaLights.h): the matrices as 32-bit floats, which shaders fetch texel
+		// by texel (linear filtering of 32-bit floats isn't on every GPU), the rest as half floats.
+		bool CreateLTCTables()
+		{
+			nvrhi::IDevice* device = s_Data->Device->GetDevice();
+			const uint32_t size = AreaLighting::c_TableSize;
+			nvrhi::TextureDesc desc;
+			desc.width = size;
+			desc.height = size;
+			desc.initialState = nvrhi::ResourceStates::ShaderResource;
+			desc.keepInitialState = true;
+			desc.format = nvrhi::Format::RGBA32_FLOAT;
+			desc.debugName = "LTCMatrix";
+			s_Data->LTCMatrix = device->createTexture(desc);
+			desc.format = nvrhi::Format::RGBA16_FLOAT;
+			desc.debugName = "LTCAmplitude";
+			s_Data->LTCAmplitude = device->createTexture(desc);
+			if (!s_Data->LTCMatrix || !s_Data->LTCAmplitude)
+				return false;
+
+			const std::span<const float> amplitude = AreaLighting::GetAmplitudeTable();
+			std::vector<uint16_t> halves(amplitude.size());
+			for (size_t i = 0; i < amplitude.size(); i++)
+				halves[i] = static_cast<uint16_t>(glm::packHalf1x16(amplitude[i]));
+			Renderer::ExecuteImmediate([&](nvrhi::ICommandList* commandList)
+			{
+				commandList->writeTexture(s_Data->LTCMatrix, 0, 0, AreaLighting::GetMatrixTable().data(), size * 4 * sizeof(float));
+				commandList->writeTexture(s_Data->LTCAmplitude, 0, 0, halves.data(), size * 4 * sizeof(uint16_t));
+			});
+			return true;
+		}
+
 		float HalfToFloat(uint16_t value)
 		{
 			return glm::unpackHalf1x16(value);
@@ -394,6 +433,12 @@ namespace Bellows {
 		if (!CreateBRDFLut())
 		{
 			BW_CORE_CRITICAL("Failed to create the BRDF lookup table (are the shaders in '{}'?)", s_Data->ShaderDirectory.string());
+			Shutdown();
+			return false;
+		}
+		if (!CreateLTCTables())
+		{
+			BW_CORE_CRITICAL("Failed to create the area lights' tables");
 			Shutdown();
 			return false;
 		}
@@ -499,6 +544,8 @@ namespace Bellows {
 	const Ref<Texture2D>& Renderer::GetFlatNormalTexture() { return s_Data->FlatNormalTexture; }
 	nvrhi::ITexture* Renderer::GetBlackCubeTexture() { return s_Data->BlackCube; }
 	nvrhi::ITexture* Renderer::GetBlackTextureArray() { return s_Data->BlackArray; }
+	nvrhi::ITexture* Renderer::GetLTCMatrixTable() { return s_Data->LTCMatrix; }
+	nvrhi::ITexture* Renderer::GetLTCAmplitudeTable() { return s_Data->LTCAmplitude; }
 	nvrhi::ITexture* Renderer::GetBRDFLut() { return s_Data->BRDFLut; }
 
 	Ref<Mesh> Renderer::GetPrimitiveMesh(PrimitiveMesh primitive)

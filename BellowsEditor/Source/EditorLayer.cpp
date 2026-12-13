@@ -1655,6 +1655,55 @@ namespace Bellows {
 				}
 			}
 
+			// An area light's shape, with a short line out of the side a one-sided light shines from.
+			if (auto* light = entity.TryGetComponent<AreaLightComponent>())
+			{
+				const glm::vec3 right = glm::normalize(glm::vec3(world[0]));
+				const glm::vec3 up = glm::normalize(glm::vec3(world[1]) - right * glm::dot(right, glm::vec3(world[1])));
+				const glm::vec3 front = glm::cross(up, right);
+				auto circle = [&](const glm::vec3& center, const glm::vec3& x, const glm::vec3& y, float radius)
+				{
+					constexpr int segments = 32;
+					for (int i = 0; i < segments; i++)
+					{
+						const float a0 = static_cast<float>(i) / segments * glm::two_pi<float>();
+						const float a1 = static_cast<float>(i + 1) / segments * glm::two_pi<float>();
+						renderer.SubmitLine(center + (x * std::cos(a0) + y * std::sin(a0)) * radius, center + (x * std::cos(a1) + y * std::sin(a1)) * radius, lightColor);
+					}
+				};
+				switch (light->Shape)
+				{
+					case AreaLightShape::Rectangle:
+					{
+						const glm::vec3 x = right * (0.5f * light->Width), y = up * (0.5f * light->Height);
+						const glm::vec3 corners[4] = { position - x - y, position + x - y, position + x + y, position - x + y };
+						for (int i = 0; i < 4; i++)
+							renderer.SubmitLine(corners[i], corners[(i + 1) % 4], lightColor);
+						break;
+					}
+					case AreaLightShape::Disk:
+						circle(position, right, up, light->Radius);
+						break;
+					case AreaLightShape::Sphere:
+						renderer.SubmitWireSphere(position, light->Radius, lightColor);
+						break;
+					case AreaLightShape::Tube:
+					{
+						const glm::vec3 end = right * (0.5f * light->Length);
+						renderer.SubmitWireSphere(position + end, light->Radius, lightColor);
+						renderer.SubmitWireSphere(position - end, light->Radius, lightColor);
+						for (const glm::vec3& side : { up, -up, front, -front })
+							renderer.SubmitLine(position - end + side * light->Radius, position + end + side * light->Radius, lightColor);
+						break;
+					}
+				}
+				if ((light->Shape == AreaLightShape::Rectangle || light->Shape == AreaLightShape::Disk) && !light->TwoSided)
+				{
+					const float reach = light->Shape == AreaLightShape::Rectangle ? 0.5f * std::max(light->Width, light->Height) : light->Radius;
+					renderer.SubmitLine(position, position + front * std::max(reach, 0.25f), lightColor);
+				}
+			}
+
 			if (entity.HasComponent<DirectionalLightComponent>())
 			{
 				const glm::vec3 right = glm::normalize(glm::vec3(world[0]));

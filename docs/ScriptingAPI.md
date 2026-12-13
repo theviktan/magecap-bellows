@@ -1019,6 +1019,12 @@ tiles.fill_terrain(0, 2, 9, 4, "Ground")	# A hill whose edges join up
 * `DirectionalLight`: `color`, `intensity`, `cast_shadows` — shines along the entity's forward (-Z).
 * `PointLight`: `color`, `intensity`, `range`.
 * `SpotLight`: `color`, `intensity`, `range`, `inner_angle`, `outer_angle` (degrees) — forward (-Z).
+* `AreaLight`: `shape` (`"Rectangle"`, `"Disk"`, `"Sphere"` or `"Tube"`), `color`, `intensity` (from far
+  away, as bright straight in front as a point light of this intensity), `range`, `width` and `height`
+  (rectangles, along the entity's X and Y), `radius` (disks, spheres, tubes), `length` (a tube's straight
+  part, along X), `two_sided` (rectangles and disks; otherwise they shine forward, -Z), `cast_shadows`.
+  Soft light and highlights in the light's shape; the four area lights with `cast_shadows` nearest the
+  camera cast soft shadows.
 * `SkyLight`: `environment` (`.hdr` equirectangular image; empty = procedural sky), `intensity`,
   `rotation` (degrees), `skybox_blur` (0 = sharp background).
 

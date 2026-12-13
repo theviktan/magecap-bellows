@@ -32,8 +32,9 @@ import tempfile
 REPOSITORY = pathlib.Path(__file__).resolve().parents[2]
 EXTENSION = ".exe" if sys.platform == "win32" else ""
 
-# Build-folder items that are not part of a release: test programs, logs and compiler leftovers.
-NOT_SHIPPED = ("BellowsTests*", "ForgeScriptTests*", "ForgeScriptEngineExample*", "TestOutput", "*.log",
+# Build-folder items that are not part of a release: test programs, developer tools, logs and compiler
+# leftovers.
+NOT_SHIPPED = ("BellowsTests*", "ForgeScriptTests*", "ForgeScriptEngineExample*", "GenerateLTCTables*", "TestOutput", "*.log",
                "*.pdb", "*.ilk", "*.lib", "*.exp", "__pycache__")
 # Folders the package mirrors from the build folder file for file.
 MIRRORED_FOLDERS = ("Resources", "Shaders", "Python")

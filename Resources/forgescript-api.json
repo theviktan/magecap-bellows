@@ -2447,6 +2447,72 @@
 			]
 		},
 		{
+			"name": "AreaLight",
+			"doc": "Light from a shape with a size: soft light and shaped highlights. Rectangles and disks shine along the entity's forward (-Z)",
+			"members": [
+				{
+					"name": "shape",
+					"kind": "property",
+					"type": "str",
+					"doc": "\"Rectangle\", \"Disk\", \"Sphere\" or \"Tube\""
+				},
+				{
+					"name": "color",
+					"kind": "property",
+					"type": "Vec3",
+					"doc": ""
+				},
+				{
+					"name": "intensity",
+					"kind": "property",
+					"type": "float",
+					"doc": "From far away, as bright straight in front as a point light of this intensity"
+				},
+				{
+					"name": "range",
+					"kind": "property",
+					"type": "float",
+					"doc": "Meters"
+				},
+				{
+					"name": "width",
+					"kind": "property",
+					"type": "float",
+					"doc": "Meters along the entity's X (rectangles)"
+				},
+				{
+					"name": "height",
+					"kind": "property",
+					"type": "float",
+					"doc": "Meters along the entity's Y (rectangles)"
+				},
+				{
+					"name": "radius",
+					"kind": "property",
+					"type": "float",
+					"doc": "Meters (disks, spheres, tubes)"
+				},
+				{
+					"name": "length",
+					"kind": "property",
+					"type": "float",
+					"doc": "Meters of a tube's straight part, along the entity's X"
+				},
+				{
+					"name": "two_sided",
+					"kind": "property",
+					"type": "bool",
+					"doc": "Rectangles and disks shine from both faces"
+				},
+				{
+					"name": "cast_shadows",
+					"kind": "property",
+					"type": "bool",
+					"doc": ""
+				}
+			]
+		},
+		{
 			"name": "SkyLight",
 			"doc": "Environment lighting: an HDRI (.hdr) or the procedural sky",
 			"members": [

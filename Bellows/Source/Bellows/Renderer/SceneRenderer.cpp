@@ -188,6 +188,7 @@ namespace Bellows {
 			Renderer::GetFrameBindingLayout());
 		m_LightBuffer = CreateVolatileConstantBuffer(sizeof(ShaderInterop::LightData), "LightConstants");
 		m_DecalBuffer = CreateVolatileConstantBuffer(sizeof(ShaderInterop::DecalData), "DecalConstants");
+		m_AreaShadowBuffer = CreateVolatileConstantBuffer(sizeof(ShaderInterop::AreaShadowData), "AreaShadowConstants");
 		m_DecalCopyConstants = CreateVolatileConstantBuffer(sizeof(glm::vec4), "DecalCopyConstants");
 		m_SSAOConstants = CreateVolatileConstantBuffer(sizeof(SSAOConstants), "SSAOConstants");
 		m_SSAOBlurConstantsH = CreateVolatileConstantBuffer(sizeof(BlurConstants), "SSAOBlurH");
@@ -726,6 +727,34 @@ namespace Bellows {
 		}
 	}
 
+	void SceneRenderer::CreateAreaShadowMap()
+	{
+		nvrhi::IDevice* device = Renderer::GetDevice();
+		const uint32_t size = std::clamp(m_Settings.AreaShadowMapSize, 128u, 2048u);
+		constexpr uint32_t layers = ShaderInterop::MaxShadowedAreaLights * 6;
+
+		nvrhi::TextureDesc desc;
+		desc.width = size;
+		desc.height = size;
+		desc.arraySize = layers;
+		desc.dimension = nvrhi::TextureDimension::Texture2DArray;
+		desc.format = c_DepthFormat;
+		desc.isRenderTarget = true;
+		desc.isShaderResource = true;
+		desc.debugName = "AreaLightShadows";
+		desc.setClearValue(nvrhi::Color(1.0f));
+		desc.initialState = nvrhi::ResourceStates::ShaderResource;
+		desc.keepInitialState = true;
+		m_AreaShadowMap = device->createTexture(desc);
+
+		m_AreaShadowFramebuffers.clear();
+		for (uint32_t i = 0; i < layers; i++)
+		{
+			m_AreaShadowFramebuffers.push_back(device->createFramebuffer(nvrhi::FramebufferDesc()
+				.setDepthAttachment(nvrhi::FramebufferAttachment().setTexture(m_AreaShadowMap).setArraySlice(i))));
+		}
+	}
+
 	nvrhi::BindingSetHandle SceneRenderer::CreatePostProcessSet(nvrhi::IBuffer* constants, std::initializer_list<nvrhi::ITexture*> textures,
 		nvrhi::TextureDimension firstDimension)
 	{
@@ -777,6 +806,11 @@ namespace Bellows {
 		sceneDesc.addItem(nvrhi::BindingSetItem::Texture_SRV(11, m_DecalAtlas ? m_DecalAtlas.Get() : Renderer::GetBlackTextureArray(),
 			nvrhi::Format::UNKNOWN, nvrhi::AllSubresources, nvrhi::TextureDimension::Texture2DArray));
 		sceneDesc.addItem(nvrhi::BindingSetItem::Texture_SRV(12, m_ContactShadowTexture));
+		sceneDesc.addItem(nvrhi::BindingSetItem::Texture_SRV(13, Renderer::GetLTCMatrixTable()));
+		sceneDesc.addItem(nvrhi::BindingSetItem::Texture_SRV(14, Renderer::GetLTCAmplitudeTable()));
+		sceneDesc.addItem(nvrhi::BindingSetItem::Texture_SRV(15, m_AreaShadowMap ? m_AreaShadowMap.Get() : Renderer::GetBlackTextureArray(),
+			nvrhi::Format::UNKNOWN, nvrhi::AllSubresources, nvrhi::TextureDimension::Texture2DArray));
+		sceneDesc.addItem(nvrhi::BindingSetItem::ConstantBuffer(16, m_AreaShadowBuffer));
 		sceneDesc.addItem(nvrhi::BindingSetItem::PushConstants(c_PushConstantSlot, sizeof(ShaderInterop::ObjectData)));
 		m_SceneSet = device->createBindingSet(sceneDesc, Renderer::GetSceneBindingLayout());
 
@@ -870,6 +904,7 @@ namespace Bellows {
 		m_HasDirectionalLight = false;
 		m_PointLights.clear();
 		m_SpotLights.clear();
+		m_AreaLights.clear();
 		m_OpaqueDraws.clear();
 		m_TransparentDraws.clear();
 		m_JointMatrices.clear();
@@ -921,6 +956,12 @@ namespace Bellows {
 	{
 		if (m_SpotLights.size() < ShaderInterop::MaxSpotLights)
 			m_SpotLights.push_back(light);
+	}
+
+	void SceneRenderer::SubmitAreaLight(const AreaLightData& light)
+	{
+		if (m_AreaLights.size() < ShaderInterop::MaxAreaLights)
+			m_AreaLights.push_back(light);
 	}
 
 	void SceneRenderer::SubmitMesh(const Ref<Mesh>& mesh, const glm::mat4& transform, uint32_t entityID,
@@ -1537,6 +1578,9 @@ namespace Bellows {
 		frame.PreviousViewProjection = m_HasPreviousViewProjection
 			? glm::mat4(m_PreviousViewProjection * glm::translate(glm::dmat4(1.0), glm::dvec3(m_RenderOrigin))) : m_DisplayViewProjection;
 		frame.TemporalParams = glm::vec4(m_TemporalActive ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f);
+		frame.AreaLightParams = glm::vec4(static_cast<float>(m_AreaLights.size()),
+			1.0f / static_cast<float>(m_AreaShadowMap ? m_AreaShadowMap->getDesc().width : 1u),
+			static_cast<float>(std::clamp(m_Settings.ShadowPCFSamples, 1u, 16u)), 0.0f);
 
 		commandList->writeBuffer(m_FrameBuffer, &frame, sizeof(frame));
 
@@ -1557,10 +1601,126 @@ namespace Bellows {
 			lights.SpotLights[i].ColorIntensity = glm::vec4(light.Color, light.Intensity);
 			lights.SpotLights[i].Params = glm::vec4(std::cos(inner), 0.0f, 0.0f, 0.0f);
 		}
+		for (size_t i = 0; i < m_AreaLights.size(); i++)
+		{
+			const AreaLightData& light = m_AreaLights[i];
+			const AreaLightGeometry& shape = light.Geometry;
+			ShaderInterop::AreaLight& out = lights.AreaLights[i];
+			out.PositionRange = glm::vec4(ToRelative(shape.Center), std::max(light.Range, 0.01f));
+			out.RightShape = glm::vec4(shape.Right, static_cast<float>(shape.Shape));
+			out.UpTwoSided = glm::vec4(shape.Up, shape.TwoSided ? 1.0f : 0.0f);
+			out.ColorRadiance = glm::vec4(light.Color, std::max(light.Intensity, 0.0f) / std::max(AreaLighting::EmittingArea(shape), 1e-6f));
+			out.Size = glm::vec4(shape.Width, shape.Height, shape.Radius, shape.Length);
+			out.Shadow = glm::vec4(-1.0f, 0.0f, 0.0f, 0.0f);
+		}
+		PlaceAreaShadows(lights);
 		commandList->writeBuffer(m_LightBuffer, &lights, sizeof(lights));
+		ShaderInterop::AreaShadowData areaShadows {};
+		for (const AreaShadowFace& face : m_AreaShadowFaces)
+			areaShadows.FaceViewProjection[face.Layer] = face.ViewProjection;
+		commandList->writeBuffer(m_AreaShadowBuffer, &areaShadows, sizeof(areaShadows));
 
 		m_Statistics.PointLights = static_cast<uint32_t>(m_PointLights.size());
 		m_Statistics.SpotLights = static_cast<uint32_t>(m_SpotLights.size());
+		m_Statistics.AreaLights = static_cast<uint32_t>(m_AreaLights.size());
+	}
+
+	void SceneRenderer::PlaceAreaShadows(ShaderInterop::LightData& lights)
+	{
+		m_AreaShadowFaces.clear();
+		m_Statistics.ShadowedAreaLights = 0;
+		if (!m_Settings.ShadowsEnabled || !m_AreaShadowMap)
+			return;
+
+		// The nearest lights that cast shadows get them.
+		std::vector<size_t> casting;
+		for (size_t i = 0; i < m_AreaLights.size(); i++)
+			if (m_AreaLights[i].CastShadows && m_AreaLights[i].Intensity > 0.0f)
+				casting.push_back(i);
+		const glm::vec3 eye = m_Camera.Position;
+		std::sort(casting.begin(), casting.end(), [this, &eye](size_t a, size_t b)
+		{
+			return glm::distance(m_AreaLights[a].Geometry.Center, eye) < glm::distance(m_AreaLights[b].Geometry.Center, eye);
+		});
+		if (casting.size() > ShaderInterop::MaxShadowedAreaLights)
+			casting.resize(ShaderInterop::MaxShadowedAreaLights);
+
+		// Six faces round the light's center, each 1.6 times as wide as a cube's so a soft shadow's samples
+		// near its edge stay on it (AreaLights.glsl keeps them within that margin). World-aligned, in the order the shader picks them by: +X, -X, +Y, -Y, +Z, -Z.
+		constexpr float tanHalf = 1.6f;
+		const glm::vec3 directions[6] = { { 1, 0, 0 }, { -1, 0, 0 }, { 0, 1, 0 }, { 0, -1, 0 }, { 0, 0, 1 }, { 0, 0, -1 } };
+		const glm::vec3 ups[6] = { { 0, 1, 0 }, { 0, 1, 0 }, { 0, 0, -1 }, { 0, 0, 1 }, { 0, 1, 0 }, { 0, 1, 0 } };
+		for (uint32_t slot = 0; slot < casting.size(); slot++)
+		{
+			const size_t index = casting[slot];
+			const AreaLightData& light = m_AreaLights[index];
+			const AreaLightGeometry& shape = light.Geometry;
+			const float range = std::max(light.Range, 0.1f);
+			const float nearPlane = std::min(0.05f, range * 0.1f);
+			const glm::mat4 projection = glm::perspective(2.0f * std::atan(tanHalf), 1.0f, nearPlane, range);
+			const glm::vec3 center = ToRelative(shape.Center);
+			const glm::vec3 front = glm::cross(shape.Up, shape.Right);
+			const bool oneSided = !shape.TwoSided && (shape.Shape == AreaLightShape::Rectangle || shape.Shape == AreaLightShape::Disk);
+			for (uint32_t face = 0; face < 6; face++)
+			{
+				// A face wholly behind a one-sided light has nothing it lights.
+				if (oneSided && glm::dot(directions[face], front) < -0.8f)
+					continue;
+				AreaShadowFace& out = m_AreaShadowFaces.emplace_back();
+				out.Layer = slot * 6 + face;
+				out.ViewProjection = projection * glm::lookAt(center, center + directions[face], ups[face]);
+			}
+			lights.AreaLights[index].Shadow = glm::vec4(static_cast<float>(slot * 6), tanHalf, projection[2][2], projection[3][2]);
+		}
+		m_Statistics.ShadowedAreaLights = static_cast<uint32_t>(casting.size());
+	}
+
+	void SceneRenderer::RenderAreaShadows(nvrhi::ICommandList* commandList)
+	{
+		if (m_AreaShadowFaces.empty())
+			return;
+		const uint32_t size = m_AreaShadowMap->getDesc().width;
+		for (const AreaShadowFace& face : m_AreaShadowFaces)
+		{
+			commandList->clearDepthStencilTexture(m_AreaShadowMap, nvrhi::TextureSubresourceSet(0, 1, face.Layer, 1), true, 1.0f, false, 0);
+			for (const DrawBatch& batch : face.Batches)
+			{
+				const DrawCommand& draw = face.Casters[batch.First];
+				const Submesh& submesh = draw.MeshPtr->GetSubmeshes()[draw.SubmeshIndex];
+
+				nvrhi::GraphicsState state;
+				state.pipeline = draw.Skinned ? m_ShadowSkinnedPipeline : m_ShadowPipeline;
+				state.framebuffer = m_AreaShadowFramebuffers[face.Layer];
+				state.viewport.addViewportAndScissorRect(nvrhi::Viewport(static_cast<float>(size), static_cast<float>(size)));
+				state.bindings = { m_ShadowSet, draw.MaterialPtr->Prepare(commandList) };
+				state.vertexBuffers = { nvrhi::VertexBufferBinding().setBuffer(draw.MeshPtr->GetVertexBuffer()).setSlot(0).setOffset(0) };
+				if (draw.Skinned)
+				{
+					state.bindings.push_back(m_SkinSet);
+					state.vertexBuffers.push_back(nvrhi::VertexBufferBinding().setBuffer(draw.MeshPtr->GetSkinVertexBuffer()).setSlot(1).setOffset(0));
+				}
+				else
+				{
+					state.vertexBuffers.push_back(nvrhi::VertexBufferBinding().setBuffer(m_InstanceBuffer).setSlot(1).setOffset(0));
+				}
+				state.bindings.push_back(draw.MeshPtr->GetUVMapsBindingSet());
+				state.indexBuffer = nvrhi::IndexBufferBinding().setBuffer(draw.MeshPtr->GetIndexBuffer()).setFormat(nvrhi::Format::R32_UINT).setOffset(0);
+				commandList->setGraphicsState(state);
+
+				ShaderInterop::ShadowData push {};
+				push.LightViewProjection = face.ViewProjection;
+				push.Skin.x = draw.Skinned ? draw.JointOffset : 0;
+				commandList->setPushConstants(&push, sizeof(push));
+
+				nvrhi::DrawArguments args;
+				draw.GetIndexRange(args.startIndexLocation, args.vertexCount);
+				args.instanceCount = batch.Count;
+				args.startVertexLocation = submesh.BaseVertex;
+				args.startInstanceLocation = draw.Skinned ? 0 : batch.FirstInstance;
+				commandList->drawIndexed(args);
+				m_Statistics.ShadowDrawCalls++;
+			}
+		}
 	}
 
 	void SceneRenderer::SetGpuTimingName(const char* name)
@@ -1585,13 +1745,20 @@ namespace Bellows {
 			|| m_Settings.CascadeCount != m_AppliedSettings.CascadeCount;
 		const bool ssaoResize = m_Settings.SSAOHalfResolution != m_AppliedSettings.SSAOHalfResolution;
 		const bool environmentChanged = m_Environment.EnvironmentMap != m_BoundEnvironment;
-		if (m_TargetsDirty || shadowResize || ssaoResize || environmentChanged || decalAtlasMade || !m_SceneSet)
+		// The area lights' shadow map is made the first time one casts shadows.
+		const bool areaShadowsWanted = m_Settings.ShadowsEnabled
+			&& std::any_of(m_AreaLights.begin(), m_AreaLights.end(), [](const AreaLightData& light) { return light.CastShadows; });
+		const bool areaShadowResize = areaShadowsWanted
+			&& (!m_AreaShadowMap || m_AreaShadowMap->getDesc().width != std::clamp(m_Settings.AreaShadowMapSize, 128u, 2048u));
+		if (m_TargetsDirty || shadowResize || ssaoResize || environmentChanged || decalAtlasMade || areaShadowResize || !m_SceneSet)
 		{
 			Renderer::GetDevice()->waitForIdle();
 			if (m_TargetsDirty || ssaoResize || !m_DepthTexture)
 				CreateRenderTargets();
 			if (shadowResize)
 				CreateShadowMap();
+			if (areaShadowResize)
+				CreateAreaShadowMap();
 			m_BoundEnvironment = m_Environment.EnvironmentMap;
 			CreateBindingSets();
 			m_TargetsDirty = false;
@@ -1702,6 +1869,7 @@ namespace Bellows {
 		});
 
 		timed("Shadows", [&] { RenderShadows(commandList); });
+		timed("Area Light Shadows", [&] { RenderAreaShadows(commandList); });
 		timed("Depth Prepass", [&] { RenderPrepass(commandList); });
 		timed("Ambient Occlusion", [&] { RenderSSAO(commandList); });
 		timed("Contact Shadows", [&] { RenderContactShadows(commandList); });
@@ -1837,6 +2005,19 @@ namespace Bellows {
 					casters.push_back(draw);
 			}
 			BuildBatches(casters, m_CascadeBatches[cascade], false);
+		}
+
+		// Each area light shadow face draws the casters in its view.
+		for (AreaShadowFace& face : m_AreaShadowFaces)
+		{
+			const FrustumPlanes faceFrustum(face.ViewProjection);
+			face.Casters.clear();
+			for (const DrawCommand& draw : m_ShadowCasters)
+			{
+				if (faceFrustum.Intersects(AABB(ToRelative(draw.Bounds.Min), ToRelative(draw.Bounds.Max))))
+					face.Casters.push_back(draw);
+			}
+			BuildBatches(face.Casters, face.Batches, false);
 		}
 	}
 

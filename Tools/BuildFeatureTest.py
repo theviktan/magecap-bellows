@@ -283,6 +283,14 @@ spot = spot_entity.add_component(bellows.SpotLight)
 spot.color, spot.intensity, spot.range = Vec3(1.0, 0.85, 0.6), 60.0, 14.0
 spot.inner_angle, spot.outer_angle = 18.0, 30.0
 
+# A warm light panel over the lantern's corner, facing down. Its shadows are left off: the GPU tests
+# check area light shadows, and on the software renderer CI uses they'd slow every run of this scene.
+panel = create("Light Panel", position=(4.5, 3.2, 0.5), rotation=(-90.0, 0.0, 0.0))
+panel_light = panel.add_component(bellows.AreaLight)
+panel_light.color, panel_light.intensity, panel_light.range = Vec3(1.0, 0.8, 0.55), 25.0, 9.0
+panel_light.width, panel_light.height = 1.6, 0.6
+panel_light.cast_shadows = False
+
 # Orbiting colored lights with glowing orbs, circling an empty entity (a script field that holds an entity)
 orbit_center = create("Orbit Center", position=(0.0, 0.0, 0.5))
 for index, path in enumerate(GLOWS):

@@ -1,11 +1,12 @@
 // The lighting every lit surface shares (PBR.frag, Terrain.frag): the sun with its soft shadows,
-// point and spot lights, image-based or flat ambient light with SSAO, and decals. Positions are in the
+// point, spot and area lights, image-based or flat ambient light with SSAO, and decals. Positions are in the
 // mesh passes' camera-relative space. Returns the lit color without emissive. 'useSSAO' also takes the
 // sun's contact shadows: both come from the depth prepass, which transparent surfaces aren't in.
 
 #ifndef LIGHTING_GLSL
 #define LIGHTING_GLSL
 
+#include "AreaLights.glsl"
 #include "Fog.glsl"
 
 // What ShadeSurface's environment reflection added (before the fog), how much of the reflected light
@@ -82,6 +83,10 @@ vec3 ShadeSurface(vec3 worldPosition, float viewDepth, vec3 albedo, vec3 N, vec3
 		vec3 radiance = u_SpotLights[i].ColorIntensity.rgb * u_SpotLights[i].ColorIntensity.a * DistanceAttenuation(distanceSquared, range) * cone;
 		color += EvaluateLight(N, V, L, radiance, albedo, metallic, roughness, F0);
 	}
+
+	// Area lights
+	float areaAngle = InterleavedGradientNoise(gl_FragCoord.xy) * 2.0 * PI;
+	color += ShadeAreaLights(worldPosition, N, V, albedo, metallic, roughness, F0, vec2(cos(areaAngle), sin(areaAngle)));
 
 	// Image-based lighting
 	vec3 ambient;

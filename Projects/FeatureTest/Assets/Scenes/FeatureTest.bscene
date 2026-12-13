@@ -17,9 +17,28 @@
 		"Rendering": {
 			"ShadowsEnabled": true,
 			"ShadowMapSize": 2048,
+			"AreaShadowMapSize": 512,
 			"CascadeCount": 4,
 			"ShadowDistance": 80.0,
 			"ShadowSoftness": 0.029999999329447746,
+			"FogEnabled": false,
+			"FogColor": [
+				0.6200000047683716,
+				0.6800000071525574,
+				0.7599999904632568
+			],
+			"FogDensity": 0.009999999776482582,
+			"FogStart": 0.0,
+			"FogHeight": 0.0,
+			"FogHeightFalloff": 0.0,
+			"FogSunScatter": 0.0,
+			"FogMaxOpacity": 1.0,
+			"FogSky": 1.0,
+			"ContactShadowsEnabled": false,
+			"ContactShadowLength": 0.5,
+			"ContactShadowThickness": 0.10000000149011612,
+			"ContactShadowStrength": 1.0,
+			"ContactShadowSteps": 16,
 			"SSAOEnabled": true,
 			"SSAORadius": 0.6000000238418579,
 			"SSAOStrength": 1.0,
@@ -29,7 +48,15 @@
 			"Exposure": 1.0,
 			"Tonemapper": "ACES",
 			"Vignette": 0.20000000298023224,
-			"FXAAEnabled": true
+			"FXAAEnabled": true,
+			"TAAEnabled": false,
+			"SSREnabled": false,
+			"SSRMaxRoughness": 0.5,
+			"SSRMaxDistance": 50.0,
+			"SSRThickness": 0.5,
+			"SSRSteps": 48,
+			"SSRStrength": 1.0,
+			"OcclusionCulling": true
 		},
 		"Navigation": {
 			"AgentRadius": 0.4000000059604645,
@@ -40,7 +67,7 @@
 	},
 	"Entities": [
 		{
-			"ID": 2905580558618367454,
+			"ID": 6991405206724877683,
 			"Name": "Main Camera",
 			"Parent": 0,
 			"Transform": {
@@ -79,7 +106,7 @@
 			}
 		},
 		{
-			"ID": 18310840009716992799,
+			"ID": 2842243157924719473,
 			"Name": "Sun",
 			"Parent": 0,
 			"Transform": {
@@ -110,7 +137,7 @@
 			}
 		},
 		{
-			"ID": 7711891113211043634,
+			"ID": 7942422638075403970,
 			"Name": "Sky",
 			"Parent": 0,
 			"Transform": {
@@ -157,7 +184,7 @@
 			}
 		},
 		{
-			"ID": 16696829854462088738,
+			"ID": 4909005129107857686,
 			"Name": "Ground",
 			"Parent": 0,
 			"Transform": {
@@ -211,7 +238,7 @@
 			}
 		},
 		{
-			"ID": 6652567444960005851,
+			"ID": 8462098901292172639,
 			"Name": "Pedestal 1",
 			"Parent": 0,
 			"Transform": {
@@ -256,7 +283,7 @@
 			}
 		},
 		{
-			"ID": 1946779015365159852,
+			"ID": 15985474055538134761,
 			"Name": "Sphere 1",
 			"Parent": 0,
 			"Transform": {
@@ -284,7 +311,7 @@
 			}
 		},
 		{
-			"ID": 18349658856562786811,
+			"ID": 634585047450931303,
 			"Name": "Pedestal 2",
 			"Parent": 0,
 			"Transform": {
@@ -329,7 +356,7 @@
 			}
 		},
 		{
-			"ID": 18311568141092704233,
+			"ID": 12981353400474592936,
 			"Name": "Sphere 2",
 			"Parent": 0,
 			"Transform": {
@@ -357,7 +384,7 @@
 			}
 		},
 		{
-			"ID": 18258689220375768426,
+			"ID": 2584056201932237294,
 			"Name": "Pedestal 3",
 			"Parent": 0,
 			"Transform": {
@@ -402,7 +429,7 @@
 			}
 		},
 		{
-			"ID": 4389136357956021960,
+			"ID": 15153850610901449394,
 			"Name": "Sphere 3",
 			"Parent": 0,
 			"Transform": {
@@ -430,7 +457,7 @@
 			}
 		},
 		{
-			"ID": 12963802087220270313,
+			"ID": 12771850902761343918,
 			"Name": "Pedestal 4",
 			"Parent": 0,
 			"Transform": {
@@ -475,7 +502,7 @@
 			}
 		},
 		{
-			"ID": 15824148672742604386,
+			"ID": 3787502883604764992,
 			"Name": "Sphere 4",
 			"Parent": 0,
 			"Transform": {
@@ -503,7 +530,7 @@
 			}
 		},
 		{
-			"ID": 13755130464650511476,
+			"ID": 8741673063356954894,
 			"Name": "Pedestal 5",
 			"Parent": 0,
 			"Transform": {
@@ -548,7 +575,7 @@
 			}
 		},
 		{
-			"ID": 16655577331479619283,
+			"ID": 1870440212205685786,
 			"Name": "Sphere 5",
 			"Parent": 0,
 			"Transform": {
@@ -576,7 +603,7 @@
 			}
 		},
 		{
-			"ID": 12372817816048830033,
+			"ID": 13166279928850271311,
 			"Name": "Gallows Post",
 			"Parent": 0,
 			"Transform": {
@@ -604,7 +631,7 @@
 			}
 		},
 		{
-			"ID": 10216653713085742145,
+			"ID": 17649636638386335780,
 			"Name": "Gallows Beam",
 			"Parent": 0,
 			"Transform": {
@@ -658,7 +685,7 @@
 			}
 		},
 		{
-			"ID": 1249599197918915498,
+			"ID": 1504560226988124450,
 			"Name": "Hanging Sign",
 			"Parent": 0,
 			"Transform": {
@@ -712,7 +739,7 @@
 			},
 			"Joint": {
 				"Type": "Hinge",
-				"ConnectedEntity": 10216653713085742145,
+				"ConnectedEntity": 17649636638386335780,
 				"Anchor": [
 					0.0,
 					0.5,
@@ -748,7 +775,7 @@
 			}
 		},
 		{
-			"ID": 5445371739567316396,
+			"ID": 11652895333179685770,
 			"Name": "Chain Link 1",
 			"Parent": 0,
 			"Transform": {
@@ -802,7 +829,7 @@
 			},
 			"Joint": {
 				"Type": "Ball",
-				"ConnectedEntity": 10216653713085742145,
+				"ConnectedEntity": 17649636638386335780,
 				"Anchor": [
 					-0.550000011920929,
 					0.0,
@@ -838,7 +865,7 @@
 			}
 		},
 		{
-			"ID": 330312563483990242,
+			"ID": 5606145405743875464,
 			"Name": "Chain Link 2",
 			"Parent": 0,
 			"Transform": {
@@ -892,7 +919,7 @@
 			},
 			"Joint": {
 				"Type": "Ball",
-				"ConnectedEntity": 5445371739567316396,
+				"ConnectedEntity": 11652895333179685770,
 				"Anchor": [
 					-0.550000011920929,
 					0.0,
@@ -928,7 +955,7 @@
 			}
 		},
 		{
-			"ID": 248255461284056786,
+			"ID": 3763037786856573433,
 			"Name": "Chain Link 3",
 			"Parent": 0,
 			"Transform": {
@@ -982,7 +1009,7 @@
 			},
 			"Joint": {
 				"Type": "Ball",
-				"ConnectedEntity": 330312563483990242,
+				"ConnectedEntity": 5606145405743875464,
 				"Anchor": [
 					-0.550000011920929,
 					0.0,
@@ -1018,7 +1045,7 @@
 			}
 		},
 		{
-			"ID": 11607618533943279313,
+			"ID": 17810016895961458554,
 			"Name": "Arc End",
 			"Parent": 0,
 			"Transform": {
@@ -1040,7 +1067,7 @@
 			}
 		},
 		{
-			"ID": 1667481727527658986,
+			"ID": 2781099961765695269,
 			"Name": "Lightning Arc",
 			"Parent": 0,
 			"Transform": {
@@ -1068,7 +1095,7 @@
 					0.0,
 					-5.0
 				],
-				"Target": 11607618533943279313,
+				"Target": 17810016895961458554,
 				"Length": 20.0,
 				"StartWidth": 0.07999999821186066,
 				"EndWidth": 0.07999999821186066,
@@ -1096,7 +1123,7 @@
 			}
 		},
 		{
-			"ID": 8734222982440747865,
+			"ID": 12980944773216079909,
 			"Name": "Shield",
 			"Parent": 0,
 			"Transform": {
@@ -1176,7 +1203,7 @@
 			}
 		},
 		{
-			"ID": 2137442136845734801,
+			"ID": 17397855207426190628,
 			"Name": "Light Pillar",
 			"Parent": 0,
 			"Transform": {
@@ -1265,7 +1292,7 @@
 			}
 		},
 		{
-			"ID": 12771475833342421152,
+			"ID": 2471251450585025752,
 			"Name": "Bottle Plinth",
 			"Parent": 0,
 			"Transform": {
@@ -1319,7 +1346,7 @@
 			}
 		},
 		{
-			"ID": 17608696126955244888,
+			"ID": 10690813443435307902,
 			"Name": "Water Bottle",
 			"Parent": 0,
 			"Transform": {
@@ -1358,7 +1385,7 @@
 			}
 		},
 		{
-			"ID": 875598131325593933,
+			"ID": 188960502548259703,
 			"Name": "Dancer",
 			"Parent": 0,
 			"Transform": {
@@ -1392,7 +1419,7 @@
 			}
 		},
 		{
-			"ID": 1436571865805739124,
+			"ID": 14568699965534638233,
 			"Name": "Lantern",
 			"Parent": 0,
 			"Transform": {
@@ -1420,7 +1447,7 @@
 			}
 		},
 		{
-			"ID": 2848664081475798762,
+			"ID": 4855564295265096609,
 			"Name": "Spot Light",
 			"Parent": 0,
 			"Transform": {
@@ -1453,7 +1480,45 @@
 			}
 		},
 		{
-			"ID": 12337757114054236826,
+			"ID": 3410000954877942961,
+			"Name": "Light Panel",
+			"Parent": 0,
+			"Transform": {
+				"Translation": [
+					4.5,
+					3.200000047683716,
+					0.5
+				],
+				"RotationEuler": [
+					-1.5707963705062866,
+					0.0,
+					0.0
+				],
+				"Scale": [
+					1.0,
+					1.0,
+					1.0
+				]
+			},
+			"AreaLight": {
+				"Shape": "Rectangle",
+				"Color": [
+					1.0,
+					0.800000011920929,
+					0.550000011920929
+				],
+				"Intensity": 25.0,
+				"Range": 9.0,
+				"Width": 1.600000023841858,
+				"Height": 0.6000000238418579,
+				"Radius": 0.25,
+				"Length": 1.0,
+				"TwoSided": false,
+				"CastShadows": false
+			}
+		},
+		{
+			"ID": 4265469159371376636,
 			"Name": "Orbit Center",
 			"Parent": 0,
 			"Transform": {
@@ -1475,7 +1540,7 @@
 			}
 		},
 		{
-			"ID": 1623900413664204940,
+			"ID": 8590977611726349814,
 			"Name": "Orbiting Light 1",
 			"Parent": 0,
 			"Transform": {
@@ -1517,7 +1582,7 @@
 				"Fields": {
 					"around": {
 						"Type": "Entity",
-						"Value": 12337757114054236826
+						"Value": 4265469159371376636
 					},
 					"height": {
 						"Type": "float",
@@ -1540,6 +1605,7 @@
 			"Trail": {
 				"Emitting": true,
 				"Lifetime": 0.8999999761581421,
+				"Facing": "camera",
 				"MinDistance": 0.05000000074505806,
 				"MaxPoints": 256,
 				"StartWidth": 0.1599999964237213,
@@ -1597,7 +1663,7 @@
 			}
 		},
 		{
-			"ID": 11634961538546344069,
+			"ID": 6157962069644417411,
 			"Name": "Orbiting Light 2",
 			"Parent": 0,
 			"Transform": {
@@ -1639,7 +1705,7 @@
 				"Fields": {
 					"around": {
 						"Type": "Entity",
-						"Value": 12337757114054236826
+						"Value": 4265469159371376636
 					},
 					"height": {
 						"Type": "float",
@@ -1662,6 +1728,7 @@
 			"Trail": {
 				"Emitting": true,
 				"Lifetime": 0.8999999761581421,
+				"Facing": "camera",
 				"MinDistance": 0.05000000074505806,
 				"MaxPoints": 256,
 				"StartWidth": 0.1599999964237213,
@@ -1719,7 +1786,7 @@
 			}
 		},
 		{
-			"ID": 4830472144887425409,
+			"ID": 16371330034464619433,
 			"Name": "Orbiting Light 3",
 			"Parent": 0,
 			"Transform": {
@@ -1761,7 +1828,7 @@
 				"Fields": {
 					"around": {
 						"Type": "Entity",
-						"Value": 12337757114054236826
+						"Value": 4265469159371376636
 					},
 					"height": {
 						"Type": "float",
@@ -1784,6 +1851,7 @@
 			"Trail": {
 				"Emitting": true,
 				"Lifetime": 0.8999999761581421,
+				"Facing": "camera",
 				"MinDistance": 0.05000000074505806,
 				"MaxPoints": 256,
 				"StartWidth": 0.1599999964237213,
@@ -1841,7 +1909,7 @@
 			}
 		},
 		{
-			"ID": 1448242829615132917,
+			"ID": 14229929401266173210,
 			"Name": "Crate 0-0",
 			"Parent": 0,
 			"Transform": {
@@ -1895,7 +1963,7 @@
 			}
 		},
 		{
-			"ID": 12201761966137026177,
+			"ID": 12260802267077502687,
 			"Name": "Crate 0-1",
 			"Parent": 0,
 			"Transform": {
@@ -1949,7 +2017,7 @@
 			}
 		},
 		{
-			"ID": 9376655179666302324,
+			"ID": 15665255306868652637,
 			"Name": "Crate 0-2",
 			"Parent": 0,
 			"Transform": {
@@ -2003,7 +2071,7 @@
 			}
 		},
 		{
-			"ID": 6861819334073416909,
+			"ID": 15868435391934460488,
 			"Name": "Crate 1-0",
 			"Parent": 0,
 			"Transform": {
@@ -2057,7 +2125,7 @@
 			}
 		},
 		{
-			"ID": 8747472981971657222,
+			"ID": 13985752369873262232,
 			"Name": "Crate 1-1",
 			"Parent": 0,
 			"Transform": {
@@ -2111,7 +2179,7 @@
 			}
 		},
 		{
-			"ID": 5346218927249648280,
+			"ID": 2619493951265348038,
 			"Name": "Crate 2-0",
 			"Parent": 0,
 			"Transform": {
@@ -2165,7 +2233,7 @@
 			}
 		},
 		{
-			"ID": 16219141990012787975,
+			"ID": 15433378181539415503,
 			"Name": "Cannon",
 			"Parent": 0,
 			"Transform": {
@@ -2202,9 +2270,9 @@
 			}
 		},
 		{
-			"ID": 13966677622845740926,
+			"ID": 9572421970514570446,
 			"Name": "Barrel",
-			"Parent": 16219141990012787975,
+			"Parent": 15433378181539415503,
 			"Transform": {
 				"Translation": [
 					0.0,
@@ -2230,7 +2298,7 @@
 			}
 		},
 		{
-			"ID": 3165102921142525213,
+			"ID": 6995606997790186116,
 			"Name": "Cannon Base",
 			"Parent": 0,
 			"Transform": {
@@ -2258,7 +2326,7 @@
 			}
 		},
 		{
-			"ID": 10701255664488895590,
+			"ID": 12442526453953802487,
 			"Name": "Ramp",
 			"Parent": 0,
 			"Transform": {
@@ -2303,7 +2371,7 @@
 			}
 		},
 		{
-			"ID": 15386575853401449230,
+			"ID": 2546570436433304755,
 			"Name": "Capsule Buddy",
 			"Parent": 0,
 			"Transform": {
@@ -2354,7 +2422,7 @@
 			}
 		},
 		{
-			"ID": 7912862806504612390,
+			"ID": 8013179326525239776,
 			"Name": "Guard",
 			"Parent": 0,
 			"Transform": {
@@ -2415,7 +2483,7 @@
 			}
 		},
 		{
-			"ID": 16182128584647268402,
+			"ID": 13011124509649265519,
 			"Name": "Trigger Zone",
 			"Parent": 0,
 			"Transform": {
@@ -2475,7 +2543,7 @@
 			}
 		},
 		{
-			"ID": 10908237401800896070,
+			"ID": 11097953276226398728,
 			"Name": "Speaker",
 			"Parent": 0,
 			"Transform": {
@@ -2514,7 +2582,7 @@
 			}
 		},
 		{
-			"ID": 16557348703853756956,
+			"ID": 1456936733410807147,
 			"Name": "Campfire",
 			"Parent": 0,
 			"Transform": {
@@ -2572,6 +2640,7 @@
 				"Blend": "additive",
 				"Texture": "",
 				"WorldSpace": true,
+				"SimulateOnGpu": false,
 				"Outward": false,
 				"NoiseStrength": 0.0,
 				"NoiseFrequency": 1.0,
@@ -2589,7 +2658,7 @@
 			}
 		},
 		{
-			"ID": 13204175723725586087,
+			"ID": 4565705631491800081,
 			"Name": "Magic Ring",
 			"Parent": 0,
 			"Transform": {
@@ -2647,6 +2716,7 @@
 				"Blend": "additive",
 				"Texture": "",
 				"WorldSpace": true,
+				"SimulateOnGpu": false,
 				"Outward": false,
 				"NoiseStrength": 0.0,
 				"NoiseFrequency": 1.0,
@@ -2701,9 +2771,9 @@
 			}
 		},
 		{
-			"ID": 1378452000602906142,
+			"ID": 5955953810165055817,
 			"Name": "Magic Ring Shockwave",
-			"Parent": 13204175723725586087,
+			"Parent": 4565705631491800081,
 			"Transform": {
 				"Translation": [
 					0.0,
@@ -2797,9 +2867,9 @@
 			}
 		},
 		{
-			"ID": 16497819203524547497,
+			"ID": 9251454648905665426,
 			"Name": "Magic Ring Motes",
-			"Parent": 13204175723725586087,
+			"Parent": 4565705631491800081,
 			"Transform": {
 				"Translation": [
 					0.0,
@@ -2855,6 +2925,7 @@
 				"Blend": "additive",
 				"Texture": "",
 				"WorldSpace": true,
+				"SimulateOnGpu": false,
 				"Outward": false,
 				"NoiseStrength": 3.0,
 				"NoiseFrequency": 1.5,
@@ -2909,7 +2980,7 @@
 			}
 		},
 		{
-			"ID": 3079310619086094755,
+			"ID": 12300682216974508740,
 			"Name": "Landing Mark",
 			"Parent": 0,
 			"Transform": {
@@ -2947,7 +3018,7 @@
 			}
 		},
 		{
-			"ID": 10933040154398820233,
+			"ID": 430204193225108662,
 			"Name": "Sign",
 			"Parent": 0,
 			"Transform": {
@@ -3006,9 +3077,9 @@
 			}
 		},
 		{
-			"ID": 3748642764530180005,
+			"ID": 4584196221203695074,
 			"Name": "Sign Backing",
-			"Parent": 10933040154398820233,
+			"Parent": 430204193225108662,
 			"Transform": {
 				"Translation": [
 					0.0,
@@ -3065,7 +3136,7 @@
 			}
 		},
 		{
-			"ID": 14675583552924250604,
+			"ID": 9493959113178711045,
 			"Name": "Tile Map",
 			"Parent": 0,
 			"Transform": {
@@ -3110,7 +3181,7 @@
 			}
 		},
 		{
-			"ID": 10662466569489096988,
+			"ID": 8014553763849413505,
 			"Name": "Coin",
 			"Parent": 0,
 			"Transform": {
@@ -3176,7 +3247,7 @@
 			}
 		},
 		{
-			"ID": 8888435993735910496,
+			"ID": 2570421112141377758,
 			"Name": "Title",
 			"Parent": 0,
 			"Transform": {
@@ -3227,7 +3298,7 @@
 			}
 		},
 		{
-			"ID": 18397558370945933231,
+			"ID": 16518673616492577816,
 			"Name": "Speaker Label",
 			"Parent": 0,
 			"Transform": {
@@ -3278,7 +3349,7 @@
 			}
 		},
 		{
-			"ID": 12428509777273495458,
+			"ID": 17918227973135903853,
 			"Name": "HUD",
 			"Parent": 0,
 			"Transform": {
@@ -3310,9 +3381,9 @@
 			}
 		},
 		{
-			"ID": 9963987942636484735,
+			"ID": 6318074140989430883,
 			"Name": "HUD Panel",
-			"Parent": 12428509777273495458,
+			"Parent": 17918227973135903853,
 			"Transform": {
 				"Translation": [
 					0.0,
@@ -3383,9 +3454,9 @@
 			}
 		},
 		{
-			"ID": 15115960489602888206,
+			"ID": 4694789714223538320,
 			"Name": "HUD Title",
-			"Parent": 9963987942636484735,
+			"Parent": 6318074140989430883,
 			"Transform": {
 				"Translation": [
 					0.0,
@@ -3461,7 +3532,7 @@
 			}
 		},
 		{
-			"ID": 11148036134119323519,
+			"ID": 15411031129998089418,
 			"Name": "Test Runner",
 			"Parent": 0,
 			"Transform": {
@@ -3489,7 +3560,7 @@
 			}
 		},
 		{
-			"ID": 4446575969804346654,
+			"ID": 1882790530560775062,
 			"Name": "ForgeScript Test Runner",
 			"Parent": 0,
 			"Transform": {
