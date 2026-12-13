@@ -142,6 +142,23 @@ namespace Bellows {
 			UI::EndPropertyGrid();
 		}
 
+		if (ImGui::CollapsingHeader(ICON_DIAMOND "  Reflections") && UI::BeginPropertyGrid("Reflections"))
+		{
+			UI::Property("Screen Space", rendering.SSREnabled,
+				"Smooth surfaces (wet floors, polished metal, water) reflect what's on screen; what's off screen still reflects the sky");
+			if (rendering.SSREnabled)
+			{
+				UI::PropertySlider("Max Roughness", rendering.SSRMaxRoughness, 0.0f, 1.0f, "%.2f",
+					"Surfaces rougher than this reflect only the sky; higher shows blurrier reflections but they can look grainy");
+				UI::Property("Max Distance", rendering.SSRMaxDistance, 0.5f, 0.1f, 10000.0f, "%.1f m", "How far a reflection looks");
+				UI::Property("Thickness", rendering.SSRThickness, 0.01f, 0.001f, 100.0f, "%.2f m",
+					"How thick things are taken to be behind what the camera sees; too much stretches reflections behind thin things");
+				UI::PropertySlider("Strength", rendering.SSRStrength, 0.0f, 1.0f, "%.2f");
+				UI::Property("Steps", rendering.SSRSteps, 8u, 256u, "More steps find thin things and cost more");
+			}
+			UI::EndPropertyGrid();
+		}
+
 		if (ImGui::CollapsingHeader(ICON_CLOUD "  Fog") && UI::BeginPropertyGrid("Fog"))
 		{
 			UI::Property("Enabled", rendering.FogEnabled);

@@ -2366,6 +2366,12 @@ namespace Bellows {
 		rendering["Vignette"] = r.Vignette;
 		rendering["FXAAEnabled"] = r.FXAAEnabled;
 		rendering["TAAEnabled"] = r.TAAEnabled;
+		rendering["SSREnabled"] = r.SSREnabled;
+		rendering["SSRMaxRoughness"] = r.SSRMaxRoughness;
+		rendering["SSRMaxDistance"] = r.SSRMaxDistance;
+		rendering["SSRThickness"] = r.SSRThickness;
+		rendering["SSRSteps"] = r.SSRSteps;
+		rendering["SSRStrength"] = r.SSRStrength;
 		rendering["OcclusionCulling"] = r.OcclusionCulling;
 
 		Json& navigation = json["Navigation"];
@@ -2432,6 +2438,18 @@ namespace Bellows {
 			JsonRead(*it, "Vignette", r.Vignette);
 			JsonRead(*it, "FXAAEnabled", r.FXAAEnabled);
 			JsonRead(*it, "TAAEnabled", r.TAAEnabled);
+			JsonRead(*it, "SSREnabled", r.SSREnabled);
+			JsonRead(*it, "SSRMaxRoughness", r.SSRMaxRoughness);
+			JsonRead(*it, "SSRMaxDistance", r.SSRMaxDistance);
+			JsonRead(*it, "SSRThickness", r.SSRThickness);
+			JsonRead(*it, "SSRSteps", r.SSRSteps);
+			JsonRead(*it, "SSRStrength", r.SSRStrength);
+			const auto clampOr = [](float value, float low, float high, float fallback) { return std::isfinite(value) ? std::clamp(value, low, high) : fallback; };
+			r.SSRMaxRoughness = clampOr(r.SSRMaxRoughness, 0.0f, 1.0f, 0.5f);
+			r.SSRMaxDistance = clampOr(r.SSRMaxDistance, 0.1f, 10000.0f, 50.0f);
+			r.SSRThickness = clampOr(r.SSRThickness, 0.001f, 100.0f, 0.5f);
+			r.SSRSteps = std::clamp(r.SSRSteps, 8u, 256u);
+			r.SSRStrength = clampOr(r.SSRStrength, 0.0f, 1.0f, 1.0f);
 			JsonRead(*it, "OcclusionCulling", r.OcclusionCulling);
 		}
 		if (auto it = json.find("Navigation"); it != json.end())

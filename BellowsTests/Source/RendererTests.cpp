@@ -550,6 +550,91 @@ TEST_CASE("[gpu] Fog hides far things more than near ones, lies low when it thin
 	CHECK(RenderDevice::GetValidationErrorCount() == 0);
 }
 
+TEST_CASE("[gpu] Screen-space reflections show a red cube in a mirror floor, and leave rough floors and the sky alone")
+{
+	Application& application = BellowsTests::GetTestApplication();
+	REQUIRE(application.IsValid());
+	RenderDevice::ResetValidationErrorCount();
+
+	Ref<Environment> environment = Environment::CreateProcedural(ProceduralSkySettings {}, EnvironmentQuality { 64, 16, 32, 32 });
+	REQUIRE(environment);
+	Ref<Material> red = CreateRef<Material>("Red");
+	red->EditProperties().AlbedoColor = glm::vec4(0.9f, 0.05f, 0.05f, 1.0f);
+	red->EditProperties().Roughness = 0.6f;
+
+	const RenderCamera camera = MakeCamera(glm::vec3(0.0f, 1.5f, 5.0f), glm::vec3(0.0f, 0.3f, 0.0f), 1.0f);
+	auto render = [&](bool reflections, float floorRoughness, const char* name)
+	{
+		SceneRenderer renderer;
+		renderer.SetViewportSize(256, 256);
+		SceneRendererSettings& settings = renderer.GetSettings();
+		settings.SSAOEnabled = false;
+		settings.Vignette = 0.0f;
+		settings.BloomIntensity = 0.0f;
+		settings.SSREnabled = reflections;
+		Ref<Material> floor = CreateRef<Material>("Floor");
+		floor->EditProperties().AlbedoColor = glm::vec4(0.95f, 0.95f, 0.95f, 1.0f);
+		floor->EditProperties().Metallic = 1.0f;
+		floor->EditProperties().Roughness = floorRoughness;
+		renderer.BeginScene(camera);
+		EnvironmentSettings environmentSettings;
+		environmentSettings.EnvironmentMap = environment;
+		renderer.SetEnvironment(environmentSettings);
+		DirectionalLightData sun;
+		sun.Direction = glm::normalize(glm::vec3(-0.4f, -1.0f, -0.3f));
+		sun.Intensity = 3.0f;
+		sun.CastShadows = false;
+		renderer.SubmitDirectionalLight(sun);
+		renderer.SubmitMesh(Renderer::GetPrimitiveMesh(PrimitiveMesh::Cube), glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 0.5f, 0.0f)), 1, red);
+		renderer.SubmitMesh(Renderer::GetPrimitiveMesh(PrimitiveMesh::Plane), glm::scale(glm::mat4(1.0f), glm::vec3(10.0f)), 2, floor);
+		renderer.EndScene();
+		Image image = Renderer::ReadbackTexture(renderer.GetFinalImage());
+		image.SavePNG(BellowsTests::GetTestOutputDirectory() / name);
+		return image;
+	};
+	auto at = [&camera](const Image& image, const glm::vec3& world)
+	{
+		glm::vec2 screen(0.0f);
+		REQUIRE(Math::WorldToScreenPoint(world, camera.Projection * camera.View, glm::vec2(256.0f), screen));
+		REQUIRE(screen.x >= 2.0f);
+		REQUIRE(screen.y >= 2.0f);
+		REQUIRE(screen.x <= 252.0f);
+		REQUIRE(screen.y <= 252.0f);
+		return image.GetAverageColor(static_cast<uint32_t>(screen.x) - 2, static_cast<uint32_t>(screen.y) - 2, 4, 4);
+	};
+	auto redness = [](const glm::vec4& color) { return color.r - 0.5f * (color.g + color.b); };
+
+	const Image mirrorOff = render(false, 0.02f, "SSR_MirrorOff.png");
+	const Image mirrorOn = render(true, 0.02f, "SSR_MirrorOn.png");
+	const Image roughOff = render(false, 0.8f, "SSR_RoughOff.png");
+	const Image roughOn = render(true, 0.8f, "SSR_RoughOn.png");
+
+	// The floor in front of the cube mirrors the cube's front face (the camera reflected in the floor,
+	// through the face's middle, crosses the floor here).
+	const glm::vec3 inMirror(0.0f, 0.0f, 1.62f);
+	// Off to the side, the floor mirrors only the sky.
+	const glm::vec3 skyInMirror(1.1f, 0.0f, 1.62f);
+	INFO("mirror: off " << redness(at(mirrorOff, inMirror)) << ", on " << redness(at(mirrorOn, inMirror)));
+	CHECK(redness(at(mirrorOff, inMirror)) < 0.05f);
+	CHECK(redness(at(mirrorOn, inMirror)) > 0.25f);
+	const glm::vec4 sideOff = at(mirrorOff, skyInMirror), sideOn = at(mirrorOn, skyInMirror);
+	CHECK(sideOn.r == doctest::Approx(sideOff.r).epsilon(0.03));
+	CHECK(sideOn.b == doctest::Approx(sideOff.b).epsilon(0.03));
+	// The cube itself is the same.
+	CHECK(redness(at(mirrorOn, glm::vec3(0.0f, 0.5f, 0.5f))) == doctest::Approx(redness(at(mirrorOff, glm::vec3(0.0f, 0.5f, 0.5f)))).epsilon(0.02));
+
+	// A floor rougher than Max Roughness keeps the sky's reflection: the pictures match.
+	uint32_t changed = 0;
+	for (uint32_t y = 0; y < 256; y++)
+		for (uint32_t x = 0; x < 256; x++)
+		{
+			const glm::ivec4 a(roughOff.GetPixel(x, y)), b(roughOn.GetPixel(x, y));
+			changed += std::abs(a.r - b.r) + std::abs(a.g - b.g) + std::abs(a.b - b.b) > 3 ? 1u : 0u;
+		}
+	CHECK(changed == 0);
+	CHECK(RenderDevice::GetValidationErrorCount() == 0);
+}
+
 namespace {
 
 	// A tilted white box over a dark floor and the plain sky, from 'camera', at 'size' pixels square;

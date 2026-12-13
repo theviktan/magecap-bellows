@@ -237,6 +237,10 @@ namespace Bellows {
   fraction of a pixel each frame; what's drawn over the finished frame (sprites, text, the editor's
   overlays) uses `m_DisplayViewProjection`, unshifted. The prepass writes motion vectors from each draw's
   `PreviousTransform` (and a skinned draw's last pose), so a new kind of draw that moves fills those in.
+* The opaque and terrain passes also write, at color locations 1 and 2, the environment reflection each
+  surface got and how much reflected light it lets through (`ReflectionTargets` in `Lighting.glsl`);
+  screen-space reflections (`SSR.frag`, `SSRComposite.frag`) put what's on screen in their place. A new
+  opaque surface shader writes them too.
 * Entities are identified by `UUID` (persistent) and drawn with render ID = `entt` handle + 1
   (0 = nothing, used by picking). Scripts (Python and ForgeScript) hold `(sceneID, UUID)` handles,
   never pointers.
