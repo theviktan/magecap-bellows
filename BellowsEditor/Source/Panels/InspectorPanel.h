@@ -79,6 +79,7 @@ namespace Bellows {
 		std::string m_ComponentFilter;
 		std::string m_NewTag;		// The tag being typed into the Tags field
 		std::string m_TagProblem;	// Why the last tag typed there can't be used
+		std::string m_GIBakeMessage;	// Why the last Bake GI couldn't start
 		UUID m_TagEntity = 0;		// The entity they belong to
 
 		// Material edits are written to disk once the edit is finished, not every frame of a drag.

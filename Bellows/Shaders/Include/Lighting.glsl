@@ -7,6 +7,7 @@
 #define LIGHTING_GLSL
 
 #include "AreaLights.glsl"
+#include "GIProbes.glsl"
 #include "Fog.glsl"
 
 // What ShadeSurface's environment reflection added (before the fog), how much of the reflected light
@@ -88,7 +89,9 @@ vec3 ShadeSurface(vec3 worldPosition, float viewDepth, vec3 albedo, vec3 N, vec3
 	float areaAngle = InterleavedGradientNoise(gl_FragCoord.xy) * 2.0 * PI;
 	color += ShadeAreaLights(worldPosition, N, V, albedo, metallic, roughness, F0, vec2(cos(areaAngle), sin(areaAngle)));
 
-	// Image-based lighting
+	// Image-based lighting, and inside GI Volumes their baked bounced light in place of the sky's.
+	vec3 probeIrradiance;
+	float probes = SampleGIVolumes(worldPosition, N, probeIrradiance);
 	vec3 ambient;
 	if (u_Frame.EnvironmentParams.w > 0.5)
 	{
@@ -99,8 +102,13 @@ vec3 ShadeSurface(vec3 worldPosition, float viewDepth, vec3 albedo, vec3 N, vec3
 		vec3 F = FresnelSchlickRoughness(NdotV, F0, roughness);
 		vec3 kD = (1.0 - F) * (1.0 - metallic);
 
-		vec3 irradiance = texture(samplerCube(u_IrradianceMap, s_LinearClamp), RotateY(N, envRotation)).rgb;
-		vec3 diffuse = irradiance * albedo;
+		vec3 irradiance = texture(samplerCube(u_IrradianceMap, s_LinearClamp), RotateY(N, envRotation)).rgb * envIntensity;
+		// Where the probes say less light gets in than the sky would give (indoors), the sky's reflection
+		// dims as much, so a room doesn't mirror the bright sky it can't see.
+		const vec3 luminance = vec3(0.2126, 0.7152, 0.0722);
+		float skyReach = clamp(dot(probeIrradiance, luminance) / max(dot(irradiance, luminance), 1e-4), 0.0, 1.0);
+		float reflectionScale = mix(1.0, skyReach, probes);
+		vec3 diffuse = mix(irradiance, probeIrradiance, probes) * albedo;
 
 		vec3 R = reflect(-V, N);
 		vec3 prefiltered = textureLod(samplerCube(u_PrefilteredMap, s_LinearClamp), RotateY(R, envRotation), roughness * maxMip).rgb;
@@ -109,13 +117,13 @@ vec3 ShadeSurface(vec3 worldPosition, float viewDepth, vec3 albedo, vec3 N, vec3
 
 		// Specular occlusion approximation (Lagarde 2014).
 		float specularOcclusion = clamp(pow(NdotV + occlusion, exp2(-16.0 * roughness - 1.0)) - 1.0 + occlusion, 0.0, 1.0);
-		ambient = (kD * diffuse * occlusion + specular * specularOcclusion) * envIntensity;
-		g_SpecularWeight = (F * brdf.x + brdf.y) * specularOcclusion * envIntensity;
+		ambient = kD * diffuse * occlusion + specular * specularOcclusion * envIntensity * reflectionScale;
+		g_SpecularWeight = (F * brdf.x + brdf.y) * specularOcclusion * envIntensity * reflectionScale;
 		g_EnvironmentSpecular = prefiltered * g_SpecularWeight;
 	}
 	else
 	{
-		ambient = u_Frame.AmbientColor.rgb * albedo * occlusion;
+		ambient = mix(u_Frame.AmbientColor.rgb, probeIrradiance, probes) * albedo * occlusion;
 		// No environment to reflect, but screen-space reflections still show what's on screen.
 		vec3 F = FresnelSchlickRoughness(NdotV, F0, roughness);
 		vec2 brdf = textureLod(sampler2D(u_BRDFLut, s_LinearClamp), vec2(NdotV, roughness), 0.0).rg;

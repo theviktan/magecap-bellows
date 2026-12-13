@@ -5,6 +5,7 @@
 #include "Bellows/Core/Input.h"
 #include "Bellows/Core/UUID.h"
 #include "Bellows/Navigation/NavMesh.h"
+#include "Bellows/Renderer/LightProbes.h"
 #include "Bellows/Renderer/SceneRenderer.h"
 #include "Bellows/Scene/CameraShake.h"
 #include "Bellows/Scene/SceneGroups.h"
@@ -311,6 +312,10 @@ namespace Bellows {
 		// What agents walk on, or null before a bake. Loaded with the scene from its .bnav file, shared
 		// with copies (Play), and replaced by BakeNavigation.
 		const Ref<NavMesh>& GetNavMesh() const { return m_NavMesh; }
+		// Its GI Volumes' baked probes, or null before a bake. Loaded with the scene from its .bgi file,
+		// shared with copies (Play), and replaced by a bake (GIBake.h).
+		const Ref<LightProbeData>& GetLightProbes() const { return m_LightProbes; }
+		void SetLightProbes(Ref<LightProbeData> probes) { m_LightProbes = std::move(probes); }
 		void SetNavMesh(Ref<NavMesh> navMesh) { m_NavMesh = std::move(navMesh); }
 		// Bakes a navmesh from the static colliders, terrains and links with the scene's Navigation
 		// settings, right away. False, with the reason in 'error' and the old navmesh kept, when nothing
@@ -475,6 +480,7 @@ namespace Bellows {
 		Scope<SceneTweens> m_Tweens;
 		CameraShake m_CameraShake;
 		Ref<NavMesh> m_NavMesh;
+		Ref<LightProbeData> m_LightProbes;
 		Scope<SceneNavAgents> m_NavAgents;
 		struct NavMeshBake;
 		Scope<NavMeshBake> m_NavMeshBake;		// The area bake under way, if any

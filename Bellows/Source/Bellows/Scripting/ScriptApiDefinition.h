@@ -2106,6 +2106,39 @@ namespace Bellows::Scripting {
 			"Rectangles and disks shine from both faces");
 		areaLight.Property("cast_shadows", [](const AreaLightRef& r) { return r.Get().CastShadows; }, [](const AreaLightRef& r, bool v) { r.Get().CastShadows = v; }, "");
 
+		auto giVolume = api.template Class<GIVolumeRef>("GIVolume",
+			"Baked global illumination: a box of light probes that lights everything inside it with light bounced off the "
+			"surfaces around. Bake it in the editor (Inspector > Bake GI); changes here take effect at the next bake");
+		giVolume.Property("size", [](const GIVolumeRef& r) { return r.Get().Size; },
+			[](const GIVolumeRef& r, const glm::vec3& v)
+			{
+				if (!(std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z)))
+					throw ScriptValueError("A GI volume's size needs ordinary numbers");
+				r.Get().Size = glm::clamp(glm::abs(v), glm::vec3(0.1f), glm::vec3(10000.0f));
+			}, "Meters along the entity's axes, times its scale");
+		giVolume.Property("probe_spacing", [](const GIVolumeRef& r) { return r.Get().ProbeSpacing; },
+			[](const GIVolumeRef& r, float v)
+			{
+				if (!std::isfinite(v))
+					throw ScriptValueError("A GI volume's probe spacing needs an ordinary number of meters");
+				r.Get().ProbeSpacing = std::clamp(v, 0.1f, 100.0f);
+			}, "Meters between probes (kept from 0.1 to 100; at most 64 probes along each side)");
+		giVolume.Property("bounces", [](const GIVolumeRef& r) { return static_cast<int>(r.Get().Bounces); },
+			[](const GIVolumeRef& r, int v) { r.Get().Bounces = static_cast<uint32_t>(std::clamp(v, 1, static_cast<int>(GIVolumeComponent::c_MaxBounces))); },
+			"Times light bounces off surfaces (1 to 4)");
+		giVolume.Property("intensity", [](const GIVolumeRef& r) { return r.Get().Intensity; },
+			[](const GIVolumeRef& r, float v) { r.Get().Intensity = std::isfinite(v) ? std::clamp(v, 0.0f, 100.0f) : 1.0f; },
+			"How strong its bounced light is (1 as baked); takes effect right away");
+		giVolume.Property("fade", [](const GIVolumeRef& r) { return r.Get().Fade; },
+			[](const GIVolumeRef& r, float v) { r.Get().Fade = std::isfinite(v) ? std::clamp(v, 0.0f, 100.0f) : 0.5f; },
+			"Meters outside the box over which its light blends into the sky's; takes effect right away");
+		giVolume.ReadOnly("is_baked", [](const GIVolumeRef& r)
+			{
+				const Entity entity = r.GetEntity();
+				const Ref<LightProbeData>& probes = entity.GetScene()->GetLightProbes();
+				return probes && probes->Find(entity.GetUUID()) != nullptr;
+			}, "Whether the scene has baked probes for this volume");
+
 		auto skyLight = api.template Class<SkyLightRef>("SkyLight", "Environment lighting: an HDRI (.hdr) or the procedural sky");
 		skyLight.Property("environment", [](const SkyLightRef& r) { return r.Get().EnvironmentPath; }, [](const SkyLightRef& r, const std::string& v) { r.Get().EnvironmentPath = v; }, "");
 		skyLight.Property("intensity", [](const SkyLightRef& r) { return r.Get().Intensity; }, [](const SkyLightRef& r, float v) { r.Get().Intensity = std::max(v, 0.0f); }, "");

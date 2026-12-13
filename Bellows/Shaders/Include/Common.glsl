@@ -11,6 +11,7 @@
 #define MAX_AREA_LIGHTS 16
 #define MAX_SHADOWED_AREA_LIGHTS 4
 #define MAX_DECALS 64
+#define MAX_GI_VOLUMES 8
 
 struct FrameData
 {
@@ -69,6 +70,14 @@ struct AreaLight
 	vec4 ColorRadiance;		// rgb = color, a = radiance (intensity over the shape's area)
 	vec4 Size;				// x = width, y = height, z = radius, w = length
 	vec4 Shadow;			// x = first face in the area shadow map (-1 = no shadows), y = depth bias, z = shadow map's near plane
+};
+
+struct GIVolume
+{
+	mat4 GridFromWorld;		// Camera-relative position into probe coordinates (0 to Counts - 1)
+	vec4 Counts;			// xyz = probes along each axis, w = the first z slice in the probe textures
+	vec4 Spacing;			// xyz = meters between probes along each axis, w = normal offset (meters)
+	vec4 Params;			// x = intensity, y = fade distance outside the box (meters)
 };
 
 struct Decal

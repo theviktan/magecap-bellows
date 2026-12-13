@@ -335,6 +335,7 @@ namespace Bellows::Scripting {
 			MakeComponentInfo<PointLightComponent>("PointLight"),
 			MakeComponentInfo<SpotLightComponent>("SpotLight"),
 			MakeComponentInfo<AreaLightComponent>("AreaLight"),
+			MakeComponentInfo<GIVolumeComponent>("GIVolume"),
 			MakeComponentInfo<SkyLightComponent>("SkyLight"),
 			MakeComponentInfo<RigidBodyComponent>("RigidBody"),
 			MakeComponentInfo<BoxColliderComponent>("BoxCollider"),
@@ -407,6 +408,7 @@ namespace Bellows::Scripting {
 		if (type == typeid(PointLightComponent)) return "PointLight";
 		if (type == typeid(SpotLightComponent)) return "SpotLight";
 		if (type == typeid(AreaLightComponent)) return "AreaLight";
+		if (type == typeid(GIVolumeComponent)) return "GIVolume";
 		if (type == typeid(SkyLightComponent)) return "SkyLight";
 		if (type == typeid(RigidBodyComponent)) return "RigidBody";
 		if (type == typeid(BoxColliderComponent)) return "BoxCollider";

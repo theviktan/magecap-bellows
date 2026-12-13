@@ -630,6 +630,21 @@ namespace Bellows {
 		bool CastShadows = true;
 	};
 
+	// Baked global illumination: a box filled with light probes that, once baked, light everything inside
+	// it with the light bouncing off the surfaces around (and the sky, where it's seen). The box is Size
+	// along the entity's axes, times its scale. The bake (GIBake.h) keeps the probes in the scene's .bgi
+	// file; moving or resizing the box after baking leaves them where they were baked until the next bake.
+	struct GIVolumeComponent
+	{
+		static constexpr uint32_t c_MaxBounces = 4;
+
+		glm::vec3 Size { 10.0f, 4.0f, 10.0f };	// Meters
+		float ProbeSpacing = 1.5f;				// Meters between probes (further apart in a big box: 64 at most per axis)
+		uint32_t Bounces = 3;					// Times light bounces off surfaces, 1 to c_MaxBounces
+		float Intensity = 1.0f;
+		float Fade = 0.5f;						// Meters outside the box over which it blends into the sky's light
+	};
+
 	// Environment lighting and background. An empty EnvironmentPath uses the procedural sky.
 	struct SkyLightComponent
 	{
@@ -1481,7 +1496,7 @@ namespace Bellows {
 	};
 
 	using AllComponents = ComponentGroup<TransformComponent, RelationshipComponent, MeshRendererComponent, MeshInstancesComponent, TerrainComponent, AnimatorComponent, NavAgentComponent, NavLinkComponent, BoneAttachmentComponent, CameraComponent, Camera2DComponent,
-		SpriteRendererComponent, SpriteAnimatorComponent, TimelineComponent, TileMapComponent, DirectionalLightComponent, PointLightComponent, SpotLightComponent, AreaLightComponent, SkyLightComponent,
+		SpriteRendererComponent, SpriteAnimatorComponent, TimelineComponent, TileMapComponent, DirectionalLightComponent, PointLightComponent, SpotLightComponent, AreaLightComponent, GIVolumeComponent, SkyLightComponent,
 		RigidBodyComponent, BoxColliderComponent, SphereColliderComponent, CapsuleColliderComponent, MeshColliderComponent, JointComponent, RagdollComponent, CharacterControllerComponent,
 		RigidBody2DComponent, BoxCollider2DComponent, CircleCollider2DComponent, CapsuleCollider2DComponent,
 		ScriptComponent, AudioSourceComponent, AudioListenerComponent, TextComponent, ParticleEmitterComponent, TrailComponent, BeamComponent, EffectShapeComponent, DecalComponent,

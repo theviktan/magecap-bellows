@@ -12,6 +12,7 @@
 #include "Bellows/Renderer/Renderer.h"
 
 #include <glm/gtc/constants.hpp>
+#include <glm/gtc/packing.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 
 namespace Bellows {
@@ -199,6 +200,7 @@ namespace Bellows {
 		m_LightBuffer = CreateVolatileConstantBuffer(sizeof(ShaderInterop::LightData), "LightConstants");
 		m_DecalBuffer = CreateVolatileConstantBuffer(sizeof(ShaderInterop::DecalData), "DecalConstants");
 		m_AreaShadowBuffer = CreateVolatileConstantBuffer(sizeof(ShaderInterop::AreaShadowData), "AreaShadowConstants");
+		m_GIVolumeBuffer = CreateVolatileConstantBuffer(sizeof(ShaderInterop::GIVolumeData), "GIVolumeConstants");
 		m_DecalCopyConstants = CreateVolatileConstantBuffer(sizeof(glm::vec4), "DecalCopyConstants");
 		m_SSAOConstants = CreateVolatileConstantBuffer(sizeof(SSAOConstants), "SSAOConstants");
 		m_SSAOBlurConstantsH = CreateVolatileConstantBuffer(sizeof(BlurConstants), "SSAOBlurH");
@@ -859,6 +861,10 @@ namespace Bellows {
 		sceneDesc.addItem(nvrhi::BindingSetItem::Texture_SRV(15, m_AreaShadowMap ? m_AreaShadowMap.Get() : Renderer::GetBlackTextureArray(),
 			nvrhi::Format::UNKNOWN, nvrhi::AllSubresources, nvrhi::TextureDimension::Texture2DArray));
 		sceneDesc.addItem(nvrhi::BindingSetItem::ConstantBuffer(16, m_AreaShadowBuffer));
+		for (uint32_t i = 0; i < 4; i++)
+			sceneDesc.addItem(nvrhi::BindingSetItem::Texture_SRV(17 + i, m_GIProbeTextures[i] ? m_GIProbeTextures[i].Get() : Renderer::GetBlackTexture3D(),
+				nvrhi::Format::UNKNOWN, nvrhi::AllSubresources, nvrhi::TextureDimension::Texture3D));
+		sceneDesc.addItem(nvrhi::BindingSetItem::ConstantBuffer(21, m_GIVolumeBuffer));
 		sceneDesc.addItem(nvrhi::BindingSetItem::PushConstants(c_PushConstantSlot, sizeof(ShaderInterop::ObjectData)));
 		m_SceneSet = device->createBindingSet(sceneDesc, Renderer::GetSceneBindingLayout());
 
@@ -962,6 +968,7 @@ namespace Bellows {
 		m_PointLights.clear();
 		m_SpotLights.clear();
 		m_AreaLights.clear();
+		m_GIVolumes.clear();
 		m_OpaqueDraws.clear();
 		m_TransparentDraws.clear();
 		m_JointMatrices.clear();
@@ -1019,6 +1026,141 @@ namespace Bellows {
 	{
 		if (m_AreaLights.size() < ShaderInterop::MaxAreaLights)
 			m_AreaLights.push_back(light);
+	}
+
+	void SceneRenderer::SubmitGIVolume(const Ref<LightProbeData>& probes, const LightProbeGrid& grid, float intensity, float fade)
+	{
+		if (!probes || grid.GetProbeCount() == 0 || grid.Probes.size() != grid.GetProbeCount() || grid.Valid.size() != grid.GetProbeCount())
+			return;
+		m_GIVolumes.push_back({ probes, &grid, std::isfinite(intensity) ? std::max(intensity, 0.0f) : 1.0f,
+			std::isfinite(fade) ? std::max(fade, 0.0f) : 0.5f });
+	}
+
+	bool SceneRenderer::UpdateGIProbeTextures()
+	{
+		// Bigger boxes first, so smaller ones inside them are laid over them; past the most the shader
+		// takes, the smallest are left out.
+		auto boxVolume = [](const LightProbeGrid& grid) { return std::abs(glm::determinant(glm::mat3(grid.BoxToWorld))); };
+		std::stable_sort(m_GIVolumes.begin(), m_GIVolumes.end(),
+			[&boxVolume](const GIVolumeSubmission& a, const GIVolumeSubmission& b) { return boxVolume(*a.Grid) > boxVolume(*b.Grid); });
+		if (m_GIVolumes.size() > ShaderInterop::MaxGIVolumes)
+		{
+			// Said when the number changes, not every frame.
+			if (m_GIVolumesOverLimit != m_GIVolumes.size())
+				BW_CORE_WARN("GI: {} GI Volumes are in view; the {} biggest are used", m_GIVolumes.size(), ShaderInterop::MaxGIVolumes);
+			m_GIVolumesOverLimit = m_GIVolumes.size();
+			m_GIVolumes.resize(ShaderInterop::MaxGIVolumes);
+		}
+		else
+			m_GIVolumesOverLimit = 0;
+
+		std::vector<const LightProbeGrid*> grids;
+		for (const GIVolumeSubmission& volume : m_GIVolumes)
+			grids.push_back(volume.Grid);
+		if (grids == m_GIAtlasGrids)
+			return false;
+
+		m_GIAtlasGrids = grids;
+		m_GIAtlasOwners.clear();
+		m_GIAtlasSlices.clear();
+		glm::uvec3 size(1, 1, 0);
+		for (const GIVolumeSubmission& volume : m_GIVolumes)
+		{
+			m_GIAtlasOwners.push_back(volume.Probes);
+			m_GIAtlasSlices.push_back(size.z);
+			size.x = std::max(size.x, volume.Grid->Counts.x);
+			size.y = std::max(size.y, volume.Grid->Counts.y);
+			size.z += volume.Grid->Counts.z;
+		}
+		if (grids.empty())
+		{
+			const bool had = m_GIProbeTextures[0] != nullptr;
+			for (nvrhi::TextureHandle& texture : m_GIProbeTextures)
+				texture = nullptr;
+			return had;
+		}
+
+		bool remade = false;
+		const nvrhi::TextureDesc* current = m_GIProbeTextures[0] ? &m_GIProbeTextures[0]->getDesc() : nullptr;
+		if (!current || current->width != size.x || current->height != size.y || current->depth != size.z)
+		{
+			static const char* const c_Names[4] = { "GIProbes0", "GIProbesR", "GIProbesG", "GIProbesB" };
+			for (int i = 0; i < 4; i++)
+			{
+				nvrhi::TextureDesc desc;
+				desc.width = size.x;
+				desc.height = size.y;
+				desc.depth = size.z;
+				desc.dimension = nvrhi::TextureDimension::Texture3D;
+				desc.format = nvrhi::Format::RGBA16_FLOAT;
+				desc.debugName = c_Names[i];
+				desc.initialState = nvrhi::ResourceStates::ShaderResource;
+				desc.keepInitialState = true;
+				m_GIProbeTextures[i] = Renderer::GetDevice()->createTexture(desc);
+			}
+			remade = true;
+		}
+
+		// Four texels a probe: the average light and whether the probe is valid, then each color's lean.
+		const size_t texels = static_cast<size_t>(size.x) * size.y * size.z;
+		std::vector<uint16_t> data[4];
+		for (std::vector<uint16_t>& texture : data)
+			texture.assign(texels * 4, 0);
+		auto put = [](std::vector<uint16_t>& texture, size_t texel, const glm::vec4& value)
+		{
+			for (int c = 0; c < 4; c++)
+				texture[texel * 4 + c] = static_cast<uint16_t>(glm::packHalf1x16(std::clamp(value[c], -65000.0f, 65000.0f)));
+		};
+		for (size_t v = 0; v < m_GIVolumes.size(); v++)
+		{
+			const LightProbeGrid& grid = *m_GIVolumes[v].Grid;
+			for (uint32_t z = 0; z < grid.Counts.z; z++)
+			{
+				for (uint32_t y = 0; y < grid.Counts.y; y++)
+				{
+					for (uint32_t x = 0; x < grid.Counts.x; x++)
+					{
+						const size_t index = grid.Index(x, y, z);
+						const ProbeSH& probe = grid.Probes[index];
+						const size_t texel = (static_cast<size_t>(m_GIAtlasSlices[v] + z) * size.y + y) * size.x + x;
+						put(data[0], texel, glm::vec4(probe.C0, grid.Valid[index] ? 1.0f : 0.0f));
+						put(data[1], texel, glm::vec4(probe.Cx.r, probe.Cy.r, probe.Cz.r, 0.0f));
+						put(data[2], texel, glm::vec4(probe.Cx.g, probe.Cy.g, probe.Cz.g, 0.0f));
+						put(data[3], texel, glm::vec4(probe.Cx.b, probe.Cy.b, probe.Cz.b, 0.0f));
+					}
+				}
+			}
+		}
+		Renderer::ExecuteImmediate([&](nvrhi::ICommandList* commandList)
+		{
+			const size_t rowPitch = static_cast<size_t>(size.x) * 4 * sizeof(uint16_t);
+			for (int i = 0; i < 4; i++)
+				commandList->writeTexture(m_GIProbeTextures[i], 0, 0, data[i].data(), rowPitch, rowPitch * size.y);
+		});
+		return remade;
+	}
+
+	void SceneRenderer::UploadGIVolumes(nvrhi::ICommandList* commandList)
+	{
+		ShaderInterop::GIVolumeData data {};
+		data.Count.x = static_cast<uint32_t>(m_GIVolumes.size());
+		for (size_t v = 0; v < m_GIVolumes.size(); v++)
+		{
+			const LightProbeGrid& grid = *m_GIVolumes[v].Grid;
+			const glm::dvec3 last = glm::dvec3(grid.Counts) - 1.0;
+			// World into probe coordinates: the box's -0.5 to 0.5 onto 0 to Counts - 1; from camera-relative
+			// positions, worked out in doubles so a box far from the origin stays exact.
+			const glm::dmat4 gridFromBox = glm::scale(glm::dmat4(1.0), last) * glm::translate(glm::dmat4(1.0), glm::dvec3(0.5));
+			const glm::dmat4 gridFromWorld = gridFromBox * glm::inverse(glm::dmat4(grid.BoxToWorld)) * glm::translate(glm::dmat4(1.0), glm::dvec3(m_RenderOrigin));
+			const glm::vec3 spacing = grid.GetSpacing();
+			ShaderInterop::GIVolume& out = data.Volumes[v];
+			out.GridFromWorld = glm::mat4(gridFromWorld);
+			out.Counts = glm::vec4(glm::vec3(grid.Counts), static_cast<float>(m_GIAtlasSlices[v]));
+			// A surface takes its light from about a third of a probe step out along its normal.
+			out.Spacing = glm::vec4(spacing, 0.3f * std::min(std::min(spacing.x, spacing.y), spacing.z));
+			out.Params = glm::vec4(m_GIVolumes[v].Intensity, m_GIVolumes[v].Fade, 0.0f, 0.0f);
+		}
+		commandList->writeBuffer(m_GIVolumeBuffer, &data, sizeof(data));
 	}
 
 	void SceneRenderer::SubmitMesh(const Ref<Mesh>& mesh, const glm::mat4& transform, uint32_t entityID,
@@ -1678,6 +1820,7 @@ namespace Bellows {
 		for (const AreaShadowFace& face : m_AreaShadowFaces)
 			areaShadows.FaceViewProjection[face.Layer] = face.ViewProjection;
 		commandList->writeBuffer(m_AreaShadowBuffer, &areaShadows, sizeof(areaShadows));
+		UploadGIVolumes(commandList);
 
 		m_Statistics.PointLights = static_cast<uint32_t>(m_PointLights.size());
 		m_Statistics.SpotLights = static_cast<uint32_t>(m_SpotLights.size());
@@ -1797,7 +1940,25 @@ namespace Bellows {
 		BW_CORE_ASSERT(m_InScene, "EndScene called without BeginScene");
 		m_InScene = false;
 
+		if (m_CaptureMode)
+		{
+			// A probe sees the light as it falls: nothing drawn over it or smoothed across frames.
+			m_Settings.SSAOEnabled = false;
+			m_Settings.BloomEnabled = false;
+			m_Settings.TAAEnabled = false;
+			m_Settings.FXAAEnabled = false;
+			m_Settings.SSREnabled = false;
+			m_Settings.ContactShadowsEnabled = false;
+			m_Settings.FogEnabled = false;
+			m_Settings.RenderScale = 1.0f;
+			m_Settings.ShowGrid = false;
+			m_Settings.ShowSelectionOutline = false;
+			m_Settings.ShowSelectionGlow = false;
+			m_Settings.ShowUI = false;
+		}
+
 		const bool decalAtlasMade = PrepareDecals();
+		const bool giTexturesMade = UpdateGIProbeTextures();
 
 		// React to settings that require new GPU resources.
 		const bool shadowResize = !m_ShadowMap || m_Settings.ShadowMapSize != m_AppliedSettings.ShadowMapSize
@@ -1810,7 +1971,7 @@ namespace Bellows {
 			&& std::any_of(m_AreaLights.begin(), m_AreaLights.end(), [](const AreaLightData& light) { return light.CastShadows; });
 		const bool areaShadowResize = areaShadowsWanted
 			&& (!m_AreaShadowMap || m_AreaShadowMap->getDesc().width != std::clamp(m_Settings.AreaShadowMapSize, 128u, 2048u));
-		if (m_TargetsDirty || shadowResize || ssaoResize || environmentChanged || decalAtlasMade || areaShadowResize || !m_SceneSet)
+		if (m_TargetsDirty || shadowResize || ssaoResize || environmentChanged || decalAtlasMade || areaShadowResize || giTexturesMade || !m_SceneSet)
 		{
 			Renderer::GetDevice()->waitForIdle();
 			if (m_TargetsDirty || ssaoResize || !m_DepthTexture)

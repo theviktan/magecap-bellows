@@ -30,6 +30,7 @@
 #include "Bellows/ImGui/ImGuiRenderer.h"
 #include "Bellows/Math/Math.h"
 #include "Bellows/Navigation/SceneNavigation.h"
+#include "Bellows/Scene/SceneLightProbes.h"
 #include "Bellows/Physics/PhysicsWorld.h"
 #include "Bellows/Renderer/RenderDevice.h"
 #include "Bellows/Renderer/Renderer.h"
@@ -48,6 +49,9 @@
 #include <imgui_internal.h>
 #include <imgui_stdlib.h>
 #include <ImGuizmo.h>
+
+#include <algorithm>
+#include <chrono>
 
 namespace Bellows {
 
@@ -312,6 +316,8 @@ namespace Bellows {
 
 	void EditorLayer::NewScene(const std::string& name)
 	{
+		// A bake in progress belongs to the scene being replaced.
+		CancelGIBake();
 		if (m_SceneState != SceneState::Edit)
 			Stop();
 		m_TimelinePanel->EndPreview(false);
@@ -342,6 +348,8 @@ namespace Bellows {
 
 	bool EditorLayer::OpenScene(const std::string& path)
 	{
+		// A bake in progress belongs to the scene being replaced.
+		CancelGIBake();
 		if (m_SceneState != SceneState::Edit)
 			Stop();
 		m_TimelinePanel->EndPreview(false);
@@ -426,9 +434,11 @@ namespace Bellows {
 			m_DialogMessage = "Could not save the scene to '" + assetPath + "'.";
 			return false;
 		}
-		// Saved under a new name, the scene takes its navmesh along.
+		// Saved under a new name, the scene takes its navmesh and baked GI along.
 		if (assetPath != m_ScenePath && m_EditorScene->GetNavMesh())
 			SaveSceneNavMesh(*m_EditorScene->GetNavMesh(), AssetManager::GetAbsolutePath(assetPath));
+		if (assetPath != m_ScenePath && m_EditorScene->GetLightProbes())
+			SaveSceneLightProbes(*m_EditorScene->GetLightProbes(), AssetManager::GetAbsolutePath(assetPath));
 		m_ScenePath = assetPath;
 		m_CurrentSnapshot = SerializeEditorScene();
 		m_SavedSnapshot = m_CurrentSnapshot;
@@ -482,6 +492,119 @@ namespace Bellows {
 		m_UndoHistory.Push({ std::move(m_CurrentSnapshot), m_Selection, description });
 		m_CurrentSnapshot = std::move(current);
 		UpdateWindowTitle();
+	}
+
+	bool EditorLayer::StartGIBake(std::string& error)
+	{
+		if (m_GIBake)
+		{
+			error = "GI is already baking.";
+			return false;
+		}
+		if (m_SceneState != SceneState::Edit || !m_EditorScene)
+		{
+			error = "Stop the game to bake GI.";
+			return false;
+		}
+		if (m_ScenePath.empty())
+		{
+			error = "Save the scene first: its baked GI is saved beside it.";
+			return false;
+		}
+		m_GIBake = GIBake::Start(m_EditorScene, error);
+		if (!m_GIBake)
+			return false;
+		BW_INFO("Baking GI for '{}': {} probes, {} of them in the open", m_ScenePath, m_GIBake->GetProbeCount(), m_GIBake->GetValidProbeCount());
+		return true;
+	}
+
+	bool EditorLayer::BakeGI(std::string& error)
+	{
+		if (!StartGIBake(error))
+			return false;
+		// A script waiting on a bake is making progress, not stuck: keep the Python time limit from stopping it.
+		while (!m_GIBake->Step(8))
+			Scripting::PythonWatchdog::Restart();
+		Scripting::PythonWatchdog::Restart();
+		return FinishGIBake(error);
+	}
+
+	void EditorLayer::CancelGIBake()
+	{
+		if (!m_GIBake)
+			return;
+		m_GIBake.reset();
+		BW_INFO("GI bake canceled: the scene keeps the GI it had");
+	}
+
+	void EditorLayer::UpdateGIBake()
+	{
+		if (!m_GIBake)
+			return;
+		// A share of each frame, so the progress window keeps up.
+		const auto start = std::chrono::steady_clock::now();
+		while (!m_GIBake->IsDone() && std::chrono::steady_clock::now() - start < std::chrono::milliseconds(40))
+			m_GIBake->Step(1);
+		if (m_GIBake->IsDone())
+		{
+			std::string error;
+			if (!FinishGIBake(error))
+				m_DialogMessage = error;
+		}
+	}
+
+	bool EditorLayer::FinishGIBake(std::string& error)
+	{
+		Scope<GIBake> bake = std::move(m_GIBake);
+		const Ref<LightProbeData> result = bake->GetResult();
+		if (!result)
+		{
+			error = "The GI bake didn't finish.";
+			return false;
+		}
+		m_EditorScene->SetLightProbes(result);
+		if (!SaveSceneLightProbes(*result, AssetManager::GetAbsolutePath(m_ScenePath)))
+		{
+			error = "The GI was baked but couldn't be saved beside the scene.";
+			return false;
+		}
+		BW_INFO("Baked GI for '{}': {} probes, {} in the open", m_ScenePath, bake->GetProbeCount(), bake->GetValidProbeCount());
+		return true;
+	}
+
+	void EditorLayer::DrawGIBakeDialog()
+	{
+		const char* title = "Baking GI";
+		if (!m_GIBake)
+		{
+			if (ImGui::IsPopupOpen(title))
+			{
+				if (ImGui::BeginPopupModal(title))
+				{
+					ImGui::CloseCurrentPopup();
+					ImGui::EndPopup();
+				}
+			}
+			return;
+		}
+		const float scale = Theme::GetScale();
+		if (!ImGui::IsPopupOpen(title))
+			ImGui::OpenPopup(title);
+		ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+		ImGui::SetNextWindowSize(ImVec2(420.0f * scale, 0.0f));
+		if (!ImGui::BeginPopupModal(title, nullptr, ImGuiWindowFlags_NoResize | ImGuiWindowFlags_AlwaysAutoResize))
+			return;
+		ImGui::TextUnformatted(m_GIBake->GetStatus().c_str());
+		ImGui::ProgressBar(m_GIBake->GetProgress(), ImVec2(-1.0f, 0.0f));
+		ImGui::PushTextWrapPos(0.0f);
+		UI::TextMuted("Each probe looks around the scene once a bounce. Canceling keeps the GI the scene had.");
+		ImGui::PopTextWrapPos();
+		if (ImGui::Button("Cancel", ImVec2(120.0f * scale, 0.0f)))
+		{
+			CancelGIBake();
+			ImGui::CloseCurrentPopup();
+		}
+		ImGui::EndPopup();
 	}
 
 	bool EditorLayer::BakeNavigation(std::string& error)
@@ -1206,6 +1329,7 @@ namespace Bellows {
 		// The game window's log lines reach the Console every frame.
 		m_GameWindow.Update();
 		PollUpdates();
+		UpdateGIBake();
 
 		// Agent requests run at the next frame boundary, once per frame, and never nested
 		// inside one another (a request calling run_frames must not run other requests meanwhile).
@@ -1707,6 +1831,30 @@ namespace Bellows {
 				{
 					const float reach = light->Shape == AreaLightShape::Rectangle ? 0.5f * std::max(light->Width, light->Height) : light->Radius;
 					renderer.SubmitLine(position, position + front * std::max(reach, 0.25f), lightColor);
+				}
+			}
+			if (entity.HasComponent<GIVolumeComponent>())
+			{
+				// The box, and its baked probes as small crosses in the light each one holds (red: inside a wall).
+				renderer.SubmitWireBox(GetGIVolumeBox(*scene, entity), glm::vec3(0.5f), glm::vec4(0.55f, 0.75f, 0.96f, 1.0f));
+				const LightProbeGrid* grid = scene->GetLightProbes() ? scene->GetLightProbes()->Find(entity.GetUUID()) : nullptr;
+				if (grid && grid->GetProbeCount() <= 8192)
+				{
+					const glm::vec3 spacing = grid->GetSpacing();
+					const float size = 0.08f * std::min(std::min(spacing.x, spacing.y), spacing.z);
+					for (uint32_t z = 0; z < grid->Counts.z; z++)
+						for (uint32_t y = 0; y < grid->Counts.y; y++)
+							for (uint32_t x = 0; x < grid->Counts.x; x++)
+							{
+								const size_t index = grid->Index(x, y, z);
+								const glm::vec3 light = grid->Probes[index].C0 * SH::c_Y0;
+								const glm::vec3 shown = light / (1.0f + glm::max(light.r, glm::max(light.g, light.b)));
+								const glm::vec4 color = grid->Valid[index] ? glm::vec4(glm::max(shown, glm::vec3(0.08f)), 1.0f) : glm::vec4(0.9f, 0.2f, 0.2f, 1.0f);
+								const glm::vec3 p = grid->GetProbePosition(x, y, z);
+								renderer.SubmitLine(p - glm::vec3(size, 0, 0), p + glm::vec3(size, 0, 0), color);
+								renderer.SubmitLine(p - glm::vec3(0, size, 0), p + glm::vec3(0, size, 0), color);
+								renderer.SubmitLine(p - glm::vec3(0, 0, size), p + glm::vec3(0, 0, size), color);
+							}
 				}
 			}
 
@@ -4521,6 +4669,7 @@ namespace Bellows {
 		}
 
 		DrawUpdateDialog();
+		DrawGIBakeDialog();
 
 		if (beginModal("About MageCap Bellows", m_ShowAboutDialog, 480.0f))
 		{

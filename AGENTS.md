@@ -78,7 +78,7 @@ Run a single doctest case with `build/linux-debug/bin/BellowsTests -tc="*name*"`
 
 `BellowsTests/Source/FuzzTests.cpp` fuzzes every loader that reads a file a user or a download can
 hand the engine (images, glTF, fonts, audio, scenes, prefabs, materials, themes, `.bimport`,
-`.bproject`, `.bnav` navmeshes, `.btileset` tilesets, `.bspriteframes` sprite frames, `.btimeline` timelines, `.bterrain` terrains). It mutates valid files from a fixed seed, so a run is the same everywhere, and writes
+`.bproject`, `.bnav` navmeshes, `.bgi` baked GI, `.btileset` tilesets, `.bspriteframes` sprite frames, `.btimeline` timelines, `.bterrain` terrains). It mutates valid files from a fixed seed, so a run is the same everywhere, and writes
 each input to `TestOutput/Fuzz/<target>/` before loading it, so a crash leaves its file there. A
 loader that reads a new kind of file gets a fuzz test there too. CI runs a few hundred inputs per
 loader; before a release, or after changing a loader, run longer and under AddressSanitizer, which
@@ -93,8 +93,8 @@ cmake --build build/asan -j3 --target BellowsTests   # More jobs can run out of 
 cd build/asan/bin && ASAN_OPTIONS=detect_leaks=0 BELLOWS_FUZZ_MINUTES=4 ./BellowsTests -tc="Fuzz:*"
 ```
 
-A long run is capped at one hour (Ron, Dec 2 2026): `BELLOWS_FUZZ_MINUTES=4` gives each of the 14 fuzz
-tests four minutes (56 in all), and one test run alone (`-tc="Fuzz: damaged ForgeScript*"`, say) gets
+A long run is capped at one hour (Ron, Dec 2 2026): `BELLOWS_FUZZ_MINUTES=4` gives each of the 15 fuzz
+tests four minutes (60 in all), and one test run alone (`-tc="Fuzz: damaged ForgeScript*"`, say) gets
 `BELLOWS_FUZZ_MINUTES=60`. Each timed test says how many inputs it tried; post that count with the
 result. `BELLOWS_FUZZ_ITERATIONS=<number>` runs a set number of inputs instead, and
 `BELLOWS_FUZZ_SEED=<number>` tries different mutations. `BellowsTests/Data/CFFTest.otf`, the CFF font
@@ -249,6 +249,14 @@ namespace Bellows {
   tonemapper's knee rise to the peak (`Tonemap.frag`); everything drawn over the finished frame (sprites,
   text, UI, overlays) stays at or below 1.0. `HDR::ApplyHighlightCurve` and `HDR::EncodeHDR10` are the
   C++ copies of that math, which the tests compare the shaders against; change both together.
+* Global illumination (`Renderer/LightProbes.h`, `Scene/GIBake.h`, `Shaders/Include/GIProbes.glsl`): a
+  GI Volume's probes hold first-order spherical harmonics. `GIBake` draws six 90-degree views from each
+  probe of a copy of the scene (`SceneRenderer::SetCaptureMode`), lit by the last bounce's probes, after
+  leaving out probes inside walls (`BakeGeometry`, ray casts that hit backs of surfaces). Surfaces inside a
+  volume take its probes' light in place of the sky's (and the sky's reflection dims to match), from the
+  eight probes around them, weighted against probes inside walls or behind the surface. `SH::Irradiance`
+  is the C++ copy of the shader's math. Scene set 0's bindings 17 to 20 are the probe textures (every
+  volume stacked along z) and 21 the volumes. A scene's probes are in its `.bgi` file, beside it.
 * The opaque and terrain passes also write, at color locations 1 and 2, the environment reflection each
   surface got and how much reflected light it lets through (`ReflectionTargets` in `Lighting.glsl`);
   screen-space reflections (`SSR.frag`, `SSRComposite.frag`) put what's on screen in their place. A new

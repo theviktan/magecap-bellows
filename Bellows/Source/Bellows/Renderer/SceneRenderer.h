@@ -5,6 +5,7 @@
 #include "Bellows/Renderer/AreaLights.h"
 #include "Bellows/Renderer/Environment.h"
 #include "Bellows/Renderer/HDROutput.h"
+#include "Bellows/Renderer/LightProbes.h"
 #include "Bellows/Renderer/Material.h"
 #include "Bellows/Renderer/Mesh.h"
 #include "Bellows/Renderer/ShaderInterop.h"
@@ -323,6 +324,14 @@ namespace Bellows {
 		void SubmitPointLight(const PointLightData& light);
 		void SubmitSpotLight(const SpotLightData& light);
 		void SubmitAreaLight(const AreaLightData& light);
+		// A GI Volume's baked probes lighting what's in its box this frame ('probes' holds 'grid'). Up to
+		// ShaderInterop::MaxGIVolumes; smaller boxes are laid over bigger ones.
+		void SubmitGIVolume(const Ref<LightProbeData>& probes, const LightProbeGrid& grid, float intensity, float fade);
+
+		// For a GI bake's captures (GIBake.h): the scene's light as it falls, without what a probe can't use
+		// (SSAO, bloom, TAA, FXAA, reflections, fog, contact shadows, overlays), at full scale. The capture is
+		// GetHDRImage(), before exposure.
+		void SetCaptureMode(bool capture) { m_CaptureMode = capture; }
 
 		// The most joint matrices a frame can draw (4 MB); skinned meshes past it are drawn as made.
 		static constexpr size_t MaxFrameJoints = 65536;
@@ -797,6 +806,25 @@ namespace Bellows {
 		nvrhi::TextureHandle m_AreaShadowMap;	// Made the first time an area light casts shadows
 		std::vector<nvrhi::FramebufferHandle> m_AreaShadowFramebuffers;
 		nvrhi::BufferHandle m_AreaShadowBuffer;
+
+		// GI Volumes: this frame's, and the probe textures (every grid stacked along z) made for them.
+		struct GIVolumeSubmission
+		{
+			Ref<LightProbeData> Probes;
+			const LightProbeGrid* Grid = nullptr;
+			float Intensity = 1.0f;
+			float Fade = 0.5f;
+		};
+		bool UpdateGIProbeTextures();
+		void UploadGIVolumes(nvrhi::ICommandList* commandList);
+		std::vector<GIVolumeSubmission> m_GIVolumes;
+		std::vector<const LightProbeGrid*> m_GIAtlasGrids;
+		std::vector<uint32_t> m_GIAtlasSlices;
+		std::vector<Ref<LightProbeData>> m_GIAtlasOwners;
+		nvrhi::TextureHandle m_GIProbeTextures[4];
+		nvrhi::BufferHandle m_GIVolumeBuffer;
+		size_t m_GIVolumesOverLimit = 0;	// Volumes submitted past the limit, last frame
+		bool m_CaptureMode = false;
 
 		// Pipelines
 		nvrhi::GraphicsPipelineHandle m_ShadowPipeline;

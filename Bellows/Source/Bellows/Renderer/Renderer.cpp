@@ -46,6 +46,7 @@ namespace Bellows {
 			Ref<Texture2D> FlatNormalTexture;
 			nvrhi::TextureHandle BlackCube;
 			nvrhi::TextureHandle BlackArray;
+			nvrhi::TextureHandle Black3D;
 			nvrhi::TextureHandle BRDFLut;
 			nvrhi::TextureHandle LTCMatrix, LTCAmplitude;
 
@@ -95,6 +96,10 @@ namespace Bellows {
 				desc.addItem(nvrhi::BindingLayoutItem::Texture_SRV(14));
 				desc.addItem(nvrhi::BindingLayoutItem::Texture_SRV(15));
 				desc.addItem(nvrhi::BindingLayoutItem::VolatileConstantBuffer(16));
+				// GI Volumes: their probe textures and the volumes.
+				for (uint32_t slot = 17; slot <= 20; slot++)
+					desc.addItem(nvrhi::BindingLayoutItem::Texture_SRV(slot));
+				desc.addItem(nvrhi::BindingLayoutItem::VolatileConstantBuffer(21));
 				desc.addItem(nvrhi::BindingLayoutItem::PushConstants(c_PushConstantSlot, sizeof(ShaderInterop::ObjectData)));
 				s_Data->SceneLayout = device->createBindingLayout(desc);
 			}
@@ -316,10 +321,23 @@ namespace Bellows {
 			arrayDesc.keepInitialState = true;
 			s_Data->BlackArray = device->createTexture(arrayDesc);
 
+			nvrhi::TextureDesc volumeDesc;
+			volumeDesc.width = 1;
+			volumeDesc.height = 1;
+			volumeDesc.depth = 1;
+			volumeDesc.dimension = nvrhi::TextureDimension::Texture3D;
+			volumeDesc.format = nvrhi::Format::RGBA16_FLOAT;
+			volumeDesc.debugName = "DefaultBlack3D";
+			volumeDesc.isRenderTarget = true;
+			volumeDesc.initialState = nvrhi::ResourceStates::ShaderResource;
+			volumeDesc.keepInitialState = true;
+			s_Data->Black3D = device->createTexture(volumeDesc);
+
 			Renderer::ExecuteImmediate([](nvrhi::ICommandList* commandList)
 			{
 				commandList->clearTextureFloat(s_Data->BlackCube, nvrhi::AllSubresources, nvrhi::Color(0.0f));
 				commandList->clearDepthStencilTexture(s_Data->BlackArray, nvrhi::AllSubresources, true, 1.0f, false, 0);
+				commandList->clearTextureFloat(s_Data->Black3D, nvrhi::AllSubresources, nvrhi::Color(0.0f));
 			});
 		}
 
@@ -544,6 +562,7 @@ namespace Bellows {
 	const Ref<Texture2D>& Renderer::GetFlatNormalTexture() { return s_Data->FlatNormalTexture; }
 	nvrhi::ITexture* Renderer::GetBlackCubeTexture() { return s_Data->BlackCube; }
 	nvrhi::ITexture* Renderer::GetBlackTextureArray() { return s_Data->BlackArray; }
+	nvrhi::ITexture* Renderer::GetBlackTexture3D() { return s_Data->Black3D; }
 	nvrhi::ITexture* Renderer::GetLTCMatrixTable() { return s_Data->LTCMatrix; }
 	nvrhi::ITexture* Renderer::GetLTCAmplitudeTable() { return s_Data->LTCAmplitude; }
 	nvrhi::ITexture* Renderer::GetBRDFLut() { return s_Data->BRDFLut; }

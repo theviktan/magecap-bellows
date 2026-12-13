@@ -6,6 +6,7 @@
 #include "Bellows/Navigation/SceneNavigation.h"
 #include "Bellows/Scene/EntityTags.h"
 #include "Bellows/Scene/BeamSystem.h"
+#include "Bellows/Scene/SceneLightProbes.h"
 #include "Bellows/Scene/EffectShapeSystem.h"
 #include "Bellows/Scene/ParticleSystem.h"
 #include "Bellows/Scene/SpriteSystem.h"
@@ -537,6 +538,22 @@ namespace Bellows {
 				component.Height = size(component.Height, 0.5f);
 				component.Radius = size(component.Radius, 0.25f);
 				component.Length = std::isfinite(component.Length) ? std::clamp(component.Length, 0.0f, 1000.0f) : 1.0f;
+			}
+
+			if (auto it = json.find("GIVolume"); it != json.end())
+			{
+				auto& component = entity.AddOrReplaceComponent<GIVolumeComponent>();
+				JsonRead(*it, "Size", component.Size);
+				JsonRead(*it, "ProbeSpacing", component.ProbeSpacing);
+				JsonRead(*it, "Bounces", component.Bounces);
+				JsonRead(*it, "Intensity", component.Intensity);
+				JsonRead(*it, "Fade", component.Fade);
+				for (int axis = 0; axis < 3; axis++)
+					component.Size[axis] = std::isfinite(component.Size[axis]) ? std::clamp(component.Size[axis], 0.1f, 10000.0f) : 10.0f;
+				component.ProbeSpacing = std::isfinite(component.ProbeSpacing) ? std::clamp(component.ProbeSpacing, 0.1f, 100.0f) : 1.5f;
+				component.Bounces = std::clamp(component.Bounces, 1u, GIVolumeComponent::c_MaxBounces);
+				component.Intensity = std::isfinite(component.Intensity) ? std::clamp(component.Intensity, 0.0f, 100.0f) : 1.0f;
+				component.Fade = std::isfinite(component.Fade) ? std::clamp(component.Fade, 0.0f, 100.0f) : 0.5f;
 			}
 
 			if (auto it = json.find("SkyLight"); it != json.end())
@@ -1678,6 +1695,16 @@ namespace Bellows {
 			j["CastShadows"] = c->CastShadows;
 		}
 
+		if (const auto* c = entity.TryGetComponent<GIVolumeComponent>())
+		{
+			Json& j = json["GIVolume"];
+			j["Size"] = c->Size;
+			j["ProbeSpacing"] = c->ProbeSpacing;
+			j["Bounces"] = c->Bounces;
+			j["Intensity"] = c->Intensity;
+			j["Fade"] = c->Fade;
+		}
+
 		if (const auto* c = entity.TryGetComponent<SkyLightComponent>())
 		{
 			Json& j = json["SkyLight"];
@@ -2664,6 +2691,7 @@ namespace Bellows {
 		if (!json || !DeserializeFromJson(scene, *json))
 			return false;
 		scene.SetNavMesh(LoadSceneNavMesh(path));
+		scene.SetLightProbes(LoadSceneLightProbes(path));
 		return true;
 	}
 

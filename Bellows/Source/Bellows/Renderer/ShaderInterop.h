@@ -15,6 +15,7 @@ namespace Bellows::ShaderInterop {
 	constexpr uint32_t MaxAreaLights = 16;
 	constexpr uint32_t MaxShadowedAreaLights = 4;	// Each takes six faces of the area light shadow map
 	constexpr uint32_t MaxDecals = 64;
+	constexpr uint32_t MaxGIVolumes = 8;
 	constexpr uint32_t MaxDecalTextures = 16;	// Layers of the decal atlas
 
 	struct FrameData
@@ -86,6 +87,21 @@ namespace Bellows::ShaderInterop {
 	struct AreaShadowData
 	{
 		glm::mat4 FaceViewProjection[MaxShadowedAreaLights * 6];
+	};
+
+	// A GI Volume's probes in the probe textures (GIProbes.glsl).
+	struct GIVolume
+	{
+		glm::mat4 GridFromWorld;	// Camera-relative position into probe coordinates (0 to Counts - 1)
+		glm::vec4 Counts;			// xyz = probes along each axis, w = the first z slice in the probe textures
+		glm::vec4 Spacing;			// xyz = meters between probes along each axis, w = how far a surface's point moves out along its normal
+		glm::vec4 Params;			// x = intensity, y = fade distance outside the box (meters)
+	};
+
+	struct GIVolumeData
+	{
+		glm::uvec4 Count;			// x = volumes in use, in order: later ones (smaller) are laid over earlier ones
+		GIVolume Volumes[MaxGIVolumes];
 	};
 
 	struct Decal
@@ -201,6 +217,8 @@ namespace Bellows::ShaderInterop {
 	static_assert(sizeof(LightData) == MaxPointLights * 32 + MaxSpotLights * 64 + MaxAreaLights * 96, "LightData layout mismatch");
 	static_assert(sizeof(AreaShadowData) == MaxShadowedAreaLights * 6 * 64, "AreaShadowData layout mismatch");
 	static_assert(sizeof(Decal) == 112, "Decal layout mismatch");
+	static_assert(sizeof(GIVolume) == 112, "GIVolume layout mismatch");
+	static_assert(sizeof(GIVolumeData) == 16 + MaxGIVolumes * 112, "GIVolumeData layout mismatch");
 	static_assert(sizeof(DecalData) == 16 + MaxDecals * 112, "DecalData layout mismatch");
 	static_assert(sizeof(ObjectData) == 16, "ObjectData layout mismatch");
 	static_assert(sizeof(InstanceData) == 144, "InstanceData layout mismatch");

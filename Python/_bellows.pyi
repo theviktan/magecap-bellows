@@ -1014,6 +1014,8 @@ class Entity:
     @typing.overload
     def get_component(self, component: typing.Literal['AreaLight']) -> AreaLight | None: ...
     @typing.overload
+    def get_component(self, component: typing.Literal['GIVolume']) -> GIVolume | None: ...
+    @typing.overload
     def get_component(self, component: typing.Literal['SkyLight']) -> SkyLight | None: ...
     @typing.overload
     def get_component(self, component: typing.Literal['RigidBody']) -> RigidBody | None: ...
@@ -1120,6 +1122,8 @@ class Entity:
     @typing.overload
     def add_component(self, component: typing.Literal['AreaLight']) -> AreaLight: ...
     @typing.overload
+    def add_component(self, component: typing.Literal['GIVolume']) -> GIVolume: ...
+    @typing.overload
     def add_component(self, component: typing.Literal['SkyLight']) -> SkyLight: ...
     @typing.overload
     def add_component(self, component: typing.Literal['RigidBody']) -> RigidBody: ...
@@ -1217,6 +1221,38 @@ class Entity:
     def __hash__(self) -> int: ...
     def __bool__(self) -> bool: ...
     def __repr__(self) -> str: ...
+
+
+class GIVolume:
+    """Baked global illumination: a box of light probes that lights everything inside it with light bounced off the surfaces around. Bake it in the editor (Inspector > Bake GI); changes here take effect at the next bake"""
+    @property
+    def size(self) -> Vec3:
+        """Meters along the entity's axes, times its scale"""
+    @size.setter
+    def size(self, value: Vec3 | typing.Sequence[float]) -> None: ...
+    @property
+    def probe_spacing(self) -> float:
+        """Meters between probes (kept from 0.1 to 100; at most 64 probes along each side)"""
+    @probe_spacing.setter
+    def probe_spacing(self, value: float) -> None: ...
+    @property
+    def bounces(self) -> int:
+        """Times light bounces off surfaces (1 to 4)"""
+    @bounces.setter
+    def bounces(self, value: int) -> None: ...
+    @property
+    def intensity(self) -> float:
+        """How strong its bounced light is (1 as baked); takes effect right away"""
+    @intensity.setter
+    def intensity(self, value: float) -> None: ...
+    @property
+    def fade(self) -> float:
+        """Meters outside the box over which its light blends into the sky's; takes effect right away"""
+    @fade.setter
+    def fade(self, value: float) -> None: ...
+    @property
+    def is_baked(self) -> bool:
+        """Whether the scene has baked probes for this volume"""
 
 
 class Group:

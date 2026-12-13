@@ -15,6 +15,7 @@
 #include "Bellows/Renderer/TerrainRenderData.h"
 #include "Bellows/Scene/AnimatorSystem.h"
 #include "Bellows/Scene/Entity.h"
+#include "Bellows/Scene/SceneLightProbes.h"
 #include "Bellows/Scene/ParticleSystem.h"
 #include "Bellows/Scene/BeamSystem.h"
 #include "Bellows/Scene/EffectShapeSystem.h"
@@ -196,6 +197,7 @@ namespace Bellows {
 		scene->m_Groups = source->m_Groups;
 		scene->m_Guides = source->m_Guides;
 		scene->m_NavMesh = source->m_NavMesh;
+		scene->m_LightProbes = source->m_LightProbes;
 		scene->m_ViewportWidth = source->m_ViewportWidth;
 		scene->m_ViewportHeight = source->m_ViewportHeight;
 
@@ -971,6 +973,7 @@ namespace Bellows {
 		m_Name = "Untitled";
 		SceneSerializer::DeserializeFromJson(*this, json, true);
 		m_NavMesh = LoadSceneNavMesh(AssetManager::GetAssetDirectory() / path);
+		m_LightProbes = LoadSceneLightProbes(AssetManager::GetAssetDirectory() / path);
 
 		std::vector<Entity> loaded;
 		for (entt::entity handle : m_Registry.view<IDComponent>())
@@ -2853,6 +2856,22 @@ namespace Bellows {
 			data.Range = light.Range;
 			data.CastShadows = light.CastShadows;
 			renderer.SubmitAreaLight(data);
+		}
+
+		// GI Volumes light their surroundings with their baked probes, where the box was when baked.
+		if (m_LightProbes)
+		{
+			auto giVolumes = m_Registry.view<GIVolumeComponent, IDComponent>();
+			for (entt::entity entity : giVolumes)
+			{
+				if (skip(entity))
+					continue;
+				const LightProbeGrid* grid = m_LightProbes->Find(giVolumes.get<IDComponent>(entity).ID);
+				if (!grid)
+					continue;
+				const GIVolumeComponent& volume = giVolumes.get<GIVolumeComponent>(entity);
+				renderer.SubmitGIVolume(m_LightProbes, *grid, volume.Intensity, volume.Fade);
+			}
 		}
 
 		auto meshes = m_Registry.view<MeshRendererComponent>();

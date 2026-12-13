@@ -66,6 +66,7 @@ namespace Bellows {
 		static const Ref<Texture2D>& GetFlatNormalTexture();
 		static nvrhi::ITexture* GetBlackCubeTexture();
 		static nvrhi::ITexture* GetBlackTextureArray();
+		static nvrhi::ITexture* GetBlackTexture3D();		// 1 by 1 by 1, RGBA16F zeros
 		static nvrhi::ITexture* GetBRDFLut();
 		// The area lights' tables (AreaLights.h), 64 by 64: RGBA32F and RGBA16F.
 		static nvrhi::ITexture* GetLTCMatrixTable();

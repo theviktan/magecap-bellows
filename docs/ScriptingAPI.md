@@ -1031,6 +1031,14 @@ tiles.fill_terrain(0, 2, 9, 4, "Ground")	# A hill whose edges join up
   part, along X), `two_sided` (rectangles and disks; otherwise they shine forward, -Z), `cast_shadows`.
   Soft light and highlights in the light's shape; the four area lights with `cast_shadows` nearest the
   camera cast soft shadows.
+* `GIVolume`: baked global illumination, a box of light probes that lights everything inside it with the
+  light bounced off the surfaces around, and the sky only where it's seen (indoors is darker than out).
+  `size` (`Vec3`, meters along the entity's axes, times its scale), `probe_spacing` (meters, 0.1 to 100;
+  at most 64 probes along a side), `bounces` (1 to 4), `intensity` (1 as baked), `fade` (meters outside the
+  box over which its light blends into the sky's), `is_baked` (read only). Bake it in the editor (the
+  Inspector's **Bake GI**, or `bellows.editor.bake_gi()`): the probes are saved beside the scene as
+  `<scene>.bgi`. Changing `size` or `probe_spacing` takes effect at the next bake; `intensity` and `fade`
+  right away.
 * `SkyLight`: `environment` (`.hdr` equirectangular image; empty = procedural sky), `intensity`,
   `rotation` (degrees), `skybox_blur` (0 = sharp background).
 
