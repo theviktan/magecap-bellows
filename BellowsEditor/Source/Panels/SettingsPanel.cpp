@@ -102,6 +102,28 @@ namespace Bellows {
 			UI::EndPropertyGrid();
 		}
 
+		if (ImGui::CollapsingHeader(ICON_SCAN "  Upscaling") && UI::BeginPropertyGrid("Upscaling"))
+		{
+			// The presets set the render scale; a scale that isn't one of them shows as Custom.
+			static const char* const s_Presets[] = { "Native (100%)", "Quality (67%)", "Balanced (58%)", "Performance (50%)", "Custom" };
+			static const float s_PresetScales[] = { 1.0f, 0.667f, 0.58f, 0.5f };
+			int preset = 4;
+			for (int i = 0; i < 4; i++)
+				if (std::abs(rendering.RenderScale - s_PresetScales[i]) < 0.001f)
+					preset = i;
+			if (UI::PropertyCombo("Preset", preset, s_Presets, 5,
+				"Draws the scene with fewer pixels and brings it up to full size, so the game runs faster. With TAA on, the detail is rebuilt over the frames"))
+			{
+				if (preset < 4)
+					rendering.RenderScale = s_PresetScales[preset];
+			}
+			UI::PropertySlider("Render Scale", rendering.RenderScale, 0.5f, 1.0f, "%.2f",
+				"How much of the view's width and height the scene is drawn at. Sprites, text and game UI are always drawn at full size");
+			UI::PropertySlider("Sharpness", rendering.Sharpness, 0.0f, 1.0f, "%.2f",
+				"Sharpens the finished picture when TAA is on or the render scale is below 1, which both soften it a little");
+			UI::EndPropertyGrid();
+		}
+
 		if (ImGui::CollapsingHeader(ICON_MOON "  Shadows") && UI::BeginPropertyGrid("Shadows"))
 		{
 			UI::Property("Enabled", rendering.ShadowsEnabled);

@@ -2406,6 +2406,8 @@ namespace Bellows {
 		rendering["Vignette"] = r.Vignette;
 		rendering["FXAAEnabled"] = r.FXAAEnabled;
 		rendering["TAAEnabled"] = r.TAAEnabled;
+		rendering["RenderScale"] = r.RenderScale;
+		rendering["Sharpness"] = r.Sharpness;
 		rendering["SSREnabled"] = r.SSREnabled;
 		rendering["SSRMaxRoughness"] = r.SSRMaxRoughness;
 		rendering["SSRMaxDistance"] = r.SSRMaxDistance;
@@ -2480,6 +2482,10 @@ namespace Bellows {
 			JsonRead(*it, "Vignette", r.Vignette);
 			JsonRead(*it, "FXAAEnabled", r.FXAAEnabled);
 			JsonRead(*it, "TAAEnabled", r.TAAEnabled);
+			JsonRead(*it, "RenderScale", r.RenderScale);
+			JsonRead(*it, "Sharpness", r.Sharpness);
+			r.RenderScale = std::isfinite(r.RenderScale) ? std::clamp(r.RenderScale, 0.5f, 1.0f) : 1.0f;
+			r.Sharpness = std::isfinite(r.Sharpness) ? std::clamp(r.Sharpness, 0.0f, 1.0f) : 0.25f;
 			JsonRead(*it, "SSREnabled", r.SSREnabled);
 			JsonRead(*it, "SSRMaxRoughness", r.SSRMaxRoughness);
 			JsonRead(*it, "SSRMaxDistance", r.SSRMaxDistance);

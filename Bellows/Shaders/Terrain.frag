@@ -84,11 +84,11 @@ void main()
 		vec3 uvw = vec3(v_TexCoord * layer.TintRepeats.w, float(i));
 		vec3 layerAlbedo = layer.TintRepeats.rgb;
 		if ((u_Terrain.Info.y & (1u << i)) != 0u)
-			layerAlbedo *= texture(sampler2DArray(u_LayerAlbedo, s_Layers), uvw).rgb;
+			layerAlbedo *= texture(sampler2DArray(u_LayerAlbedo, s_Layers), uvw, u_Frame.TemporalParams.y).rgb;
 		vec3 layerNormal = vec3(0.0, 0.0, 1.0);
 		if ((u_Terrain.Info.z & (1u << i)) != 0u)
 		{
-			layerNormal = texture(sampler2DArray(u_LayerNormal, s_Layers), uvw).xyz * 2.0 - 1.0;
+			layerNormal = texture(sampler2DArray(u_LayerNormal, s_Layers), uvw, u_Frame.TemporalParams.y).xyz * 2.0 - 1.0;
 			layerNormal.xy *= layer.Params.z;
 		}
 		albedo += layerAlbedo * weight;

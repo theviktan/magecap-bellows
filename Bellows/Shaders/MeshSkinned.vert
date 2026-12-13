@@ -3,6 +3,7 @@
 // Mesh.vert for skinned meshes: each vertex follows up to four joints, blended by its weights. Shared
 // by the depth prepass, the forward lighting pass and the transparent pass.
 
+#define BELLOWS_VERTEX_SHADER
 #include "SceneBindings.glsl"
 #include "Skinning.glsl"
 #include "MeshUVMaps.glsl"

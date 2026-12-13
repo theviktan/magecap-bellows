@@ -237,6 +237,12 @@ namespace Bellows {
   fraction of a pixel each frame; what's drawn over the finished frame (sprites, text, the editor's
   overlays) uses `m_DisplayViewProjection`, unshifted. The prepass writes motion vectors from each draw's
   `PreviousTransform` (and a skinned draw's last pose), so a new kind of draw that moves fills those in.
+* Upscaling (`SceneRendererSettings::RenderScale`): the scene's passes draw at `m_RenderWidth` by
+  `m_RenderHeight`; the TAA history, bloom, tone mapping and what's drawn over the finished frame at the
+  view's size. Below a scale of 1, `RenderUpscale` copies the scene's depth and entity IDs up to the
+  display targets (`m_DisplayDepthTexture`, `m_DisplayEntityIDTexture`) that overlays test against and
+  picking reads; at 1 those are the scene's own. A new scene pass uses the render size; a pass over
+  the finished frame, the view's.
 * The opaque and terrain passes also write, at color locations 1 and 2, the environment reflection each
   surface got and how much reflected light it lets through (`ReflectionTargets` in `Lighting.glsl`);
   screen-space reflections (`SSR.frag`, `SSRComposite.frag`) put what's on screen in their place. A new

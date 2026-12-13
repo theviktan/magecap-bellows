@@ -65,6 +65,14 @@ namespace Bellows {
 		// last ones, moved to where things are now, for smooth edges that don't shimmer
 		bool TAAEnabled = false;
 
+		// Upscaling: the scene is drawn at RenderScale of the view's width and height, then brought up to
+		// full size (by TAA, over the frames, when it's on; by a sharp filter when it isn't). Sprites,
+		// text, game UI and the editor's overlays are drawn at full size.
+		float RenderScale = 1.0f;		// 0.5 to 1
+		// Sharpens the finished picture, 0 to 1. It's applied when TAA is on or the render scale is below
+		// 1, which both soften the picture a little.
+		float Sharpness = 0.25f;
+
 		// Screen-space reflections: smooth surfaces reflect what's on screen (the sky's reflection elsewhere)
 		bool SSREnabled = false;
 		float SSRMaxRoughness = 0.5f;	// Rougher surfaces keep only the sky's reflection
@@ -563,12 +571,16 @@ namespace Bellows {
 		void RenderPrepass(nvrhi::ICommandList* commandList);
 		void RenderSSAO(nvrhi::ICommandList* commandList);
 		void RenderTemporalResolve(nvrhi::ICommandList* commandList);
+		// Brings the scene up to the view's size when it's drawn smaller and TAA is off, and copies its
+		// depth and entity IDs up either way.
+		void RenderUpscale(nvrhi::ICommandList* commandList);
 		void RenderReflections(nvrhi::ICommandList* commandList);
 		bool UseContactShadows() const;
 		// TAA's motion tracking: a draw's key for this frame (see m_MotionTransforms), and frame n's
 		// sub-pixel shift in pixels (-0.5 to 0.5).
 		uint64_t NextMotionKey(uint32_t entityID, const void* part, uint32_t slot);
-		static glm::vec2 TemporalJitter(uint64_t frame);
+		// The frame's sub-pixel shift (-0.5 to 0.5 of a pixel each way) from a sequence 'phases' long.
+		static glm::vec2 TemporalJitter(uint64_t frame, uint32_t phases);
 		static constexpr uint32_t c_MotionPoseSlot = 0xFFFFFFFEu, c_MotionInstancesSlot = 0xFFFFFFFDu;
 		// The fog settings as the shaders read them (FrameData's FogColor, FogParams, FogParams2); density 0 when off.
 		struct FogShaderParams { glm::vec4 Color { 0.0f }, Params { 0.0f }, Params2 { 0.0f }; };
@@ -648,6 +660,7 @@ namespace Bellows {
 		glm::dmat4 m_PreviousViewProjection { 1.0 };	// Last frame's unshifted view-projection (world space)
 		bool m_HasPreviousViewProjection = false;
 		uint64_t m_TemporalFrame = 0;					// Picks the frame's sub-pixel shift
+		glm::vec2 m_TemporalShift { 0.0f };			// This frame's, in render pixels
 		bool m_TemporalActive = false;					// TAA runs this frame
 		// Where each draw was last frame and is now, keyed by its entity, mesh, submesh and how many
 		// times that combination was drawn before it this frame; and skinned poses by entity and mesh.
@@ -726,6 +739,16 @@ namespace Bellows {
 		nvrhi::TextureHandle m_NormalTexture;
 		nvrhi::TextureHandle m_EntityIDTexture;
 		nvrhi::TextureHandle m_HDRTexture;
+		// The scene is drawn at the render size; what's drawn over it, and bloom and tone mapping, at the
+		// view's size. At a render scale of 1 these are the scene's own targets; below it, its HDR
+		// picture brought up to size, and its depth and entity IDs copied up for the overlays and picking.
+		uint32_t m_RenderWidth = 1280, m_RenderHeight = 720;
+		nvrhi::TextureHandle m_DisplayHDRTexture, m_DisplayDepthTexture, m_DisplayEntityIDTexture;
+		nvrhi::FramebufferHandle m_DisplayHDRFramebuffer, m_DisplayCopyFramebuffer;
+		nvrhi::GraphicsPipelineHandle m_UpscalePipeline, m_DisplayCopyPipeline;
+		nvrhi::BindingSetHandle m_UpscaleSet, m_DisplayCopySet;
+		nvrhi::BufferHandle m_UpscaleConstants;
+		bool m_Upscaling = false;	// The render size is smaller than the view
 		nvrhi::TextureHandle m_MotionTexture;
 		// Screen-space reflections: the environment reflection each opaque surface got and how much
 		// reflected light it lets through (written by the surface passes), and the reflections found.

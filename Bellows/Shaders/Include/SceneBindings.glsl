@@ -101,13 +101,17 @@ vec2 MaterialTextureUV(uint texture, vec2 firstUV, vec4 maps[4])
 	return MaterialUV(PickUVMap((u_Material.Flags.w >> (texture * 3u)) & 7u, firstUV, maps));
 }
 
+// Fragment shaders only (a mip bias, for upscaling, has no meaning in a vertex shader): vertex
+// shaders that include this file define BELLOWS_VERTEX_SHADER first.
+#ifndef BELLOWS_VERTEX_SHADER
 vec4 SampleAlbedo(vec2 uv)
 {
 	vec4 albedo = u_Material.AlbedoColor;
 	if ((u_Material.Flags.y & TEXTURE_ALBEDO) != 0u)
-		albedo *= texture(sampler2D(u_AlbedoMap, s_Material), uv);
+		albedo *= texture(sampler2D(u_AlbedoMap, s_Material), uv, u_Frame.TemporalParams.y);
 	return albedo;
 }
+#endif
 
 #endif
 
