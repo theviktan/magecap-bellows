@@ -425,6 +425,16 @@ namespace Bellows {
 		GetCache().Materials[assetPath] = material;
 	}
 
+	bool AssetManager::HasMaterial(const std::string& assetPath)
+	{
+		return GetCache().Materials.contains(assetPath);
+	}
+
+	bool AssetManager::IsScriptMaterialPath(std::string_view assetPath)
+	{
+		return assetPath.starts_with("Runtime/");
+	}
+
 	bool AssetManager::SaveMaterial(const Ref<Material>& material, const std::string& assetPath)
 	{
 		if (!material || assetPath.empty() || IsBuiltinPath(assetPath))

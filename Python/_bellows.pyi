@@ -1643,7 +1643,7 @@ class MeshRenderer:
     def material(self, value: Material | str | None) -> None: ...
     @property
     def color(self) -> Vec4 | typing.Sequence[float]:
-        """Albedo color; setting it gives the entity its own material"""
+        """This entity's color (still multiplied by textures); other entities with the same mesh or material keep theirs. Saved with the scene. With a material set, it colors that material; without one, every material of the mesh (set_material_color colors one)"""
     @color.setter
     def color(self, value: Vec4 | typing.Sequence[float]) -> None: ...
     @property

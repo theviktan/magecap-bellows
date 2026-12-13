@@ -268,6 +268,19 @@ check((pathlib.Path(editor.asset_directory()) / "Scenes" / "Main.bgi").is_file()
 gi_entity.destroy()
 editor.save_scene()
 
+# Mesh colors set by a script are saved with the scene and load again -------------------------
+painted = bellows.create_entity("Painted Box")
+painted_mesh = painted.add_component(bellows.MeshRenderer)
+painted_mesh.mesh = "Builtin/Cube"
+painted_mesh.color = bellows.Vec4(1.0, 0.0, 0.0, 1.0)
+check(editor.save_scene("Scenes/Painted.bscene"), "save the painted scene")
+painted_text = (pathlib.Path(editor.asset_directory()) / "Scenes" / "Painted.bscene").read_text()
+check("Runtime/" not in painted_text, "a script's mesh color saves no in-memory material")
+check(editor.open_scene("Scenes/Main.bscene") and editor.open_scene("Scenes/Painted.bscene"), "reopen the painted scene")
+painted_mesh = bellows.find_entity("Painted Box").get_component(bellows.MeshRenderer)
+check(tuple(round(c, 3) for c in painted_mesh.color) == (1.0, 0.0, 0.0, 1.0), f"a script's mesh color loads again ({painted_mesh.color})")
+check(editor.open_scene("Scenes/Main.bscene"), "back to the main scene")
+
 # Prefabs ------------------------------------------------------------------------------
 player = bellows.find_entity("Player")
 child = bellows.create_entity("Hat")

@@ -1049,7 +1049,15 @@ class FeatureTest(bellows.Script):
         self.check(renderer.material == "Materials/Gold.bmat", "assigning a material by path")
         renderer.material = None
         renderer.color = Vec4(0.0, 1.0, 0.0, 1.0)
-        self.check(close(renderer.color, (0.0, 1.0, 0.0, 1.0)), "MeshRenderer color creates a per-entity material")
+        self.check(close(renderer.color, (0.0, 1.0, 0.0, 1.0)), "MeshRenderer color colors the mesh on this entity")
+        self.check(renderer.material == "", "MeshRenderer color keeps the mesh's own materials (nothing that can't be saved)")
+        self.check(close(renderer.material_color("Default"), (0.0, 1.0, 0.0, 1.0)), "MeshRenderer color is the material's color on this entity")
+        renderer.material = "Materials/Gold.bmat"
+        gold = renderer.color
+        renderer.color = Vec4(1.0, 0.0, 0.0, 1.0)
+        self.check(close(renderer.color, (1.0, 0.0, 0.0, 1.0)), "MeshRenderer color with a material set is this entity's color for it")
+        self.check(close(bellows.Material.load("Materials/Gold.bmat").color, gold), "MeshRenderer color leaves the shared material's color alone")
+        renderer.material = None
 
         # One material's color for one entity: the lantern's post turns red, then back to the model's own.
         lantern = bellows.find_entity("Lantern").get_component(bellows.MeshRenderer)

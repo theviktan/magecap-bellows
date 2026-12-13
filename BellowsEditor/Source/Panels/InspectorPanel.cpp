@@ -3787,13 +3787,15 @@ namespace Bellows {
 
 	void InspectorPanel::DrawMeshRenderer(Entity entity, MeshRendererComponent& c)
 	{
-		const bool hasMaterialOverride = !c.MaterialPath.empty() && AssetManager::GetAssetType(c.MaterialPath) == AssetType::Material;
+		// Any material path draws instead of the mesh's materials; only a .bmat file can be edited here.
+		const bool usesMaterial = !c.MaterialPath.empty();
+		const bool hasMaterialOverride = usesMaterial && AssetManager::GetAssetType(c.MaterialPath) == AssetType::Material;
 
 		// The mesh's own materials, each name once, with the color this entity draws it in. A mesh with one
 		// material (a cube, a one-material model) gets a plain Color row; a model with several gets a list.
 		struct MeshColorRow { std::string Name; glm::vec4 Color; bool Own; };
 		std::vector<MeshColorRow> colorRows;
-		if (!hasMaterialOverride && c.RuntimeMesh)
+		if (!usesMaterial && c.RuntimeMesh)
 		{
 			for (const Ref<Material>& material : c.RuntimeMesh->GetUsedMaterials())
 			{
@@ -3838,6 +3840,23 @@ namespace Bellows {
 			UI::Property("Visible", c.Visible);
 			if (colorRows.size() == 1)
 				drawColorRow("Color", colorRows.front(), "This entity's color; other entities with the mesh keep theirs. Right-click to use the mesh's color");
+			if (usesMaterial)
+			{
+				// This entity's color for its material: other entities with the material keep theirs.
+				const Ref<Material> material = c.RuntimeMaterial ? c.RuntimeMaterial : AssetManager::GetMaterial(c.MaterialPath);
+				glm::vec4 color = c.OverrideColor.value_or(material ? material->GetProperties().AlbedoColor : glm::vec4(1.0f));
+				if (UI::PropertyColor("Color", color, false, "This entity's color for the material; other entities with it keep theirs. Right-click to use the material's color"))
+					c.OverrideColor = color;
+				if (c.OverrideColor && ImGui::BeginPopupContextItem("OverrideColorMenu"))
+				{
+					if (ImGui::MenuItem(ICON_REFRESH_CW "  Use the material's color"))
+					{
+						c.OverrideColor.reset();
+						m_Editor.CommitChange("Reset material color");
+					}
+					ImGui::EndPopup();
+				}
+			}
 			UI::EndPropertyGrid();
 		}
 
@@ -3877,7 +3896,7 @@ namespace Bellows {
 				ImGui::TreePop();
 			}
 		}
-		else if (c.RuntimeMesh)
+		else if (!usesMaterial && c.RuntimeMesh)
 		{
 			const auto& materials = c.RuntimeMesh->GetMaterials();
 			ImGui::PushFont(Theme::GetFonts().Regular, 0.0f);
