@@ -1460,6 +1460,19 @@ class FeatureTest(bellows.Script):
         bellows.set_gravity(Vec3(0.0, -9.81, 0.0))
         ball.destroy()
 
+        # Upscaling can be changed at runtime (a game's graphics menu), and stays in range.
+        self.check(close(bellows.get_render_scale(), 1.0) and close(bellows.get_sharpness(), 0.25), "render scale and sharpness defaults")
+        bellows.set_render_scale(0.67)
+        bellows.set_sharpness(0.5)
+        self.check(close(bellows.get_render_scale(), 0.67) and close(bellows.get_sharpness(), 0.5), "set_render_scale and set_sharpness")
+        bellows.set_render_scale(0.1)
+        bellows.set_sharpness(3.0)
+        self.check(close(bellows.get_render_scale(), 0.5) and close(bellows.get_sharpness(), 1.0), "render scale and sharpness stay in range")
+        self.check(raises(lambda: bellows.set_render_scale(float("nan")), ValueError), "a render scale that isn't a number is refused")
+        yield from self.wait_seconds(0.2)
+        bellows.set_render_scale(1.0)
+        bellows.set_sharpness(0.25)
+
     def test_physics_2d(self):
         # 2D bodies (Box2D) live in their own world: a ball on a ground strip, away from the 3D scene.
         ground = bellows.create_entity("Ground 2D")

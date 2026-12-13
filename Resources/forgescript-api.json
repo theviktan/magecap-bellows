@@ -544,6 +544,40 @@
 			"doc": ""
 		},
 		{
+			"name": "get_render_scale",
+			"params": [],
+			"returns": "float",
+			"doc": "How much of the view's width and height the scene is drawn at (0.5 to 1)"
+		},
+		{
+			"name": "set_render_scale",
+			"params": [
+				{
+					"name": "scale",
+					"type": "float"
+				}
+			],
+			"returns": "None",
+			"doc": "Draws the scene smaller and brings it up to full size, for speed: 1 is full size, 0.5 half the width and height; kept from 0.5 to 1"
+		},
+		{
+			"name": "get_sharpness",
+			"params": [],
+			"returns": "float",
+			"doc": "How much the picture is sharpened (0 to 1)"
+		},
+		{
+			"name": "set_sharpness",
+			"params": [
+				{
+					"name": "sharpness",
+					"type": "float"
+				}
+			],
+			"returns": "None",
+			"doc": "Sharpens the picture when TAA is on or the render scale is below 1; kept from 0 to 1"
+		},
+		{
 			"name": "create_entity",
 			"params": [
 				{

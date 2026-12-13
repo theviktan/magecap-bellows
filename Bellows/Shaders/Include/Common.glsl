@@ -42,7 +42,7 @@ struct FrameData
 
 	mat4 UnjitteredViewProjection;	// ViewProjection without TAA's sub-pixel shift
 	mat4 PreviousViewProjection;	// Last frame's, unshifted, taking this frame's camera-relative positions
-	vec4 TemporalParams;			// x = 1 when TAA is on (the prepass writes motion vectors)
+	vec4 TemporalParams;			// x = 1 when TAA is on (the prepass writes motion vectors), y = texture mip bias (upscaling)
 
 	vec4 AreaLightParams;			// x = area light count, y = area shadow map texel size, z = PCF sample count
 };

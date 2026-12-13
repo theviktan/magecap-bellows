@@ -3,6 +3,7 @@
 // Shared vertex shader for the depth prepass, the forward lighting pass and the transparent pass. Static
 // meshes are drawn instanced: each copy's transform and entity ID come from the instance stream.
 
+#define BELLOWS_VERTEX_SHADER
 #include "SceneBindings.glsl"
 #include "MeshUVMaps.glsl"
 

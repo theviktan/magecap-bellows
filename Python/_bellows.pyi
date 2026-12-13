@@ -3426,6 +3426,12 @@ def get_gravity() -> Vec3: ...
 
 def get_master_volume() -> float: ...
 
+def get_render_scale() -> float:
+    """How much of the view's width and height the scene is drawn at (0.5 to 1)"""
+
+def get_sharpness() -> float:
+    """How much the picture is sharpened (0 to 1)"""
+
 def group(name: str) -> Group | None:
     """The Hierarchy group with this name (any letter case), or None"""
 
@@ -3581,6 +3587,12 @@ def set_paused(paused: bool = True) -> None:
 
 def set_python_time_limit(seconds: float | None) -> None:
     """Sets how long Python may run without returning before it is stopped with KeyboardInterrupt, for the rest of this play: 0 or None turns the limit off. It is 10 seconds in the editor, and off in a shipped game"""
+
+def set_render_scale(scale: float) -> None:
+    """Draws the scene smaller and brings it up to full size, for speed: 1 is full size, 0.5 half the width and height; kept from 0.5 to 1"""
+
+def set_sharpness(sharpness: float) -> None:
+    """Sharpens the picture when TAA is on or the render scale is below 1; kept from 0 to 1"""
 
 def set_time_scale(scale: float) -> None:
     """Sets the game's speed: 2 runs twice as fast, 0.5 at half speed. Physics, animation, navigation, effects, tweens, delta_time() and time() follow it; the UI, sound and real_time() don't. 1 when play starts"""

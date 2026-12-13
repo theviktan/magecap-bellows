@@ -58,6 +58,13 @@ namespace Bellows {
 			glm::mat4 PreviousViewProjection;
 			glm::vec4 TargetSize;
 			glm::vec4 Params;
+			glm::vec4 RenderSize;
+			glm::vec4 Shift;
+		};
+
+		struct UpscaleConstants
+		{
+			glm::vec4 SourceSize;
 		};
 
 		struct ContactShadowConstants
@@ -195,6 +202,7 @@ namespace Bellows {
 		m_SSAOBlurConstantsV = CreateVolatileConstantBuffer(sizeof(BlurConstants), "SSAOBlurV");
 		m_ContactShadowConstants = CreateVolatileConstantBuffer(sizeof(ContactShadowConstants), "ContactShadowConstants");
 		m_TemporalConstants = CreateVolatileConstantBuffer(sizeof(TemporalConstants), "TemporalConstants");
+		m_UpscaleConstants = CreateVolatileConstantBuffer(sizeof(UpscaleConstants), "UpscaleConstants");
 		m_ReflectionConstants = CreateVolatileConstantBuffer(sizeof(ReflectionConstants), "ReflectionConstants");
 		m_ContactShadowBlurConstantsH = CreateVolatileConstantBuffer(sizeof(BlurConstants), "ContactShadowBlurH");
 		m_ContactShadowBlurConstantsV = CreateVolatileConstantBuffer(sizeof(BlurConstants), "ContactShadowBlurV");
@@ -440,6 +448,19 @@ namespace Bellows {
 		m_SSAOBlurPipeline = CreateFullscreenPipeline("SSAOBlur.frag", nvrhi::FramebufferInfo().addColorFormat(c_SSAOFormat));
 		m_ContactShadowPipeline = CreateFullscreenPipeline("ContactShadows.frag", nvrhi::FramebufferInfo().addColorFormat(c_SSAOFormat));
 		m_TemporalPipeline = CreateFullscreenPipeline("TAA.frag", nvrhi::FramebufferInfo().addColorFormat(c_HDRFormat));
+		m_UpscalePipeline = CreateFullscreenPipeline("Upscale.frag", nvrhi::FramebufferInfo().addColorFormat(c_HDRFormat));
+		{
+			// The scene's depth and entity IDs copied up to the view's size: every pixel written, depth too.
+			nvrhi::GraphicsPipelineDesc desc;
+			desc.VS = Renderer::GetShader("Fullscreen.vert");
+			desc.PS = Renderer::GetShader("DisplayCopy.frag");
+			desc.primType = nvrhi::PrimitiveType::TriangleList;
+			desc.bindingLayouts = { Renderer::GetPostProcessBindingLayout() };
+			desc.renderState.rasterState.setCullNone().setDepthClipEnable(true);
+			desc.renderState.depthStencilState.setDepthTestEnable(true).setDepthWriteEnable(true).setDepthFunc(nvrhi::ComparisonFunc::Always);
+			m_DisplayCopyPipeline = device->createGraphicsPipeline(desc,
+				nvrhi::FramebufferInfo().addColorFormat(c_EntityIDFormat).setDepthFormat(c_DepthFormat));
+		}
 		m_ReflectionPipeline = CreateFullscreenPipeline("SSR.frag", nvrhi::FramebufferInfo().addColorFormat(c_HDRFormat));
 		nvrhi::BlendState::RenderTarget addReflections;
 		addReflections.setBlendEnable(true).setSrcBlend(nvrhi::BlendFactor::One).setDestBlend(nvrhi::BlendFactor::One)
@@ -598,7 +619,7 @@ namespace Bellows {
 
 		BW_CORE_VERIFY(m_ShadowPipeline && m_ShadowSkinnedPipeline && m_SkyboxPipeline
 			&& m_PrepassPipelines.IsComplete() && m_OpaquePipelines.IsComplete() && m_TransparentPipelines.IsComplete() && m_TerrainPipelines[0] && m_TerrainPipelines[1]
-			&& m_SSAOPipeline && m_SSAOBlurPipeline && m_ContactShadowPipeline && m_TemporalPipeline && m_ReflectionPipeline && m_ReflectionCompositePipeline && m_BloomDownsamplePipeline && m_BloomUpsamplePipeline
+			&& m_SSAOPipeline && m_SSAOBlurPipeline && m_ContactShadowPipeline && m_TemporalPipeline && m_UpscalePipeline && m_DisplayCopyPipeline && m_ReflectionPipeline && m_ReflectionCompositePipeline && m_BloomDownsamplePipeline && m_BloomUpsamplePipeline
 			&& m_TonemapPipeline && m_FXAAPipeline && m_GridPipeline && m_LinePipeline && m_OutlinePipeline
 			&& m_TextPipeline && m_TextIDPipeline && m_SpritePipeline && m_SpriteIDPipeline && m_SpriteDepthPipeline && m_UIPipeline && m_UIIDPipeline && m_ParticleAdditivePipeline && m_ParticleAlphaPipeline && m_ParticleDistortPipeline && m_GpuParticleAdditivePipeline && m_GpuParticleAlphaPipeline
 			&& m_DecalCopyPipeline,
@@ -608,8 +629,16 @@ namespace Bellows {
 	void SceneRenderer::CreateRenderTargets()
 	{
 		nvrhi::IDevice* device = Renderer::GetDevice();
-		const uint32_t width = m_ViewportWidth;
-		const uint32_t height = m_ViewportHeight;
+		// The scene's own targets are at the render size; the history, bloom and the finished picture at
+		// the view's size.
+		const float scale = std::isfinite(m_Settings.RenderScale) ? std::clamp(m_Settings.RenderScale, 0.5f, 1.0f) : 1.0f;
+		m_RenderWidth = std::clamp(static_cast<uint32_t>(std::lround(static_cast<float>(m_ViewportWidth) * scale)), 1u, m_ViewportWidth);
+		m_RenderHeight = std::clamp(static_cast<uint32_t>(std::lround(static_cast<float>(m_ViewportHeight) * scale)), 1u, m_ViewportHeight);
+		m_Upscaling = m_RenderWidth < m_ViewportWidth || m_RenderHeight < m_ViewportHeight;
+		const uint32_t width = m_RenderWidth;
+		const uint32_t height = m_RenderHeight;
+		const uint32_t displayWidth = m_ViewportWidth;
+		const uint32_t displayHeight = m_ViewportHeight;
 
 		auto createTarget = [&](nvrhi::Format format, uint32_t w, uint32_t h, const char* name, nvrhi::Color clear)
 		{
@@ -637,7 +666,7 @@ namespace Bellows {
 		m_ReflectionFramebuffer = device->createFramebuffer(nvrhi::FramebufferDesc().addColorAttachment(m_ReflectionTexture));
 		for (int i = 0; i < 2; i++)
 		{
-			m_TemporalHistory[i] = createTarget(c_HDRFormat, width, height, i == 0 ? "TemporalHistory0" : "TemporalHistory1", nvrhi::Color(0.0f));
+			m_TemporalHistory[i] = createTarget(c_HDRFormat, displayWidth, displayHeight, i == 0 ? "TemporalHistory0" : "TemporalHistory1", nvrhi::Color(0.0f));
 			m_TemporalFramebuffers[i] = device->createFramebuffer(nvrhi::FramebufferDesc().addColorAttachment(m_TemporalHistory[i]));
 		}
 		m_TemporalHistoryValid = false;
@@ -649,8 +678,20 @@ namespace Bellows {
 			copyDesc.addItem(nvrhi::BindingSetItem::PushConstants(c_PushConstantSlot, sizeof(ShaderInterop::TextData)));
 			m_SceneCopySet = device->createBindingSet(copyDesc, Renderer::GetTextBindingLayout());
 		}
-		m_LDRTexture = createTarget(c_LDRFormat, width, height, "SceneLDR", nvrhi::Color(0.0f));
-		m_FinalTexture = createTarget(c_LDRFormat, width, height, "SceneFinal", nvrhi::Color(0.0f));
+		m_LDRTexture = createTarget(c_LDRFormat, displayWidth, displayHeight, "SceneLDR", nvrhi::Color(0.0f));
+		m_FinalTexture = createTarget(c_LDRFormat, displayWidth, displayHeight, "SceneFinal", nvrhi::Color(0.0f));
+		if (m_Upscaling)
+		{
+			m_DisplayHDRTexture = createTarget(c_HDRFormat, displayWidth, displayHeight, "DisplayHDR", nvrhi::Color(0.0f));
+			m_DisplayDepthTexture = createTarget(c_DepthFormat, displayWidth, displayHeight, "DisplayDepth", nvrhi::Color(1.0f));
+			m_DisplayEntityIDTexture = createTarget(c_EntityIDFormat, displayWidth, displayHeight, "DisplayEntityIDs", nvrhi::Color(0.0f));
+		}
+		else
+		{
+			m_DisplayHDRTexture = m_HDRTexture;
+			m_DisplayDepthTexture = m_DepthTexture;
+			m_DisplayEntityIDTexture = m_EntityIDTexture;
+		}
 
 		const uint32_t ssaoDivisor = m_Settings.SSAOHalfResolution ? 2 : 1;
 		m_SSAOWidth = std::max(width / ssaoDivisor, 1u);
@@ -662,8 +703,8 @@ namespace Bellows {
 
 		m_BloomMips.clear();
 		m_BloomFramebuffers.clear();
-		uint32_t bloomWidth = std::max(width / 2, 1u);
-		uint32_t bloomHeight = std::max(height / 2, 1u);
+		uint32_t bloomWidth = std::max(displayWidth / 2, 1u);
+		uint32_t bloomHeight = std::max(displayHeight / 2, 1u);
 		for (uint32_t i = 0; i < c_MaxBloomMips && bloomWidth >= 4 && bloomHeight >= 4; i++)
 		{
 			nvrhi::TextureHandle mip = createTarget(c_HDRFormat, bloomWidth, bloomHeight, "BloomMip", nvrhi::Color(0.0f));
@@ -694,9 +735,13 @@ namespace Bellows {
 		m_ContactShadowBlurFramebuffer = device->createFramebuffer(nvrhi::FramebufferDesc().addColorAttachment(m_ContactShadowBlurTexture));
 		m_LDRFramebuffer = device->createFramebuffer(nvrhi::FramebufferDesc().addColorAttachment(m_LDRTexture));
 		m_FinalFramebuffer = device->createFramebuffer(nvrhi::FramebufferDesc().addColorAttachment(m_FinalTexture));
-		m_FinalDepthFramebuffer = device->createFramebuffer(nvrhi::FramebufferDesc().addColorAttachment(m_FinalTexture).setDepthAttachment(m_DepthTexture));
-		m_EntityIDDepthFramebuffer = device->createFramebuffer(nvrhi::FramebufferDesc().addColorAttachment(m_EntityIDTexture).setDepthAttachment(m_DepthTexture));
-		m_EntityIDFramebuffer = device->createFramebuffer(nvrhi::FramebufferDesc().addColorAttachment(m_EntityIDTexture));
+		m_FinalDepthFramebuffer = device->createFramebuffer(nvrhi::FramebufferDesc().addColorAttachment(m_FinalTexture).setDepthAttachment(m_DisplayDepthTexture));
+		m_EntityIDDepthFramebuffer = device->createFramebuffer(nvrhi::FramebufferDesc().addColorAttachment(m_DisplayEntityIDTexture).setDepthAttachment(m_DisplayDepthTexture));
+		m_EntityIDFramebuffer = device->createFramebuffer(nvrhi::FramebufferDesc().addColorAttachment(m_DisplayEntityIDTexture));
+		m_DisplayHDRFramebuffer = device->createFramebuffer(nvrhi::FramebufferDesc().addColorAttachment(m_DisplayHDRTexture));
+		m_DisplayCopyFramebuffer = m_Upscaling
+			? device->createFramebuffer(nvrhi::FramebufferDesc().addColorAttachment(m_DisplayEntityIDTexture).setDepthAttachment(m_DisplayDepthTexture))
+			: nullptr;
 	}
 
 	void SceneRenderer::CreateShadowMap()
@@ -830,19 +875,21 @@ namespace Bellows {
 		m_BloomUpsampleSets.clear();
 		for (size_t i = 0; i < m_BloomMips.size(); i++)
 		{
-			nvrhi::ITexture* source = i == 0 ? m_HDRTexture.Get() : m_BloomMips[i - 1].Get();
+			nvrhi::ITexture* source = i == 0 ? m_DisplayHDRTexture.Get() : m_BloomMips[i - 1].Get();
 			m_BloomDownsampleSets.push_back(CreatePostProcessSet(m_BloomConstants[i], { source }));
 			m_BloomUpsampleSets.push_back(CreatePostProcessSet(m_BloomConstants[c_MaxBloomMips + i], { m_BloomMips[i] }));
 		}
 
-		m_TonemapSet = CreatePostProcessSet(m_TonemapConstants, { m_HDRTexture, m_BloomMips[0] });
+		m_TonemapSet = CreatePostProcessSet(m_TonemapConstants, { m_DisplayHDRTexture, m_BloomMips[0] });
+		m_UpscaleSet = CreatePostProcessSet(m_UpscaleConstants, { m_HDRTexture });
+		m_DisplayCopySet = CreatePostProcessSet(m_UpscaleConstants, { m_DepthTexture, m_EntityIDTexture });
 		m_FXAASet = CreatePostProcessSet(m_FXAAConstants, { m_LDRTexture });
 		m_GridSet = CreatePostProcessSet(m_GridConstants, {});
 
 		// The outline pass reads the integer ID buffer.
 		nvrhi::BindingSetDesc outlineDesc;
 		outlineDesc.addItem(nvrhi::BindingSetItem::ConstantBuffer(0, m_OutlineConstants));
-		outlineDesc.addItem(nvrhi::BindingSetItem::Texture_SRV(1, m_EntityIDTexture));
+		outlineDesc.addItem(nvrhi::BindingSetItem::Texture_SRV(1, m_DisplayEntityIDTexture));
 		for (uint32_t slot = 2; slot <= 4; slot++)
 			outlineDesc.addItem(nvrhi::BindingSetItem::Texture_SRV(slot, Renderer::GetWhiteTexture()->GetHandle()));
 		outlineDesc.addItem(nvrhi::BindingSetItem::Sampler(5, Renderer::GetLinearClampSampler()));
@@ -872,14 +919,21 @@ namespace Bellows {
 		m_RelativeView = glm::mat4(glm::dmat4(camera.View) * glm::translate(glm::dmat4(1.0), glm::dvec3(camera.Position)));
 		m_UnjitteredProjection = camera.Projection;
 		// TAA shifts each frame by a different fraction of a pixel (the Halton 2, 3 sequence), so over
-		// eight frames every pixel sees eight spots inside it. Only the passes before the resolve are
-		// shifted: what's drawn over the finished frame uses the display view-projection.
+		// eight frames every pixel sees eight spots inside it; when upscaling, a view pixel is a fraction of
+		// a render pixel, so the sequence is longer (eight spots in each view pixel). Only the passes
+		// before the resolve are shifted: what's drawn over the finished frame uses the display
+		// view-projection.
 		m_TemporalActive = m_Settings.TAAEnabled;
+		m_TemporalShift = glm::vec2(0.0f);
 		if (m_TemporalActive)
 		{
 			m_TemporalFrame++;
-			const glm::vec2 shift = TemporalJitter(m_TemporalFrame);
-			const glm::vec2 clipShift(2.0f * shift.x / static_cast<float>(m_ViewportWidth), 2.0f * shift.y / static_cast<float>(m_ViewportHeight));
+			const float area = static_cast<float>(m_ViewportWidth) * static_cast<float>(m_ViewportHeight)
+				/ std::max(static_cast<float>(m_RenderWidth) * static_cast<float>(m_RenderHeight), 1.0f);
+			const uint32_t phases = std::clamp(static_cast<uint32_t>(std::ceil(8.0f * area)), 8u, 64u);
+			const glm::vec2 shift = TemporalJitter(m_TemporalFrame, phases);
+			m_TemporalShift = shift;
+			const glm::vec2 clipShift(2.0f * shift.x / static_cast<float>(m_RenderWidth), 2.0f * shift.y / static_cast<float>(m_RenderHeight));
 			for (int column = 0; column < 4; column++)
 			{
 				m_Camera.Projection[column][0] += clipShift.x * m_Camera.Projection[column][3];
@@ -1176,7 +1230,7 @@ namespace Bellows {
 		static constexpr float c_MinOccluderSize = 0.04f;
 		static constexpr uint32_t c_MaxTriangles = 32000;
 
-		if (m_OpaqueDraws.size() + m_TransparentDraws.size() < c_MinDraws || m_ViewportWidth == 0 || m_ViewportHeight == 0)
+		if (m_OpaqueDraws.size() + m_TransparentDraws.size() < c_MinDraws || m_RenderWidth == 0 || m_RenderHeight == 0)
 			return false;
 		BW_PROFILE_SCOPE("Occlusion Buffer");
 
@@ -1238,7 +1292,7 @@ namespace Bellows {
 
 		if (!m_Occlusion)
 			m_Occlusion = CreateScope<OcclusionBuffer>();
-		m_Occlusion->Begin(m_ViewportWidth, m_ViewportHeight, m_RelativeViewProjection);
+		m_Occlusion->Begin(m_RenderWidth, m_RenderHeight, m_RelativeViewProjection);
 		uint32_t triangles = 0;
 		for (const Candidate& candidate : candidates)
 		{
@@ -1308,7 +1362,7 @@ namespace Bellows {
 		return repeat == 0 ? base : mix(base + repeat);
 	}
 
-	glm::vec2 SceneRenderer::TemporalJitter(uint64_t frame)
+	glm::vec2 SceneRenderer::TemporalJitter(uint64_t frame, uint32_t phases)
 	{
 		const auto halton = [](uint64_t index, uint64_t base)
 		{
@@ -1318,7 +1372,7 @@ namespace Bellows {
 				result += fraction * static_cast<float>(index % base);
 			return result;
 		};
-		const uint64_t index = frame % 8 + 1;
+		const uint64_t index = frame % std::max(phases, 1u) + 1;
 		return glm::vec2(halton(index, 2) - 0.5f, halton(index, 3) - 0.5f);
 	}
 
@@ -1339,10 +1393,10 @@ namespace Bellows {
 		// The simplest level of detail that strays less than a pixel from the full one, seen from the
 		// camera at the nearest the part's bounds can be.
 		const Submesh& submesh = draw.MeshPtr->GetSubmeshes()[draw.SubmeshIndex];
-		if (!draw.Skinned && !submesh.Lods.empty() && m_ViewportHeight > 0)
+		if (!draw.Skinned && !submesh.Lods.empty() && m_RenderHeight > 0)
 		{
 			const bool perspective = m_Camera.Projection[3][3] == 0.0f;
-			const float pixelsPerMeter = std::abs(m_Camera.Projection[1][1]) * 0.5f * static_cast<float>(m_ViewportHeight);
+			const float pixelsPerMeter = std::abs(m_Camera.Projection[1][1]) * 0.5f * static_cast<float>(m_RenderHeight);
 			const float radius = glm::length(draw.Bounds.GetExtents());
 			const float distance = perspective ? std::sqrt(draw.SortKey) - radius : 1.0f;
 			const glm::mat3 linear(draw.Transform);
@@ -1553,8 +1607,8 @@ namespace Bellows {
 		frame.InverseProjection = glm::inverse(m_Camera.Projection);
 		frame.InverseViewProjection = glm::inverse(m_RelativeViewProjection);
 		frame.CameraPosition = glm::vec4(0.0f);
-		frame.ViewportSize = glm::vec4(static_cast<float>(m_ViewportWidth), static_cast<float>(m_ViewportHeight),
-			1.0f / static_cast<float>(m_ViewportWidth), 1.0f / static_cast<float>(m_ViewportHeight));
+		frame.ViewportSize = glm::vec4(static_cast<float>(m_RenderWidth), static_cast<float>(m_RenderHeight),
+			1.0f / static_cast<float>(m_RenderWidth), 1.0f / static_cast<float>(m_RenderHeight));
 		const bool castShadows = m_HasDirectionalLight && m_DirectionalLight.CastShadows && m_Settings.ShadowsEnabled;
 		frame.CameraParams = glm::vec4(m_Camera.NearClip, m_Camera.FarClip, m_Settings.Exposure, UseContactShadows() ? 1.0f : 0.0f);
 		if (m_HasDirectionalLight)
@@ -1577,7 +1631,9 @@ namespace Bellows {
 		frame.UnjitteredViewProjection = m_DisplayViewProjection;
 		frame.PreviousViewProjection = m_HasPreviousViewProjection
 			? glm::mat4(m_PreviousViewProjection * glm::translate(glm::dmat4(1.0), glm::dvec3(m_RenderOrigin))) : m_DisplayViewProjection;
-		frame.TemporalParams = glm::vec4(m_TemporalActive ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f);
+		// Drawn smaller, textures are sampled as sharply as at the view's size (a mip bias of log2 of the scale).
+		const float lodBias = m_Upscaling ? std::log2(static_cast<float>(m_RenderHeight) / static_cast<float>(m_ViewportHeight)) : 0.0f;
+		frame.TemporalParams = glm::vec4(m_TemporalActive ? 1.0f : 0.0f, lodBias, 0.0f, 0.0f);
 		frame.AreaLightParams = glm::vec4(static_cast<float>(m_AreaLights.size()),
 			1.0f / static_cast<float>(m_AreaShadowMap ? m_AreaShadowMap->getDesc().width : 1u),
 			static_cast<float>(std::clamp(m_Settings.ShadowPCFSamples, 1u, 16u)), 0.0f);
@@ -1743,7 +1799,8 @@ namespace Bellows {
 		// React to settings that require new GPU resources.
 		const bool shadowResize = !m_ShadowMap || m_Settings.ShadowMapSize != m_AppliedSettings.ShadowMapSize
 			|| m_Settings.CascadeCount != m_AppliedSettings.CascadeCount;
-		const bool ssaoResize = m_Settings.SSAOHalfResolution != m_AppliedSettings.SSAOHalfResolution;
+		const bool ssaoResize = m_Settings.SSAOHalfResolution != m_AppliedSettings.SSAOHalfResolution
+			|| m_Settings.RenderScale != m_AppliedSettings.RenderScale;
 		const bool environmentChanged = m_Environment.EnvironmentMap != m_BoundEnvironment;
 		// The area lights' shadow map is made the first time one casts shadows.
 		const bool areaShadowsWanted = m_Settings.ShadowsEnabled
@@ -1879,6 +1936,7 @@ namespace Bellows {
 		timed("Transparent", [&] { RenderTransparent(commandList); });
 		timed("Particles", [&] { RenderParticles(commandList); });
 		timed("TAA", [&] { RenderTemporalResolve(commandList); });
+		timed("Upscale", [&] { RenderUpscale(commandList); });
 		timed("Bloom", [&] { RenderBloom(commandList); });
 		timed("Tone Mapping", [&] { RenderTonemap(commandList); });
 		timed("Sprites", [&] { RenderSprites(commandList); });
@@ -2088,7 +2146,7 @@ namespace Bellows {
 	void SceneRenderer::DrawMeshes(nvrhi::ICommandList* commandList, const std::vector<DrawCommand>& draws, const std::vector<DrawBatch>& batches,
 		nvrhi::IFramebuffer* framebuffer, const MeshPassPipelines& pipelines, bool lightingPass)
 	{
-		const nvrhi::Viewport viewport(static_cast<float>(m_ViewportWidth), static_cast<float>(m_ViewportHeight));
+		const nvrhi::Viewport viewport(static_cast<float>(m_RenderWidth), static_cast<float>(m_RenderHeight));
 		for (const DrawBatch& batch : batches)
 		{
 			const DrawCommand& draw = draws[batch.First];
@@ -2203,10 +2261,10 @@ namespace Bellows {
 		constants.LightDirection = glm::vec4(towardSun / length, std::clamp(m_Settings.ContactShadowLength, 0.01f, 10.0f));
 		constants.Params = glm::vec4(std::clamp(m_Settings.ContactShadowThickness, 0.001f, 10.0f),
 			static_cast<float>(std::clamp(m_Settings.ContactShadowSteps, 4u, 64u)), std::clamp(m_Settings.ContactShadowStrength, 0.0f, 1.0f), 0.0f);
-		constants.TargetSize = glm::vec4(static_cast<float>(m_ViewportWidth), static_cast<float>(m_ViewportHeight),
-			1.0f / static_cast<float>(m_ViewportWidth), 1.0f / static_cast<float>(m_ViewportHeight));
+		constants.TargetSize = glm::vec4(static_cast<float>(m_RenderWidth), static_cast<float>(m_RenderHeight),
+			1.0f / static_cast<float>(m_RenderWidth), 1.0f / static_cast<float>(m_RenderHeight));
 		commandList->writeBuffer(m_ContactShadowConstants, &constants, sizeof(constants));
-		DrawFullscreen(commandList, m_ContactShadowPipeline, m_ContactShadowFramebuffer, m_ContactShadowSet, m_ViewportWidth, m_ViewportHeight);
+		DrawFullscreen(commandList, m_ContactShadowPipeline, m_ContactShadowFramebuffer, m_ContactShadowSet, m_RenderWidth, m_RenderHeight);
 
 		// Each pixel starts its march at a different point, which leaves a fine grain: a small blur that
 		// keeps to one surface (the SSAO blur) smooths it out.
@@ -2214,10 +2272,10 @@ namespace Bellows {
 		blur.InverseProjection = constants.InverseProjection;
 		blur.Direction = glm::vec4(constants.TargetSize.z, 0.0f, 16.0f, 0.0f);
 		commandList->writeBuffer(m_ContactShadowBlurConstantsH, &blur, sizeof(blur));
-		DrawFullscreen(commandList, m_SSAOBlurPipeline, m_ContactShadowBlurFramebuffer, m_ContactShadowBlurSetH, m_ViewportWidth, m_ViewportHeight);
+		DrawFullscreen(commandList, m_SSAOBlurPipeline, m_ContactShadowBlurFramebuffer, m_ContactShadowBlurSetH, m_RenderWidth, m_RenderHeight);
 		blur.Direction = glm::vec4(0.0f, constants.TargetSize.w, 16.0f, 0.0f);
 		commandList->writeBuffer(m_ContactShadowBlurConstantsV, &blur, sizeof(blur));
-		DrawFullscreen(commandList, m_SSAOBlurPipeline, m_ContactShadowFramebuffer, m_ContactShadowBlurSetV, m_ViewportWidth, m_ViewportHeight);
+		DrawFullscreen(commandList, m_SSAOBlurPipeline, m_ContactShadowFramebuffer, m_ContactShadowBlurSetV, m_RenderWidth, m_RenderHeight);
 	}
 
 	void SceneRenderer::RenderReflections(nvrhi::ICommandList* commandList)
@@ -2227,8 +2285,8 @@ namespace Bellows {
 		ReflectionConstants constants;
 		constants.Projection = m_Camera.Projection;
 		constants.InverseProjection = glm::inverse(m_Camera.Projection);
-		constants.TargetSize = glm::vec4(static_cast<float>(m_ViewportWidth), static_cast<float>(m_ViewportHeight),
-			1.0f / static_cast<float>(m_ViewportWidth), 1.0f / static_cast<float>(m_ViewportHeight));
+		constants.TargetSize = glm::vec4(static_cast<float>(m_RenderWidth), static_cast<float>(m_RenderHeight),
+			1.0f / static_cast<float>(m_RenderWidth), 1.0f / static_cast<float>(m_RenderHeight));
 		const auto finite = [](float value, float fallback) { return std::isfinite(value) ? value : fallback; };
 		constants.Params = glm::vec4(std::clamp(finite(m_Settings.SSRMaxRoughness, 0.5f), 0.0f, 1.0f),
 			std::clamp(finite(m_Settings.SSRMaxDistance, 50.0f), 0.1f, 10000.0f), std::clamp(finite(m_Settings.SSRThickness, 0.5f), 0.001f, 100.0f),
@@ -2238,8 +2296,8 @@ namespace Bellows {
 		const float offset = m_TemporalActive ? static_cast<float>(m_TemporalFrame % 8) * 0.618034f : 0.0f;
 		constants.Params2 = glm::vec4(offset - std::floor(offset), std::clamp(finite(m_Settings.SSRStrength, 1.0f), 0.0f, 1.0f), 0.0f, 0.0f);
 		commandList->writeBuffer(m_ReflectionConstants, &constants, sizeof(constants));
-		DrawFullscreen(commandList, m_ReflectionPipeline, m_ReflectionFramebuffer, m_ReflectionSet, m_ViewportWidth, m_ViewportHeight);
-		DrawFullscreen(commandList, m_ReflectionCompositePipeline, m_HDRFramebuffer, m_ReflectionCompositeSet, m_ViewportWidth, m_ViewportHeight);
+		DrawFullscreen(commandList, m_ReflectionPipeline, m_ReflectionFramebuffer, m_ReflectionSet, m_RenderWidth, m_RenderHeight);
+		DrawFullscreen(commandList, m_ReflectionCompositePipeline, m_HDRFramebuffer, m_ReflectionCompositeSet, m_RenderWidth, m_RenderHeight);
 	}
 
 	void SceneRenderer::RenderTemporalResolve(nvrhi::ICommandList* commandList)
@@ -2256,12 +2314,38 @@ namespace Bellows {
 			1.0f / static_cast<float>(m_ViewportWidth), 1.0f / static_cast<float>(m_ViewportHeight));
 		// A tenth of each new frame goes in: about the last twenty frames show, and edges settle in a few.
 		constants.Params = glm::vec4(m_TemporalHistoryValid ? 1.0f : 0.0f, 0.1f, 0.0f, 0.0f);
+		constants.RenderSize = glm::vec4(static_cast<float>(m_RenderWidth), static_cast<float>(m_RenderHeight),
+			1.0f / static_cast<float>(m_RenderWidth), 1.0f / static_cast<float>(m_RenderHeight));
+		// The upscaling blend weighs this frame by exp(-2 d^2), d being how far (in view pixels) the
+		// nearest sample landed from the view pixel's middle; its average over the shifts, where d is
+		// spread evenly up to half a render pixel each way, divides it out.
+		const auto averageWeight = [](float halfSpan)
+		{
+			return std::sqrt(glm::pi<float>() / 2.0f) * std::erf(std::sqrt(2.0f) * halfSpan) / (2.0f * halfSpan);
+		};
+		const float halfX = 0.5f * static_cast<float>(m_ViewportWidth) / static_cast<float>(m_RenderWidth);
+		const float halfY = 0.5f * static_cast<float>(m_ViewportHeight) / static_cast<float>(m_RenderHeight);
+		constants.Shift = glm::vec4(m_TemporalShift, m_Upscaling ? 1.0f : 0.0f, 1.0f / (averageWeight(halfX) * averageWeight(halfY)));
 		commandList->writeBuffer(m_TemporalConstants, &constants, sizeof(constants));
 		DrawFullscreen(commandList, m_TemporalPipeline, m_TemporalFramebuffers[m_TemporalWrite], m_TemporalSets[m_TemporalWrite], m_ViewportWidth, m_ViewportHeight);
 		// The blended frame goes on to bloom and tone mapping, and is next frame's history.
-		commandList->copyTexture(m_HDRTexture, nvrhi::TextureSlice(), m_TemporalHistory[m_TemporalWrite], nvrhi::TextureSlice());
+		commandList->copyTexture(m_DisplayHDRTexture, nvrhi::TextureSlice(), m_TemporalHistory[m_TemporalWrite], nvrhi::TextureSlice());
 		m_TemporalWrite ^= 1u;
 		m_TemporalHistoryValid = true;
+	}
+
+	void SceneRenderer::RenderUpscale(nvrhi::ICommandList* commandList)
+	{
+		if (!m_Upscaling)
+			return;
+		UpscaleConstants constants;
+		constants.SourceSize = glm::vec4(static_cast<float>(m_RenderWidth), static_cast<float>(m_RenderHeight),
+			1.0f / static_cast<float>(m_RenderWidth), 1.0f / static_cast<float>(m_RenderHeight));
+		commandList->writeBuffer(m_UpscaleConstants, &constants, sizeof(constants));
+		// TAA already brought the picture up to size.
+		if (!m_TemporalActive)
+			DrawFullscreen(commandList, m_UpscalePipeline, m_DisplayHDRFramebuffer, m_UpscaleSet, m_ViewportWidth, m_ViewportHeight);
+		DrawFullscreen(commandList, m_DisplayCopyPipeline, m_DisplayCopyFramebuffer, m_DisplayCopySet, m_ViewportWidth, m_ViewportHeight);
 	}
 
 	void SceneRenderer::RenderSSAO(nvrhi::ICommandList* commandList)
@@ -2321,7 +2405,7 @@ namespace Bellows {
 		constants.SunDirection = m_FrameData.DirectionalLightDirection;
 		constants.SunColor = m_FrameData.DirectionalLightColor;
 		commandList->writeBuffer(m_SkyConstants, &constants, sizeof(constants));
-		DrawFullscreen(commandList, m_SkyboxPipeline, m_HDRFramebuffer, m_SkySet, m_ViewportWidth, m_ViewportHeight);
+		DrawFullscreen(commandList, m_SkyboxPipeline, m_HDRFramebuffer, m_SkySet, m_RenderWidth, m_RenderHeight);
 	}
 
 	void SceneRenderer::RenderTransparent(nvrhi::ICommandList* commandList)
@@ -2361,7 +2445,9 @@ namespace Bellows {
 	{
 		TonemapConstants tonemap;
 		tonemap.Params = glm::vec4(m_Settings.Exposure, m_Settings.BloomIntensity, static_cast<float>(m_Settings.ToneMapper), m_Settings.Vignette);
-		tonemap.Params2 = glm::vec4(m_Settings.BloomEnabled ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f);
+		// Sharpened when TAA is on or the picture was drawn smaller, which both soften it.
+		const float sharpness = std::isfinite(m_Settings.Sharpness) ? std::clamp(m_Settings.Sharpness, 0.0f, 1.0f) : 0.0f;
+		tonemap.Params2 = glm::vec4(m_Settings.BloomEnabled ? 1.0f : 0.0f, m_TemporalActive || m_Upscaling ? sharpness : 0.0f, 0.0f, 0.0f);
 		commandList->writeBuffer(m_TonemapConstants, &tonemap, sizeof(tonemap));
 		DrawFullscreen(commandList, m_TonemapPipeline, m_LDRFramebuffer, m_TonemapSet, m_ViewportWidth, m_ViewportHeight);
 
@@ -2660,7 +2746,7 @@ namespace Bellows {
 			ParticleDraw bend = draw;
 			bend.Distort = true;
 			bend.Params[0] = glm::vec4(material.Distortion, material.DistortionPhase, material.DissolveEdgeWidth, 0.0f);
-			bend.Params[1] = glm::vec4(1.0f / static_cast<float>(std::max(m_ViewportWidth, 1u)), 1.0f / static_cast<float>(std::max(m_ViewportHeight, 1u)),
+			bend.Params[1] = glm::vec4(1.0f / static_cast<float>(std::max(m_RenderWidth, 1u)), 1.0f / static_cast<float>(std::max(m_RenderHeight, 1u)),
 				material.EdgeFade, material.Dissolve);
 			bend.Params[2] = glm::vec4(std::max(1.0f, std::round(material.DistortionWaves.x)), std::max(material.DistortionWaves.y, 0.0f), 0.0f, 0.0f);
 			bend.Params[3] = draw.Params[3];
@@ -2860,7 +2946,7 @@ namespace Bellows {
 			nvrhi::GraphicsState state;
 			state.pipeline = draw.Distort ? m_ParticleDistortPipeline : draw.Additive ? m_ParticleAdditivePipeline : m_ParticleAlphaPipeline;
 			state.framebuffer = m_HDRDepthFramebuffer;
-			state.viewport.addViewportAndScissorRect(nvrhi::Viewport(static_cast<float>(m_ViewportWidth), static_cast<float>(m_ViewportHeight)));
+			state.viewport.addViewportAndScissorRect(nvrhi::Viewport(static_cast<float>(m_RenderWidth), static_cast<float>(m_RenderHeight)));
 			state.bindings = { draw.Distort ? m_SceneCopySet.Get() : GetTextureBindingSet(draw.TextureRef->GetHandle(), draw.TextureRef, draw.RepeatTexture),
 				m_FrameSet.Get() };
 			state.vertexBuffers = { nvrhi::VertexBufferBinding().setBuffer(m_ParticleVertexBuffer).setSlot(0).setOffset(0) };
@@ -2894,7 +2980,7 @@ namespace Bellows {
 		nvrhi::GraphicsState state;
 		state.pipeline = draw.Additive ? m_GpuParticleAdditivePipeline : m_GpuParticleAlphaPipeline;
 		state.framebuffer = m_HDRDepthFramebuffer;
-		state.viewport.addViewportAndScissorRect(nvrhi::Viewport(static_cast<float>(m_ViewportWidth), static_cast<float>(m_ViewportHeight)));
+		state.viewport.addViewportAndScissorRect(nvrhi::Viewport(static_cast<float>(m_RenderWidth), static_cast<float>(m_RenderHeight)));
 		state.bindings = { emitter.GetDrawSet(draw.TextureRef->GetHandle(), Renderer::GetLinearClampSampler(), sorted), m_FrameSet.Get() };
 		state.indirectParams = emitter.GetArguments();
 		commandList->setGraphicsState(state);
@@ -3298,17 +3384,17 @@ namespace Bellows {
 
 	nvrhi::ITexture* SceneRenderer::GetEntityIDImage() const
 	{
-		return m_EntityIDTexture;
+		return m_DisplayEntityIDTexture;
 	}
 
 	nvrhi::ITexture* SceneRenderer::GetHDRImage() const
 	{
-		return m_HDRTexture;
+		return m_DisplayHDRTexture;
 	}
 
 	uint32_t SceneRenderer::ReadEntityID(uint32_t x, uint32_t y) const
 	{
-		return Renderer::ReadbackPixelUInt(m_EntityIDTexture, x, y);
+		return Renderer::ReadbackPixelUInt(m_DisplayEntityIDTexture, x, y);
 	}
 
 }

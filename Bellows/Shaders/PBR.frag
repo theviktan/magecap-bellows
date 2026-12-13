@@ -29,7 +29,7 @@ vec3 ComputeNormal(vec2 uv)
 	if ((u_Material.Flags.y & TEXTURE_NORMAL) == 0u)
 		return N;
 
-	vec3 tangentNormal = texture(sampler2D(u_NormalMap, s_Material), uv).xyz * 2.0 - 1.0;
+	vec3 tangentNormal = texture(sampler2D(u_NormalMap, s_Material), uv, u_Frame.TemporalParams.y).xyz * 2.0 - 1.0;
 	tangentNormal.xy *= u_Material.Params.z;
 
 	vec3 T;
@@ -79,7 +79,7 @@ void main()
 	{
 		vec3 unlitEmissive = u_Material.EmissiveColor.rgb;
 		if ((u_Material.Flags.y & TEXTURE_EMISSIVE) != 0u)
-			unlitEmissive *= texture(sampler2D(u_EmissiveMap, s_Material), TextureUV(UV_EMISSIVE)).rgb;
+			unlitEmissive *= texture(sampler2D(u_EmissiveMap, s_Material), TextureUV(UV_EMISSIVE), u_Frame.TemporalParams.y).rgb;
 		o_Color = vec4(ApplySceneFog(albedo + unlitEmissive, v_WorldPosition), alpha);
 		o_EnvironmentReflection = vec4(0.0, 0.0, 0.0, 1.0);
 		o_ReflectionWeight = vec4(0.0);
@@ -90,20 +90,20 @@ void main()
 	float roughness = u_Material.Params.y;
 	if ((u_Material.Flags.y & TEXTURE_METAL_ROUGH) != 0u)
 	{
-		vec4 metalRough = texture(sampler2D(u_MetallicRoughnessMap, s_Material), TextureUV(UV_METAL_ROUGH));
+		vec4 metalRough = texture(sampler2D(u_MetallicRoughnessMap, s_Material), TextureUV(UV_METAL_ROUGH), u_Frame.TemporalParams.y);
 		roughness *= metalRough.g;
 		metallic *= metalRough.b;
 	}
 	if ((u_Material.Flags.y & TEXTURE_ROUGHNESS) != 0u)
-		roughness *= texture(sampler2D(u_RoughnessMap, s_Material), TextureUV(UV_ROUGHNESS)).r;
+		roughness *= texture(sampler2D(u_RoughnessMap, s_Material), TextureUV(UV_ROUGHNESS), u_Frame.TemporalParams.y).r;
 	if ((u_Material.Flags.y & TEXTURE_METALLIC) != 0u)
-		metallic *= texture(sampler2D(u_MetallicMap, s_Material), TextureUV(UV_METALLIC)).r;
+		metallic *= texture(sampler2D(u_MetallicMap, s_Material), TextureUV(UV_METALLIC), u_Frame.TemporalParams.y).r;
 	roughness = clamp(roughness, 0.045, 1.0);
 	metallic = clamp(metallic, 0.0, 1.0);
 
 	float occlusion = 1.0;
 	if ((u_Material.Flags.y & TEXTURE_OCCLUSION) != 0u)
-		occlusion = texture(sampler2D(u_OcclusionMap, s_Material), TextureUV(UV_OCCLUSION)).r;
+		occlusion = texture(sampler2D(u_OcclusionMap, s_Material), TextureUV(UV_OCCLUSION), u_Frame.TemporalParams.y).r;
 
 	vec3 N = ComputeNormal(TextureUV(UV_NORMAL));
 	vec3 geometricNormal = normalize(v_Normal) * (gl_FrontFacing ? 1.0 : -1.0);
@@ -114,7 +114,7 @@ void main()
 	// Emissive
 	vec3 emissive = u_Material.EmissiveColor.rgb;
 	if ((u_Material.Flags.y & TEXTURE_EMISSIVE) != 0u)
-		emissive *= texture(sampler2D(u_EmissiveMap, s_Material), TextureUV(UV_EMISSIVE)).rgb;
+		emissive *= texture(sampler2D(u_EmissiveMap, s_Material), TextureUV(UV_EMISSIVE), u_Frame.TemporalParams.y).rgb;
 	color += emissive;
 
 	o_Color = vec4(ApplySceneFog(color, v_WorldPosition), alpha);

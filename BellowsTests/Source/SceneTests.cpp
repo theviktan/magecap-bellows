@@ -289,6 +289,8 @@ TEST_CASE("Scene serialization round-trips every component")
 	scene->GetSettings().Rendering.TAAEnabled = true;
 	scene->GetSettings().Rendering.SSREnabled = true;
 	scene->GetSettings().Rendering.AreaShadowMapSize = 1024;
+	scene->GetSettings().Rendering.RenderScale = 0.58f;
+	scene->GetSettings().Rendering.Sharpness = 0.6f;
 	scene->GetSettings().Rendering.SSRMaxRoughness = 0.35f;
 	scene->GetSettings().Rendering.SSRMaxDistance = 20.0f;
 	scene->GetSettings().Rendering.SSRThickness = 0.2f;
@@ -326,6 +328,8 @@ TEST_CASE("Scene serialization round-trips every component")
 	CHECK(contact.TAAEnabled);
 	CHECK(contact.SSREnabled);
 	CHECK(contact.AreaShadowMapSize == 1024);
+	CHECK(contact.RenderScale == doctest::Approx(0.58f));
+	CHECK(contact.Sharpness == doctest::Approx(0.6f));
 	CHECK(contact.SSRMaxRoughness == doctest::Approx(0.35f));
 	CHECK(contact.SSRMaxDistance == doctest::Approx(20.0f));
 	CHECK(contact.SSRThickness == doctest::Approx(0.2f));

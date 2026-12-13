@@ -1,13 +1,13 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
-// HDR resolve: exposure, bloom composite, tonemapping, vignette and display encoding (sRGB).
+// HDR resolve: sharpening, exposure, bloom composite, tonemapping, vignette and display encoding (sRGB).
 
 #include "PostProcess.glsl"
 
 layout(set = 0, binding = 0, std140) uniform TonemapBlock
 {
 	vec4 Params;	// x = exposure, y = bloom intensity, z = tonemapper (0 ACES, 1 AgX, 2 Reinhard, 3 none), w = vignette strength
-	vec4 Params2;	// x = 1 if bloom is enabled
+	vec4 Params2;	// x = 1 if bloom is enabled, y = sharpening (0 to 1)
 } u_Tonemap;
 
 layout(set = 0, binding = 1) uniform texture2D u_HDR;
@@ -64,9 +64,39 @@ vec3 TonemapAgX(vec3 color)
 	return SRGBToLinear(clamp(color, 0.0, 1.0));
 }
 
+// HDR colors pressed into 0..1 by their brightest channel, so a very bright pixel doesn't swamp its
+// neighbors when sharpening, and back.
+vec3 Compress(vec3 color) { return color / (1.0 + max(max(color.r, color.g), color.b)); }
+vec3 Expand(vec3 color) { return color / max(1.0 - max(max(color.r, color.g), color.b), 1e-4); }
+
+// The pixel pushed away from the average of the four beside it (an unsharp mask), but never past the
+// darkest and brightest of the nine around it, so edges get crisper without light or dark rims.
+vec3 Sharpen(ivec2 pixel, float amount)
+{
+	ivec2 last = textureSize(sampler2D(u_HDR, s_PointClamp), 0) - 1;
+	vec3 center = Compress(max(texelFetch(sampler2D(u_HDR, s_PointClamp), pixel, 0).rgb, vec3(0.0)));
+	vec3 low = center, high = center, sides = vec3(0.0);
+	for (int y = -1; y <= 1; y++)
+	{
+		for (int x = -1; x <= 1; x++)
+		{
+			if (x == 0 && y == 0)
+				continue;
+			vec3 c = Compress(max(texelFetch(sampler2D(u_HDR, s_PointClamp), clamp(pixel + ivec2(x, y), ivec2(0), last), 0).rgb, vec3(0.0)));
+			low = min(low, c);
+			high = max(high, c);
+			if (x == 0 || y == 0)
+				sides += c;
+		}
+	}
+	vec3 sharpened = center + (center - sides * 0.25) * (amount * 2.0);
+	return Expand(clamp(sharpened, low, high));
+}
+
 void main()
 {
-	vec3 hdr = textureLod(sampler2D(u_HDR, s_PointClamp), v_UV, 0.0).rgb;
+	vec3 hdr = u_Tonemap.Params2.y > 0.0 ? Sharpen(ivec2(gl_FragCoord.xy), u_Tonemap.Params2.y)
+		: textureLod(sampler2D(u_HDR, s_PointClamp), v_UV, 0.0).rgb;
 	if (u_Tonemap.Params2.x > 0.5)
 	{
 		vec3 bloom = textureLod(sampler2D(u_Bloom, s_LinearClamp), v_UV, 0.0).rgb;

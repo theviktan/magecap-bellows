@@ -4108,6 +4108,22 @@ namespace Bellows::Scripting {
 
 		api.Function("get_gravity", []() { return RequireContextScene().GetSettings().Gravity; }, "");
 		api.Function("set_gravity", [](const glm::vec3& gravity) { RequireContextScene().GetSettings().Gravity = gravity; }, "", Arg("gravity"));
+		api.Function("get_render_scale", []() { return RequireContextScene().GetSettings().Rendering.RenderScale; },
+			"How much of the view's width and height the scene is drawn at (0.5 to 1)");
+		api.Function("set_render_scale", [](float scale)
+		{
+			if (!std::isfinite(scale))
+				throw ScriptValueError("The render scale needs an ordinary number from 0.5 to 1");
+			RequireContextScene().GetSettings().Rendering.RenderScale = std::clamp(scale, 0.5f, 1.0f);
+		}, "Draws the scene smaller and brings it up to full size, for speed: 1 is full size, 0.5 half the width and height; kept from 0.5 to 1",
+			Arg("scale"));
+		api.Function("get_sharpness", []() { return RequireContextScene().GetSettings().Rendering.Sharpness; }, "How much the picture is sharpened (0 to 1)");
+		api.Function("set_sharpness", [](float sharpness)
+		{
+			if (!std::isfinite(sharpness))
+				throw ScriptValueError("Sharpness needs an ordinary number from 0 to 1");
+			RequireContextScene().GetSettings().Rendering.Sharpness = std::clamp(sharpness, 0.0f, 1.0f);
+		}, "Sharpens the picture when TAA is on or the render scale is below 1; kept from 0 to 1", Arg("sharpness"));
 
 		// --- Scene ------------------------------------------------------------
 		api.Function("create_entity", [](const std::string& name, const std::optional<ScriptEntity>& parent)
