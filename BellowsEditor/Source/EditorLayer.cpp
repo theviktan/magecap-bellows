@@ -160,6 +160,8 @@ namespace Bellows {
 				RequestExit(exitCode);
 		});
 		ScriptEngine::SetScreenshotHandler([this] { return CaptureGameView(); });
+		// Scripts see the editor's HDR but can't switch it: the editor follows Project Settings.
+		Scripting::SetHDRDevice(&Application::Get().GetRenderDevice(), false);
 		ScriptEngine::SetLoadSceneHandler([this](const std::string& path)
 		{
 			if (!AssetManager::Exists(path))
@@ -195,6 +197,7 @@ namespace Bellows {
 		ScriptEngine::SetQuitHandler(nullptr);
 		ScriptEngine::SetLoadSceneHandler(nullptr);
 		ScriptEngine::SetScreenshotHandler(nullptr);
+		Scripting::SetHDRDevice(nullptr, false);
 		Scripting::SetStartedFromEditor(false);
 		ScriptEngine::SetContextScene(nullptr);
 		m_ScriptDebugger.Connect(nullptr);
@@ -295,6 +298,7 @@ namespace Bellows {
 		project->ApplyAudioSettings();
 		project->ApplyInputSettings();
 		project->ApplyImportSettings();
+		project->ApplyDisplaySettings();
 		// A 2D project opens in the 2D view, a 3D one in the 3D view (before the scene frames its camera).
 		m_Camera.Set2D(project->GetConfig().Dimension == ProjectDimension::TwoD);
 
@@ -1324,6 +1328,8 @@ namespace Bellows {
 		const float aspect = static_cast<float>(width) / static_cast<float>(height);
 
 		m_ViewportRenderer->SetViewportSize(width, height);
+		// The viewport shows the scene as players see it on this screen, HDR included.
+		m_ViewportRenderer->SetDisplayOutput(Application::Get().GetRenderDevice().GetDisplayOutput());
 		scene->OnViewportResize(width, height);
 		m_Camera.SetViewportSize(static_cast<float>(width), static_cast<float>(height));
 		m_Camera.SetViewportOrigin(m_ViewportPosition);

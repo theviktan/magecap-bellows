@@ -243,6 +243,12 @@ namespace Bellows {
   display targets (`m_DisplayDepthTexture`, `m_DisplayEntityIDTexture`) that overlays test against and
   picking reads; at 1 those are the scene's own. A new scene pass uses the render size; a pass over
   the finished frame, the view's.
+* HDR output (`Renderer/HDROutput.h`): with HDR on, `RenderDevice` draws into a 16-bit composite image whose
+  1.0 is UI white, and the Application turns it into HDR10 (`HDR10Encode.frag`, through `Blitter`) just
+  before presenting. A `SceneRenderer` given `SetDisplayOutput` with HDR on lets highlights past the
+  tonemapper's knee rise to the peak (`Tonemap.frag`); everything drawn over the finished frame (sprites,
+  text, UI, overlays) stays at or below 1.0. `HDR::ApplyHighlightCurve` and `HDR::EncodeHDR10` are the
+  C++ copies of that math, which the tests compare the shaders against; change both together.
 * The opaque and terrain passes also write, at color locations 1 and 2, the environment reflection each
   surface got and how much reflected light it lets through (`ReflectionTargets` in `Lighting.glsl`);
   screen-space reflections (`SSR.frag`, `SSRComposite.frag`) put what's on screen in their place. A new

@@ -4412,6 +4412,31 @@ namespace Bellows::Scripting {
 		api.Function("set_fullscreen", [](bool fullscreen) { return RequestFullscreen(fullscreen); },
 			"Fills the screen (on the monitor the window is on) or goes back to a window. Returns false where that can't happen: "
 			"playing in the editor's viewport, or with no window", Arg("fullscreen"));
+		api.Function("is_hdr_supported", []() { return IsHDRSupported(); },
+			"Whether this screen can show HDR right now: an HDR monitor or TV, with HDR turned on in Windows (Settings > System > Display)");
+		api.Function("is_hdr", []() { return IsHDR(); },
+			"Whether the game is being shown in HDR now");
+		api.Function("set_hdr", [](bool on) { return RequestHDR(on); },
+			"Turns HDR on or off, from the next frame. Returns false where that can't happen: a screen without HDR (for on), "
+			"playing in the editor (which follows Project Settings), or with no window", Arg("on"));
+		api.Function("get_hdr_peak_brightness", []() { return GetHDRPeakBrightness(); },
+			"With HDR on, how bright the brightest highlights get, in nits");
+		api.Function("set_hdr_peak_brightness", [](float nits)
+			{
+				if (!std::isfinite(nits))
+					throw ScriptValueError("The peak brightness needs an ordinary number of nits, from 400 to 10000");
+				return RequestHDRBrightness(nits, GetHDRUIBrightness());
+			}, "Sets how bright the brightest highlights get with HDR on, in nits, to match the screen (kept from 400 to 10000; "
+			"the UI brightness comes down with it if it was higher). Returns false while playing in the editor", Arg("nits"));
+		api.Function("get_hdr_ui_brightness", []() { return GetHDRUIBrightness(); },
+			"With HDR on, how bright white is in the UI, sprites and text, in nits");
+		api.Function("set_hdr_ui_brightness", [](float nits)
+			{
+				if (!std::isfinite(nits))
+					throw ScriptValueError("The UI brightness needs an ordinary number of nits, from 80 to 500");
+				return RequestHDRBrightness(GetHDRPeakBrightness(), nits);
+			}, "Sets how bright white is in the UI, sprites and text with HDR on, in nits (kept from 80 to 500, and never above "
+			"the peak brightness); the scene's midtones follow it. Returns false while playing in the editor", Arg("nits"));
 		api.Function("started_from_editor", []() { return IsStartedFromEditor(); },
 			"True while the game plays in the editor (its viewport, or a game window it started); false in an exported game");
 

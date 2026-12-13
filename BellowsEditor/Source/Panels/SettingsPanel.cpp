@@ -6,8 +6,11 @@
 #include "IconsLucide.h"
 
 #include "Bellows/Audio/AudioEngine.h"
+#include "Bellows/Core/Application.h"
 #include "Bellows/Core/InputNames.h"
 #include "Bellows/Navigation/SceneNavigation.h"
+#include "Bellows/Renderer/HDROutput.h"
+#include "Bellows/Renderer/RenderDevice.h"
 
 #include <imgui.h>
 #include <imgui_stdlib.h>
@@ -307,6 +310,38 @@ namespace Bellows {
 				"fullscreen option; scripts' set_fullscreen works either way");
 			changed |= UI::Property("VSync", config.VSync);
 			UI::EndPropertyGrid();
+		}
+		UI::SectionHeader("HDR display");
+		if (UI::BeginPropertyGrid("ProjectHDR"))
+		{
+			bool display = false;
+			display |= UI::Property("HDR", config.HDR,
+				"Shows the game, and this editor's viewport, in HDR on screens that take it: brighter highlights with the "
+				"usual look elsewhere. Players with an SDR screen see the game as before");
+			display |= UI::PropertySlider("Peak Brightness", config.HDRPeakBrightness, HDR::c_MinPeakNits, HDR::c_MaxPeakNits, "%.0f nits",
+				"How bright the brightest highlights get. Match the screen: many HDR monitors reach 400 to 1000 nits, TVs more");
+			display |= UI::PropertySlider("UI Brightness", config.HDRUIBrightness, HDR::c_MinUINits, HDR::c_MaxUINits, "%.0f nits",
+				"How bright white is in the UI, sprites and text, which the scene's midtones follow. 200 suits most rooms");
+			if (display)
+			{
+				config.HDRPeakBrightness = HDR::ClampPeakNits(config.HDRPeakBrightness);
+				config.HDRUIBrightness = HDR::ClampUINits(config.HDRUIBrightness, config.HDRPeakBrightness);
+				changed = true;
+				project->ApplyDisplaySettings();
+			}
+			UI::EndPropertyGrid();
+		}
+		{
+			const RenderDevice& device = Application::Get().GetRenderDevice();
+			ImGui::PushTextWrapPos(0.0f);
+			if (!config.HDR)
+				UI::TextMuted("HDR is off: everyone sees the game in SDR.");
+			else if (device.IsHDR())
+				UI::TextMuted("This screen is showing HDR now.");
+			else
+				UI::TextMuted("This screen isn't taking HDR, so the editor shows SDR. On an HDR monitor or TV, turn on "
+					"Use HDR in Windows: Settings > System > Display.");
+			ImGui::PopTextWrapPos();
 		}
 		UI::SectionHeader("Audio buses");
 		if (UI::BeginPropertyGrid("ProjectAudio"))

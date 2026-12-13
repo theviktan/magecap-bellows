@@ -6,11 +6,13 @@
 #include "Bellows/Renderer/Mesh.h"
 #include "Bellows/Renderer/Texture.h"
 
+#include <glm/glm.hpp>
 #include <nvrhi/nvrhi.h>
 
 #include <filesystem>
 #include <functional>
 #include <string>
+#include <vector>
 
 namespace Bellows {
 
@@ -78,6 +80,8 @@ namespace Bellows {
 
 		// Copies a color texture to the CPU as RGBA8 (supports RGBA8, BGRA8, sRGB variants and RGBA16F).
 		static Image ReadbackTexture(nvrhi::ITexture* texture);
+		// Copies an RGBA16F or RGBA32F texture to the CPU as it is, values above 1 and all, row by row.
+		static std::vector<glm::vec4> ReadbackTextureFloat(nvrhi::ITexture* texture);
 		// Reads one pixel of an R32_UINT texture (entity picking).
 		static uint32_t ReadbackPixelUInt(nvrhi::ITexture* texture, uint32_t x, uint32_t y);
 	};

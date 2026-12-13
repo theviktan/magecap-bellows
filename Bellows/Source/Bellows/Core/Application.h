@@ -14,6 +14,7 @@
 
 namespace Bellows {
 
+	class Blitter;
 	class RenderDevice;
 	class ImGuiLayer;
 
@@ -102,6 +103,7 @@ namespace Bellows {
 		ApplicationSpecification m_Specification;
 		Scope<Window> m_Window;
 		Scope<RenderDevice> m_RenderDevice;
+		Scope<Blitter> m_HDREncoder;	// with HDR on, the frame to HDR10 before it's shown
 		ImGuiLayer* m_ImGuiLayer = nullptr;
 		LayerStack m_LayerStack;
 

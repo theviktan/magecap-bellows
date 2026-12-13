@@ -3424,6 +3424,12 @@ def get_entity(id: int) -> Entity | None: ...
 
 def get_gravity() -> Vec3: ...
 
+def get_hdr_peak_brightness() -> float:
+    """With HDR on, how bright the brightest highlights get, in nits"""
+
+def get_hdr_ui_brightness() -> float:
+    """With HDR on, how bright white is in the UI, sprites and text, in nits"""
+
 def get_master_volume() -> float: ...
 
 def get_render_scale() -> float:
@@ -3466,6 +3472,12 @@ def is_gamepad_pressed(button: str) -> bool:
 
 def is_gamepad_released(button: str) -> bool:
     """True on the frame the gamepad button went up"""
+
+def is_hdr() -> bool:
+    """Whether the game is being shown in HDR now"""
+
+def is_hdr_supported() -> bool:
+    """Whether this screen can show HDR right now: an HDR monitor or TV, with HDR turned on in Windows (Settings > System > Display)"""
 
 def is_key_down(key: Key | str) -> bool:
     """True while the key is held"""
@@ -3579,6 +3591,15 @@ def set_fullscreen(fullscreen: bool) -> bool:
     """Fills the screen (on the monitor the window is on) or goes back to a window. Returns false where that can't happen: playing in the editor's viewport, or with no window"""
 
 def set_gravity(gravity: Vec3 | typing.Sequence[float]) -> None: ...
+
+def set_hdr(on: bool) -> bool:
+    """Turns HDR on or off, from the next frame. Returns false where that can't happen: a screen without HDR (for on), playing in the editor (which follows Project Settings), or with no window"""
+
+def set_hdr_peak_brightness(nits: float) -> bool:
+    """Sets how bright the brightest highlights get with HDR on, in nits, to match the screen (kept from 400 to 10000; the UI brightness comes down with it if it was higher). Returns false while playing in the editor"""
+
+def set_hdr_ui_brightness(nits: float) -> bool:
+    """Sets how bright white is in the UI, sprites and text with HDR on, in nits (kept from 80 to 500, and never above the peak brightness); the scene's midtones follow it. Returns false while playing in the editor"""
 
 def set_master_volume(volume: float) -> None: ...
 

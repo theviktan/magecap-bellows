@@ -1,6 +1,7 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
 // HDR resolve: sharpening, exposure, bloom composite, tonemapping, vignette and display encoding (sRGB).
+// With an HDR screen the highlights carry on above 1.0 (UI white) up to the peak (HDROutput.h).
 
 #include "PostProcess.glsl"
 
@@ -8,6 +9,7 @@ layout(set = 0, binding = 0, std140) uniform TonemapBlock
 {
 	vec4 Params;	// x = exposure, y = bloom intensity, z = tonemapper (0 ACES, 1 AgX, 2 Reinhard, 3 none), w = vignette strength
 	vec4 Params2;	// x = 1 if bloom is enabled, y = sharpening (0 to 1)
+	vec4 Highlights;	// HDR only: x = knee, y = the scene brightness at the knee, z = slope there, w = peak (0 in SDR)
 } u_Tonemap;
 
 layout(set = 0, binding = 1) uniform texture2D u_HDR;
@@ -64,6 +66,17 @@ vec3 TonemapAgX(vec3 color)
 	return SRGBToLinear(clamp(color, 0.0, 1.0));
 }
 
+vec3 Tonemap(int tonemapper, vec3 hdr)
+{
+	if (tonemapper == 0)
+		return TonemapACES(hdr);
+	if (tonemapper == 1)
+		return TonemapAgX(hdr);
+	if (tonemapper == 2)
+		return hdr / (1.0 + hdr);
+	return clamp(hdr, 0.0, 1.0);
+}
+
 // HDR colors pressed into 0..1 by their brightest channel, so a very bright pixel doesn't swamp its
 // neighbors when sharpening, and back.
 vec3 Compress(vec3 color) { return color / (1.0 + max(max(color.r, color.g), color.b)); }
@@ -104,16 +117,28 @@ void main()
 	}
 	hdr *= u_Tonemap.Params.x;
 
-	vec3 color;
 	int tonemapper = int(u_Tonemap.Params.z);
-	if (tonemapper == 0)
-		color = TonemapACES(hdr);
-	else if (tonemapper == 1)
-		color = TonemapAgX(hdr);
-	else if (tonemapper == 2)
-		color = hdr / (1.0 + hdr);
-	else
-		color = clamp(hdr, 0.0, 1.0);
+	vec3 color = Tonemap(tonemapper, hdr);
+
+	// HDR: past the knee, the pixel is lifted as much as a gray of its brightness would be, from the
+	// tonemapper's value toward the peak (HDR::ApplyHighlightCurve does the same for a gray).
+	float peak = u_Tonemap.Highlights.w;
+	if (peak > 0.0)
+	{
+		float brightness = dot(max(hdr, vec3(0.0)), vec3(0.2126, 0.7152, 0.0722));
+		float kneeInput = u_Tonemap.Highlights.y;
+		float knee = u_Tonemap.Highlights.x;
+		if (brightness > kneeInput && peak > knee)
+		{
+			float gray = Tonemap(tonemapper, vec3(brightness)).g;
+			float room = peak - knee;
+			float lifted = knee + room * (1.0 - exp(-(brightness - kneeInput) * u_Tonemap.Highlights.z / room));
+			color *= lifted / max(gray, 1e-6);
+			float brightest = max(max(color.r, color.g), color.b);
+			if (brightest > peak)
+				color *= peak / brightest;
+		}
+	}
 
 	// Subtle vignette
 	vec2 centered = v_UV - 0.5;
@@ -124,5 +149,6 @@ void main()
 	// Triangular dither removes banding in dark gradients.
 	float noise = InterleavedGradientNoise(gl_FragCoord.xy) + InterleavedGradientNoise(gl_FragCoord.yx + 17.0) - 1.0;
 	encoded += noise / 255.0;
-	o_Color = vec4(clamp(encoded, 0.0, 1.0), 1.0);
+	float top = peak > 0.0 ? LinearToSRGB(vec3(peak)).r : 1.0;
+	o_Color = vec4(clamp(encoded, 0.0, top), 1.0);
 }

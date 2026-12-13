@@ -1053,6 +1053,63 @@
 			"doc": "Fills the screen (on the monitor the window is on) or goes back to a window. Returns false where that can't happen: playing in the editor's viewport, or with no window"
 		},
 		{
+			"name": "is_hdr_supported",
+			"params": [],
+			"returns": "bool",
+			"doc": "Whether this screen can show HDR right now: an HDR monitor or TV, with HDR turned on in Windows (Settings > System > Display)"
+		},
+		{
+			"name": "is_hdr",
+			"params": [],
+			"returns": "bool",
+			"doc": "Whether the game is being shown in HDR now"
+		},
+		{
+			"name": "set_hdr",
+			"params": [
+				{
+					"name": "on",
+					"type": "bool"
+				}
+			],
+			"returns": "bool",
+			"doc": "Turns HDR on or off, from the next frame. Returns false where that can't happen: a screen without HDR (for on), playing in the editor (which follows Project Settings), or with no window"
+		},
+		{
+			"name": "get_hdr_peak_brightness",
+			"params": [],
+			"returns": "float",
+			"doc": "With HDR on, how bright the brightest highlights get, in nits"
+		},
+		{
+			"name": "set_hdr_peak_brightness",
+			"params": [
+				{
+					"name": "nits",
+					"type": "float"
+				}
+			],
+			"returns": "bool",
+			"doc": "Sets how bright the brightest highlights get with HDR on, in nits, to match the screen (kept from 400 to 10000; the UI brightness comes down with it if it was higher). Returns false while playing in the editor"
+		},
+		{
+			"name": "get_hdr_ui_brightness",
+			"params": [],
+			"returns": "float",
+			"doc": "With HDR on, how bright white is in the UI, sprites and text, in nits"
+		},
+		{
+			"name": "set_hdr_ui_brightness",
+			"params": [
+				{
+					"name": "nits",
+					"type": "float"
+				}
+			],
+			"returns": "bool",
+			"doc": "Sets how bright white is in the UI, sprites and text with HDR on, in nits (kept from 80 to 500, and never above the peak brightness); the scene's midtones follow it. Returns false while playing in the editor"
+		},
+		{
 			"name": "started_from_editor",
 			"params": [],
 			"returns": "bool",

@@ -15,6 +15,9 @@
 #define GLFW_INCLUDE_VULKAN
 #include <GLFW/glfw3.h>
 
+#include <cstring>
+#include <optional>
+
 // Defined in vendor/NvrhiVulkanDispatch.cpp (compiled into nvrhi_vk).
 bool BellowsLoadVulkanLibrary();
 void BellowsLoadVulkanInstanceFunctions(VkInstance instance);
@@ -132,6 +135,9 @@ namespace Bellows {
 		std::vector<const char*> Layers;
 
 		bool ValidationEnabled = false;
+		bool HasColorSpaceExtension = false;	// VK_EXT_swapchain_colorspace: HDR10 swapchains
+		bool HasHDRMetadata = false;			// VK_EXT_hdr_metadata: telling the screen the brightness
+		bool HDRFallbackReported = false;		// "showing SDR" logged for this request
 	};
 
 	uint32_t RenderDevice::GetValidationErrorCount()
@@ -161,6 +167,8 @@ namespace Bellows {
 	{
 		m_Specification = specification;
 		m_Specification.MaxFramesInFlight = std::clamp(m_Specification.MaxFramesInFlight, 1u, 3u);
+		m_Specification.HDRPeakNits = HDR::ClampPeakNits(m_Specification.HDRPeakNits);
+		m_Specification.HDRUINits = HDR::ClampUINits(m_Specification.HDRUINits, m_Specification.HDRPeakNits);
 		if (m_Specification.PreferredAdapter.empty())
 			m_Specification.PreferredAdapter = Platform::GetEnvVar("BELLOWS_GPU");
 
@@ -258,6 +266,13 @@ namespace Bellows {
 			}
 			for (uint32_t i = 0; i < glfwExtensionCount; i++)
 				m_Vulkan->InstanceExtensions.push_back(glfwExtensions[i]);
+
+			// Optional: without it the swapchain is always SDR.
+			if (hasExtension(VK_EXT_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME))
+			{
+				m_Vulkan->InstanceExtensions.push_back(VK_EXT_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME);
+				m_Vulkan->HasColorSpaceExtension = true;
+			}
 		}
 
 		if (m_Specification.EnableValidation)
@@ -477,7 +492,21 @@ namespace Bellows {
 		enabled13.maintenance4 = supported13.maintenance4;
 
 		if (m_Vulkan->Surface)
+		{
 			m_Vulkan->DeviceExtensions.push_back(VK_KHR_SWAPCHAIN_EXTENSION_NAME);
+
+			uint32_t extensionCount = 0;
+			Vk().vkEnumerateDeviceExtensionProperties(m_Vulkan->PhysicalDevice, nullptr, &extensionCount, nullptr);
+			std::vector<VkExtensionProperties> available(extensionCount);
+			Vk().vkEnumerateDeviceExtensionProperties(m_Vulkan->PhysicalDevice, nullptr, &extensionCount, available.data());
+			const bool hasMetadata = std::any_of(available.begin(), available.end(),
+				[](const VkExtensionProperties& p) { return std::strcmp(p.extensionName, VK_EXT_HDR_METADATA_EXTENSION_NAME) == 0; });
+			if (hasMetadata && m_Vulkan->HasColorSpaceExtension)
+			{
+				m_Vulkan->DeviceExtensions.push_back(VK_EXT_HDR_METADATA_EXTENSION_NAME);
+				m_Vulkan->HasHDRMetadata = true;
+			}
+		}
 
 		const float queuePriority = 1.0f;
 		VkDeviceQueueCreateInfo queueInfo { VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO };
@@ -526,17 +555,18 @@ namespace Bellows {
 		std::vector<VkSurfaceFormatKHR> formats(formatCount);
 		Vk().vkGetPhysicalDeviceSurfaceFormatsKHR(m_Vulkan->PhysicalDevice, m_Vulkan->Surface, &formatCount, formats.data());
 
-		// The tonemap pass writes display-encoded (sRGB) values, so a UNORM swapchain is used.
-		VkSurfaceFormatKHR surfaceFormat = formats.empty() ? VkSurfaceFormatKHR { VK_FORMAT_B8G8R8A8_UNORM, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR } : formats[0];
+		std::vector<std::pair<uint32_t, uint32_t>> offered;
+		offered.reserve(formats.size());
 		for (const VkSurfaceFormatKHR& format : formats)
-		{
-			if ((format.format == VK_FORMAT_B8G8R8A8_UNORM || format.format == VK_FORMAT_R8G8B8A8_UNORM)
-				&& format.colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR)
-			{
-				surfaceFormat = format;
-				break;
-			}
-		}
+			offered.emplace_back(static_cast<uint32_t>(format.format), static_cast<uint32_t>(format.colorSpace));
+		m_HDRSupported = m_Vulkan->HasColorSpaceExtension && ChooseSurfaceFormat(offered, true).HDR;
+		const SurfaceFormatChoice choice = ChooseSurfaceFormat(offered, m_Specification.HDR && m_Vulkan->HasColorSpaceExtension);
+		VkSurfaceFormatKHR surfaceFormat = formats.empty() ? VkSurfaceFormatKHR { VK_FORMAT_B8G8R8A8_UNORM, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR } : formats[choice.Index];
+		m_HDRActive = choice.HDR;
+		// Said once each time HDR is asked for, not on every resize.
+		if (m_Specification.HDR && !m_HDRActive && !m_Vulkan->HDRFallbackReported)
+			BW_CORE_INFO("HDR is on in the settings, but this screen doesn't take HDR10 right now: showing SDR");
+		m_Vulkan->HDRFallbackReported = m_Specification.HDR && !m_HDRActive;
 
 		uint32_t presentModeCount = 0;
 		Vk().vkGetPhysicalDeviceSurfacePresentModesKHR(m_Vulkan->PhysicalDevice, m_Vulkan->Surface, &presentModeCount, nullptr);
@@ -585,9 +615,30 @@ namespace Bellows {
 		}
 
 		m_Vulkan->SwapchainFormat = surfaceFormat.format;
-		m_BackBufferFormat = surfaceFormat.format == VK_FORMAT_B8G8R8A8_UNORM ? nvrhi::Format::BGRA8_UNORM : nvrhi::Format::RGBA8_UNORM;
+		nvrhi::Format swapchainFormat = surfaceFormat.format == VK_FORMAT_B8G8R8A8_UNORM ? nvrhi::Format::BGRA8_UNORM : nvrhi::Format::RGBA8_UNORM;
+		if (m_HDRActive)
+			swapchainFormat = nvrhi::Format::R10G10B10A2_UNORM;	// VK_FORMAT_A2B10G10R10_UNORM_PACK32
+		m_BackBufferFormat = m_HDRActive ? nvrhi::Format::RGBA16_FLOAT : swapchainFormat;
 		m_BackBufferWidth = width;
 		m_BackBufferHeight = height;
+
+		if (m_HDRActive)
+		{
+			// Everything draws here (1.0 = UI white); the HDR10 pass then fills the swapchain image.
+			nvrhi::TextureDesc compositeDesc;
+			compositeDesc.width = width;
+			compositeDesc.height = height;
+			compositeDesc.format = nvrhi::Format::RGBA16_FLOAT;
+			compositeDesc.debugName = "HDRComposite";
+			compositeDesc.isRenderTarget = true;
+			compositeDesc.isShaderResource = true;
+			compositeDesc.initialState = nvrhi::ResourceStates::ShaderResource;
+			compositeDesc.keepInitialState = true;
+			compositeDesc.setClearValue(nvrhi::Color(0.0f));
+			m_Composite = m_Device->createTexture(compositeDesc);
+			m_CompositeFramebuffer = m_Device->createFramebuffer(nvrhi::FramebufferDesc().addColorAttachment(m_Composite));
+			SendHDRMetadata();
+		}
 
 		uint32_t swapchainImageCount = 0;
 		Vk().vkGetSwapchainImagesKHR(m_Vulkan->Device, m_Vulkan->Swapchain, &swapchainImageCount, nullptr);
@@ -599,7 +650,7 @@ namespace Bellows {
 			nvrhi::TextureDesc textureDesc;
 			textureDesc.width = width;
 			textureDesc.height = height;
-			textureDesc.format = m_BackBufferFormat;
+			textureDesc.format = swapchainFormat;
 			textureDesc.debugName = "SwapchainImage" + std::to_string(i);
 			textureDesc.isRenderTarget = true;
 			textureDesc.isShaderResource = false;
@@ -631,6 +682,9 @@ namespace Bellows {
 
 		m_Framebuffers.clear();
 		m_BackBuffers.clear();
+		m_CompositeFramebuffer = nullptr;
+		m_Composite = nullptr;
+		m_HDRActive = false;
 
 		if (m_Vulkan->Device)
 		{
@@ -784,12 +838,96 @@ namespace Bellows {
 
 	nvrhi::ITexture* RenderDevice::GetCurrentBackBuffer() const
 	{
+		if (m_HDRActive)
+			return m_Composite;
 		return m_BackBuffers.empty() ? nullptr : m_BackBuffers[m_CurrentBackBuffer].Get();
 	}
 
 	nvrhi::IFramebuffer* RenderDevice::GetCurrentFramebuffer() const
 	{
+		if (m_HDRActive)
+			return m_CompositeFramebuffer;
+		return GetSwapchainFramebuffer();
+	}
+
+	nvrhi::IFramebuffer* RenderDevice::GetSwapchainFramebuffer() const
+	{
 		return m_Framebuffers.empty() ? nullptr : m_Framebuffers[m_CurrentBackBuffer].Get();
+	}
+
+	void RenderDevice::SetHDR(bool enabled)
+	{
+		if (m_Specification.HDR == enabled)
+			return;
+		m_Specification.HDR = enabled;
+		m_Vulkan->HDRFallbackReported = false;
+		if (!IsHeadless())
+			m_SwapchainDirty = true;
+	}
+
+	void RenderDevice::SetHDRBrightness(float peakNits, float uiNits)
+	{
+		const float peak = HDR::ClampPeakNits(peakNits);
+		const float ui = HDR::ClampUINits(uiNits, peak);
+		if (peak == m_Specification.HDRPeakNits && ui == m_Specification.HDRUINits)
+			return;
+		m_Specification.HDRPeakNits = peak;
+		m_Specification.HDRUINits = ui;
+		if (m_HDRActive)
+			SendHDRMetadata();
+	}
+
+	HDR::DisplayOutput RenderDevice::GetDisplayOutput() const
+	{
+		return HDR::DisplayOutput { m_HDRActive, m_Specification.HDRPeakNits, m_Specification.HDRUINits };
+	}
+
+	SurfaceFormatChoice RenderDevice::ChooseSurfaceFormat(const std::vector<std::pair<uint32_t, uint32_t>>& formats, bool wantHDR)
+	{
+		auto find = [&formats](auto&& matches) -> std::optional<size_t>
+		{
+			for (size_t i = 0; i < formats.size(); i++)
+			{
+				if (matches(static_cast<VkFormat>(formats[i].first), static_cast<VkColorSpaceKHR>(formats[i].second)))
+					return i;
+			}
+			return std::nullopt;
+		};
+
+		if (wantHDR)
+		{
+			const std::optional<size_t> hdr = find([](VkFormat format, VkColorSpaceKHR space)
+			{
+				return format == VK_FORMAT_A2B10G10R10_UNORM_PACK32 && space == VK_COLOR_SPACE_HDR10_ST2084_EXT;
+			});
+			if (hdr)
+				return SurfaceFormatChoice { *hdr, true };
+		}
+
+		// The tonemap pass writes display-encoded (sRGB) values, so a UNORM swapchain is used.
+		const std::optional<size_t> sdr = find([](VkFormat format, VkColorSpaceKHR space)
+		{
+			return (format == VK_FORMAT_B8G8R8A8_UNORM || format == VK_FORMAT_R8G8B8A8_UNORM) && space == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR;
+		});
+		return SurfaceFormatChoice { sdr.value_or(0), false };
+	}
+
+	void RenderDevice::SendHDRMetadata()
+	{
+		if (!m_Vulkan->HasHDRMetadata || !m_Vulkan->Swapchain || !Vk().vkSetHdrMetadataEXT)
+			return;
+		// Rec. 2020 primaries and a D65 white; the brightest the game sends is the peak, and most of a
+		// frame sits around UI white.
+		VkHdrMetadataEXT metadata { VK_STRUCTURE_TYPE_HDR_METADATA_EXT };
+		metadata.displayPrimaryRed = { 0.708f, 0.292f };
+		metadata.displayPrimaryGreen = { 0.170f, 0.797f };
+		metadata.displayPrimaryBlue = { 0.131f, 0.046f };
+		metadata.whitePoint = { 0.3127f, 0.3290f };
+		metadata.maxLuminance = m_Specification.HDRPeakNits;
+		metadata.minLuminance = 0.0f;
+		metadata.maxContentLightLevel = m_Specification.HDRPeakNits;
+		metadata.maxFrameAverageLightLevel = m_Specification.HDRUINits;
+		Vk().vkSetHdrMetadataEXT(m_Vulkan->Device, 1, &m_Vulkan->Swapchain, &metadata);
 	}
 
 	void RenderDevice::SetVSync(bool enabled)

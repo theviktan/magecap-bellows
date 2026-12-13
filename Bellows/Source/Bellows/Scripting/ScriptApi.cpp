@@ -6,6 +6,8 @@
 #include "Bellows/Core/Platform.h"
 #include "Bellows/Math/Math.h"
 #include "Bellows/Project/Project.h"
+#include "Bellows/Renderer/HDROutput.h"
+#include "Bellows/Renderer/RenderDevice.h"
 
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtx/quaternion.hpp>
@@ -25,6 +27,8 @@ namespace Bellows::Scripting {
 		std::function<void(int)> s_QuitHandler;
 		std::function<bool()> s_IsFullscreenHandler;
 		std::function<void(bool)> s_SetFullscreenHandler;
+		RenderDevice* s_HDRDevice = nullptr;
+		bool s_ScriptsMayChangeHDR = false;
 		bool s_StartedFromEditor = false;
 		std::function<bool(const std::string&)> s_LoadSceneHandler;
 		std::function<std::optional<Image>()> s_ScreenshotHandler;
@@ -119,6 +123,48 @@ namespace Bellows::Scripting {
 		if (!s_SetFullscreenHandler)
 			return false;
 		s_SetFullscreenHandler(fullscreen);
+		return true;
+	}
+
+	void SetHDRDevice(RenderDevice* device, bool scriptsMayChange)
+	{
+		s_HDRDevice = device;
+		s_ScriptsMayChangeHDR = scriptsMayChange;
+	}
+
+	bool IsHDRSupported()
+	{
+		return s_HDRDevice && s_HDRDevice->IsHDRSupported();
+	}
+
+	bool IsHDR()
+	{
+		return s_HDRDevice && s_HDRDevice->IsHDR();
+	}
+
+	bool RequestHDR(bool enabled)
+	{
+		if (!s_HDRDevice || !s_ScriptsMayChangeHDR || (enabled && !s_HDRDevice->IsHDRSupported()))
+			return false;
+		s_HDRDevice->SetHDR(enabled);
+		return true;
+	}
+
+	float GetHDRPeakBrightness()
+	{
+		return s_HDRDevice ? s_HDRDevice->GetDisplayOutput().PeakNits : HDR::c_DefaultPeakNits;
+	}
+
+	float GetHDRUIBrightness()
+	{
+		return s_HDRDevice ? s_HDRDevice->GetDisplayOutput().UINits : HDR::c_DefaultUINits;
+	}
+
+	bool RequestHDRBrightness(float peakNits, float uiNits)
+	{
+		if (!s_HDRDevice || !s_ScriptsMayChangeHDR)
+			return false;
+		s_HDRDevice->SetHDRBrightness(peakNits, uiNits);
 		return true;
 	}
 
