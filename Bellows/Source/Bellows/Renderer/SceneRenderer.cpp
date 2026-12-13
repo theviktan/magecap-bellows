@@ -43,6 +43,15 @@ namespace Bellows {
 			glm::vec4 TargetSize;
 		};
 
+		struct ReflectionConstants
+		{
+			glm::mat4 Projection;
+			glm::mat4 InverseProjection;
+			glm::vec4 TargetSize;
+			glm::vec4 Params;
+			glm::vec4 Params2;
+		};
+
 		struct TemporalConstants
 		{
 			glm::mat4 InverseViewProjection;
@@ -185,6 +194,7 @@ namespace Bellows {
 		m_SSAOBlurConstantsV = CreateVolatileConstantBuffer(sizeof(BlurConstants), "SSAOBlurV");
 		m_ContactShadowConstants = CreateVolatileConstantBuffer(sizeof(ContactShadowConstants), "ContactShadowConstants");
 		m_TemporalConstants = CreateVolatileConstantBuffer(sizeof(TemporalConstants), "TemporalConstants");
+		m_ReflectionConstants = CreateVolatileConstantBuffer(sizeof(ReflectionConstants), "ReflectionConstants");
 		m_ContactShadowBlurConstantsH = CreateVolatileConstantBuffer(sizeof(BlurConstants), "ContactShadowBlurH");
 		m_ContactShadowBlurConstantsV = CreateVolatileConstantBuffer(sizeof(BlurConstants), "ContactShadowBlurV");
 		m_SkyConstants = CreateVolatileConstantBuffer(sizeof(SkyConstants), "SkyConstants");
@@ -375,12 +385,16 @@ namespace Bellows {
 
 		nvrhi::FramebufferInfo hdrDepthInfo;
 		hdrDepthInfo.addColorFormat(c_HDRFormat).setDepthFormat(c_DepthFormat);
+		// The surface passes also write what screen-space reflections need: the environment reflection
+		// each surface got and how much reflected light it lets through (the see-through pass masks them).
+		nvrhi::FramebufferInfo surfaceInfo;
+		surfaceInfo.addColorFormat(c_HDRFormat).addColorFormat(c_HDRFormat).addColorFormat(c_HDRFormat).setDepthFormat(c_DepthFormat);
 
 		// Opaque lighting (depth EQUAL against the prepass)
 		{
 			nvrhi::RenderState state;
 			state.depthStencilState.setDepthTestEnable(true).setDepthWriteEnable(false).setDepthFunc(nvrhi::ComparisonFunc::Equal);
-			m_OpaquePipelines = createMeshPass(Renderer::GetShader("PBR.frag"), hdrDepthInfo, state);
+			m_OpaquePipelines = createMeshPass(Renderer::GetShader("PBR.frag"), surfaceInfo, state);
 
 			// Terrain chunks: static, one-sided, with the terrain's layers in set 1.
 			nvrhi::ShaderHandle terrainPS = Renderer::GetShader("Terrain.frag");
@@ -395,7 +409,7 @@ namespace Bellows {
 				desc.primType = nvrhi::PrimitiveType::TriangleList;
 				desc.bindingLayouts = { Renderer::GetSceneBindingLayout(), Renderer::GetTerrainBindingLayout(), Renderer::GetMeshUVMapsBindingLayout() };
 				desc.renderState = state;
-				m_TerrainPipelines[mirrored] = device->createGraphicsPipeline(desc, hdrDepthInfo);
+				m_TerrainPipelines[mirrored] = device->createGraphicsPipeline(desc, surfaceInfo);
 			}
 		}
 
@@ -406,7 +420,9 @@ namespace Bellows {
 			state.blendState.targets[0].setBlendEnable(true)
 				.setSrcBlend(nvrhi::BlendFactor::SrcAlpha).setDestBlend(nvrhi::BlendFactor::InvSrcAlpha)
 				.setSrcBlendAlpha(nvrhi::BlendFactor::One).setDestBlendAlpha(nvrhi::BlendFactor::InvSrcAlpha);
-			m_TransparentPipelines = createMeshPass(Renderer::GetShader("PBR.frag"), hdrDepthInfo, state);
+			state.blendState.targets[1].setColorWriteMask(nvrhi::ColorMask(0));
+			state.blendState.targets[2].setColorWriteMask(nvrhi::ColorMask(0));
+			m_TransparentPipelines = createMeshPass(Renderer::GetShader("PBR.frag"), surfaceInfo, state);
 		}
 
 		nvrhi::BlendState::RenderTarget alphaBlend;
@@ -423,6 +439,11 @@ namespace Bellows {
 		m_SSAOBlurPipeline = CreateFullscreenPipeline("SSAOBlur.frag", nvrhi::FramebufferInfo().addColorFormat(c_SSAOFormat));
 		m_ContactShadowPipeline = CreateFullscreenPipeline("ContactShadows.frag", nvrhi::FramebufferInfo().addColorFormat(c_SSAOFormat));
 		m_TemporalPipeline = CreateFullscreenPipeline("TAA.frag", nvrhi::FramebufferInfo().addColorFormat(c_HDRFormat));
+		m_ReflectionPipeline = CreateFullscreenPipeline("SSR.frag", nvrhi::FramebufferInfo().addColorFormat(c_HDRFormat));
+		nvrhi::BlendState::RenderTarget addReflections;
+		addReflections.setBlendEnable(true).setSrcBlend(nvrhi::BlendFactor::One).setDestBlend(nvrhi::BlendFactor::One)
+			.setSrcBlendAlpha(nvrhi::BlendFactor::Zero).setDestBlendAlpha(nvrhi::BlendFactor::One);
+		m_ReflectionCompositePipeline = CreateFullscreenPipeline("SSRComposite.frag", nvrhi::FramebufferInfo().addColorFormat(c_HDRFormat), addReflections);
 		m_BloomDownsamplePipeline = CreateFullscreenPipeline("BloomDownsample.frag", nvrhi::FramebufferInfo().addColorFormat(c_HDRFormat));
 		m_BloomUpsamplePipeline = CreateFullscreenPipeline("BloomUpsample.frag", nvrhi::FramebufferInfo().addColorFormat(c_HDRFormat), additive);
 		m_TonemapPipeline = CreateFullscreenPipeline("Tonemap.frag", nvrhi::FramebufferInfo().addColorFormat(c_LDRFormat));
@@ -576,7 +597,7 @@ namespace Bellows {
 
 		BW_CORE_VERIFY(m_ShadowPipeline && m_ShadowSkinnedPipeline && m_SkyboxPipeline
 			&& m_PrepassPipelines.IsComplete() && m_OpaquePipelines.IsComplete() && m_TransparentPipelines.IsComplete() && m_TerrainPipelines[0] && m_TerrainPipelines[1]
-			&& m_SSAOPipeline && m_SSAOBlurPipeline && m_ContactShadowPipeline && m_TemporalPipeline && m_BloomDownsamplePipeline && m_BloomUpsamplePipeline
+			&& m_SSAOPipeline && m_SSAOBlurPipeline && m_ContactShadowPipeline && m_TemporalPipeline && m_ReflectionPipeline && m_ReflectionCompositePipeline && m_BloomDownsamplePipeline && m_BloomUpsamplePipeline
 			&& m_TonemapPipeline && m_FXAAPipeline && m_GridPipeline && m_LinePipeline && m_OutlinePipeline
 			&& m_TextPipeline && m_TextIDPipeline && m_SpritePipeline && m_SpriteIDPipeline && m_SpriteDepthPipeline && m_UIPipeline && m_UIIDPipeline && m_ParticleAdditivePipeline && m_ParticleAlphaPipeline && m_ParticleDistortPipeline && m_GpuParticleAdditivePipeline && m_GpuParticleAlphaPipeline
 			&& m_DecalCopyPipeline,
@@ -609,6 +630,10 @@ namespace Bellows {
 		m_EntityIDTexture = createTarget(c_EntityIDFormat, width, height, "SceneEntityIDs", nvrhi::Color(0.0f));
 		m_HDRTexture = createTarget(c_HDRFormat, width, height, "SceneHDR", nvrhi::Color(0.0f));
 		m_MotionTexture = createTarget(c_MotionFormat, width, height, "SceneMotion", nvrhi::Color(c_NoMotion));
+		m_EnvironmentReflectionTexture = createTarget(c_HDRFormat, width, height, "EnvironmentReflection", nvrhi::Color(0.0f, 0.0f, 0.0f, 1.0f));
+		m_ReflectionWeightTexture = createTarget(c_HDRFormat, width, height, "ReflectionWeight", nvrhi::Color(0.0f));
+		m_ReflectionTexture = createTarget(c_HDRFormat, width, height, "ScreenSpaceReflections", nvrhi::Color(0.0f));
+		m_ReflectionFramebuffer = device->createFramebuffer(nvrhi::FramebufferDesc().addColorAttachment(m_ReflectionTexture));
 		for (int i = 0; i < 2; i++)
 		{
 			m_TemporalHistory[i] = createTarget(c_HDRFormat, width, height, i == 0 ? "TemporalHistory0" : "TemporalHistory1", nvrhi::Color(0.0f));
@@ -659,6 +684,9 @@ namespace Bellows {
 			.addColorAttachment(m_HDRTexture)
 			.setDepthAttachment(nvrhi::FramebufferAttachment().setTexture(m_DepthTexture).setReadOnly(true)));
 		m_HDRFramebuffer = device->createFramebuffer(nvrhi::FramebufferDesc().addColorAttachment(m_HDRTexture));
+		m_SurfaceFramebuffer = device->createFramebuffer(nvrhi::FramebufferDesc()
+			.addColorAttachment(m_HDRTexture).addColorAttachment(m_EnvironmentReflectionTexture).addColorAttachment(m_ReflectionWeightTexture)
+			.setDepthAttachment(nvrhi::FramebufferAttachment().setTexture(m_DepthTexture).setReadOnly(true)));
 		m_SSAOFramebuffer = device->createFramebuffer(nvrhi::FramebufferDesc().addColorAttachment(m_SSAOTexture));
 		m_SSAOBlurFramebuffer = device->createFramebuffer(nvrhi::FramebufferDesc().addColorAttachment(m_SSAOBlurTexture));
 		m_ContactShadowFramebuffer = device->createFramebuffer(nvrhi::FramebufferDesc().addColorAttachment(m_ContactShadowTexture));
@@ -756,6 +784,8 @@ namespace Bellows {
 		m_SSAOBlurSetH = CreatePostProcessSet(m_SSAOBlurConstantsH, { m_SSAOTexture, m_DepthTexture });
 		m_SSAOBlurSetV = CreatePostProcessSet(m_SSAOBlurConstantsV, { m_SSAOBlurTexture, m_DepthTexture });
 		m_ContactShadowSet = CreatePostProcessSet(m_ContactShadowConstants, { m_DepthTexture, m_NormalTexture });
+		m_ReflectionSet = CreatePostProcessSet(m_ReflectionConstants, { m_HDRTexture, m_DepthTexture, m_NormalTexture, m_EnvironmentReflectionTexture });
+		m_ReflectionCompositeSet = CreatePostProcessSet(m_ReflectionConstants, { m_ReflectionTexture, m_EnvironmentReflectionTexture, m_ReflectionWeightTexture });
 		for (int i = 0; i < 2; i++)
 			m_TemporalSets[i] = CreatePostProcessSet(m_TemporalConstants, { m_HDRTexture, m_TemporalHistory[1 - i], m_MotionTexture, m_DepthTexture });
 		m_ContactShadowBlurSetH = CreatePostProcessSet(m_ContactShadowBlurConstantsH, { m_ContactShadowTexture, m_DepthTexture });
@@ -1677,6 +1707,7 @@ namespace Bellows {
 		timed("Contact Shadows", [&] { RenderContactShadows(commandList); });
 		timed("Opaque", [&] { RenderOpaque(commandList); });
 		timed("Sky", [&] { RenderSkybox(commandList); });
+		timed("Reflections", [&] { RenderReflections(commandList); });
 		timed("Transparent", [&] { RenderTransparent(commandList); });
 		timed("Particles", [&] { RenderParticles(commandList); });
 		timed("TAA", [&] { RenderTemporalResolve(commandList); });
@@ -2008,6 +2039,28 @@ namespace Bellows {
 		DrawFullscreen(commandList, m_SSAOBlurPipeline, m_ContactShadowFramebuffer, m_ContactShadowBlurSetV, m_ViewportWidth, m_ViewportHeight);
 	}
 
+	void SceneRenderer::RenderReflections(nvrhi::ICommandList* commandList)
+	{
+		if (!m_Settings.SSREnabled)
+			return;
+		ReflectionConstants constants;
+		constants.Projection = m_Camera.Projection;
+		constants.InverseProjection = glm::inverse(m_Camera.Projection);
+		constants.TargetSize = glm::vec4(static_cast<float>(m_ViewportWidth), static_cast<float>(m_ViewportHeight),
+			1.0f / static_cast<float>(m_ViewportWidth), 1.0f / static_cast<float>(m_ViewportHeight));
+		const auto finite = [](float value, float fallback) { return std::isfinite(value) ? value : fallback; };
+		constants.Params = glm::vec4(std::clamp(finite(m_Settings.SSRMaxRoughness, 0.5f), 0.0f, 1.0f),
+			std::clamp(finite(m_Settings.SSRMaxDistance, 50.0f), 0.1f, 10000.0f), std::clamp(finite(m_Settings.SSRThickness, 0.5f), 0.001f, 100.0f),
+			static_cast<float>(std::clamp(m_Settings.SSRSteps, 8u, 256u)));
+		// With TAA, each frame starts its rays at a different point, which the blend smooths into a finer
+		// march; without it, the same each frame so a still picture stays still.
+		const float offset = m_TemporalActive ? static_cast<float>(m_TemporalFrame % 8) * 0.618034f : 0.0f;
+		constants.Params2 = glm::vec4(offset - std::floor(offset), std::clamp(finite(m_Settings.SSRStrength, 1.0f), 0.0f, 1.0f), 0.0f, 0.0f);
+		commandList->writeBuffer(m_ReflectionConstants, &constants, sizeof(constants));
+		DrawFullscreen(commandList, m_ReflectionPipeline, m_ReflectionFramebuffer, m_ReflectionSet, m_ViewportWidth, m_ViewportHeight);
+		DrawFullscreen(commandList, m_ReflectionCompositePipeline, m_HDRFramebuffer, m_ReflectionCompositeSet, m_ViewportWidth, m_ViewportHeight);
+	}
+
 	void SceneRenderer::RenderTemporalResolve(nvrhi::ICommandList* commandList)
 	{
 		if (!m_TemporalActive)
@@ -2062,7 +2115,13 @@ namespace Bellows {
 	void SceneRenderer::RenderOpaque(nvrhi::ICommandList* commandList)
 	{
 		commandList->clearTextureFloat(m_HDRTexture, nvrhi::AllSubresources, nvrhi::Color(0.0f, 0.0f, 0.0f, 1.0f));
-		DrawMeshes(commandList, m_OpaqueDraws, m_OpaqueBatches, m_HDRDepthFramebuffer, m_OpaquePipelines, true);
+		if (m_Settings.SSREnabled)
+		{
+			// Where nothing is drawn (the sky), no reflection; read only by the reflection passes.
+			commandList->clearTextureFloat(m_EnvironmentReflectionTexture, nvrhi::AllSubresources, nvrhi::Color(0.0f, 0.0f, 0.0f, 1.0f));
+			commandList->clearTextureFloat(m_ReflectionWeightTexture, nvrhi::AllSubresources, nvrhi::Color(0.0f));
+		}
+		DrawMeshes(commandList, m_OpaqueDraws, m_OpaqueBatches, m_SurfaceFramebuffer, m_OpaquePipelines, true);
 	}
 
 	void SceneRenderer::RenderSkybox(nvrhi::ICommandList* commandList)
@@ -2086,7 +2145,7 @@ namespace Bellows {
 
 	void SceneRenderer::RenderTransparent(nvrhi::ICommandList* commandList)
 	{
-		DrawMeshes(commandList, m_TransparentDraws, m_TransparentBatches, m_HDRDepthFramebuffer, m_TransparentPipelines);
+		DrawMeshes(commandList, m_TransparentDraws, m_TransparentBatches, m_SurfaceFramebuffer, m_TransparentPipelines);
 	}
 
 	void SceneRenderer::RenderBloom(nvrhi::ICommandList* commandList)

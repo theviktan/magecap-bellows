@@ -38,6 +38,8 @@ layout(location = 3) in vec2 v_TexCoord;
 layout(location = 4) in float v_ViewDepth;
 
 layout(location = 0) out vec4 o_Color;
+layout(location = 1) out vec4 o_EnvironmentReflection;	// For screen-space reflections
+layout(location = 2) out vec4 o_ReflectionWeight;
 
 void main()
 {
@@ -100,4 +102,5 @@ void main()
 	metallic = clamp(metallic, 0.0, 1.0);
 	vec3 color = ShadeSurface(v_WorldPosition, v_ViewDepth, albedo, N, geometricNormal, metallic, roughness, 1.0, true, true);
 	o_Color = vec4(ApplySceneFog(color, v_WorldPosition), 1.0);
+	ReflectionTargets(v_WorldPosition, o_EnvironmentReflection, o_ReflectionWeight);
 }

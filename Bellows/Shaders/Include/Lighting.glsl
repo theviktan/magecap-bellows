@@ -8,9 +8,17 @@
 
 #include "Fog.glsl"
 
+// What ShadeSurface's environment reflection added (before the fog), how much of the reflected light
+// it let through, and the surface's final roughness: the opaque pass writes them so screen-space
+// reflections can put what's on screen in its place.
+vec3 g_EnvironmentSpecular = vec3(0.0);
+vec3 g_SpecularWeight = vec3(0.0);
+float g_ShadedRoughness = 1.0;
+
 vec3 ShadeSurface(vec3 worldPosition, float viewDepth, vec3 albedo, vec3 N, vec3 geometricNormal, float metallic,
 	float roughness, float occlusion, bool useSSAO, bool applyDecals)
 {
+	g_ShadedRoughness = roughness;
 	vec2 screenUV = gl_FragCoord.xy * u_Frame.ViewportSize.zw;
 	if (u_Frame.FeatureFlags.x > 0.5 && useSSAO)
 	{
@@ -97,10 +105,16 @@ vec3 ShadeSurface(vec3 worldPosition, float viewDepth, vec3 albedo, vec3 N, vec3
 		// Specular occlusion approximation (Lagarde 2014).
 		float specularOcclusion = clamp(pow(NdotV + occlusion, exp2(-16.0 * roughness - 1.0)) - 1.0 + occlusion, 0.0, 1.0);
 		ambient = (kD * diffuse * occlusion + specular * specularOcclusion) * envIntensity;
+		g_SpecularWeight = (F * brdf.x + brdf.y) * specularOcclusion * envIntensity;
+		g_EnvironmentSpecular = prefiltered * g_SpecularWeight;
 	}
 	else
 	{
 		ambient = u_Frame.AmbientColor.rgb * albedo * occlusion;
+		// No environment to reflect, but screen-space reflections still show what's on screen.
+		vec3 F = FresnelSchlickRoughness(NdotV, F0, roughness);
+		vec2 brdf = textureLod(sampler2D(u_BRDFLut, s_LinearClamp), vec2(NdotV, roughness), 0.0).rg;
+		g_SpecularWeight = (F * brdf.x + brdf.y) * occlusion;
 	}
 	color += ambient;
 	return color;
@@ -116,6 +130,15 @@ vec3 ApplySceneFog(vec3 color, vec3 relativePosition)
 	vec3 direction = normalize(relativePosition);
 	vec3 inscatter = FogInscatter(direction, u_Frame.FogColor, u_Frame.FogParams2, u_Frame.DirectionalLightDirection, u_Frame.DirectionalLightColor);
 	return mix(color, inscatter, fog);
+}
+
+// The opaque pass's reflection targets: the environment reflection the surface got and how much
+// reflected light it lets through, both as the fog leaves them, and its roughness.
+void ReflectionTargets(vec3 relativePosition, out vec4 environment, out vec4 weight)
+{
+	float keep = 1.0 - FogAmount(relativePosition, u_Frame.FogColor, u_Frame.FogParams, u_Frame.FogParams2);
+	environment = vec4(g_EnvironmentSpecular * keep, g_ShadedRoughness);
+	weight = vec4(g_SpecularWeight * keep, 1.0);
 }
 
 #endif

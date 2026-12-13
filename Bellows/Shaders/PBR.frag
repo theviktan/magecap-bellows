@@ -17,6 +17,8 @@ layout(location = 4) in float v_ViewDepth;
 layout(location = 6) in vec4 v_UVMaps[4];
 
 layout(location = 0) out vec4 o_Color;
+layout(location = 1) out vec4 o_EnvironmentReflection;	// For screen-space reflections (the opaque pass only)
+layout(location = 2) out vec4 o_ReflectionWeight;
 
 vec3 ComputeNormal(vec2 uv)
 {
@@ -79,6 +81,8 @@ void main()
 		if ((u_Material.Flags.y & TEXTURE_EMISSIVE) != 0u)
 			unlitEmissive *= texture(sampler2D(u_EmissiveMap, s_Material), TextureUV(UV_EMISSIVE)).rgb;
 		o_Color = vec4(ApplySceneFog(albedo + unlitEmissive, v_WorldPosition), alpha);
+		o_EnvironmentReflection = vec4(0.0, 0.0, 0.0, 1.0);
+		o_ReflectionWeight = vec4(0.0);
 		return;
 	}
 
@@ -114,4 +118,5 @@ void main()
 	color += emissive;
 
 	o_Color = vec4(ApplySceneFog(color, v_WorldPosition), alpha);
+	ReflectionTargets(v_WorldPosition, o_EnvironmentReflection, o_ReflectionWeight);
 }

@@ -63,6 +63,14 @@ namespace Bellows {
 		// Temporal anti-aliasing: each frame is shifted by a fraction of a pixel and blended with the
 		// last ones, moved to where things are now, for smooth edges that don't shimmer
 		bool TAAEnabled = false;
+
+		// Screen-space reflections: smooth surfaces reflect what's on screen (the sky's reflection elsewhere)
+		bool SSREnabled = false;
+		float SSRMaxRoughness = 0.5f;	// Rougher surfaces keep only the sky's reflection
+		float SSRMaxDistance = 50.0f;	// Meters a reflection ray looks
+		float SSRThickness = 0.5f;		// Meters a surface is taken to be thick behind what the camera sees
+		uint32_t SSRSteps = 48;			// 8 to 256: more find thin things and cost more
+		float SSRStrength = 1.0f;		// 0 to 1
 		uint32_t ShadowPCFSamples = 16;
 
 		// Contact shadows: the sun's small shadows the shadow map misses, from the depth buffer
@@ -534,6 +542,7 @@ namespace Bellows {
 		void RenderPrepass(nvrhi::ICommandList* commandList);
 		void RenderSSAO(nvrhi::ICommandList* commandList);
 		void RenderTemporalResolve(nvrhi::ICommandList* commandList);
+		void RenderReflections(nvrhi::ICommandList* commandList);
 		bool UseContactShadows() const;
 		// TAA's motion tracking: a draw's key for this frame (see m_MotionTransforms), and frame n's
 		// sub-pixel shift in pixels (-0.5 to 0.5).
@@ -685,7 +694,14 @@ namespace Bellows {
 		nvrhi::TextureHandle m_NormalTexture;
 		nvrhi::TextureHandle m_EntityIDTexture;
 		nvrhi::TextureHandle m_HDRTexture;
-		nvrhi::TextureHandle m_MotionTexture;		// The prepass's motion vectors (TAA), in UV units
+		nvrhi::TextureHandle m_MotionTexture;
+		// Screen-space reflections: the environment reflection each opaque surface got and how much
+		// reflected light it lets through (written by the surface passes), and the reflections found.
+		nvrhi::TextureHandle m_EnvironmentReflectionTexture, m_ReflectionWeightTexture, m_ReflectionTexture;
+		nvrhi::FramebufferHandle m_SurfaceFramebuffer, m_ReflectionFramebuffer;
+		nvrhi::BufferHandle m_ReflectionConstants;
+		nvrhi::BindingSetHandle m_ReflectionSet, m_ReflectionCompositeSet;
+		nvrhi::GraphicsPipelineHandle m_ReflectionPipeline, m_ReflectionCompositePipeline;		// The prepass's motion vectors (TAA), in UV units
 		nvrhi::TextureHandle m_TemporalHistory[2];	// TAA's blended frames: one read, the other written, in turn
 		nvrhi::FramebufferHandle m_TemporalFramebuffers[2];
 		nvrhi::BindingSetHandle m_TemporalSets[2];	// Set i writes history i, reading history 1 - i

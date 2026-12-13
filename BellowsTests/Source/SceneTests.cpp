@@ -276,6 +276,12 @@ TEST_CASE("Scene serialization round-trips every component")
 	scene->GetSettings().Rendering.ToneMapper = Tonemapper::AgX;
 	scene->GetSettings().Rendering.OcclusionCulling = false;
 	scene->GetSettings().Rendering.TAAEnabled = true;
+	scene->GetSettings().Rendering.SSREnabled = true;
+	scene->GetSettings().Rendering.SSRMaxRoughness = 0.35f;
+	scene->GetSettings().Rendering.SSRMaxDistance = 20.0f;
+	scene->GetSettings().Rendering.SSRThickness = 0.2f;
+	scene->GetSettings().Rendering.SSRSteps = 64;
+	scene->GetSettings().Rendering.SSRStrength = 0.8f;
 	scene->GetSettings().Rendering.FogEnabled = true;
 	scene->GetSettings().Rendering.FogColor = glm::vec3(0.2f, 0.3f, 0.4f);
 	scene->GetSettings().Rendering.FogDensity = 0.03f;
@@ -306,6 +312,12 @@ TEST_CASE("Scene serialization round-trips every component")
 	CHECK_FALSE(loaded->GetSettings().Rendering.OcclusionCulling);
 	const SceneRendererSettings& contact = loaded->GetSettings().Rendering;
 	CHECK(contact.TAAEnabled);
+	CHECK(contact.SSREnabled);
+	CHECK(contact.SSRMaxRoughness == doctest::Approx(0.35f));
+	CHECK(contact.SSRMaxDistance == doctest::Approx(20.0f));
+	CHECK(contact.SSRThickness == doctest::Approx(0.2f));
+	CHECK(contact.SSRSteps == 64);
+	CHECK(contact.SSRStrength == doctest::Approx(0.8f));
 	CHECK(contact.FogEnabled);
 	CHECK(contact.FogColor == glm::vec3(0.2f, 0.3f, 0.4f));
 	CHECK(contact.FogDensity == doctest::Approx(0.03f));
