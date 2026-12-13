@@ -9,6 +9,7 @@
 #include "Bellows/Animation/Timeline.h"
 #include "Bellows/Core/UUID.h"
 #include "Bellows/Navigation/NavMesh.h"
+#include "Bellows/Renderer/AreaLights.h"
 #include "Bellows/Renderer/Environment.h"
 #include "Bellows/Renderer/Material.h"
 #include "Bellows/Renderer/Mesh.h"
@@ -609,6 +610,24 @@ namespace Bellows {
 		float Range = 10.0f;
 		float InnerAngle = glm::radians(20.0f);
 		float OuterAngle = glm::radians(30.0f);
+	};
+
+	// Light from a shape with a size: soft light, and highlights in its shape. Rectangles and disks shine
+	// along the entity's forward (-Z), both ways when TwoSided; spheres and tubes shine all round. Sizes
+	// are in meters and lie along the entity's X (width, a tube's length) and Y (height); its scale
+	// doesn't change them.
+	struct AreaLightComponent
+	{
+		AreaLightShape Shape = AreaLightShape::Rectangle;
+		glm::vec3 Color { 1.0f };
+		float Intensity = 10.0f;	// From far away, as bright straight in front as a point light of this intensity
+		float Range = 10.0f;
+		float Width = 1.0f;			// Rectangle
+		float Height = 0.5f;		// Rectangle
+		float Radius = 0.25f;		// Disk, sphere, tube
+		float Length = 1.0f;		// Tube: its straight part
+		bool TwoSided = false;		// Rectangle, disk
+		bool CastShadows = true;
 	};
 
 	// Environment lighting and background. An empty EnvironmentPath uses the procedural sky.
@@ -1462,7 +1481,7 @@ namespace Bellows {
 	};
 
 	using AllComponents = ComponentGroup<TransformComponent, RelationshipComponent, MeshRendererComponent, MeshInstancesComponent, TerrainComponent, AnimatorComponent, NavAgentComponent, NavLinkComponent, BoneAttachmentComponent, CameraComponent, Camera2DComponent,
-		SpriteRendererComponent, SpriteAnimatorComponent, TimelineComponent, TileMapComponent, DirectionalLightComponent, PointLightComponent, SpotLightComponent, SkyLightComponent,
+		SpriteRendererComponent, SpriteAnimatorComponent, TimelineComponent, TileMapComponent, DirectionalLightComponent, PointLightComponent, SpotLightComponent, AreaLightComponent, SkyLightComponent,
 		RigidBodyComponent, BoxColliderComponent, SphereColliderComponent, CapsuleColliderComponent, MeshColliderComponent, JointComponent, RagdollComponent, CharacterControllerComponent,
 		RigidBody2DComponent, BoxCollider2DComponent, CircleCollider2DComponent, CapsuleCollider2DComponent,
 		ScriptComponent, AudioSourceComponent, AudioListenerComponent, TextComponent, ParticleEmitterComponent, TrailComponent, BeamComponent, EffectShapeComponent, DecalComponent,

@@ -8,6 +8,8 @@
 #define MAX_CASCADES 4
 #define MAX_POINT_LIGHTS 64
 #define MAX_SPOT_LIGHTS 32
+#define MAX_AREA_LIGHTS 16
+#define MAX_SHADOWED_AREA_LIGHTS 4
 #define MAX_DECALS 64
 
 struct FrameData
@@ -41,6 +43,8 @@ struct FrameData
 	mat4 UnjitteredViewProjection;	// ViewProjection without TAA's sub-pixel shift
 	mat4 PreviousViewProjection;	// Last frame's, unshifted, taking this frame's camera-relative positions
 	vec4 TemporalParams;			// x = 1 when TAA is on (the prepass writes motion vectors)
+
+	vec4 AreaLightParams;			// x = area light count, y = area shadow map texel size, z = PCF sample count
 };
 
 struct PointLight
@@ -55,6 +59,16 @@ struct SpotLight
 	vec4 DirectionCosOuter;	// xyz = direction, w = cos(outer angle)
 	vec4 ColorIntensity;	// rgb = color, a = intensity
 	vec4 Params;			// x = cos(inner angle)
+};
+
+struct AreaLight
+{
+	vec4 PositionRange;		// xyz = center, w = range
+	vec4 RightShape;		// xyz = unit right (width, a tube's length), w = shape (0 rectangle, 1 disk, 2 sphere, 3 tube)
+	vec4 UpTwoSided;		// xyz = unit up (height; up x right is the front), w = 1 if two-sided
+	vec4 ColorRadiance;		// rgb = color, a = radiance (intensity over the shape's area)
+	vec4 Size;				// x = width, y = height, z = radius, w = length
+	vec4 Shadow;			// x = first face in the area shadow map (-1 = no shadows), y = depth bias, z = shadow map's near plane
 };
 
 struct Decal

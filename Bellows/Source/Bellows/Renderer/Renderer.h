@@ -65,6 +65,9 @@ namespace Bellows {
 		static nvrhi::ITexture* GetBlackCubeTexture();
 		static nvrhi::ITexture* GetBlackTextureArray();
 		static nvrhi::ITexture* GetBRDFLut();
+		// The area lights' tables (AreaLights.h), 64 by 64: RGBA32F and RGBA16F.
+		static nvrhi::ITexture* GetLTCMatrixTable();
+		static nvrhi::ITexture* GetLTCAmplitudeTable();
 
 		// Built-in primitive meshes are created once and shared.
 		static Ref<Mesh> GetPrimitiveMesh(PrimitiveMesh primitive);

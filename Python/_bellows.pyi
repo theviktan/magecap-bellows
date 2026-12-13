@@ -246,6 +246,58 @@ class Animator:
         """A bone's rotation in the world this frame, in degrees like rotation"""
 
 
+class AreaLight:
+    """Light from a shape with a size: soft light and shaped highlights. Rectangles and disks shine along the entity's forward (-Z)"""
+    @property
+    def shape(self) -> str:
+        """"Rectangle", "Disk", "Sphere" or "Tube\""""
+    @shape.setter
+    def shape(self, value: str) -> None: ...
+    @property
+    def color(self) -> Vec3: ...
+    @color.setter
+    def color(self, value: Vec3 | typing.Sequence[float]) -> None: ...
+    @property
+    def intensity(self) -> float:
+        """From far away, as bright straight in front as a point light of this intensity"""
+    @intensity.setter
+    def intensity(self, value: float) -> None: ...
+    @property
+    def range(self) -> float:
+        """Meters"""
+    @range.setter
+    def range(self, value: float) -> None: ...
+    @property
+    def width(self) -> float:
+        """Meters along the entity's X (rectangles)"""
+    @width.setter
+    def width(self, value: float) -> None: ...
+    @property
+    def height(self) -> float:
+        """Meters along the entity's Y (rectangles)"""
+    @height.setter
+    def height(self, value: float) -> None: ...
+    @property
+    def radius(self) -> float:
+        """Meters (disks, spheres, tubes)"""
+    @radius.setter
+    def radius(self, value: float) -> None: ...
+    @property
+    def length(self) -> float:
+        """Meters of a tube's straight part, along the entity's X"""
+    @length.setter
+    def length(self, value: float) -> None: ...
+    @property
+    def two_sided(self) -> bool:
+        """Rectangles and disks shine from both faces"""
+    @two_sided.setter
+    def two_sided(self, value: bool) -> None: ...
+    @property
+    def cast_shadows(self) -> bool: ...
+    @cast_shadows.setter
+    def cast_shadows(self, value: bool) -> None: ...
+
+
 class AudioListener:
     @property
     def active(self) -> bool: ...
@@ -960,6 +1012,8 @@ class Entity:
     @typing.overload
     def get_component(self, component: typing.Literal['SpotLight']) -> SpotLight | None: ...
     @typing.overload
+    def get_component(self, component: typing.Literal['AreaLight']) -> AreaLight | None: ...
+    @typing.overload
     def get_component(self, component: typing.Literal['SkyLight']) -> SkyLight | None: ...
     @typing.overload
     def get_component(self, component: typing.Literal['RigidBody']) -> RigidBody | None: ...
@@ -1063,6 +1117,8 @@ class Entity:
     def add_component(self, component: typing.Literal['PointLight']) -> PointLight: ...
     @typing.overload
     def add_component(self, component: typing.Literal['SpotLight']) -> SpotLight: ...
+    @typing.overload
+    def add_component(self, component: typing.Literal['AreaLight']) -> AreaLight: ...
     @typing.overload
     def add_component(self, component: typing.Literal['SkyLight']) -> SkyLight: ...
     @typing.overload

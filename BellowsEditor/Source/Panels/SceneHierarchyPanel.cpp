@@ -76,8 +76,10 @@ namespace Bellows {
 			add(entity.HasComponent<CharacterControllerComponent>(), ICON_USER, "Character controller");
 			add(entity.HasComponent<AudioSourceComponent>(), ICON_VOLUME_2, "Sound");
 			// A light's own icon already says it is one.
-			const bool showsLight = shown == std::string_view(ICON_SUN) || shown == std::string_view(ICON_LIGHTBULB) || shown == std::string_view(ICON_FLASHLIGHT);
-			add(!showsLight && (entity.HasComponent<PointLightComponent>() || entity.HasComponent<SpotLightComponent>()), ICON_LIGHTBULB, "Light");
+			const bool showsLight = shown == std::string_view(ICON_SUN) || shown == std::string_view(ICON_LIGHTBULB) || shown == std::string_view(ICON_FLASHLIGHT)
+				|| shown == std::string_view(ICON_LAMP_CEILING);
+			add(!showsLight && (entity.HasComponent<PointLightComponent>() || entity.HasComponent<SpotLightComponent>() || entity.HasComponent<AreaLightComponent>()),
+				ICON_LIGHTBULB, "Light");
 			add(entity.HasComponent<AnimatorComponent>(), ICON_PERSON_STANDING, "Animation");
 			add(entity.HasComponent<NavAgentComponent>(), ICON_FOOTPRINTS, "Walks the navmesh");
 			add(entity.HasComponent<NavLinkComponent>(), ICON_LINK, "Navigation link");
@@ -129,6 +131,7 @@ namespace Bellows {
 		if (entity.HasComponent<DirectionalLightComponent>()) return ICON_SUN;
 		if (entity.HasComponent<PointLightComponent>()) return ICON_LIGHTBULB;
 		if (entity.HasComponent<SpotLightComponent>()) return ICON_FLASHLIGHT;
+		if (entity.HasComponent<AreaLightComponent>()) return ICON_LAMP_CEILING;
 		if (entity.HasComponent<SkyLightComponent>()) return ICON_CLOUD;
 		if (entity.HasComponent<PrefabComponent>()) return ICON_PACKAGE;
 		if (entity.HasComponent<NavAgentComponent>()) return ICON_FOOTPRINTS;
@@ -168,7 +171,7 @@ namespace Bellows {
 	{
 		if (entity.HasComponent<CameraComponent>()) return IM_COL32(200, 205, 215, 255);
 		if (entity.HasComponent<DirectionalLightComponent>() || entity.HasComponent<PointLightComponent>()
-			|| entity.HasComponent<SpotLightComponent>()) return IM_COL32(250, 210, 90, 255);
+			|| entity.HasComponent<SpotLightComponent>() || entity.HasComponent<AreaLightComponent>()) return IM_COL32(250, 210, 90, 255);
 		if (entity.HasComponent<SkyLightComponent>()) return IM_COL32(140, 190, 245, 255);
 		if (entity.HasComponent<PrefabComponent>()) return Theme::Info;
 		if (entity.HasComponent<MeshRendererComponent>() || entity.HasComponent<MeshInstancesComponent>()) return IM_COL32(150, 200, 255, 255);
@@ -1604,6 +1607,15 @@ namespace Bellows {
 			{
 				Entity entity = create("Spot Light");
 				entity.AddComponent<SpotLightComponent>();
+				entity.GetTransform().Translation = glm::vec3(0.0f, 3.0f, 0.0f);
+				entity.GetTransform().SetRotationEuler(glm::radians(glm::vec3(-90.0f, 0.0f, 0.0f)));
+				m_Editor.CommitChange("Create light");
+			}
+			if (ImGui::MenuItem(ICON_LAMP_CEILING "  Area Light"))
+			{
+				// A ceiling panel, facing down.
+				Entity entity = create("Area Light");
+				entity.AddComponent<AreaLightComponent>();
 				entity.GetTransform().Translation = glm::vec3(0.0f, 3.0f, 0.0f);
 				entity.GetTransform().SetRotationEuler(glm::radians(glm::vec3(-90.0f, 0.0f, 0.0f)));
 				m_Editor.CommitChange("Create light");

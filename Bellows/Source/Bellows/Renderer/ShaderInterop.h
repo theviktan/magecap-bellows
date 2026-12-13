@@ -12,6 +12,8 @@ namespace Bellows::ShaderInterop {
 	constexpr uint32_t MaxCascades = 4;
 	constexpr uint32_t MaxPointLights = 64;
 	constexpr uint32_t MaxSpotLights = 32;
+	constexpr uint32_t MaxAreaLights = 16;
+	constexpr uint32_t MaxShadowedAreaLights = 4;	// Each takes six faces of the area light shadow map
 	constexpr uint32_t MaxDecals = 64;
 	constexpr uint32_t MaxDecalTextures = 16;	// Layers of the decal atlas
 
@@ -46,6 +48,8 @@ namespace Bellows::ShaderInterop {
 		glm::mat4 UnjitteredViewProjection;
 		glm::mat4 PreviousViewProjection;
 		glm::vec4 TemporalParams;
+
+		glm::vec4 AreaLightParams;
 	};
 
 	struct PointLight
@@ -62,10 +66,26 @@ namespace Bellows::ShaderInterop {
 		glm::vec4 Params;
 	};
 
+	struct AreaLight
+	{
+		glm::vec4 PositionRange;
+		glm::vec4 RightShape;
+		glm::vec4 UpTwoSided;
+		glm::vec4 ColorRadiance;
+		glm::vec4 Size;
+		glm::vec4 Shadow;
+	};
+
 	struct LightData
 	{
 		PointLight PointLights[MaxPointLights];
 		SpotLight SpotLights[MaxSpotLights];
+		AreaLight AreaLights[MaxAreaLights];
+	};
+
+	struct AreaShadowData
+	{
+		glm::mat4 FaceViewProjection[MaxShadowedAreaLights * 6];
 	};
 
 	struct Decal
@@ -177,8 +197,9 @@ namespace Bellows::ShaderInterop {
 	};
 
 	static_assert(sizeof(FrameData) % 16 == 0, "FrameData must be 16-byte aligned for std140");
-	static_assert(sizeof(FrameData) == 6 * 64 + 3 * 16 + 2 * 16 + 4 * 64 + 4 * 16 + 3 * 16 + 3 * 16 + 3 * 16 + 2 * 64 + 16, "FrameData layout mismatch");
-	static_assert(sizeof(LightData) == MaxPointLights * 32 + MaxSpotLights * 64, "LightData layout mismatch");
+	static_assert(sizeof(FrameData) == 6 * 64 + 3 * 16 + 2 * 16 + 4 * 64 + 4 * 16 + 3 * 16 + 3 * 16 + 3 * 16 + 2 * 64 + 16 + 16, "FrameData layout mismatch");
+	static_assert(sizeof(LightData) == MaxPointLights * 32 + MaxSpotLights * 64 + MaxAreaLights * 96, "LightData layout mismatch");
+	static_assert(sizeof(AreaShadowData) == MaxShadowedAreaLights * 6 * 64, "AreaShadowData layout mismatch");
 	static_assert(sizeof(Decal) == 112, "Decal layout mismatch");
 	static_assert(sizeof(DecalData) == 16 + MaxDecals * 112, "DecalData layout mismatch");
 	static_assert(sizeof(ObjectData) == 16, "ObjectData layout mismatch");

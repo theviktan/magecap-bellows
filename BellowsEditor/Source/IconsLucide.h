@@ -162,3 +162,4 @@
 #define ICON_CHART_SCATTER               "\xee\x92\x8a"	// U+E48A
 #define ICON_ARROW_RIGHT                 "\xee\x81\x89"	// U+E049
 #define ICON_WORKFLOW                    "\xee\x90\xa5"	// U+E425
+#define ICON_LAMP_CEILING                "\xee\x8b\x99"	// U+E2D9

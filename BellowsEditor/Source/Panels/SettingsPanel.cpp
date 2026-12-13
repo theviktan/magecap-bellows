@@ -116,6 +116,11 @@ namespace Bellows {
 			UI::Property("Samples", rendering.ShadowPCFSamples, 4u, 64u);
 			UI::Property("Depth Bias", rendering.ShadowBias, 0.00001f, 0.0f, 0.01f, "%.5f");
 			UI::Property("Normal Bias", rendering.ShadowNormalBias, 0.05f, 0.0f, 10.0f, "%.2f");
+			const char* areaSizes[] = { "256", "512", "1024", "2048" };
+			int areaSize = rendering.AreaShadowMapSize >= 2048 ? 3 : rendering.AreaShadowMapSize >= 1024 ? 2 : rendering.AreaShadowMapSize >= 512 ? 1 : 0;
+			if (UI::PropertyCombo("Area Light Resolution", areaSize, areaSizes, 4,
+				"The size of each of the six faces an area light's shadows are drawn on: sharper shadows, more memory and time"))
+				rendering.AreaShadowMapSize = 256u << areaSize;
 			UI::Property("Contact Shadows", rendering.ContactShadowsEnabled,
 				"The sun's small shadows the shadow map is too coarse for: where feet meet the floor, under a cup, along the foot of a wall");
 			if (rendering.ContactShadowsEnabled)

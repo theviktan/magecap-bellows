@@ -1143,6 +1143,43 @@ namespace Bellows {
 			}
 		});
 
+		DrawComponent<AreaLightComponent>(m_Editor, entity, ICON_LAMP_CEILING, "Area Light", [](AreaLightComponent& c)
+		{
+			if (UI::BeginPropertyGrid("AreaLight"))
+			{
+				static const char* const s_Shapes[] = { "Rectangle", "Disk", "Sphere", "Tube" };
+				int shape = static_cast<int>(c.Shape);
+				if (UI::PropertyCombo("Shape", shape, s_Shapes, 4,
+					"Rectangle: a window, a screen, a ceiling panel. Disk: a round ceiling light. Sphere: a bulb with a size. Tube: a neon or fluorescent tube"))
+					c.Shape = static_cast<AreaLightShape>(std::clamp(shape, 0, 3));
+				UI::PropertyColor("Color", c.Color);
+				UI::Property("Intensity", c.Intensity, 0.1f, 0.0f, 10000.0f, "%.1f",
+					"From far away, as bright straight in front of it as a point light of this intensity. A bigger light spreads the same light over more of itself");
+				UI::Property("Range", c.Range, 0.05f, 0.01f, 1000.0f, "%.2f m", "Its light fades to nothing at this distance from its center");
+				switch (c.Shape)
+				{
+					case AreaLightShape::Rectangle:
+						UI::Property("Width", c.Width, 0.01f, 0.001f, 1000.0f, "%.2f m", "Along the entity's X");
+						UI::Property("Height", c.Height, 0.01f, 0.001f, 1000.0f, "%.2f m", "Along the entity's Y");
+						break;
+					case AreaLightShape::Disk:
+					case AreaLightShape::Sphere:
+						UI::Property("Radius", c.Radius, 0.005f, 0.001f, 1000.0f, "%.3f m");
+						break;
+					case AreaLightShape::Tube:
+						UI::Property("Length", c.Length, 0.01f, 0.0f, 1000.0f, "%.2f m", "Its straight part, along the entity's X; the rounded ends add a radius each");
+						UI::Property("Radius", c.Radius, 0.005f, 0.001f, 1000.0f, "%.3f m");
+						break;
+				}
+				if (c.Shape == AreaLightShape::Rectangle || c.Shape == AreaLightShape::Disk)
+					UI::Property("Two Sided", c.TwoSided, "Shines from both faces; otherwise only along the entity's forward (-Z)");
+				UI::Property("Cast Shadows", c.CastShadows,
+					"Soft shadows that grow softer with the light's size. The four area lights nearest the camera with this on cast them. "
+					"A lamp model around the light should have its own Cast Shadows off");
+				UI::EndPropertyGrid();
+			}
+		});
+
 		DrawComponent<SkyLightComponent>(m_Editor, entity, ICON_CLOUD, "Sky Light", [](SkyLightComponent& c)
 		{
 			if (UI::BeginPropertyGrid("SkyLight"))
@@ -4169,6 +4206,7 @@ namespace Bellows {
 		entry.operator()<DirectionalLightComponent>(ICON_SUN, "Directional Light", "Rendering");
 		entry.operator()<PointLightComponent>(ICON_LIGHTBULB, "Point Light", "Rendering");
 		entry.operator()<SpotLightComponent>(ICON_FLASHLIGHT, "Spot Light", "Rendering");
+		entry.operator()<AreaLightComponent>(ICON_LAMP_CEILING, "Area Light", "Rendering");
 		entry.operator()<SkyLightComponent>(ICON_CLOUD, "Sky Light", "Rendering");
 		entry.operator()<TextComponent>(ICON_TYPE, "Text", "Rendering");
 		entry.operator()<ParticleEmitterComponent>(ICON_FLAME, "Particle Emitter", "Rendering");

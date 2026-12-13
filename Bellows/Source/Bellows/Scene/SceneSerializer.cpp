@@ -515,6 +515,30 @@ namespace Bellows {
 				component.OuterAngle = glm::radians(outer);
 			}
 
+			if (auto it = json.find("AreaLight"); it != json.end())
+			{
+				auto& component = entity.AddOrReplaceComponent<AreaLightComponent>();
+				std::string shape = AreaLightShapeName(component.Shape);
+				JsonRead(*it, "Shape", shape);
+				component.Shape = AreaLightShapeFromName(shape).value_or(AreaLightShape::Rectangle);
+				JsonRead(*it, "Color", component.Color);
+				JsonRead(*it, "Intensity", component.Intensity);
+				JsonRead(*it, "Range", component.Range);
+				JsonRead(*it, "Width", component.Width);
+				JsonRead(*it, "Height", component.Height);
+				JsonRead(*it, "Radius", component.Radius);
+				JsonRead(*it, "Length", component.Length);
+				JsonRead(*it, "TwoSided", component.TwoSided);
+				JsonRead(*it, "CastShadows", component.CastShadows);
+				const auto size = [](float value, float fallback) { return std::isfinite(value) ? std::clamp(value, 0.001f, 1000.0f) : fallback; };
+				component.Intensity = std::isfinite(component.Intensity) ? std::max(component.Intensity, 0.0f) : 10.0f;
+				component.Range = size(component.Range, 10.0f);
+				component.Width = size(component.Width, 1.0f);
+				component.Height = size(component.Height, 0.5f);
+				component.Radius = size(component.Radius, 0.25f);
+				component.Length = std::isfinite(component.Length) ? std::clamp(component.Length, 0.0f, 1000.0f) : 1.0f;
+			}
+
 			if (auto it = json.find("SkyLight"); it != json.end())
 			{
 				auto& component = entity.AddOrReplaceComponent<SkyLightComponent>();
@@ -1639,6 +1663,21 @@ namespace Bellows {
 			j["OuterAngle"] = glm::degrees(c->OuterAngle);
 		}
 
+		if (const auto* c = entity.TryGetComponent<AreaLightComponent>())
+		{
+			Json& j = json["AreaLight"];
+			j["Shape"] = AreaLightShapeName(c->Shape);
+			j["Color"] = c->Color;
+			j["Intensity"] = c->Intensity;
+			j["Range"] = c->Range;
+			j["Width"] = c->Width;
+			j["Height"] = c->Height;
+			j["Radius"] = c->Radius;
+			j["Length"] = c->Length;
+			j["TwoSided"] = c->TwoSided;
+			j["CastShadows"] = c->CastShadows;
+		}
+
 		if (const auto* c = entity.TryGetComponent<SkyLightComponent>())
 		{
 			Json& j = json["SkyLight"];
@@ -2338,6 +2377,7 @@ namespace Bellows {
 		Json& rendering = json["Rendering"];
 		rendering["ShadowsEnabled"] = r.ShadowsEnabled;
 		rendering["ShadowMapSize"] = r.ShadowMapSize;
+		rendering["AreaShadowMapSize"] = r.AreaShadowMapSize;
 		rendering["CascadeCount"] = r.CascadeCount;
 		rendering["ShadowDistance"] = r.ShadowDistance;
 		rendering["ShadowSoftness"] = r.ShadowSoftness;
@@ -2394,6 +2434,8 @@ namespace Bellows {
 			SceneRendererSettings& r = settings.Rendering;
 			JsonRead(*it, "ShadowsEnabled", r.ShadowsEnabled);
 			JsonRead(*it, "ShadowMapSize", r.ShadowMapSize);
+			JsonRead(*it, "AreaShadowMapSize", r.AreaShadowMapSize);
+			r.AreaShadowMapSize = std::clamp(r.AreaShadowMapSize, 128u, 2048u);
 			JsonRead(*it, "CascadeCount", r.CascadeCount);
 			JsonRead(*it, "ShadowDistance", r.ShadowDistance);
 			JsonRead(*it, "ShadowSoftness", r.ShadowSoftness);

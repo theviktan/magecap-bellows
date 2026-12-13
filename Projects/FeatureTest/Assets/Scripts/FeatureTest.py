@@ -427,6 +427,18 @@ class FeatureTest(bellows.Script):
         spot.inner_angle, spot.outer_angle = 15.0, 30.0
         self.check(close(spot.inner_angle, 15.0, 1e-3) and close(spot.outer_angle, 30.0, 1e-3) and close(spot.range, 8.0), "SpotLight properties")
 
+        area = entity.add_component(bellows.AreaLight)
+        self.check(area.shape == "Rectangle" and area.cast_shadows and not area.two_sided, "AreaLight defaults")
+        area.shape, area.color, area.intensity, area.range = "Tube", Vec3(0.2, 0.6, 1.0), 40.0, 6.0
+        area.width, area.height, area.radius, area.length = 2.0, 0.75, 0.05, 1.5
+        area.two_sided, area.cast_shadows = True, False
+        self.check(area.shape == "Tube" and close(area.color, (0.2, 0.6, 1.0)) and close(area.intensity, 40.0) and close(area.range, 6.0)
+                   and close(area.width, 2.0) and close(area.height, 0.75) and close(area.radius, 0.05) and close(area.length, 1.5)
+                   and area.two_sided and not area.cast_shadows, "AreaLight properties")
+        self.check(raises(lambda: setattr(area, "shape", "tube"), ValueError) and area.shape == "Tube", "an unknown area light shape is refused")
+        area.radius = -1.0
+        self.check(close(area.radius, 0.001), "an area light's size stays above zero")
+
         sky_entity = bellows.find_entity("Sky")
         sky = sky_entity.get_component(bellows.SkyLight)
         self.check(sky.environment.endswith(".hdr"), f"SkyLight environment ({sky.environment})")
@@ -956,7 +968,7 @@ class FeatureTest(bellows.Script):
         script.run_while_paused = True
         self.check(script.path == "Scripts/Spinner.py" and script.class_name == "Spinner" and script.run_while_paused, "ScriptComponent properties")
 
-        expected = ["Transform", "MeshRenderer", "Camera", "Camera2D", "SpriteRenderer", "TileMap", "PointLight", "SpotLight", "RigidBody", "BoxCollider", "SphereCollider",
+        expected = ["Transform", "MeshRenderer", "Camera", "Camera2D", "SpriteRenderer", "TileMap", "PointLight", "SpotLight", "AreaLight", "RigidBody", "BoxCollider", "SphereCollider",
                     "CapsuleCollider", "MeshCollider", "Joint", "Ragdoll", "Script", "AudioSource", "Animator", "Timeline", "NavAgent", "NavLink", "BoneAttachment", "AudioListener", "Text", "ParticleEmitter", "Trail", "Beam", "EffectShape", "Decal", "UICanvas", "UIRect", "UIImage",
                     "UILayout", "UIScroll", "UIButton", "UIToggle", "UISlider", "UIDropdown", "UITextInput"]
         self.check(entity.components == expected, f"components list ({entity.components})")

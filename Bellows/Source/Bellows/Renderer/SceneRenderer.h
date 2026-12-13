@@ -2,6 +2,7 @@
 
 #include "Bellows/Core/Base.h"
 #include "Bellows/Math/AABB.h"
+#include "Bellows/Renderer/AreaLights.h"
 #include "Bellows/Renderer/Environment.h"
 #include "Bellows/Renderer/Material.h"
 #include "Bellows/Renderer/Mesh.h"
@@ -80,6 +81,10 @@ namespace Bellows {
 		float ContactShadowStrength = 1.0f;		// 0 to 1
 		uint32_t ContactShadowSteps = 16;		// 4 to 64
 
+		// Area lights' shadows: the nearest four area lights that cast shadows each render six faces this
+		// size (the faces behind a one-sided light are left out)
+		uint32_t AreaShadowMapSize = 512;		// 128 to 2048
+
 		// Ambient occlusion
 		bool SSAOEnabled = true;
 		bool SSAOHalfResolution = true;
@@ -152,6 +157,15 @@ namespace Bellows {
 		float OuterAngle = glm::radians(30.0f);
 	};
 
+	struct AreaLightData
+	{
+		AreaLightGeometry Geometry;
+		glm::vec3 Color { 1.0f };
+		float Intensity = 10.0f;
+		float Range = 10.0f;
+		bool CastShadows = true;
+	};
+
 	struct EnvironmentSettings
 	{
 		Ref<Environment> EnvironmentMap;	// Null = flat ambient color + gradient background
@@ -191,6 +205,8 @@ namespace Bellows {
 		uint32_t SkinnedMeshes = 0;		// Meshes drawn in a pose (each also counts in Meshes)
 		uint32_t PointLights = 0;
 		uint32_t SpotLights = 0;
+		uint32_t AreaLights = 0;
+		uint32_t ShadowedAreaLights = 0;
 		uint32_t Particles = 0;
 		uint32_t Decals = 0;
 		uint32_t Sprites = 0;			// Quads, each nine-slice piece counting as one
@@ -297,6 +313,7 @@ namespace Bellows {
 		void SubmitDirectionalLight(const DirectionalLightData& light);
 		void SubmitPointLight(const PointLightData& light);
 		void SubmitSpotLight(const SpotLightData& light);
+		void SubmitAreaLight(const AreaLightData& light);
 
 		// The most joint matrices a frame can draw (4 MB); skinned meshes past it are drawn as made.
 		static constexpr size_t MaxFrameJoints = 65536;
@@ -533,12 +550,16 @@ namespace Bellows {
 		void CreatePipelines();
 		void CreateRenderTargets();
 		void CreateShadowMap();
+		void CreateAreaShadowMap();
 		void CreateBindingSets();
 
 		void UpdateFrameConstants(nvrhi::ICommandList* commandList);
 		void ComputeCascades(ShaderInterop::FrameData& frame);
 
 		void RenderShadows(nvrhi::ICommandList* commandList);
+		void RenderAreaShadows(nvrhi::ICommandList* commandList);
+		// Picks the area lights that cast shadows this frame and places their faces (in UpdateFrameConstants).
+		void PlaceAreaShadows(ShaderInterop::LightData& lights);
 		void RenderPrepass(nvrhi::ICommandList* commandList);
 		void RenderSSAO(nvrhi::ICommandList* commandList);
 		void RenderTemporalResolve(nvrhi::ICommandList* commandList);
@@ -640,6 +661,17 @@ namespace Bellows {
 		bool m_HasDirectionalLight = false;
 		std::vector<PointLightData> m_PointLights;
 		std::vector<SpotLightData> m_SpotLights;
+		std::vector<AreaLightData> m_AreaLights;
+		// One face of an area light's shadow: the map's layer it renders, and what it sees from the light
+		// (relative to the camera, as the copies it draws are).
+		struct AreaShadowFace
+		{
+			uint32_t Layer = 0;
+			glm::mat4 ViewProjection { 1.0f };
+			std::vector<DrawCommand> Casters;
+			std::vector<DrawBatch> Batches;
+		};
+		std::vector<AreaShadowFace> m_AreaShadowFaces;
 		std::vector<DrawCommand> m_OpaqueDraws;
 		std::vector<DrawCommand> m_TransparentDraws;
 		std::vector<DrawCommand> m_ShadowCasters;
@@ -733,6 +765,9 @@ namespace Bellows {
 		nvrhi::FramebufferHandle m_EntityIDFramebuffer;		// Entity IDs alone (UI picking)
 		std::vector<nvrhi::FramebufferHandle> m_BloomFramebuffers;
 		std::vector<nvrhi::FramebufferHandle> m_ShadowFramebuffers;
+		nvrhi::TextureHandle m_AreaShadowMap;	// Made the first time an area light casts shadows
+		std::vector<nvrhi::FramebufferHandle> m_AreaShadowFramebuffers;
+		nvrhi::BufferHandle m_AreaShadowBuffer;
 
 		// Pipelines
 		nvrhi::GraphicsPipelineHandle m_ShadowPipeline;

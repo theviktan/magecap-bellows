@@ -68,4 +68,10 @@ endif()
 
 if(BELLOWS_BUILD_TESTS)
 	add_subdirectory(BellowsTests)
+
+	# Writes the area lights' tables (Bellows/Source/Bellows/Renderer/LTCTables.inl). Built with the tests
+	# so it keeps compiling; run by hand when the specular lobe in PBR.glsl changes.
+	add_executable(GenerateLTCTables "${CMAKE_CURRENT_SOURCE_DIR}/Tools/LTC/GenerateLTCTables.cpp")
+	bellows_set_compile_options(GenerateLTCTables)
+	set_target_properties(GenerateLTCTables PROPERTIES FOLDER "Tools")
 endif()

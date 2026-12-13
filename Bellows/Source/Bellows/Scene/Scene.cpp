@@ -2827,6 +2827,34 @@ namespace Bellows {
 			renderer.SubmitSpotLight(data);
 		}
 
+		auto areaLights = m_Registry.view<AreaLightComponent>();
+		for (entt::entity entity : areaLights)
+		{
+			if (skip(entity))
+				continue;
+			const AreaLightComponent& light = areaLights.get<AreaLightComponent>(entity);
+			const glm::mat4 world = GetWorldTransform(Entity(entity, this));
+			// The entity's X and Y, made square to each other: its scale and any shear don't change the light.
+			const glm::vec3 right = glm::length(glm::vec3(world[0])) > 1e-8f ? glm::normalize(glm::vec3(world[0])) : glm::vec3(1.0f, 0.0f, 0.0f);
+			glm::vec3 up = glm::vec3(world[1]) - right * glm::dot(right, glm::vec3(world[1]));
+			up = glm::length(up) > 1e-8f ? glm::normalize(up) : glm::vec3(0.0f, 1.0f, 0.0f);
+			AreaLightData data;
+			data.Geometry.Shape = light.Shape;
+			data.Geometry.Center = glm::vec3(world[3]);
+			data.Geometry.Right = right;
+			data.Geometry.Up = up;
+			data.Geometry.Width = light.Width;
+			data.Geometry.Height = light.Height;
+			data.Geometry.Radius = light.Radius;
+			data.Geometry.Length = light.Length;
+			data.Geometry.TwoSided = light.TwoSided;
+			data.Color = light.Color;
+			data.Intensity = light.Intensity;
+			data.Range = light.Range;
+			data.CastShadows = light.CastShadows;
+			renderer.SubmitAreaLight(data);
+		}
+
 		auto meshes = m_Registry.view<MeshRendererComponent>();
 		for (entt::entity handle : meshes)
 		{
