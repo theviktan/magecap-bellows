@@ -1180,6 +1180,59 @@ namespace Bellows {
 			}
 		});
 
+		DrawComponent<GIVolumeComponent>(m_Editor, entity, ICON_SUN_DIM, "GI Volume", [this, entity](GIVolumeComponent& c)
+		{
+			if (UI::BeginPropertyGrid("GIVolume"))
+			{
+				UI::PropertyVec3("Size", c.Size, 10.0f, 0.1f, "Meters along the entity's axes (times its scale): the area its probes light", "%.2f");
+				for (int axis = 0; axis < 3; axis++)
+					c.Size[axis] = std::clamp(c.Size[axis], 0.1f, 10000.0f);
+				UI::Property("Probe Spacing", c.ProbeSpacing, 0.05f, 0.1f, 100.0f, "%.2f m",
+					"Closer probes follow the light more closely and take longer to bake. A big box puts them further apart: 64 along each side at most");
+				UI::Property("Bounces", c.Bounces, 1u, GIVolumeComponent::c_MaxBounces,
+					"Times light bounces off surfaces. More reach deeper into rooms; each takes as long to bake as the first");
+				UI::Property("Intensity", c.Intensity, 0.01f, 0.0f, 100.0f, "%.2f", "How strong its bounced light is: 1 is as baked");
+				UI::Property("Fade", c.Fade, 0.05f, 0.0f, 100.0f, "%.2f m", "How far outside the box its light reaches as it blends into the sky's; everything inside gets all of it");
+				UI::EndPropertyGrid();
+			}
+
+			const Scene& scene = *m_Editor.GetEditorScene();
+			const LightProbeGrid* grid = scene.GetLightProbes() ? scene.GetLightProbes()->Find(entity.GetUUID()) : nullptr;
+			const glm::vec3 extent = glm::abs(glm::vec3(m_Editor.GetEditorScene()->GetWorldTransform(entity) * glm::vec4(c.Size, 0.0f)));
+			const glm::uvec3 counts = LightProbeGrid::CountsFor(extent, c.ProbeSpacing);
+			ImGui::PushTextWrapPos(0.0f);
+			if (!grid)
+				UI::TextMuted("Not baked yet: what's inside is lit by the sky as usual.");
+			else
+			{
+				const size_t valid = static_cast<size_t>(std::count(grid->Valid.begin(), grid->Valid.end(), uint8_t(1)));
+				const std::string text = "Baked: " + std::to_string(grid->GetProbeCount()) + " probes, " + std::to_string(valid)
+					+ " in the open (the rest are inside walls and left out).";
+				UI::TextMuted(text.c_str());
+				if (grid->BoxToWorld != GetGIVolumeBox(*m_Editor.GetEditorScene(), entity))
+					UI::TextMuted("The box has changed since: bake again to light where it is now.");
+			}
+			const std::string next = "Next bake: " + std::to_string(counts.x) + " x " + std::to_string(counts.y) + " x " + std::to_string(counts.z)
+				+ " probes.";
+			UI::TextMuted(next.c_str());
+			ImGui::PopTextWrapPos();
+			if (ImGui::Button(ICON_SUN_DIM "  Bake GI", ImVec2(-FLT_MIN, 0.0f)))
+			{
+				std::string error;
+				if (!m_Editor.StartGIBake(error))
+					m_GIBakeMessage = error;
+				else
+					m_GIBakeMessage.clear();
+			}
+			UI::Tooltip("Bakes every GI Volume in the scene and saves the probes beside it");
+			if (!m_GIBakeMessage.empty())
+			{
+				ImGui::PushTextWrapPos(0.0f);
+				ImGui::TextUnformatted(m_GIBakeMessage.c_str());
+				ImGui::PopTextWrapPos();
+			}
+		});
+
 		DrawComponent<SkyLightComponent>(m_Editor, entity, ICON_CLOUD, "Sky Light", [](SkyLightComponent& c)
 		{
 			if (UI::BeginPropertyGrid("SkyLight"))
@@ -4207,6 +4260,7 @@ namespace Bellows {
 		entry.operator()<PointLightComponent>(ICON_LIGHTBULB, "Point Light", "Rendering");
 		entry.operator()<SpotLightComponent>(ICON_FLASHLIGHT, "Spot Light", "Rendering");
 		entry.operator()<AreaLightComponent>(ICON_LAMP_CEILING, "Area Light", "Rendering");
+		entry.operator()<GIVolumeComponent>(ICON_SUN_DIM, "GI Volume", "Rendering");
 		entry.operator()<SkyLightComponent>(ICON_CLOUD, "Sky Light", "Rendering");
 		entry.operator()<TextComponent>(ICON_TYPE, "Text", "Rendering");
 		entry.operator()<ParticleEmitterComponent>(ICON_FLAME, "Particle Emitter", "Rendering");

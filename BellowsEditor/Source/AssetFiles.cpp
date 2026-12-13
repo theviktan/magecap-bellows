@@ -138,7 +138,7 @@ namespace Bellows::AssetFiles {
 			std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
 			if (AssetManager::GetAssetType(std::filesystem::path("name" + lower)) != AssetType::None)
 				return true;
-			for (const char* known : { ".forge", ".bimport", ".bnav", ".bproject", ".json", ".txt", ".md" })
+			for (const char* known : { ".forge", ".bimport", ".bnav", ".bgi", ".bproject", ".json", ".txt", ".md" })
 			{
 				if (lower == known)
 					return true;

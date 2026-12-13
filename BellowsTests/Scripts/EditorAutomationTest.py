@@ -254,6 +254,20 @@ baked = editor.bake_navigation()
 check(baked["tiles"] >= 1 and baked["polygons"] > 0 and baked["links"] == 0, f"bake_navigation ({baked})")
 check((pathlib.Path(editor.asset_directory()) / "Scenes" / "Main.bnav").is_file(), "the navmesh is saved beside the scene")
 
+# Global illumination ----------------------------------------------------------------------
+check(raises(lambda: editor.bake_gi(), RuntimeError), "bake_gi without a GI Volume says to add one")
+gi_entity = bellows.create_entity("GI Volume")
+gi_entity.position = bellows.Vec3(0.0, 1.0, 0.0)
+gi_volume = gi_entity.add_component(bellows.GIVolume)
+gi_volume.size, gi_volume.probe_spacing, gi_volume.bounces = bellows.Vec3(2.0, 2.0, 2.0), 2.0, 1
+editor.save_scene()
+gi = editor.bake_gi()
+check(gi["volumes"] == 1 and gi["probes"] == 8 and gi["valid_probes"] <= 8, f"bake_gi ({gi})")
+check(gi_volume.is_baked, "the GI Volume is baked")
+check((pathlib.Path(editor.asset_directory()) / "Scenes" / "Main.bgi").is_file(), "the baked GI is saved beside the scene")
+gi_entity.destroy()
+editor.save_scene()
+
 # Prefabs ------------------------------------------------------------------------------
 player = bellows.find_entity("Player")
 child = bellows.create_entity("Hat")

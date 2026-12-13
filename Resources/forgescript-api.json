@@ -2604,6 +2604,49 @@
 			]
 		},
 		{
+			"name": "GIVolume",
+			"doc": "Baked global illumination: a box of light probes that lights everything inside it with light bounced off the surfaces around. Bake it in the editor (Inspector > Bake GI); changes here take effect at the next bake",
+			"members": [
+				{
+					"name": "size",
+					"kind": "property",
+					"type": "Vec3",
+					"doc": "Meters along the entity's axes, times its scale"
+				},
+				{
+					"name": "probe_spacing",
+					"kind": "property",
+					"type": "float",
+					"doc": "Meters between probes (kept from 0.1 to 100; at most 64 probes along each side)"
+				},
+				{
+					"name": "bounces",
+					"kind": "property",
+					"type": "int",
+					"doc": "Times light bounces off surfaces (1 to 4)"
+				},
+				{
+					"name": "intensity",
+					"kind": "property",
+					"type": "float",
+					"doc": "How strong its bounced light is (1 as baked); takes effect right away"
+				},
+				{
+					"name": "fade",
+					"kind": "property",
+					"type": "float",
+					"doc": "Meters outside the box over which its light blends into the sky's; takes effect right away"
+				},
+				{
+					"name": "is_baked",
+					"kind": "property",
+					"type": "bool",
+					"readonly": true,
+					"doc": "Whether the scene has baked probes for this volume"
+				}
+			]
+		},
+		{
 			"name": "SkyLight",
 			"doc": "Environment lighting: an HDRI (.hdr) or the procedural sky",
 			"members": [

@@ -32,6 +32,16 @@ layout(set = 0, binding = 13) uniform texture2D u_LTCMatrix;		// Fetched texel b
 layout(set = 0, binding = 14) uniform texture2D u_LTCAmplitude;
 layout(set = 0, binding = 15) uniform texture2DArray u_AreaShadowMap;
 layout(set = 0, binding = 16, std140) uniform AreaShadowBlock { mat4 u_AreaShadowFaces[MAX_SHADOWED_AREA_LIGHTS * 6]; };
+// GI Volumes' baked probes (GIProbes.glsl): four texels a probe, every volume stacked along z, and the volumes.
+layout(set = 0, binding = 17) uniform texture3D u_GIProbes0;	// rgb = the light's average (C0), a = 1 for a valid probe
+layout(set = 0, binding = 18) uniform texture3D u_GIProbesR;	// xyz = red's lean along x, y and z
+layout(set = 0, binding = 19) uniform texture3D u_GIProbesG;
+layout(set = 0, binding = 20) uniform texture3D u_GIProbesB;
+layout(set = 0, binding = 21, std140) uniform GIVolumeBlock
+{
+	uvec4 u_GIVolumeCount;		// x = volumes in use
+	GIVolume u_GIVolumes[MAX_GI_VOLUMES];
+};
 
 // A skinned draw's push constants. Static meshes are instanced: Mesh.vert reads each copy's transform and
 // entity ID from its instance stream instead.

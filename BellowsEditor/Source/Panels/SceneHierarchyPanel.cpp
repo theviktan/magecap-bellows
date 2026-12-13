@@ -132,6 +132,7 @@ namespace Bellows {
 		if (entity.HasComponent<PointLightComponent>()) return ICON_LIGHTBULB;
 		if (entity.HasComponent<SpotLightComponent>()) return ICON_FLASHLIGHT;
 		if (entity.HasComponent<AreaLightComponent>()) return ICON_LAMP_CEILING;
+		if (entity.HasComponent<GIVolumeComponent>()) return ICON_SUN_DIM;
 		if (entity.HasComponent<SkyLightComponent>()) return ICON_CLOUD;
 		if (entity.HasComponent<PrefabComponent>()) return ICON_PACKAGE;
 		if (entity.HasComponent<NavAgentComponent>()) return ICON_FOOTPRINTS;
@@ -172,7 +173,7 @@ namespace Bellows {
 		if (entity.HasComponent<CameraComponent>()) return IM_COL32(200, 205, 215, 255);
 		if (entity.HasComponent<DirectionalLightComponent>() || entity.HasComponent<PointLightComponent>()
 			|| entity.HasComponent<SpotLightComponent>() || entity.HasComponent<AreaLightComponent>()) return IM_COL32(250, 210, 90, 255);
-		if (entity.HasComponent<SkyLightComponent>()) return IM_COL32(140, 190, 245, 255);
+		if (entity.HasComponent<SkyLightComponent>() || entity.HasComponent<GIVolumeComponent>()) return IM_COL32(140, 190, 245, 255);
 		if (entity.HasComponent<PrefabComponent>()) return Theme::Info;
 		if (entity.HasComponent<MeshRendererComponent>() || entity.HasComponent<MeshInstancesComponent>()) return IM_COL32(150, 200, 255, 255);
 		if (entity.HasComponent<TerrainComponent>()) return IM_COL32(150, 190, 110, 255);
@@ -1619,6 +1620,14 @@ namespace Bellows {
 				entity.GetTransform().Translation = glm::vec3(0.0f, 3.0f, 0.0f);
 				entity.GetTransform().SetRotationEuler(glm::radians(glm::vec3(-90.0f, 0.0f, 0.0f)));
 				m_Editor.CommitChange("Create light");
+			}
+			if (ImGui::MenuItem(ICON_SUN_DIM "  GI Volume"))
+			{
+				// A room-sized box resting on the ground.
+				Entity entity = create("GI Volume");
+				entity.AddComponent<GIVolumeComponent>();
+				entity.GetTransform().Translation = glm::vec3(0.0f, 2.0f, 0.0f);
+				m_Editor.CommitChange("Create GI Volume");
 			}
 			if (ImGui::MenuItem(ICON_CLOUD "  Sky Light"))
 			{

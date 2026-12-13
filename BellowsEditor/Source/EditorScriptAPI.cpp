@@ -18,6 +18,7 @@
 
 #include <pybind11/stl.h>
 
+#include <algorithm>
 #include <cmath>
 
 namespace py = pybind11;
@@ -101,6 +102,26 @@ namespace Bellows {
 				py::arg("name") = "Untitled", "Replaces the open scene with a new one (camera, sun and sky)");
 			m.def("open_scene", [](const std::string& path) { return Editor().OpenScene(path); },
 				py::arg("path"), "Opens a scene by asset path, e.g. 'Scenes/Main.bscene'");
+			m.def("bake_gi", []()
+			{
+				EditorLayer& editor = Editor();
+				std::string error;
+				if (!editor.BakeGI(error))
+					throw std::runtime_error(error);
+				const Ref<LightProbeData>& probes = editor.GetEditorScene()->GetLightProbes();
+				size_t total = 0, valid = 0;
+				for (const LightProbeGrid& grid : probes->Grids)
+				{
+					total += grid.GetProbeCount();
+					valid += static_cast<size_t>(std::count(grid.Valid.begin(), grid.Valid.end(), uint8_t(1)));
+				}
+				py::dict result;
+				result["volumes"] = probes->Grids.size();
+				result["probes"] = total;
+				result["valid_probes"] = valid;
+				return result;
+			}, "Bakes the open scene's GI Volumes now and saves the probes beside the scene (save it first). "
+				"Returns {'volumes', 'probes', 'valid_probes'}; raises RuntimeError when it can't bake");
 			m.def("bake_navigation", []()
 			{
 				EditorLayer& editor = Editor();

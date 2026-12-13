@@ -21,6 +21,7 @@
 #include "Bellows/Renderer/SceneRenderer.h"
 #include "Bellows/Renderer/Texture.h"
 #include "Bellows/Scene/Entity.h"
+#include "Bellows/Scene/GIBake.h"
 #include "Bellows/Scene/Scene.h"
 
 #include <array>
@@ -118,6 +119,15 @@ namespace Bellows {
 		// Bakes the edited scene's navmesh and saves it beside the scene (which must have been saved).
 		// False with the reason in 'error'.
 		bool BakeNavigation(std::string& error);
+		// Bakes the edited scene's GI Volumes (GIBake.h) a few probes a frame, with a progress window,
+		// and saves the probes beside the scene (which must have been saved). False, with the reason in
+		// 'error', when it can't start.
+		bool StartGIBake(std::string& error);
+		// The same, all at once: returns when it's done (for scripts).
+		bool BakeGI(std::string& error);
+		bool IsBakingGI() const { return m_GIBake != nullptr; }
+		const GIBake* GetGIBake() const { return m_GIBake.get(); }
+		void CancelGIBake();
 		const std::string& GetScenePath() const { return m_ScenePath; }
 		bool IsSceneDirty() const;
 		const Ref<Scene>& GetEditorScene() const { return m_EditorScene; }
@@ -328,6 +338,9 @@ namespace Bellows {
 		// Notices when an update check finishes and opens the dialog when it should.
 		void PollUpdates();
 		void DrawUpdateDialog();
+		void DrawGIBakeDialog();
+		void UpdateGIBake();
+		bool FinishGIBake(std::string& error);
 		// Saves the scene, starts the downloaded installer and closes the editor so it can be replaced.
 		void InstallDownloadedUpdate();
 		void BuildDefaultLayout(unsigned int dockspaceID);
@@ -469,6 +482,7 @@ namespace Bellows {
 		bool m_ShowDemoWindow = false;
 		std::string m_DialogPath;
 		std::string m_DialogMessage;
+		Scope<GIBake> m_GIBake;
 		ExportResult m_LastExport;
 
 		AgentServer m_AgentServer;

@@ -25,6 +25,7 @@
 #include "Bellows/Core/Log.h"
 #include "Bellows/Navigation/NavMesh.h"
 #include "Bellows/Project/Project.h"
+#include "Bellows/Renderer/LightProbes.h"
 #include "Bellows/Renderer/Mesh.h"
 #include "Bellows/Renderer/Texture.h"
 #include "Bellows/Scene/Components.h"
@@ -755,6 +756,52 @@ TEST_CASE("Fuzz: damaged terrain files are loaded or refused, never crash, and w
 		read->Paint(7, { 9.0f, 9.0f }, 4.0f, 1.0f);
 		read->SetHoles({ 2.0f, 2.0f }, 3.0f, true);
 		CHECK(std::isfinite(read->GetHeightRange().x));
+	});
+}
+
+TEST_CASE("Fuzz: damaged baked GI files are loaded or refused, never crash, and what loads lights surfaces")
+{
+	LightProbeData probes;
+	for (uint64_t volume : { 3ull, 4ull })
+	{
+		LightProbeGrid grid;
+		grid.Volume = UUID(volume);
+		grid.BoxToWorld = glm::scale(glm::translate(glm::mat4(1.0f), glm::vec3(static_cast<float>(volume), 2.0f, 0.0f)), glm::vec3(6.0f, 3.0f, 4.0f));
+		grid.Counts = glm::uvec3(3, 2, volume == 3 ? 2 : 3);
+		grid.Probes.resize(grid.GetProbeCount());
+		grid.Valid.assign(grid.GetProbeCount(), 1);
+		for (size_t i = 0; i < grid.Probes.size(); i++)
+			grid.Probes[i] = ProbeSH { glm::vec3(0.5f + 0.1f * static_cast<float>(i)), glm::vec3(0.2f), glm::vec3(-0.1f), glm::vec3(0.05f) };
+		grid.Valid[0] = 0;
+		probes.Grids.push_back(grid);
+	}
+	const std::vector<uint8_t> saved = probes.Save();
+	const Bytes seed(saved.begin(), saved.end());
+	const std::filesystem::path path = GetFuzzDirectory("BakedGI") / "Level.bgi";
+
+	RunFuzzer(0x4247u, 900, 1, [&](Mutator& mutator, size_t)
+	{
+		const Bytes bytes = mutator.MutateBytes(seed);
+		WriteInput(path, bytes.data(), bytes.size());
+		std::string reason;
+		const Scope<LightProbeData> read = LightProbeData::Load(std::span<const uint8_t>(bytes.data(), bytes.size()), reason);
+		if (!read)
+		{
+			REQUIRE_FALSE(reason.empty());
+			return;
+		}
+		// Whatever loads has whole grids of ordinary numbers that light a surface with ordinary light.
+		for (const LightProbeGrid& grid : read->Grids)
+		{
+			REQUIRE(grid.Probes.size() == grid.GetProbeCount());
+			REQUIRE(grid.Valid.size() == grid.GetProbeCount());
+			for (const ProbeSH& probe : grid.Probes)
+			{
+				const glm::vec3 light = SH::Irradiance(probe, glm::vec3(0.0f, 1.0f, 0.0f));
+				CHECK(std::isfinite(light.r + light.g + light.b));
+			}
+			CHECK(std::isfinite(grid.GetProbePosition(grid.Counts.x - 1, 0, 0).x));
+		}
 	});
 }
 
