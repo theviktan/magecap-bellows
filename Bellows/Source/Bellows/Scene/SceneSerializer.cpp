@@ -142,6 +142,41 @@ namespace Bellows {
 				owner, fields);
 		}
 
+		// A material a script made lives only in memory ("Runtime/Material_3"). Saved in a file it can't
+		// load again, so loading one that isn't held now clears it (the mesh draws its own materials)
+		// and says so once, instead of a missing-file error on every open.
+		void DropLostScriptMaterial(Entity entity, std::string& materialPath)
+		{
+			if (!AssetManager::IsScriptMaterialPath(materialPath) || AssetManager::HasMaterial(materialPath))
+				return;
+			BW_CORE_WARN("'{}' used a material a script made ({}), which isn't saved in files, so it draws the mesh's own "
+				"materials now. To keep a material a script makes, save it with material.save(\"Materials/Name.bmat\") and use that path",
+				entity.GetName(), materialPath);
+			materialPath.clear();
+		}
+
+		// Says which entities a file is about to lose a script-made material for, when it is written.
+		void WarnAboutScriptMaterials(const Json& entities, const char* kind, const std::filesystem::path& path)
+		{
+			if (!entities.is_array())
+				return;
+			for (const Json& entity : entities)
+			{
+				for (const char* component : { "MeshRenderer", "MeshInstances" })
+				{
+					const auto it = entity.find(component);
+					if (it == entity.end() || !it->contains("Material") || !(*it)["Material"].is_string())
+						continue;
+					const std::string material = (*it)["Material"].get<std::string>();
+					if (!AssetManager::IsScriptMaterialPath(material))
+						continue;
+					BW_CORE_WARN("The {} '{}' is saved, but '{}' uses a material a script made ({}), which only lasts until "
+						"Bellows closes. To keep it, save the material with material.save(\"Materials/Name.bmat\") and use that path",
+						kind, path.filename().string(), entity.value("Name", std::string("an entity")), material);
+				}
+			}
+		}
+
 		Json SerializeGroups(const std::vector<SceneGroup>& groups)
 		{
 			Json json = Json::array();
@@ -298,8 +333,12 @@ namespace Bellows {
 				auto& component = entity.AddOrReplaceComponent<MeshRendererComponent>();
 				JsonRead(*it, "Mesh", component.MeshPath);
 				JsonRead(*it, "Material", component.MaterialPath);
+				DropLostScriptMaterial(entity, component.MaterialPath);
 				JsonRead(*it, "CastShadows", component.CastShadows);
 				JsonRead(*it, "Visible", component.Visible);
+				if (auto color = it->find("OverrideColor"); color != it->end() && color->is_array() && color->size() == 4
+					&& std::all_of(color->begin(), color->end(), [](const Json& channel) { return channel.is_number(); }))
+					component.OverrideColor = color->get<glm::vec4>();
 				// A material named twice keeps its first color; entries without a name are skipped.
 				if (auto colors = it->find("MaterialColors"); colors != it->end() && colors->is_array())
 				{
@@ -334,6 +373,7 @@ namespace Bellows {
 				auto& component = entity.AddOrReplaceComponent<MeshInstancesComponent>();
 				JsonRead(*it, "Mesh", component.MeshPath);
 				JsonRead(*it, "Material", component.MaterialPath);
+				DropLostScriptMaterial(entity, component.MaterialPath);
 				JsonRead(*it, "CastShadows", component.CastShadows);
 				JsonRead(*it, "Visible", component.Visible);
 				// Each copy is nine numbers: position, rotation (radians) and scale. Anything else is skipped.
@@ -1528,6 +1568,8 @@ namespace Bellows {
 			j["Material"] = c->MaterialPath;
 			j["CastShadows"] = c->CastShadows;
 			j["Visible"] = c->Visible;
+			if (c->OverrideColor)
+				j["OverrideColor"] = *c->OverrideColor;
 			if (!c->MaterialColors.empty())
 			{
 				Json colors = Json::array();
@@ -2660,6 +2702,7 @@ namespace Bellows {
 	bool SceneSerializer::Serialize(Scene& scene, const std::filesystem::path& path)
 	{
 		const Json json = SerializeToJson(scene);
+		WarnAboutScriptMaterials(json["Entities"], "scene", path);
 		if (!FileSystem::WriteTextFile(path, json.dump(1, '\t')))
 		{
 			BW_CORE_ERROR("Failed to write scene '{}'", path.string());
@@ -2705,6 +2748,7 @@ namespace Bellows {
 		Json entities = SerializeEntityTree(root);
 		entities[0]["Parent"] = 0;
 		entities[0].erase("Prefab");
+		WarnAboutScriptMaterials(entities, "prefab", path);
 		json["Entities"] = std::move(entities);
 		if (!FileSystem::WriteTextFile(path, json.dump(1, '\t')))
 		{

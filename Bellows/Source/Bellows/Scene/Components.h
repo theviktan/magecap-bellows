@@ -121,6 +121,8 @@ namespace Bellows {
 	{
 		std::vector<Ref<Material>> Materials;	// Per mesh material: the copy, or null
 		Ref<Mesh> ForMesh;						// The mesh they were made for
+		Ref<Material> Override;					// The material override in OverrideColor, or null
+		Ref<Material> OverrideFor;				// The material override it was copied from
 
 		MeshMaterialCopies() = default;
 		MeshMaterialCopies(const MeshMaterialCopies&) {}
@@ -131,6 +133,8 @@ namespace Bellows {
 			{
 				Materials.clear();
 				ForMesh.reset();
+				Override.reset();
+				OverrideFor.reset();
 			}
 			return *this;
 		}
@@ -147,6 +151,9 @@ namespace Bellows {
 		// other materials, and other entities with the mesh, keep theirs. Unused while MaterialPath is set.
 		std::vector<MeshMaterialColor> MaterialColors;
 		static constexpr size_t MaxMaterialColors = 256;
+		// This entity's color for its MaterialPath material (still multiplied by its texture); other
+		// entities with that material keep theirs. Unused while MaterialPath is empty.
+		std::optional<glm::vec4> OverrideColor;
 		// Pieces of the model not drawn, for this entity only, by their names in the mesh (a glTF node's:
 		// "Sword", "Helmet"); Mesh::GetPartName names each submesh. A name the mesh doesn't have is kept, so a
 		// model edited later still hides its piece.

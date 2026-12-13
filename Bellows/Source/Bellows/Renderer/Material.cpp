@@ -177,4 +177,39 @@ namespace Bellows {
 		return clone;
 	}
 
+	void Material::MatchExceptAlbedo(const Material& source, const glm::vec4& albedo)
+	{
+		m_Name = source.m_Name;
+		MaterialProperties properties = source.m_Properties;
+		properties.AlbedoColor = albedo;
+		if (properties != m_Properties)
+		{
+			m_Properties = properties;
+			m_Dirty = true;
+		}
+		auto match = [this](Ref<Texture2D>& mine, const Ref<Texture2D>& theirs)
+		{
+			if (mine != theirs)
+			{
+				mine = theirs;
+				m_BindingSetDirty = true;
+				m_Dirty = true;
+			}
+		};
+		match(m_AlbedoMap, source.m_AlbedoMap);
+		match(m_NormalMap, source.m_NormalMap);
+		match(m_MetallicRoughnessMap, source.m_MetallicRoughnessMap);
+		match(m_OcclusionMap, source.m_OcclusionMap);
+		match(m_EmissiveMap, source.m_EmissiveMap);
+		match(m_RoughnessMap, source.m_RoughnessMap);
+		match(m_MetallicMap, source.m_MetallicMap);
+		AlbedoMapPath = source.AlbedoMapPath;
+		NormalMapPath = source.NormalMapPath;
+		MetallicRoughnessMapPath = source.MetallicRoughnessMapPath;
+		OcclusionMapPath = source.OcclusionMapPath;
+		EmissiveMapPath = source.EmissiveMapPath;
+		RoughnessMapPath = source.RoughnessMapPath;
+		MetallicMapPath = source.MetallicMapPath;
+	}
+
 }

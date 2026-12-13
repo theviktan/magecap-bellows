@@ -2317,7 +2317,7 @@
 					"name": "color",
 					"kind": "property",
 					"type": "Vec4 | list[float]",
-					"doc": "Albedo color; setting it gives the entity its own material"
+					"doc": "This entity's color (still multiplied by textures); other entities with the same mesh or material keep theirs. Saved with the scene. With a material set, it colors that material; without one, every material of the mesh (set_material_color colors one)"
 				},
 				{
 					"name": "material_names",

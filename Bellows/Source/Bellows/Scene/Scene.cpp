@@ -36,11 +36,28 @@ namespace Bellows {
 
 	namespace {
 
-		// Gives the entity its own copy of each mesh material it colors, made once per mesh and kept, so
-		// a color that changes every frame (a tween) only changes the copy's color.
+		// Gives the entity its own copy of each material it colors (each mesh material in MaterialColors,
+		// or its material override in OverrideColor), made once and kept, so a color that changes every
+		// frame (a tween) only changes the copy's color.
 		void UpdateMeshMaterialColors(MeshRendererComponent& meshRenderer)
 		{
 			MeshMaterialCopies& copies = meshRenderer.RuntimeMeshMaterials;
+			if (meshRenderer.RuntimeMaterial && meshRenderer.OverrideColor)
+			{
+				if (copies.OverrideFor != meshRenderer.RuntimeMaterial)
+				{
+					copies.Override = CreateRef<Material>();
+					copies.OverrideFor = meshRenderer.RuntimeMaterial;
+				}
+				// Kept in step with the shared material, so editing it in the Inspector shows on this entity too.
+				copies.Override->MatchExceptAlbedo(*meshRenderer.RuntimeMaterial, *meshRenderer.OverrideColor);
+			}
+			else
+			{
+				copies.Override.reset();
+				copies.OverrideFor.reset();
+			}
+
 			if (meshRenderer.MaterialColors.empty() || !meshRenderer.RuntimeMesh)
 			{
 				copies.Materials.clear();
@@ -2884,7 +2901,8 @@ namespace Bellows {
 			const AnimatorComponent* animator = m_Registry.try_get<AnimatorComponent>(handle);
 			const bool posed = animator && animator->RuntimeMesh == meshRenderer.RuntimeMesh && !animator->RuntimeSkinMatrices.empty();
 			renderer.SubmitMesh(meshRenderer.RuntimeMesh, GetWorldTransform(entity), entity.GetRenderID(),
-				meshRenderer.RuntimeMaterial, meshRenderer.CastShadows, posed ? &animator->RuntimeSkinMatrices : nullptr,
+				meshRenderer.RuntimeMeshMaterials.Override ? meshRenderer.RuntimeMeshMaterials.Override : meshRenderer.RuntimeMaterial,
+				meshRenderer.CastShadows, posed ? &animator->RuntimeSkinMatrices : nullptr,
 				meshRenderer.RuntimeMeshMaterials.Materials.empty() ? nullptr : &meshRenderer.RuntimeMeshMaterials.Materials,
 				meshRenderer.RuntimeHiddenSubmeshes.empty() ? nullptr : &meshRenderer.RuntimeHiddenSubmeshes);
 		}

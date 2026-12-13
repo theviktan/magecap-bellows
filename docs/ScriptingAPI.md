@@ -327,9 +327,11 @@ than storing components for a long time.
 
 ### `MeshRenderer`
 `mesh` (asset path: `.gltf`/`.glb` or `Builtin/...`), `material` (asset path, `Material` object or
-`None` for the mesh's own materials), `color` (`Vec4`; setting it gives the entity its own material
-instance, used for every part of the mesh; reading it gives the color the mesh's first material is drawn
-in, including one set with `set_material_color` or the Inspector), `cast_shadows`, `visible`.
+`None` for the mesh's own materials), `color` (`Vec4`: this entity's color, saved with the scene; other
+entities with the same mesh or material keep theirs. Without a `material`, it colors every material of the
+mesh, as `set_material_color` does for one; with a `material`, it colors that material on this entity, the
+Inspector's **Color** row under it, and the material itself is left alone. Reading it gives the color the
+mesh's first material, or the `material`, is drawn in), `cast_shadows`, `visible`.
 
 To color one part of a model for one entity (a goblin's skin, while its clothes and eyes keep theirs),
 name the material: `material_names` lists the mesh's own materials, `set_material_color(material, color)`

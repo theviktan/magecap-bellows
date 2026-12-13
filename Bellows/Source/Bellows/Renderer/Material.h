@@ -126,6 +126,9 @@ namespace Bellows {
 		nvrhi::IBindingSet* Prepare(nvrhi::ICommandList* commandList);
 
 		Ref<Material> Clone() const;
+		// Makes this material the same as 'source' but for its albedo color: a per-entity tint of a shared
+		// material that keeps up with edits to it. Schedules a GPU upload only when something changed.
+		void MatchExceptAlbedo(const Material& source, const glm::vec4& albedo);
 	private:
 		std::string m_Name;
 		MaterialProperties m_Properties;

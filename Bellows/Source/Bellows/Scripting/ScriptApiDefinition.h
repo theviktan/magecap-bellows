@@ -728,11 +728,22 @@ namespace Bellows::Scripting {
 			return text.empty() ? "none" : text;
 		}
 
+		// A MeshRenderer's mesh, loaded if need be. Built-in shapes come from the renderer, so without one
+		// (a dedicated server, CPU-only tests) there is none, and no missing-file error for it either.
+		inline Ref<Mesh> LoadMesh(const MeshRendererComponent& c)
+		{
+			if (c.RuntimeMesh && c.LoadedMeshPath == c.MeshPath)
+				return c.RuntimeMesh;
+			if (AssetManager::IsBuiltinPath(c.MeshPath) && !Renderer::IsInitialized())
+				return nullptr;
+			return AssetManager::GetMesh(c.MeshPath);
+		}
+
 		// The names of a MeshRenderer's own mesh materials that its parts use, each once, in the mesh's order.
 		inline std::vector<std::string> MeshMaterialNames(const MeshRendererRef& r)
 		{
 			std::vector<std::string> names;
-			if (const Ref<Mesh> mesh = AssetManager::GetMesh(r.Get().MeshPath))
+			if (const Ref<Mesh> mesh = LoadMesh(r.Get()))
 			{
 				for (const Ref<Material>& material : mesh->GetUsedMaterials())
 				{
@@ -746,7 +757,7 @@ namespace Bellows::Scripting {
 		// The mesh material named 'name', or a ScriptValueError naming the ones there are.
 		inline Ref<Material> RequireMeshMaterial(const MeshRendererRef& r, const std::string& name)
 		{
-			if (const Ref<Mesh> mesh = AssetManager::GetMesh(r.Get().MeshPath))
+			if (const Ref<Mesh> mesh = LoadMesh(r.Get()))
 			{
 				for (const Ref<Material>& material : mesh->GetUsedMaterials())
 				{
@@ -1966,12 +1977,19 @@ namespace Bellows::Scripting {
 			}, "Material path (.bmat or runtime material); None uses the mesh's own materials");
 		meshRenderer.Property("color", [](const MeshRendererRef& r)
 			{
-				MeshRendererComponent& c = r.Get();
-				if (c.RuntimeMaterial) return ColorValue { c.RuntimeMaterial->GetProperties().AlbedoColor };
-				if (c.RuntimeMesh)
+				const MeshRendererComponent& c = r.Get();
+				if (!c.MaterialPath.empty())
 				{
-					// The color the first material is drawn in: this entity's own (the Inspector's Color) or the mesh's.
-					const std::vector<Ref<Material>> used = c.RuntimeMesh->GetUsedMaterials();
+					// This entity's color for its material, or the material's own.
+					if (c.OverrideColor)
+						return ColorValue { *c.OverrideColor };
+					const Ref<Material> assigned = c.RuntimeMaterial ? c.RuntimeMaterial : AssetManager::GetMaterial(c.MaterialPath);
+					return ColorValue { assigned ? assigned->GetProperties().AlbedoColor : glm::vec4(1.0f) };
+				}
+				// The color the mesh's first material is drawn in: this entity's own (the Inspector's Color) or the mesh's.
+				if (const Ref<Mesh> mesh = Detail::LoadMesh(c))
+				{
+					const std::vector<Ref<Material>> used = mesh->GetUsedMaterials();
 					if (!used.empty())
 					{
 						if (const glm::vec4* own = c.FindMaterialColor(used.front()->GetName()))
@@ -1979,26 +1997,37 @@ namespace Bellows::Scripting {
 						return ColorValue { used.front()->GetProperties().AlbedoColor };
 					}
 				}
+				if (const glm::vec4* own = c.FindMaterialColor("Default"))
+					return ColorValue { *own };
 				return ColorValue { glm::vec4(1.0f) };
 			},
 			[](const MeshRendererRef& r, const ColorValue& v)
 			{
-				// Gives this entity its own material instance so other entities are unaffected.
+				// Kept in the component, so it is saved with the scene; other entities keep their colors.
 				MeshRendererComponent& c = r.Get();
-				const std::string uniquePrefix = "Runtime/Entity_" + std::to_string(static_cast<uint64_t>(r.Owner.ID));
-				if (c.MaterialPath != uniquePrefix)
+				if (!c.MaterialPath.empty())
 				{
-					Ref<Material> base = c.RuntimeMaterial;
-					if (!base && c.RuntimeMesh && !c.RuntimeMesh->GetMaterials().empty())
-						base = c.RuntimeMesh->GetMaterials()[0];
-					Ref<Material> instance = base ? base->Clone() : CreateRef<Material>("Default");
-					AssetManager::RegisterMaterial(uniquePrefix, instance);
-					c.MaterialPath = uniquePrefix;
-					c.RuntimeMaterial = instance;
-					c.LoadedMaterialPath = uniquePrefix;
+					c.OverrideColor = v.Value;
+					return;
 				}
-				c.RuntimeMaterial->EditProperties().AlbedoColor = v.Value;
-			}, "Albedo color; setting it gives the entity its own material");
+				std::vector<std::string> names = Detail::MeshMaterialNames(r);
+				// Built-in shapes have one material, "Default", even where the shape can't be made (no GPU).
+				if (names.empty() && AssetManager::IsBuiltinPath(c.MeshPath))
+					names.push_back("Default");
+				if (names.empty())
+					throw ScriptValueError("The mesh of '" + r.GetEntity().GetName() + "' ('" + c.MeshPath
+						+ "') isn't loaded, so it has no materials to color");
+				for (const std::string& name : names)
+				{
+					auto it = std::find_if(c.MaterialColors.begin(), c.MaterialColors.end(), [&name](const MeshMaterialColor& entry) { return entry.Material == name; });
+					if (it != c.MaterialColors.end())
+						it->Color = v.Value;
+					else if (c.MaterialColors.size() < MeshRendererComponent::MaxMaterialColors)
+						c.MaterialColors.push_back({ name, v.Value });
+				}
+			}, "This entity's color (still multiplied by textures); other entities with the same mesh or material keep theirs. "
+			"Saved with the scene. With a material set, it colors that material; without one, every material of the mesh "
+			"(set_material_color colors one)");
 		meshRenderer.ReadOnly("material_names", [](const MeshRendererRef& r) { return Detail::MeshMaterialNames(r); },
 			"The names of the mesh's own materials, for set_material_color");
 		meshRenderer.Method("set_material_color", [](const MeshRendererRef& r, const std::string& name, const std::optional<ColorValue>& color)

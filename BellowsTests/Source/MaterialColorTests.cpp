@@ -125,6 +125,104 @@ TEST_CASE("Python colors one material of a mesh by name: material_names, set_mat
 	AssetManager::SetAssetDirectory({});
 }
 
+TEST_CASE("MeshRenderer.color is kept in the component, so it is saved with the scene and loads again")
+{
+	ScriptEngine::ResetErrorCount();
+	UseTwoMaterialsProject("MeshColorSaved");
+	Ref<Scene> scene = CreateRef<Scene>();
+	Entity goblin = scene->CreateEntity("Goblin");
+	MeshRendererComponent& goblinRenderer = goblin.AddComponent<MeshRendererComponent>();
+	goblinRenderer.MeshPath = "Models/TwoMaterials.glb";
+	Entity crate = scene->CreateEntity("Crate");
+	crate.AddComponent<MeshRendererComponent>().MeshPath = "Builtin/Cube";
+	Entity statue = scene->CreateEntity("Statue");
+	statue.AddComponent<MeshRendererComponent>().MeshPath = "Builtin/Cube";
+	ScriptEngine::SetContextScene(scene.get());
+
+	// Without a material, color colors every material of the mesh (a built-in shape's one, "Default",
+	// even without a GPU); with one, it is this entity's color for that material.
+	std::string output;
+	REQUIRE(ScriptEngine::ExecuteSource(
+		"g = bellows.find_entity('Goblin').get_component(bellows.MeshRenderer)\n"
+		"g.color = (0.5, 0.25, 0.0, 1.0)\n"
+		"print('GOBLIN', tuple(round(c, 2) for c in g.color), repr(g.material))\n"
+		"c = bellows.find_entity('Crate').get_component(bellows.MeshRenderer)\n"
+		"c.color = (0.0, 0.0, 1.0, 1.0)\n"
+		"print('CRATE', tuple(round(c, 2) for c in c.color))\n"
+		"s = bellows.find_entity('Statue').get_component(bellows.MeshRenderer)\n"
+		"m = bellows.Material('Stone', color=(0.5, 0.5, 0.5, 1.0))\n"
+		"m.save('Materials/Stone.bmat')\n"
+		"s.material = m\n"
+		"s.color = (1.0, 0.0, 0.0, 1.0)\n"
+		"print('STATUE', tuple(round(c, 2) for c in s.color), s.material, tuple(round(c, 2) for c in m.color))\n", output));
+	INFO(output);
+	CHECK(output.find("GOBLIN (0.5, 0.25, 0.0, 1.0) ''") != std::string::npos);
+	CHECK(output.find("CRATE (0.0, 0.0, 1.0, 1.0)") != std::string::npos);
+	CHECK(output.find("STATUE (1.0, 0.0, 0.0, 1.0) Materials/Stone.bmat (0.5, 0.5, 0.5, 1.0)") != std::string::npos);	// The shared material keeps its color
+	REQUIRE(goblinRenderer.MaterialColors.size() == 2);
+	CHECK(goblinRenderer.MaterialColors[0].Material == "Skin");
+	CHECK(goblinRenderer.MaterialColors[1].Material == "Cloth");
+	CHECK(goblinRenderer.MaterialColors[1].Color == glm::vec4(0.5f, 0.25f, 0.0f, 1.0f));
+	REQUIRE(crate.GetComponent<MeshRendererComponent>().MaterialColors.size() == 1);
+	CHECK(crate.GetComponent<MeshRendererComponent>().MaterialColors[0].Material == "Default");
+
+	// Saved and loaded again (as a new session would), every color is still there.
+	const Json saved = SceneSerializer::SerializeToJson(*scene);
+	Scene reopened;
+	REQUIRE(SceneSerializer::DeserializeFromJson(reopened, saved));
+	ScriptEngine::SetContextScene(&reopened);
+	REQUIRE(ScriptEngine::ExecuteSource(
+		"for name in ('Goblin', 'Crate', 'Statue'):\n"
+		"    r = bellows.find_entity(name).get_component(bellows.MeshRenderer)\n"
+		"    print('LOADED', name, tuple(round(c, 2) for c in r.color))\n", output));
+	CHECK(output.find("LOADED Goblin (0.5, 0.25, 0.0, 1.0)") != std::string::npos);
+	CHECK(output.find("LOADED Crate (0.0, 0.0, 1.0, 1.0)") != std::string::npos);
+	CHECK(output.find("LOADED Statue (1.0, 0.0, 0.0, 1.0)") != std::string::npos);
+
+	// A color that isn't four numbers is skipped.
+	Json damaged = saved;
+	for (Json& entity : damaged["Entities"])
+	{
+		if (entity.contains("MeshRenderer"))
+			entity["MeshRenderer"]["OverrideColor"] = { 1.0, "red" };
+	}
+	Scene damagedScene;
+	REQUIRE(SceneSerializer::DeserializeFromJson(damagedScene, damaged));
+	damagedScene.GetRegistry().view<MeshRendererComponent>().each([](const MeshRendererComponent& c) { CHECK_FALSE(c.OverrideColor); });
+	CHECK(ScriptEngine::GetErrorCount() == 0);
+	ScriptEngine::SetContextScene(nullptr);
+	AssetManager::SetAssetDirectory({});
+}
+
+TEST_CASE("A material a script made, saved in a scene from an earlier session, is cleared when the scene loads")
+{
+	Scene scene;
+	Entity box = scene.CreateEntity("Box");
+	box.AddComponent<MeshRendererComponent>().MaterialPath = "Runtime/Entity_12345";
+	Entity rocks = scene.CreateEntity("Rocks");
+	rocks.AddComponent<MeshInstancesComponent>().MaterialPath = "Runtime/Material_99999";
+	Entity held = scene.CreateEntity("Held");
+	AssetManager::RegisterMaterial("Runtime/Material_88888", CreateRef<Material>("Held"));
+	held.AddComponent<MeshRendererComponent>().MaterialPath = "Runtime/Material_88888";
+	const Json saved = SceneSerializer::SerializeToJson(scene);
+
+	Scene loaded;
+	REQUIRE(SceneSerializer::DeserializeFromJson(loaded, saved));
+	bool sawBox = false, sawRocks = false, sawHeld = false;
+	loaded.GetRegistry().view<TagComponent>().each([&](entt::entity handle, const TagComponent& tag)
+		{
+			Entity entity(handle, &loaded);
+			if (tag.Tag == "Box") { sawBox = true; CHECK(entity.GetComponent<MeshRendererComponent>().MaterialPath.empty()); }
+			if (tag.Tag == "Rocks") { sawRocks = true; CHECK(entity.GetComponent<MeshInstancesComponent>().MaterialPath.empty()); }
+			// One that is still held (undo, a copy in the same session) stays.
+			if (tag.Tag == "Held") { sawHeld = true; CHECK(entity.GetComponent<MeshRendererComponent>().MaterialPath == "Runtime/Material_88888"); }
+		});
+	CHECK(sawBox);
+	CHECK(sawRocks);
+	CHECK(sawHeld);
+	AssetManager::Invalidate("Runtime/Material_88888");
+}
+
 TEST_CASE("[gpu] A one-material mesh's color is its material color: the Inspector's Color row and MeshRenderer.color agree")
 {
 	// Built-in shapes come from the renderer.
@@ -232,6 +330,41 @@ TEST_CASE("[gpu] A material color changes that material on that entity only")
 	leftRenderer.MaterialColors.clear();
 	const glm::vec3 backToWhite = colorAt(render(), leftSkin);
 	CHECK(glm::length(backToWhite - whiteSkin) < 0.03f);
+
+	// Both share one material; the left one's own color for it (OverrideColor, what MeshRenderer.color
+	// sets) changes it on that entity only.
+	Ref<Material> shared = CreateRef<Material>("Shared");
+	const glm::vec4 sharedColor = shared->GetProperties().AlbedoColor;
+	AssetManager::RegisterMaterial("Materials/Shared.bmat", shared);
+	leftRenderer.MaterialPath = "Materials/Shared.bmat";
+	right.GetComponent<MeshRendererComponent>().MaterialPath = "Materials/Shared.bmat";
+	leftRenderer.OverrideColor = glm::vec4(1.0f, 0.1f, 0.1f, 1.0f);
+	Image tinted = render();
+	tinted.SavePNG(BellowsTests::GetTestOutputDirectory() / "MaterialOverrideColor.png");
+	const glm::vec3 leftTint = colorAt(tinted, leftCloth), rightPlain = colorAt(tinted, rightCloth);
+	INFO("override: left ", leftTint.r, " ", leftTint.g, " ", leftTint.b, "; right ", rightPlain.r, " ", rightPlain.g, " ", rightPlain.b);
+	CHECK(leftTint.r > leftTint.g + 0.2f);									// Red, on both squares
+	CHECK(colorAt(tinted, leftSkin).r > colorAt(tinted, leftSkin).g + 0.2f);
+	CHECK(std::abs(rightPlain.r - rightPlain.b) < 0.05f);					// The shared material is still white
+	CHECK(shared->GetProperties().AlbedoColor == sharedColor);			// Not changed by the entity's color
+
+	// An edit to the shared material shows on both, the tinted one too, which keeps its own color.
+	shared->EditProperties().AlbedoColor = { 0.1f, 0.1f, 1.0f, 1.0f };
+	shared->EditProperties().EmissiveColor = { 0.0f, 1.0f, 0.0f };
+	shared->EditProperties().EmissiveIntensity = 0.5f;
+	Image edited = render();
+	const glm::vec3 leftEdited = colorAt(edited, leftCloth), rightEdited = colorAt(edited, rightCloth);
+	INFO("edited: left ", leftEdited.r, " ", leftEdited.g, " ", leftEdited.b, "; right ", rightEdited.r, " ", rightEdited.g, " ", rightEdited.b);
+	CHECK(rightEdited.b > rightEdited.r + 0.1f);							// Blue now
+	CHECK(leftEdited.r > leftEdited.b + 0.1f);								// Still its own red
+	CHECK(leftEdited.g > leftTint.g + 0.1f);								// With the new green glow
+
+	// Taking the color away gives the shared material back.
+	leftRenderer.OverrideColor.reset();
+	const glm::vec3 leftShared = colorAt(render(), leftCloth);
+	INFO("color taken away: left ", leftShared.r, " ", leftShared.g, " ", leftShared.b);
+	CHECK(leftShared.b > leftShared.r + 0.1f);								// Blue like the right one
+	AssetManager::Invalidate("Materials/Shared.bmat");
 	CHECK(RenderDevice::GetValidationErrorCount() == 0);
 	AssetManager::SetAssetDirectory({});
 }

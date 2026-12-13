@@ -121,6 +121,11 @@ namespace Bellows {
 
 		// Registers an in-memory material under a path (e.g. materials created by scripts at runtime).
 		static void RegisterMaterial(const std::string& assetPath, const Ref<Material>& material);
+		// Whether a material is held under the path now, without loading it.
+		static bool HasMaterial(const std::string& assetPath);
+		// Paths of materials made by scripts ("Runtime/Material_3"): they live only in memory, so a saved
+		// scene can't load them again.
+		static bool IsScriptMaterialPath(std::string_view assetPath);
 
 		static bool SaveMaterial(const Ref<Material>& material, const std::string& assetPath);
 		static Ref<Material> LoadMaterialFile(const std::filesystem::path& absolutePath);
