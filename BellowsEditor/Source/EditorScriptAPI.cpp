@@ -1,11 +1,13 @@
 #include "EditorScriptAPI.h"
 
+#include "AssetFiles.h"
 #include "EditorLayer.h"
 #include "HierarchyLogic.h"
 #include "Panels/SceneHierarchyPanel.h"
 #include "UITemplates.h"
 #include "View2D.h"
 
+#include "Bellows/Asset/AssetDatabase.h"
 #include "Bellows/Asset/AssetManager.h"
 #include "Bellows/Core/Application.h"
 #include "Bellows/Core/FileSystem.h"
@@ -364,6 +366,52 @@ namespace Bellows {
 			}, py::arg("source"), py::arg("folder") = "", "Copies a file into the project's assets; returns its asset path");
 			m.def("reload_asset", [](const std::string& path) { AssetManager::Invalidate(path); }, py::arg("path"),
 				"Drops a cached asset so it is loaded again from disk");
+			m.def("rename_asset", [](const std::string& path, const std::string& newName)
+			{
+				const std::filesystem::path source = AssetManager::GetAbsolutePath(path);
+				std::string typedName;
+				if (const std::optional<std::string> problem = AssetFiles::MakeNewName(source, newName, typedName))
+					throw std::invalid_argument("'" + newName + "' can't be used: " + *problem);
+				std::string error;
+				AssetManager::Invalidate(path);
+				if (!AssetFiles::Rename(source, typedName, error))
+					throw std::runtime_error("Could not rename '" + path + "': " + error);
+				const std::string renamed = AssetManager::GetAssetPath(source.parent_path() / std::filesystem::path(reinterpret_cast<const char8_t*>(typedName.c_str())));
+				Editor().OnAssetMoved(path, renamed);
+				return renamed;
+			}, py::arg("path"), py::arg("new_name"),
+				"Renames an asset (a file or a folder) as the Content panel does: its file type stays, its .bimport goes with it, "
+				"and every project file that names it is changed to the new name. Returns its new asset path");
+			m.def("move_asset", [](const std::string& path, const std::string& folder)
+			{
+				const std::filesystem::path source = AssetManager::GetAbsolutePath(path);
+				const std::filesystem::path target = folder.empty() ? AssetManager::GetAssetDirectory() : AssetManager::GetAbsolutePath(folder);
+				std::string error;
+				AssetManager::Invalidate(path);
+				if (!AssetFiles::Move(source, target, error))
+					throw std::runtime_error("Could not move '" + path + "': " + error);
+				const std::string moved = AssetManager::GetAssetPath(target / source.filename());
+				Editor().OnAssetMoved(path, moved);
+				return moved;
+			}, py::arg("path"), py::arg("folder"),
+				"Moves an asset into another folder of the assets ('' for the top), as the Content panel does, changing every "
+				"project file that names it. Returns its new asset path");
+			m.def("find_uses", [](const std::string& path)
+			{
+				py::dict result;
+				result["files"] = AssetDatabase::FindUsers(path);
+				result["scripts"] = AssetDatabase::FindScriptMentions(path);
+				return result;
+			}, py::arg("path"),
+				"What names an asset (or anything in a folder): {'files': data files such as scenes, prefabs and materials, "
+				"'scripts': scripts whose text names it}");
+			m.def("asset_id", [](const std::string& path) -> std::optional<std::string>
+			{
+				const std::optional<UUID> id = AssetDatabase::ReadID(AssetManager::GetAbsolutePath(path));
+				if (!id)
+					return std::nullopt;
+				return std::to_string(static_cast<uint64_t>(*id));
+			}, py::arg("path"), "An asset's ID from its .bimport, as text (it never changes, wherever the asset goes), or None");
 			m.def("model_front", [](const std::string& path)
 			{
 				if (AssetManager::GetAssetType(path) != AssetType::Mesh || AssetManager::IsBuiltinPath(path))

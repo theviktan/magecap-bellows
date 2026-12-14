@@ -289,6 +289,51 @@ painted_mesh = bellows.find_entity("Painted Box").get_component(bellows.MeshRend
 check(tuple(round(c, 3) for c in painted_mesh.color) == (1.0, 0.0, 0.0, 1.0), f"a script's mesh color loads again ({painted_mesh.color})")
 check(editor.open_scene("Scenes/Main.bscene"), "back to the main scene")
 
+# Asset IDs: renames and moves keep what names an asset pointing at it -------------------------
+assets_root = pathlib.Path(editor.asset_directory())
+moss_material = bellows.Material("Moss", color=bellows.Vec4(0.3, 0.6, 0.2, 1.0))
+moss_material.save("Materials/Moss.bmat")
+mossy = bellows.create_entity("Mossy Box")
+mossy_mesh = mossy.add_component(bellows.MeshRenderer)
+mossy_mesh.mesh = "Builtin/Cube"
+mossy_mesh.material = "Materials/Moss.bmat"
+check(editor.save_scene("Scenes/Mossy.bscene"), "save the scene that names a material")
+moss_id = editor.asset_id("Materials/Moss.bmat")
+check(moss_id is not None and moss_id.isdigit(), f"an asset has an ID in its .bimport ({moss_id})")
+mossy_ids = json.loads((assets_root / "Scenes" / "Mossy.bscene").read_text())["AssetIDs"]
+check(mossy_ids.get("Materials/Moss.bmat") == moss_id and all(not path.startswith("Builtin/") for path in mossy_ids),
+      f"a saved scene keeps the ID of each asset it names ({mossy_ids})")
+check(editor.find_uses("Materials/Moss.bmat")["files"] == ["Scenes/Mossy.bscene"], "find_uses lists the scene")
+(assets_root / "Scripts").mkdir(parents=True, exist_ok=True)
+(assets_root / "Scripts" / "MossTalk.py").write_text("PATH = 'Materials/Moss.bmat'\n")
+check(editor.find_uses("Materials/Moss.bmat")["scripts"] == ["Scripts/MossTalk.py"], "find_uses lists a script that names it")
+
+# Renamed in the editor: the open scene, its saved file and its undo steps all name the new name.
+renamed_moss = editor.rename_asset("Materials/Moss.bmat", "Lichen")
+check(renamed_moss == "Materials/Lichen.bmat", f"rename_asset keeps the file type ({renamed_moss})")
+check(editor.asset_id("Materials/Lichen.bmat") == moss_id, "a renamed asset keeps its ID")
+check(bellows.find_entity("Mossy Box").get_component(bellows.MeshRenderer).material == "Materials/Lichen.bmat",
+      "the open scene names the renamed material")
+check("Materials/Lichen.bmat" in (assets_root / "Scenes" / "Mossy.bscene").read_text()
+      and "Moss.bmat" not in (assets_root / "Scenes" / "Mossy.bscene").read_text(), "the saved scene names the renamed material")
+check(raises(lambda: editor.rename_asset("Materials/Lichen.bmat", "a/b"), ValueError), "a name with a folder in it is refused")
+
+# Moved in the editor, into a new folder.
+(assets_root / "Surfaces").mkdir(parents=True, exist_ok=True)
+moved_moss = editor.move_asset("Materials/Lichen.bmat", "Surfaces")
+check(moved_moss == "Surfaces/Lichen.bmat" and editor.asset_id(moved_moss) == moss_id, f"move_asset keeps the ID ({moved_moss})")
+check(bellows.find_entity("Mossy Box").get_component(bellows.MeshRenderer).material == "Surfaces/Lichen.bmat",
+      "the open scene names the moved material")
+
+# Moved outside the editor (a file manager or Git), with its .bimport: found by its ID when the scene opens.
+check(editor.save_scene(), "save the scene naming the moved material")
+shutil.move(str(assets_root / "Surfaces" / "Lichen.bmat"), str(assets_root / "Materials" / "Lichen.bmat"))
+shutil.move(str(assets_root / "Surfaces" / "Lichen.bmat.bimport"), str(assets_root / "Materials" / "Lichen.bmat.bimport"))
+check(editor.open_scene("Scenes/Mossy.bscene"), "reopen the scene after the material moved outside Bellows")
+check(bellows.find_entity("Mossy Box").get_component(bellows.MeshRenderer).material == "Materials/Lichen.bmat",
+      "the scene finds the material moved outside Bellows by its ID")
+check(editor.open_scene("Scenes/Main.bscene"), "back to the main scene")
+
 # Prefabs ------------------------------------------------------------------------------
 player = bellows.find_entity("Player")
 child = bellows.create_entity("Hat")

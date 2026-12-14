@@ -1,6 +1,7 @@
 #include "bwpch.h"
 #include "Bellows/Scene/SceneSerializer.h"
 
+#include "Bellows/Asset/AssetDatabase.h"
 #include "Bellows/Asset/AssetManager.h"
 #include "Bellows/Core/FileSystem.h"
 #include "Bellows/Navigation/SceneNavigation.h"
@@ -2723,8 +2724,9 @@ namespace Bellows {
 
 	bool SceneSerializer::Serialize(Scene& scene, const std::filesystem::path& path)
 	{
-		const Json json = SerializeToJson(scene);
+		Json json = SerializeToJson(scene);
 		WarnAboutScriptMaterials(json["Entities"], "scene", path);
+		AssetDatabase::AddAssetIDs(json);
 		if (!FileSystem::WriteTextFile(path, json.dump(1, '\t')))
 		{
 			BW_CORE_ERROR("Failed to write scene '{}'", path.string());
@@ -2747,6 +2749,7 @@ namespace Bellows {
 			BW_CORE_ERROR("Scene file '{}' is not valid JSON", path.string());
 			return std::nullopt;
 		}
+		AssetDatabase::ResolveMovedAssets(json, path.filename().string());
 		return json;
 	}
 
@@ -2772,6 +2775,7 @@ namespace Bellows {
 		entities[0].erase("Prefab");
 		WarnAboutScriptMaterials(entities, "prefab", path);
 		json["Entities"] = std::move(entities);
+		AssetDatabase::AddAssetIDs(json);
 		if (!FileSystem::WriteTextFile(path, json.dump(1, '\t')))
 		{
 			BW_CORE_ERROR("Failed to write prefab '{}'", path.string());
@@ -2788,12 +2792,13 @@ namespace Bellows {
 			BW_CORE_ERROR("Prefab '{}' could not be read", prefabAssetPath);
 			return {};
 		}
-		const Json json = ParseJson(*text);
+		Json json = ParseJson(*text);
 		if (json.is_discarded() || !json.contains("Entities"))
 		{
 			BW_CORE_ERROR("Prefab '{}' is not valid", prefabAssetPath);
 			return {};
 		}
+		AssetDatabase::ResolveMovedAssets(json, prefabAssetPath);
 
 		Entity root = DeserializeEntityTree(scene, json["Entities"], true, parent);
 		if (root)

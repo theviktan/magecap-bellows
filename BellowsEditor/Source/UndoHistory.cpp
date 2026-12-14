@@ -40,6 +40,14 @@ namespace Bellows {
 		m_Redo.clear();
 	}
 
+	void UndoHistory::ForEachSnapshot(const std::function<void(Snapshot&)>& change)
+	{
+		for (Snapshot& snapshot : m_Undo)
+			change(snapshot);
+		for (Snapshot& snapshot : m_Redo)
+			change(snapshot);
+	}
+
 	const std::string& UndoHistory::GetUndoDescription() const
 	{
 		static const std::string s_Empty;

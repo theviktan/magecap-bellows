@@ -3,6 +3,7 @@
 #include "Bellows/Core/UUID.h"
 #include "TerrainSculpting.h"
 
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -32,6 +33,8 @@ namespace Bellows {
 		bool Undo(Snapshot& current);
 		bool Redo(Snapshot& current);
 		void Clear();
+		// Changes every stored state, undo and redo alike (renamed assets' paths, say).
+		void ForEachSnapshot(const std::function<void(Snapshot&)>& change);
 
 		// The state Undo (or Redo) would go back to, without going; null when there's none.
 		const Snapshot* PeekUndo() const { return m_Undo.empty() ? nullptr : &m_Undo.back(); }

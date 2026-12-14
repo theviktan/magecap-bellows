@@ -1,6 +1,8 @@
 #include "bwpch.h"
 #include "Bellows/Asset/MeshImporter.h"
 
+#include "Bellows/Asset/AssetDatabase.h"
+
 #include "Bellows/Core/FileSystem.h"
 #include "Bellows/Core/JobSystem.h"
 #include "Bellows/Renderer/MeshLods.h"
@@ -974,19 +976,22 @@ namespace Bellows {
 
 	bool MeshImportSettings::Save(const std::filesystem::path& modelPath) const
 	{
-		Json json;
-		json["Version"] = 1;
-		json["FrontFaces"] = ModelFrontToString(Front);
-		for (const auto& [name, clip] : Clips)
+		// Into the model's .bimport, keeping what else is there (its asset ID).
+		return AssetDatabase::EditSidecar(modelPath, [this](Json& json)
 		{
-			if (clip.Events.empty())
-				continue;
-			Json events = Json::array();
-			for (const AnimationEvent& event : clip.Events)
-				events.push_back({ { "Time", ReadableSeconds(event.Time) }, { "Name", event.Name } });
-			json["Clips"][name]["Events"] = std::move(events);
-		}
-		return FileSystem::WriteTextFile(GetFilePath(modelPath), json.dump(1, '\t') + "\n");
+			json["Version"] = 1;
+			json["FrontFaces"] = ModelFrontToString(Front);
+			json.erase("Clips");
+			for (const auto& [name, clip] : Clips)
+			{
+				if (clip.Events.empty())
+					continue;
+				Json events = Json::array();
+				for (const AnimationEvent& event : clip.Events)
+					events.push_back({ { "Time", ReadableSeconds(event.Time) }, { "Name", event.Name } });
+				json["Clips"][name]["Events"] = std::move(events);
+			}
+		});
 	}
 
 	Ref<Mesh> MeshImporter::ImportGLTF(const std::filesystem::path& path, const MeshImportSettings& settings)

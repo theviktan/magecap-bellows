@@ -18,6 +18,7 @@
 #include "ProjectManager.h"
 #include "View2D.h"
 
+#include "Bellows/Asset/AssetDatabase.h"
 #include "Bellows/Asset/AssetManager.h"
 #include "Bellows/Core/Application.h"
 #include "Bellows/Core/BuildInfo.h"
@@ -303,6 +304,8 @@ namespace Bellows {
 		project->ApplyInputSettings();
 		project->ApplyImportSettings();
 		project->ApplyDisplaySettings();
+		// IDs found in another project's files mean nothing here.
+		AssetDatabase::Clear();
 		// A 2D project opens in the 2D view, a 3D one in the 3D view (before the scene frames its camera).
 		m_Camera.Set2D(project->GetConfig().Dimension == ProjectDimension::TwoD);
 
@@ -448,6 +451,46 @@ namespace Bellows {
 		UpdateWindowTitle();
 		BW_INFO("Saved scene '{}'", assetPath);
 		return true;
+	}
+
+	void EditorLayer::OnAssetMoved(const std::string& oldPath, const std::string& newPath)
+	{
+		if (oldPath.empty() || newPath.empty() || oldPath == newPath)
+			return;
+		AssetDatabase::Clear();
+		std::vector<std::string> errors;
+		const std::vector<std::string> changed = AssetDatabase::RewriteReferences(oldPath, newPath, errors);
+		for (const std::string& file : changed)
+			BW_INFO("'{}' now names '{}' where it was '{}'", file, newPath, oldPath);
+		for (const std::string& file : errors)
+			BW_ERROR("'{}' names '{}' but couldn't be changed to name '{}': change it by hand", file, oldPath, newPath);
+		for (const std::string& script : AssetDatabase::FindScriptMentions(oldPath))
+			BW_WARN("The script '{}' names '{}', which is now '{}'. Scripts aren't changed for you: change it there", script, oldPath, newPath);
+
+		// The open scene, as it is and in every undo step, and as it was last saved (the file was just
+		// changed the same way), so whether it has unsaved changes stays as it was.
+		auto rewrite = [&](std::string& text)
+		{
+			if (text.empty() || text.find(oldPath) == std::string::npos)
+				return false;
+			Json json = ParseJson(text);
+			if (json.is_discarded() || !AssetDatabase::RewritePaths(json, oldPath, newPath))
+				return false;
+			text = json.dump();
+			return true;
+		};
+		if (!m_ScenePath.empty() && (m_ScenePath == oldPath || m_ScenePath.starts_with(oldPath + "/")))
+		{
+			m_ScenePath = newPath + m_ScenePath.substr(oldPath.size());
+			UpdateWindowTitle();
+		}
+		if (m_SceneState != SceneState::Edit || !m_EditorScene)
+			return;
+		m_UndoHistory.ForEachSnapshot([&](UndoHistory::Snapshot& snapshot) { rewrite(snapshot.SceneJson); });
+		rewrite(m_SavedSnapshot);
+		std::string current = m_CurrentSnapshot;
+		if (rewrite(current))
+			LoadSnapshot({ current, m_Selection });
 	}
 
 	bool EditorLayer::IsSceneDirty() const
@@ -643,8 +686,9 @@ namespace Bellows {
 			BW_CORE_ERROR("Undo: the stored scene state could not be restored");
 			return;
 		}
-		// The navmesh isn't part of the scene's JSON; undo leaves the baked one in place.
+		// The navmesh and baked GI aren't part of the scene's JSON; undo leaves the baked ones in place.
 		scene->SetNavMesh(m_EditorScene ? m_EditorScene->GetNavMesh() : nullptr);
+		scene->SetLightProbes(m_EditorScene ? m_EditorScene->GetLightProbes() : nullptr);
 		m_EditorScene = scene;
 		m_CurrentSnapshot = snapshot.SceneJson;
 		m_Selection.clear();

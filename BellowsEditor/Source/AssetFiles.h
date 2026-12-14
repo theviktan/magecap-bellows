@@ -9,11 +9,13 @@
 namespace Bellows {
 
 	// What the Content panel does to asset files: rename, move and delete. Each keeps the asset's
-	// companion files with it (a model's .bimport import settings), keeps every file inside the
+	// companion files with it (its .bimport, with its ID and import settings, and a scene's baked
+	// navmesh and GI), keeps every file inside the
 	// project's asset folder, and deletes to the Recycle Bin or Trash. UI-free, so it is unit tested.
 	namespace AssetFiles {
 
-		// Files that belong to an asset and go wherever it goes: today, a model's .bimport.
+		// Files that belong to an asset and go wherever it goes: its .bimport, and a scene's .bnav and .bgi
+		// (with theirs).
 		std::vector<std::filesystem::path> GetCompanionFiles(const std::filesystem::path& asset);
 		// True for files the Content panel doesn't list because they travel with another asset.
 		bool IsCompanionFile(const std::filesystem::path& path);
