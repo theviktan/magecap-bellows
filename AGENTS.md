@@ -247,7 +247,10 @@ namespace Bellows {
   1.0 is UI white, and the Application turns it into HDR10 (`HDR10Encode.frag`, through `Blitter`) just
   before presenting. A `SceneRenderer` given `SetDisplayOutput` with HDR on lets highlights past the
   tonemapper's knee rise to the peak (`Tonemap.frag`); everything drawn over the finished frame (sprites,
-  text, UI, overlays) stays at or below 1.0. `HDR::ApplyHighlightCurve` and `HDR::EncodeHDR10` are the
+  text, UI, overlays) stays at or below 1.0. A renderer given `SetKeepSDRImage` also keeps, while HDR is on, the
+  SDR picture (tone-mapped again without the highlight curve, with the 2D drawn over it at the same
+  moments), and `GetScreenshotImage` gives it: every screenshot reads that, never `GetFinalImage`, so a
+  new pass drawn over the finished frame draws into both. `HDR::ApplyHighlightCurve` and `HDR::EncodeHDR10` are the
   C++ copies of that math, which the tests compare the shaders against; change both together.
 * Global illumination (`Renderer/LightProbes.h`, `Scene/GIBake.h`, `Shaders/Include/GIProbes.glsl`): a
   GI Volume's probes hold first-order spherical harmonics. `GIBake` draws six 90-degree views from each

@@ -240,3 +240,90 @@ TEST_CASE("[gpu] HDR output: with no screen to show it, HDR stays off")
 	device.SetHDR(false);
 	device.SetHDRBrightness(HDR::c_DefaultPeakNits, HDR::c_DefaultUINits);
 }
+
+TEST_CASE("[gpu] HDR output: screenshots are the SDR picture, with the UI and lines over it")
+{
+	Application& application = BellowsTests::GetTestApplication();
+	REQUIRE(application.IsValid());
+	RenderDevice::ResetValidationErrorCount();
+
+	// A bright glowing floor (in HDR its highlights go past UI white), a white UI rectangle and a red line.
+	auto render = [](SceneRenderer& renderer)
+	{
+		renderer.SetViewportSize(c_Size, c_Size);
+		SceneRendererSettings& settings = renderer.GetSettings();
+		settings.SSAOEnabled = false;
+		settings.BloomEnabled = false;
+		settings.Vignette = 0.0f;
+		settings.ToneMapper = Tonemapper::ACES;
+		Ref<Material> glowing = CreateRef<Material>("Glow");
+		glowing->EditProperties().AlbedoColor = glm::vec4(0.0f, 0.0f, 0.0f, 1.0f);
+		glowing->EditProperties().EmissiveColor = glm::vec3(1.0f, 0.8f, 0.6f);
+		glowing->EditProperties().EmissiveIntensity = 6.0f;
+		RenderCamera camera;
+		camera.Position = glm::vec3(0.0f, 2.0f, 0.0f);
+		camera.View = glm::lookAt(camera.Position, glm::vec3(0.0f), glm::vec3(0.0f, 0.0f, -1.0f));
+		camera.Projection = Math::PerspectiveProjection(glm::radians(50.0f), 1.0f, 0.1f, 100.0f);
+		renderer.BeginScene(camera);
+		EnvironmentSettings environment;
+		environment.Intensity = 0.0f;
+		environment.AmbientColor = glm::vec3(0.0f);
+		renderer.SetEnvironment(environment);
+		renderer.SubmitMesh(Renderer::GetPrimitiveMesh(PrimitiveMesh::Plane), glm::scale(glm::mat4(1.0f), glm::vec3(10.0f)), 1, glowing);
+		UIRectStyle white;
+		white.Color = glm::vec4(1.0f);
+		renderer.SubmitUIRect(glm::vec2(0.0f), glm::vec2(12.0f), white);
+		renderer.SubmitLine(glm::vec3(-1.0f, 0.1f, 0.5f), glm::vec3(1.0f, 0.1f, 0.5f), glm::vec4(1.0f, 0.0f, 0.0f, 1.0f));
+		renderer.EndScene();
+	};
+
+	SceneRenderer sdr;
+	sdr.SetKeepSDRImage(true);
+	render(sdr);
+	// With SDR output there's no copy: the screenshot is the final image.
+	CHECK(sdr.GetScreenshotImage() == sdr.GetFinalImage());
+	const std::vector<glm::vec4> expected = Renderer::ReadbackTextureFloat(sdr.GetFinalImage());
+
+	HDR::DisplayOutput output;
+	output.HDR = true;
+	output.PeakNits = 1000.0f;
+	output.UINits = 200.0f;
+	SceneRenderer hdr;
+	hdr.SetDisplayOutput(output);
+	hdr.SetKeepSDRImage(true);
+	render(hdr);
+	REQUIRE(hdr.GetScreenshotImage() != hdr.GetFinalImage());
+	const std::vector<glm::vec4> shot = Renderer::ReadbackTextureFloat(hdr.GetScreenshotImage());
+	const std::vector<glm::vec4> final = Renderer::ReadbackTextureFloat(hdr.GetFinalImage());
+	REQUIRE(shot.size() == expected.size());
+	REQUIRE(final.size() == expected.size());
+
+	float largest = 0.0f, finalBrightest = 0.0f, shotBrightest = 0.0f;
+	for (size_t i = 0; i < shot.size(); i++)
+	{
+		largest = std::max(largest, glm::length(glm::vec3(shot[i]) - glm::vec3(expected[i])));
+		finalBrightest = std::max({ finalBrightest, final[i].r, final[i].g, final[i].b });
+		shotBrightest = std::max({ shotBrightest, shot[i].r, shot[i].g, shot[i].b });
+	}
+	INFO("largest difference from the SDR picture " << largest << "; brightest: HDR final " << finalBrightest << ", screenshot " << shotBrightest);
+	CHECK(largest < 0.002f);
+	// The HDR image's highlights go past UI white; the screenshot's stop at it.
+	CHECK(finalBrightest > 1.2f);
+	CHECK(shotBrightest <= 1.0f);
+	// The UI rectangle and the line are in the screenshot.
+	const glm::vec4 corner = shot[static_cast<size_t>(4) * c_Size + 4];
+	CHECK(corner.r == doctest::Approx(1.0f).epsilon(0.01));
+	CHECK(corner.b == doctest::Approx(1.0f).epsilon(0.01));
+	bool redLine = false;
+	for (const glm::vec4& pixel : shot)
+		redLine = redLine || (pixel.r > 0.9f && pixel.g < 0.2f && pixel.b < 0.2f);
+	CHECK(redLine);
+
+	// Without SetKeepSDRImage, HDR keeps no copy.
+	SceneRenderer plain;
+	plain.SetDisplayOutput(output);
+	render(plain);
+	CHECK(plain.GetScreenshotImage() == plain.GetFinalImage());
+
+	CHECK(RenderDevice::GetValidationErrorCount() == 0);
+}
