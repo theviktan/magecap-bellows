@@ -425,6 +425,12 @@ namespace Bellows {
 		// image's highlights go above 1.0 (UI white) up to the peak, for the HDR10 pass to send on.
 		void SetDisplayOutput(const HDR::DisplayOutput& output) { m_DisplayOutput = output; }
 		const HDR::DisplayOutput& GetDisplayOutput() const { return m_DisplayOutput; }
+		// Whether, with HDR on, each frame also keeps the picture an SDR screen would show (tone-mapped
+		// for SDR, with the sprites, text, lines and UI drawn over it), for screenshots. It costs a tone
+		// map and an FXAA pass more, and the 2D drawn twice, and only while HDR is on.
+		void SetKeepSDRImage(bool keep) { m_KeepSDRImage = keep; }
+		// The last frame as an SDR screen shows it: its SDR copy when one was kept, else the final image.
+		nvrhi::ITexture* GetScreenshotImage() const;
 		nvrhi::ITexture* GetEntityIDImage() const;
 		nvrhi::ITexture* GetHDRImage() const;
 
@@ -790,6 +796,13 @@ namespace Bellows {
 		HDR::DisplayOutput m_DisplayOutput;
 		nvrhi::TextureHandle m_LDRTexture;
 		nvrhi::TextureHandle m_FinalTexture;
+		// The SDR copy (SetKeepSDRImage), made the first time it's needed; m_DrawSDRCopy says whether the
+		// frame being drawn, or the last one, has it.
+		bool m_KeepSDRImage = false;
+		bool m_DrawSDRCopy = false;
+		nvrhi::TextureHandle m_SDRTexture;
+		nvrhi::FramebufferHandle m_SDRFramebuffer;
+		nvrhi::FramebufferHandle m_SDRDepthFramebuffer;
 		std::vector<nvrhi::TextureHandle> m_BloomMips;
 		nvrhi::TextureHandle m_ShadowMap;
 		uint32_t m_SSAOWidth = 0, m_SSAOHeight = 0;

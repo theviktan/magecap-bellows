@@ -24,6 +24,8 @@ namespace Bellows {
 	void RuntimeLayer::OnAttach()
 	{
 		m_Renderer = CreateScope<SceneRenderer>();
+		// Screenshots are the SDR picture, also with HDR on.
+		m_Renderer->SetKeepSDRImage(true);
 		m_Renderer->SetGpuTimingName("Scene");
 		m_Blitter = CreateScope<Blitter>();
 		m_CommandList = Renderer::GetDevice()->createCommandList();
@@ -56,7 +58,7 @@ namespace Bellows {
 		{
 			if (!m_HasRenderedFrame)
 				return std::nullopt;
-			return Renderer::ReadbackTexture(m_Renderer->GetFinalImage());
+			return Renderer::ReadbackTexture(m_Renderer->GetScreenshotImage());
 		});
 
 		const std::string startScene = m_Options.SceneOverride.empty() ? m_Project->GetConfig().StartScene : m_Options.SceneOverride;
@@ -159,7 +161,7 @@ namespace Bellows {
 
 		if (m_Options.ScreenshotFrame > 0 && application.GetFrameCount() + 1 == m_Options.ScreenshotFrame)
 		{
-			const Image image = Renderer::ReadbackTexture(m_Renderer->GetFinalImage());
+			const Image image = Renderer::ReadbackTexture(m_Renderer->GetScreenshotImage());
 			if (image.SavePNG(m_Options.ScreenshotPath))
 				BW_CORE_INFO("Runtime: screenshot saved to '{}'", m_Options.ScreenshotPath.string());
 		}
