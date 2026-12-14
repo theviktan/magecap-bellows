@@ -742,6 +742,11 @@ namespace Bellows {
 		m_LDRFramebuffer = device->createFramebuffer(nvrhi::FramebufferDesc().addColorAttachment(m_LDRTexture));
 		m_FinalFramebuffer = device->createFramebuffer(nvrhi::FramebufferDesc().addColorAttachment(m_FinalTexture));
 		m_FinalDepthFramebuffer = device->createFramebuffer(nvrhi::FramebufferDesc().addColorAttachment(m_FinalTexture).setDepthAttachment(m_DisplayDepthTexture));
+		// Made again at the new size the next time a frame keeps one.
+		m_SDRTexture = nullptr;
+		m_SDRFramebuffer = nullptr;
+		m_SDRDepthFramebuffer = nullptr;
+		m_DrawSDRCopy = false;
 		m_EntityIDDepthFramebuffer = device->createFramebuffer(nvrhi::FramebufferDesc().addColorAttachment(m_DisplayEntityIDTexture).setDepthAttachment(m_DisplayDepthTexture));
 		m_EntityIDFramebuffer = device->createFramebuffer(nvrhi::FramebufferDesc().addColorAttachment(m_DisplayEntityIDTexture));
 		m_DisplayHDRFramebuffer = device->createFramebuffer(nvrhi::FramebufferDesc().addColorAttachment(m_DisplayHDRTexture));
@@ -2724,6 +2729,27 @@ namespace Bellows {
 		fxaa.Params = glm::vec4(m_Settings.FXAAEnabled ? 1.0f : 0.0f, m_DisplayOutput.HDR ? 1.0f : 0.0f, 0.0f, 0.0f);
 		commandList->writeBuffer(m_FXAAConstants, &fxaa, sizeof(fxaa));
 		DrawFullscreen(commandList, m_FXAAPipeline, m_FinalFramebuffer, m_FXAASet, m_ViewportWidth, m_ViewportHeight);
+
+		// The SDR copy: the same picture tone-mapped as for an SDR screen (no highlight curve), into its own
+		// image. The LDR image is free again once FXAA has read it.
+		m_DrawSDRCopy = m_KeepSDRImage && m_DisplayOutput.HDR;
+		if (!m_DrawSDRCopy)
+			return;
+		if (!m_SDRTexture)
+		{
+			nvrhi::IDevice* device = Renderer::GetDevice();
+			nvrhi::TextureDesc desc = m_FinalTexture->getDesc();
+			desc.debugName = "SceneSDRCopy";
+			m_SDRTexture = device->createTexture(desc);
+			m_SDRFramebuffer = device->createFramebuffer(nvrhi::FramebufferDesc().addColorAttachment(m_SDRTexture));
+			m_SDRDepthFramebuffer = device->createFramebuffer(nvrhi::FramebufferDesc().addColorAttachment(m_SDRTexture).setDepthAttachment(m_DisplayDepthTexture));
+		}
+		tonemap.Highlights = glm::vec4(0.0f);
+		commandList->writeBuffer(m_TonemapConstants, &tonemap, sizeof(tonemap));
+		DrawFullscreen(commandList, m_TonemapPipeline, m_LDRFramebuffer, m_TonemapSet, m_ViewportWidth, m_ViewportHeight);
+		fxaa.Params.y = 0.0f;
+		commandList->writeBuffer(m_FXAAConstants, &fxaa, sizeof(fxaa));
+		DrawFullscreen(commandList, m_FXAAPipeline, m_SDRFramebuffer, m_FXAASet, m_ViewportWidth, m_ViewportHeight);
 	}
 
 	void SceneRenderer::SubmitText(const Ref<Font>& font, const TextLayout& layout, const glm::mat4& layoutToWorld, const TextStyle& style,
@@ -3383,9 +3409,13 @@ namespace Bellows {
 		constants.ViewProjection = m_DisplayViewProjection;
 		// Colors and IDs in sorted order without writing depth (a higher layer goes over a nearer sprite),
 		// then the depth of all of them.
+		// The SDR copy's colors come right after the final image's, before the depth pass, so both see the same depth.
 		for (const auto& [pipeline, framebuffer] : { std::pair(m_SpritePipeline.Get(), m_FinalDepthFramebuffer.Get()),
+			std::pair(m_SpritePipeline.Get(), m_DrawSDRCopy ? m_SDRDepthFramebuffer.Get() : nullptr),
 			std::pair(m_SpriteIDPipeline.Get(), m_EntityIDDepthFramebuffer.Get()), std::pair(m_SpriteDepthPipeline.Get(), m_EntityIDDepthFramebuffer.Get()) })
 		{
+			if (!framebuffer)
+				continue;
 			for (const Batch& batch : batches)
 			{
 				nvrhi::GraphicsState state;
@@ -3427,8 +3457,11 @@ namespace Bellows {
 		ShaderInterop::TextData constants;
 		constants.ViewProjection = m_DisplayViewProjection;
 		for (const auto& [pipeline, framebuffer] : { std::pair(m_TextPipeline.Get(), m_FinalDepthFramebuffer.Get()),
+			std::pair(m_TextPipeline.Get(), m_DrawSDRCopy ? m_SDRDepthFramebuffer.Get() : nullptr),
 			std::pair(m_TextIDPipeline.Get(), m_EntityIDDepthFramebuffer.Get()) })
 		{
+			if (!framebuffer)
+				continue;
 			for (const TextDraw& draw : m_TextDraws)
 			{
 				nvrhi::GraphicsState state;
@@ -3481,15 +3514,21 @@ namespace Bellows {
 				vertex.Position = ToRelative(vertex.Position);
 			commandList->writeBuffer(m_LineVertexBuffer, m_LineVertices.data(), m_LineVertices.size() * sizeof(LineVertex));
 
-			nvrhi::GraphicsState state;
-			state.pipeline = m_LinePipeline;
-			state.framebuffer = m_FinalDepthFramebuffer;
-			state.viewport.addViewportAndScissorRect(nvrhi::Viewport(static_cast<float>(m_ViewportWidth), static_cast<float>(m_ViewportHeight)));
-			state.bindings = { m_LineSet };
-			state.vertexBuffers = { nvrhi::VertexBufferBinding().setBuffer(m_LineVertexBuffer).setSlot(0).setOffset(0) };
-			commandList->setGraphicsState(state);
-			commandList->setPushConstants(&m_DisplayViewProjection, sizeof(m_DisplayViewProjection));
-			commandList->draw(nvrhi::DrawArguments().setVertexCount(static_cast<uint32_t>(m_LineVertices.size())));
+			// Debug lines are part of what the player sees, so the SDR copy gets them too.
+			for (nvrhi::IFramebuffer* framebuffer : { m_FinalDepthFramebuffer.Get(), m_DrawSDRCopy ? m_SDRDepthFramebuffer.Get() : nullptr })
+			{
+				if (!framebuffer)
+					continue;
+				nvrhi::GraphicsState state;
+				state.pipeline = m_LinePipeline;
+				state.framebuffer = framebuffer;
+				state.viewport.addViewportAndScissorRect(nvrhi::Viewport(static_cast<float>(m_ViewportWidth), static_cast<float>(m_ViewportHeight)));
+				state.bindings = { m_LineSet };
+				state.vertexBuffers = { nvrhi::VertexBufferBinding().setBuffer(m_LineVertexBuffer).setSlot(0).setOffset(0) };
+				commandList->setGraphicsState(state);
+				commandList->setPushConstants(&m_DisplayViewProjection, sizeof(m_DisplayViewProjection));
+				commandList->draw(nvrhi::DrawArguments().setVertexCount(static_cast<uint32_t>(m_LineVertices.size())));
+			}
 		}
 	}
 
@@ -3625,8 +3664,11 @@ namespace Bellows {
 		constants.ViewProjection[1][1] = -2.0f / height;
 		constants.ViewProjection[3] = glm::vec4(-1.0f, 1.0f, 0.0f, 1.0f);
 		for (const auto& [pipeline, framebuffer] : { std::pair(m_UIPipeline.Get(), m_FinalFramebuffer.Get()),
+			std::pair(m_UIPipeline.Get(), m_DrawSDRCopy ? m_SDRFramebuffer.Get() : nullptr),
 			std::pair(m_UIIDPipeline.Get(), m_EntityIDFramebuffer.Get()) })
 		{
+			if (!framebuffer)
+				continue;
 			for (const UIDraw& draw : m_UIDraws)
 			{
 				nvrhi::GraphicsState state;
@@ -3648,6 +3690,11 @@ namespace Bellows {
 	nvrhi::ITexture* SceneRenderer::GetFinalImage() const
 	{
 		return m_FinalTexture;
+	}
+
+	nvrhi::ITexture* SceneRenderer::GetScreenshotImage() const
+	{
+		return m_DrawSDRCopy && m_SDRTexture ? m_SDRTexture.Get() : m_FinalTexture.Get();
 	}
 
 	nvrhi::ITexture* SceneRenderer::GetEntityIDImage() const

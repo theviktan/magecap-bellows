@@ -118,6 +118,8 @@ namespace Bellows {
 		}
 
 		m_ViewportRenderer = CreateScope<SceneRenderer>();
+		// Screenshots are the SDR picture, also with HDR on.
+		m_ViewportRenderer->SetKeepSDRImage(true);
 		m_ViewportRenderer->SetGpuTimingName("Viewport");
 		m_Camera.SetFlySpeed(m_Settings.CameraSpeed);
 
@@ -2065,14 +2067,14 @@ namespace Bellows {
 	Image EditorLayer::CaptureViewport()
 	{
 		RenderViewport();
-		return Renderer::ReadbackTexture(m_ViewportRenderer->GetFinalImage());
+		return Renderer::ReadbackTexture(m_ViewportRenderer->GetScreenshotImage());
 	}
 
 	std::optional<Image> EditorLayer::CaptureGameView()
 	{
 		// The image on screen, when it is the game's.
 		if (m_ViewportShowsGameView && IsUsingGameCamera())
-			return Renderer::ReadbackTexture(m_ViewportRenderer->GetFinalImage());
+			return Renderer::ReadbackTexture(m_ViewportRenderer->GetScreenshotImage());
 
 		// Otherwise (free camera in play, or edit mode) the game camera is drawn on its own, without overlays.
 		const Ref<Scene>& scene = GetActiveScene();
