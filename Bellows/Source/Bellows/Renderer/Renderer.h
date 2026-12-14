@@ -65,6 +65,7 @@ namespace Bellows {
 		static const Ref<Texture2D>& GetBlackTexture();
 		static const Ref<Texture2D>& GetFlatNormalTexture();
 		static nvrhi::ITexture* GetBlackCubeTexture();
+		static nvrhi::ITexture* GetBlackCubeArray();			// One cube, 1 by 1, RGBA16F zeros
 		static nvrhi::ITexture* GetBlackTextureArray();
 		static nvrhi::ITexture* GetBlackTexture3D();		// 1 by 1 by 1, RGBA16F zeros
 		static nvrhi::ITexture* GetBRDFLut();

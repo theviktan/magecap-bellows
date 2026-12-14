@@ -119,9 +119,10 @@ namespace Bellows {
 				result["volumes"] = probes->Grids.size();
 				result["probes"] = total;
 				result["valid_probes"] = valid;
+				result["reflection_probes"] = probes->ReflectionProbes.size();
 				return result;
-			}, "Bakes the open scene's GI Volumes now and saves the probes beside the scene (save it first). "
-				"Returns {'volumes', 'probes', 'valid_probes'}; raises RuntimeError when it can't bake");
+			}, "Bakes the open scene's GI Volumes and Reflection Probes now and saves them beside the scene (save it first). "
+				"Returns {'volumes', 'probes', 'valid_probes', 'reflection_probes'}; raises RuntimeError when it can't bake");
 			m.def("bake_navigation", []()
 			{
 				EditorLayer& editor = Editor();

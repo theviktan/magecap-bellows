@@ -81,10 +81,13 @@ float SampleGIVolumes(vec3 position, vec3 N, out vec3 irradiance)
 		const float band1 = 0.488603 * 2.0 / 3.0;
 		vec3 light = max(c0 * y0 + vec3(dot(red, N), dot(green, N), dot(blue, N)) * band1, vec3(0.0)) * volume.Params.x;
 
-		// Later volumes (smaller ones) are laid over earlier ones.
-		irradiance = mix(irradiance, light, weight);
+		// Later volumes (smaller ones) are laid over earlier ones, kept premultiplied by how much they cover.
+		irradiance = irradiance * (1.0 - weight) + light * weight;
 		covered = covered + (1.0 - covered) * weight;
 	}
+	// As the light where covered, for the caller to blend with the sky's by 'covered'.
+	if (covered > 0.0)
+		irradiance /= covered;
 	return covered;
 }
 

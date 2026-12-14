@@ -133,6 +133,7 @@ namespace Bellows {
 		if (entity.HasComponent<SpotLightComponent>()) return ICON_FLASHLIGHT;
 		if (entity.HasComponent<AreaLightComponent>()) return ICON_LAMP_CEILING;
 		if (entity.HasComponent<GIVolumeComponent>()) return ICON_SUN_DIM;
+		if (entity.HasComponent<ReflectionProbeComponent>()) return ICON_APERTURE;
 		if (entity.HasComponent<SkyLightComponent>()) return ICON_CLOUD;
 		if (entity.HasComponent<PrefabComponent>()) return ICON_PACKAGE;
 		if (entity.HasComponent<NavAgentComponent>()) return ICON_FOOTPRINTS;
@@ -173,7 +174,8 @@ namespace Bellows {
 		if (entity.HasComponent<CameraComponent>()) return IM_COL32(200, 205, 215, 255);
 		if (entity.HasComponent<DirectionalLightComponent>() || entity.HasComponent<PointLightComponent>()
 			|| entity.HasComponent<SpotLightComponent>() || entity.HasComponent<AreaLightComponent>()) return IM_COL32(250, 210, 90, 255);
-		if (entity.HasComponent<SkyLightComponent>() || entity.HasComponent<GIVolumeComponent>()) return IM_COL32(140, 190, 245, 255);
+		if (entity.HasComponent<SkyLightComponent>() || entity.HasComponent<GIVolumeComponent>() || entity.HasComponent<ReflectionProbeComponent>())
+			return IM_COL32(140, 190, 245, 255);
 		if (entity.HasComponent<PrefabComponent>()) return Theme::Info;
 		if (entity.HasComponent<MeshRendererComponent>() || entity.HasComponent<MeshInstancesComponent>()) return IM_COL32(150, 200, 255, 255);
 		if (entity.HasComponent<TerrainComponent>()) return IM_COL32(150, 190, 110, 255);
@@ -1628,6 +1630,14 @@ namespace Bellows {
 				entity.AddComponent<GIVolumeComponent>();
 				entity.GetTransform().Translation = glm::vec3(0.0f, 2.0f, 0.0f);
 				m_Editor.CommitChange("Create GI Volume");
+			}
+			if (ImGui::MenuItem(ICON_APERTURE "  Reflection Probe"))
+			{
+				// A room-sized box resting on the ground, looking from about eye height in its middle.
+				Entity entity = create("Reflection Probe");
+				entity.AddComponent<ReflectionProbeComponent>();
+				entity.GetTransform().Translation = glm::vec3(0.0f, 2.0f, 0.0f);
+				m_Editor.CommitChange("Create Reflection Probe");
 			}
 			if (ImGui::MenuItem(ICON_CLOUD "  Sky Light"))
 			{

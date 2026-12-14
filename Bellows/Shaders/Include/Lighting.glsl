@@ -8,6 +8,7 @@
 
 #include "AreaLights.glsl"
 #include "GIProbes.glsl"
+#include "ReflectionProbes.glsl"
 #include "Fog.glsl"
 
 // What ShadeSurface's environment reflection added (before the fog), how much of the reflected light
@@ -89,9 +90,13 @@ vec3 ShadeSurface(vec3 worldPosition, float viewDepth, vec3 albedo, vec3 N, vec3
 	float areaAngle = InterleavedGradientNoise(gl_FragCoord.xy) * 2.0 * PI;
 	color += ShadeAreaLights(worldPosition, N, V, albedo, metallic, roughness, F0, vec2(cos(areaAngle), sin(areaAngle)));
 
-	// Image-based lighting, and inside GI Volumes their baked bounced light in place of the sky's.
+	// Image-based lighting, and inside GI Volumes their baked bounced light in place of the sky's, and
+	// inside Reflection Probes their baked view in place of the sky's reflection.
 	vec3 probeIrradiance;
 	float probes = SampleGIVolumes(worldPosition, N, probeIrradiance);
+	vec3 R = reflect(-V, N);
+	vec3 probeReflection;
+	float reflectionProbes = SampleReflectionProbes(worldPosition, R, roughness, probeReflection);
 	vec3 ambient;
 	if (u_Frame.EnvironmentParams.w > 0.5)
 	{
@@ -110,24 +115,28 @@ vec3 ShadeSurface(vec3 worldPosition, float viewDepth, vec3 albedo, vec3 N, vec3
 		float reflectionScale = mix(1.0, skyReach, probes);
 		vec3 diffuse = mix(irradiance, probeIrradiance, probes) * albedo;
 
-		vec3 R = reflect(-V, N);
 		vec3 prefiltered = textureLod(samplerCube(u_PrefilteredMap, s_LinearClamp), RotateY(R, envRotation), roughness * maxMip).rgb;
 		vec2 brdf = textureLod(sampler2D(u_BRDFLut, s_LinearClamp), vec2(NdotV, roughness), 0.0).rg;
-		vec3 specular = prefiltered * (F * brdf.x + brdf.y);
 
 		// Specular occlusion approximation (Lagarde 2014).
 		float specularOcclusion = clamp(pow(NdotV + occlusion, exp2(-16.0 * roughness - 1.0)) - 1.0 + occlusion, 0.0, 1.0);
-		ambient = kD * diffuse * occlusion + specular * specularOcclusion * envIntensity * reflectionScale;
-		g_SpecularWeight = (F * brdf.x + brdf.y) * specularOcclusion * envIntensity * reflectionScale;
-		g_EnvironmentSpecular = prefiltered * g_SpecularWeight;
+		// The sky's reflection, or inside a Reflection Probe what it saw (already as bright as it should be).
+		vec3 skyWeight = (F * brdf.x + brdf.y) * specularOcclusion * envIntensity * reflectionScale;
+		vec3 probeWeight = (F * brdf.x + brdf.y) * specularOcclusion;
+		g_SpecularWeight = mix(skyWeight, probeWeight, reflectionProbes);
+		g_EnvironmentSpecular = mix(prefiltered * skyWeight, probeReflection * probeWeight, reflectionProbes);
+		ambient = kD * diffuse * occlusion + g_EnvironmentSpecular;
 	}
 	else
 	{
 		ambient = mix(u_Frame.AmbientColor.rgb, probeIrradiance, probes) * albedo * occlusion;
-		// No environment to reflect, but screen-space reflections still show what's on screen.
+		// No environment to reflect, but a Reflection Probe's view does, and screen-space reflections
+		// still show what's on screen.
 		vec3 F = FresnelSchlickRoughness(NdotV, F0, roughness);
 		vec2 brdf = textureLod(sampler2D(u_BRDFLut, s_LinearClamp), vec2(NdotV, roughness), 0.0).rg;
 		g_SpecularWeight = (F * brdf.x + brdf.y) * occlusion;
+		g_EnvironmentSpecular = probeReflection * g_SpecularWeight * reflectionProbes;
+		ambient += g_EnvironmentSpecular;
 	}
 	color += ambient;
 	return color;

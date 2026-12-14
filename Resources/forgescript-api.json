@@ -2647,6 +2647,43 @@
 			]
 		},
 		{
+			"name": "ReflectionProbe",
+			"doc": "A box whose surfaces reflect what was seen from its middle when baked, in place of the sky: a room's shiny floor shows the room. Baked in the editor with the GI Volumes (Inspector > Bake GI); size and box projection take effect at the next bake",
+			"members": [
+				{
+					"name": "size",
+					"kind": "property",
+					"type": "Vec3",
+					"doc": "Meters along the entity's axes, times its scale"
+				},
+				{
+					"name": "box_projection",
+					"kind": "property",
+					"type": "bool",
+					"doc": "Reflections line up with the box's walls, as in a room (True), or are drawn as if far away (False); takes effect right away"
+				},
+				{
+					"name": "intensity",
+					"kind": "property",
+					"type": "float",
+					"doc": "How bright its reflections are (1 as baked); takes effect right away"
+				},
+				{
+					"name": "fade",
+					"kind": "property",
+					"type": "float",
+					"doc": "Meters outside the box over which its reflections blend into the ones around; takes effect right away"
+				},
+				{
+					"name": "is_baked",
+					"kind": "property",
+					"type": "bool",
+					"readonly": true,
+					"doc": "Whether the scene has a baked view for this probe"
+				}
+			]
+		},
+		{
 			"name": "SkyLight",
 			"doc": "Environment lighting: an HDRI (.hdr) or the procedural sky",
 			"members": [

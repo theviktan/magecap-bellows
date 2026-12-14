@@ -449,6 +449,16 @@ class FeatureTest(bellows.Script):
         self.check(gi.bounces == 4 and close(gi.probe_spacing, 0.1), "a GI volume's bounces and spacing stay in range")
         self.check(raises(lambda: setattr(gi, "size", Vec3(1.0, float("nan"), 1.0)), ValueError), "a GI volume's size must be numbers")
 
+        probe = entity.add_component(bellows.ReflectionProbe)
+        self.check(close(probe.size, (10.0, 4.0, 10.0)) and probe.box_projection and close(probe.intensity, 1.0)
+                   and close(probe.fade, 0.5) and not probe.is_baked, "ReflectionProbe defaults")
+        probe.size, probe.box_projection, probe.intensity, probe.fade = Vec3(-5.0, 3.0, 6.0), False, 0.5, 2.0
+        self.check(close(probe.size, (5.0, 3.0, 6.0)) and not probe.box_projection and close(probe.intensity, 0.5)
+                   and close(probe.fade, 2.0), "ReflectionProbe properties")
+        probe.intensity, probe.fade = -1.0, 500.0
+        self.check(close(probe.intensity, 0.0) and close(probe.fade, 100.0), "a reflection probe's intensity and fade stay in range")
+        self.check(raises(lambda: setattr(probe, "size", Vec3(float("inf"), 1.0, 1.0)), ValueError), "a reflection probe's size must be numbers")
+
         sky_entity = bellows.find_entity("Sky")
         sky = sky_entity.get_component(bellows.SkyLight)
         self.check(sky.environment.endswith(".hdr"), f"SkyLight environment ({sky.environment})")
@@ -978,7 +988,7 @@ class FeatureTest(bellows.Script):
         script.run_while_paused = True
         self.check(script.path == "Scripts/Spinner.py" and script.class_name == "Spinner" and script.run_while_paused, "ScriptComponent properties")
 
-        expected = ["Transform", "MeshRenderer", "Camera", "Camera2D", "SpriteRenderer", "TileMap", "PointLight", "SpotLight", "AreaLight", "GIVolume", "RigidBody", "BoxCollider", "SphereCollider",
+        expected = ["Transform", "MeshRenderer", "Camera", "Camera2D", "SpriteRenderer", "TileMap", "PointLight", "SpotLight", "AreaLight", "GIVolume", "ReflectionProbe", "RigidBody", "BoxCollider", "SphereCollider",
                     "CapsuleCollider", "MeshCollider", "Joint", "Ragdoll", "Script", "AudioSource", "Animator", "Timeline", "NavAgent", "NavLink", "BoneAttachment", "AudioListener", "Text", "ParticleEmitter", "Trail", "Beam", "EffectShape", "Decal", "UICanvas", "UIRect", "UIImage",
                     "UILayout", "UIScroll", "UIButton", "UIToggle", "UISlider", "UIDropdown", "UITextInput"]
         self.check(entity.components == expected, f"components list ({entity.components})")

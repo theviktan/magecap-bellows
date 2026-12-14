@@ -1041,6 +1041,13 @@ tiles.fill_terrain(0, 2, 9, 4, "Ground")	# A hill whose edges join up
   Inspector's **Bake GI**, or `bellows.editor.bake_gi()`): the probes are saved beside the scene as
   `<scene>.bgi`. Changing `size` or `probe_spacing` takes effect at the next bake; `intensity` and `fade`
   right away.
+* `ReflectionProbe`: a box whose surfaces reflect what was seen from its middle (the entity's position)
+  when baked, in place of the sky: a room's shiny floor shows the room. `size` (`Vec3`, meters along the
+  entity's axes, times its scale), `box_projection` (True: reflections line up with the box's walls, for a
+  room; False: drawn as if far away, for open spaces), `intensity` (1 as baked), `fade` (meters outside the
+  box over which its reflections blend into the ones around), `is_baked` (read only). Baked with the GI
+  Volumes (the Inspector's **Bake GI**, or `bellows.editor.bake_gi()`), after their light, into the same
+  `<scene>.bgi`. Moving it or changing `size` takes effect at the next bake; the rest right away.
 * `SkyLight`: `environment` (`.hdr` equirectangular image; empty = procedural sky), `intensity`,
   `rotation` (degrees), `skybox_blur` (0 = sharp background).
 

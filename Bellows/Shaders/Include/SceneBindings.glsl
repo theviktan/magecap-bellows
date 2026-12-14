@@ -42,6 +42,13 @@ layout(set = 0, binding = 21, std140) uniform GIVolumeBlock
 	uvec4 u_GIVolumeCount;		// x = volumes in use
 	GIVolume u_GIVolumes[MAX_GI_VOLUMES];
 };
+// Reflection Probes' baked views (ReflectionProbes.glsl), prefiltered by roughness like the sky's, and the probes.
+layout(set = 0, binding = 22) uniform textureCubeArray u_ReflectionProbeCubes;
+layout(set = 0, binding = 23, std140) uniform ReflectionProbeBlock
+{
+	uvec4 u_ReflectionProbeCount;	// x = probes in use
+	ReflectionProbe u_ReflectionProbes[MAX_REFLECTION_PROBES];
+};
 
 // A skinned draw's push constants. Static meshes are instanced: Mesh.vert reads each copy's transform and
 // entity ID from its instance stream instead.

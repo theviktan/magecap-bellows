@@ -4,8 +4,10 @@
 #include "Bellows/Renderer/Texture.h"
 
 #include <glm/glm.hpp>
+#include <nvrhi/nvrhi.h>
 
 #include <filesystem>
+#include <span>
 
 namespace Bellows {
 
@@ -41,6 +43,13 @@ namespace Bellows {
 		const Ref<TextureCube>& GetRadianceMap() const { return m_Radiance; }
 		const Ref<TextureCube>& GetIrradianceMap() const { return m_Irradiance; }
 		const Ref<TextureCube>& GetPrefilteredMap() const { return m_Prefiltered; }
+
+		// Mips a prefiltered map of faces 'size' texels across has: one roughness step each, 0 to 1.
+		static uint32_t GetPrefilteredMipCount(uint32_t size);
+		// Prefilters a cube's six faces 'size' texels across (half-float RGBA, face by face as the GPU orders
+		// them, rows top first) as the sky's are, into cube 'cube' (its faces 6 * cube on) of 'destination':
+		// a cube array made for writing (isUAV), one roughness step per mip (GetPrefilteredMipCount).
+		static bool PrefilterCubeFaces(std::span<const uint16_t> faces, uint32_t size, nvrhi::ITexture* destination, uint32_t cube, uint32_t samples);
 	private:
 		bool Build(const Ref<Texture2D>* equirect, const ProceduralSkySettings* sky, const EnvironmentQuality& quality);
 	private:

@@ -652,6 +652,18 @@ namespace Bellows {
 		float Fade = 0.5f;						// Meters outside the box over which it blends into the sky's light
 	};
 
+	// A box whose surfaces reflect what Bake GI saw from the entity's position (the box's middle), in
+	// place of the sky: a room's shiny floor shows the room. Baked with the GI Volumes, after their light.
+	struct ReflectionProbeComponent
+	{
+		static constexpr uint32_t c_Resolution = 128;	// Texels across each face of the baked view
+
+		glm::vec3 Size { 10.0f, 4.0f, 10.0f };	// Meters
+		bool BoxProjection = true;				// Reflections line up with the box's walls (for a room), not as if far away
+		float Intensity = 1.0f;
+		float Fade = 0.5f;						// Meters outside the box over which it blends into the reflections around it
+	};
+
 	// Environment lighting and background. An empty EnvironmentPath uses the procedural sky.
 	struct SkyLightComponent
 	{
@@ -1503,7 +1515,7 @@ namespace Bellows {
 	};
 
 	using AllComponents = ComponentGroup<TransformComponent, RelationshipComponent, MeshRendererComponent, MeshInstancesComponent, TerrainComponent, AnimatorComponent, NavAgentComponent, NavLinkComponent, BoneAttachmentComponent, CameraComponent, Camera2DComponent,
-		SpriteRendererComponent, SpriteAnimatorComponent, TimelineComponent, TileMapComponent, DirectionalLightComponent, PointLightComponent, SpotLightComponent, AreaLightComponent, GIVolumeComponent, SkyLightComponent,
+		SpriteRendererComponent, SpriteAnimatorComponent, TimelineComponent, TileMapComponent, DirectionalLightComponent, PointLightComponent, SpotLightComponent, AreaLightComponent, GIVolumeComponent, ReflectionProbeComponent, SkyLightComponent,
 		RigidBodyComponent, BoxColliderComponent, SphereColliderComponent, CapsuleColliderComponent, MeshColliderComponent, JointComponent, RagdollComponent, CharacterControllerComponent,
 		RigidBody2DComponent, BoxCollider2DComponent, CircleCollider2DComponent, CapsuleCollider2DComponent,
 		ScriptComponent, AudioSourceComponent, AudioListenerComponent, TextComponent, ParticleEmitterComponent, TrailComponent, BeamComponent, EffectShapeComponent, DecalComponent,

@@ -118,7 +118,7 @@ Errors in the request itself (bad token, unknown method) return `{"ok": false, "
 | `open_scene(path)` | Opens a scene by asset path. |
 | `save_scene(path=None)` | Saves (to `path` if given, e.g. `"Scenes/Level2.bscene"`). Returns success. |
 | `bake_navigation()` | Bakes the edited scene's navmesh from its static colliders, terrains and Nav Links (Scene Settings → Navigation) and saves it beside the scene as `<scene>.bnav`. Returns `{"tiles": n, "polygons": n, "links": n}`; raises `RuntimeError` with the reason when the scene isn't saved yet or has nothing to walk on. |
-| `bake_gi()` | Bakes the edited scene's GI Volumes now (the editor's own **Bake GI** does a few probes a frame with a progress window) and saves the probes beside the scene as `<scene>.bgi`. Returns `{"volumes": n, "probes": n, "valid_probes": n}` (probes inside walls aren't valid and are left out); raises `RuntimeError` with the reason when the scene isn't saved, has no GI Volume, or the game is playing. |
+| `bake_gi()` | Bakes the edited scene's GI Volumes and Reflection Probes now (the editor's own **Bake GI** does a few probes a frame with a progress window) and saves them beside the scene as `<scene>.bgi`. Returns `{"volumes": n, "probes": n, "valid_probes": n, "reflection_probes": n}` (probes inside walls aren't valid and are left out); raises `RuntimeError` with the reason when the scene isn't saved, has no GI Volume or Reflection Probe, or the game is playing. |
 | `scene_path()`, `is_dirty()` | Path of the open scene; unsaved changes? |
 
 ### Play mode

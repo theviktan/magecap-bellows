@@ -16,6 +16,7 @@ namespace Bellows::ShaderInterop {
 	constexpr uint32_t MaxShadowedAreaLights = 4;	// Each takes six faces of the area light shadow map
 	constexpr uint32_t MaxDecals = 64;
 	constexpr uint32_t MaxGIVolumes = 8;
+	constexpr uint32_t MaxReflectionProbes = 8;	// In view at once, each a cube of the reflection probe array
 	constexpr uint32_t MaxDecalTextures = 16;	// Layers of the decal atlas
 
 	struct FrameData
@@ -102,6 +103,21 @@ namespace Bellows::ShaderInterop {
 	{
 		glm::uvec4 Count;			// x = volumes in use, in order: later ones (smaller) are laid over earlier ones
 		GIVolume Volumes[MaxGIVolumes];
+	};
+
+	// A Reflection Probe's cube in the reflection probe array (ReflectionProbes.glsl).
+	struct ReflectionProbe
+	{
+		glm::mat4 BoxFromWorld;		// Camera-relative position into the box (-0.5 to 0.5 on each axis)
+		glm::vec4 Position;			// xyz = where its view was seen from (camera-relative), w = its cube in the array
+		glm::vec4 Extent;			// xyz = the box's size in meters along its axes, w = the cube's last mip
+		glm::vec4 Params;			// x = intensity, y = fade distance outside the box (meters), z = 1 for box projection
+	};
+
+	struct ReflectionProbeData
+	{
+		glm::uvec4 Count;			// x = probes in use, in order: later ones (smaller) are laid over earlier ones
+		ReflectionProbe Probes[MaxReflectionProbes];
 	};
 
 	struct Decal
@@ -219,6 +235,8 @@ namespace Bellows::ShaderInterop {
 	static_assert(sizeof(Decal) == 112, "Decal layout mismatch");
 	static_assert(sizeof(GIVolume) == 112, "GIVolume layout mismatch");
 	static_assert(sizeof(GIVolumeData) == 16 + MaxGIVolumes * 112, "GIVolumeData layout mismatch");
+	static_assert(sizeof(ReflectionProbe) == 112, "ReflectionProbe layout mismatch");
+	static_assert(sizeof(ReflectionProbeData) == 16 + MaxReflectionProbes * 112, "ReflectionProbeData layout mismatch");
 	static_assert(sizeof(DecalData) == 16 + MaxDecals * 112, "DecalData layout mismatch");
 	static_assert(sizeof(ObjectData) == 16, "ObjectData layout mismatch");
 	static_assert(sizeof(InstanceData) == 144, "InstanceData layout mismatch");

@@ -2168,6 +2168,33 @@ namespace Bellows::Scripting {
 				return probes && probes->Find(entity.GetUUID()) != nullptr;
 			}, "Whether the scene has baked probes for this volume");
 
+		auto reflectionProbe = api.template Class<ReflectionProbeRef>("ReflectionProbe",
+			"A box whose surfaces reflect what was seen from its middle when baked, in place of the sky: a room's shiny floor "
+			"shows the room. Baked in the editor with the GI Volumes (Inspector > Bake GI); size and box projection take effect "
+			"at the next bake");
+		reflectionProbe.Property("size", [](const ReflectionProbeRef& r) { return r.Get().Size; },
+			[](const ReflectionProbeRef& r, const glm::vec3& v)
+			{
+				if (!(std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z)))
+					throw ScriptValueError("A reflection probe's size needs ordinary numbers");
+				r.Get().Size = glm::clamp(glm::abs(v), glm::vec3(0.1f), glm::vec3(10000.0f));
+			}, "Meters along the entity's axes, times its scale");
+		reflectionProbe.Property("box_projection", [](const ReflectionProbeRef& r) { return r.Get().BoxProjection; },
+			[](const ReflectionProbeRef& r, bool v) { r.Get().BoxProjection = v; },
+			"Reflections line up with the box's walls, as in a room (True), or are drawn as if far away (False); takes effect right away");
+		reflectionProbe.Property("intensity", [](const ReflectionProbeRef& r) { return r.Get().Intensity; },
+			[](const ReflectionProbeRef& r, float v) { r.Get().Intensity = std::isfinite(v) ? std::clamp(v, 0.0f, 100.0f) : 1.0f; },
+			"How bright its reflections are (1 as baked); takes effect right away");
+		reflectionProbe.Property("fade", [](const ReflectionProbeRef& r) { return r.Get().Fade; },
+			[](const ReflectionProbeRef& r, float v) { r.Get().Fade = std::isfinite(v) ? std::clamp(v, 0.0f, 100.0f) : 0.5f; },
+			"Meters outside the box over which its reflections blend into the ones around; takes effect right away");
+		reflectionProbe.ReadOnly("is_baked", [](const ReflectionProbeRef& r)
+			{
+				const Entity entity = r.GetEntity();
+				const Ref<LightProbeData>& probes = entity.GetScene()->GetLightProbes();
+				return probes && probes->FindReflectionProbe(entity.GetUUID()) != nullptr;
+			}, "Whether the scene has a baked view for this probe");
+
 		auto skyLight = api.template Class<SkyLightRef>("SkyLight", "Environment lighting: an HDRI (.hdr) or the procedural sky");
 		skyLight.Property("environment", [](const SkyLightRef& r) { return r.Get().EnvironmentPath; }, [](const SkyLightRef& r, const std::string& v) { r.Get().EnvironmentPath = v; }, "");
 		skyLight.Property("intensity", [](const SkyLightRef& r) { return r.Get().Intensity; }, [](const SkyLightRef& r, float v) { r.Get().Intensity = std::max(v, 0.0f); }, "");

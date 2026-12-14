@@ -327,6 +327,10 @@ namespace Bellows {
 		// A GI Volume's baked probes lighting what's in its box this frame ('probes' holds 'grid'). Up to
 		// ShaderInterop::MaxGIVolumes; smaller boxes are laid over bigger ones.
 		void SubmitGIVolume(const Ref<LightProbeData>& probes, const LightProbeGrid& grid, float intensity, float fade);
+		// A Reflection Probe's baked view reflecting in what's in its box this frame ('probes' holds
+		// 'capture'). Up to ShaderInterop::MaxReflectionProbes; smaller boxes are laid over bigger ones.
+		// Left out of a capture (SetCaptureMode), which sees the sky's reflections.
+		void SubmitReflectionProbe(const Ref<LightProbeData>& probes, const ReflectionProbeCapture& capture, float intensity, float fade, bool boxProjection);
 
 		// For a GI bake's captures (GIBake.h): the scene's light as it falls, without what a probe can't use
 		// (SSAO, bloom, TAA, FXAA, reflections, fog, contact shadows, overlays), at full scale. The capture is
@@ -824,6 +828,24 @@ namespace Bellows {
 		nvrhi::TextureHandle m_GIProbeTextures[4];
 		nvrhi::BufferHandle m_GIVolumeBuffer;
 		size_t m_GIVolumesOverLimit = 0;	// Volumes submitted past the limit, last frame
+
+		// Reflection Probes: this frame's, and the cube array (one prefiltered cube each) made for them.
+		struct ReflectionProbeSubmission
+		{
+			Ref<LightProbeData> Probes;
+			const ReflectionProbeCapture* Capture = nullptr;
+			float Intensity = 1.0f;
+			float Fade = 0.5f;
+			bool BoxProjection = true;
+		};
+		bool UpdateReflectionProbeCubes();
+		void UploadReflectionProbes(nvrhi::ICommandList* commandList);
+		std::vector<ReflectionProbeSubmission> m_ReflectionProbes;
+		std::vector<const ReflectionProbeCapture*> m_ReflectionCubeCaptures;	// What each cube holds
+		std::vector<Ref<LightProbeData>> m_ReflectionCubeOwners;
+		nvrhi::TextureHandle m_ReflectionCubes;
+		nvrhi::BufferHandle m_ReflectionProbeBuffer;
+		size_t m_ReflectionProbesOverLimit = 0;
 		bool m_CaptureMode = false;
 
 		// Pipelines
