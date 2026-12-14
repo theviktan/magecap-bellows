@@ -32,6 +32,7 @@ target_link_libraries(Bellows
 		BellowsMsdfgen
 		BellowsRecast
 		BellowsMeshoptimizer
+		BellowsBC7Enc
 		Threads::Threads
 		${CMAKE_DL_LIBS})
 

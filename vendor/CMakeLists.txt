@@ -143,6 +143,16 @@ target_include_directories(BellowsMeshoptimizer SYSTEM PUBLIC "${CMAKE_CURRENT_S
 target_compile_features(BellowsMeshoptimizer PUBLIC cxx_std_11)
 set_target_properties(BellowsMeshoptimizer PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
+# --- Texture compression for imported textures (bc7enc_rdo, MIT) -------------
+# Only the BC7 encoder, rgbcx (BC1 to BC5) and the BC7 decoder (for tests, which check how close
+# compressed textures stay to their pictures); the rest of the repository (its tools, the ISPC encoder
+# and its compiler) isn't built.
+add_library(BellowsBC7Enc STATIC "${CMAKE_CURRENT_SOURCE_DIR}/bc7enc_rdo/bc7enc.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/bc7enc_rdo/rgbcx.cpp"
+	"${CMAKE_CURRENT_SOURCE_DIR}/bc7enc_rdo/bc7decomp.cpp")
+target_include_directories(BellowsBC7Enc SYSTEM PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/bc7enc_rdo")
+target_compile_features(BellowsBC7Enc PUBLIC cxx_std_11)
+set_target_properties(BellowsBC7Enc PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
 # --- Single-header libraries --------------------------------------------------
 add_library(BellowsHeaderLibs INTERFACE)
 target_include_directories(BellowsHeaderLibs SYSTEM INTERFACE

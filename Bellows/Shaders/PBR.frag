@@ -29,7 +29,10 @@ vec3 ComputeNormal(vec2 uv)
 	if ((u_Material.Flags.y & TEXTURE_NORMAL) == 0u)
 		return N;
 
-	vec3 tangentNormal = texture(sampler2D(u_NormalMap, s_Material), uv, u_Frame.TemporalParams.y).xyz * 2.0 - 1.0;
+	// Only x and y are read: imported normal maps are BC5, which keeps two channels. z is what makes the
+	// normal a unit vector, which a normal map's z is anyway.
+	vec2 normalXY = texture(sampler2D(u_NormalMap, s_Material), uv, u_Frame.TemporalParams.y).xy * 2.0 - 1.0;
+	vec3 tangentNormal = vec3(normalXY, sqrt(max(1.0 - dot(normalXY, normalXY), 0.0)));
 	tangentNormal.xy *= u_Material.Params.z;
 
 	vec3 T;

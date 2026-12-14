@@ -334,6 +334,43 @@ check(bellows.find_entity("Mossy Box").get_component(bellows.MeshRenderer).mater
       "the scene finds the material moved outside Bellows by its ID")
 check(editor.open_scene("Scenes/Main.bscene"), "back to the main scene")
 
+# Imported textures: material maps are compressed once into the project's import cache ----------
+def write_png(path: pathlib.Path, width: int, height: int) -> None:
+    """A small RGB gradient, written with the standard library."""
+    import struct
+    import zlib
+    rows = b"".join(b"\x00" + bytes(v for x in range(width) for v in (x * 8 % 256, y * 8 % 256, 128)) for y in range(height))
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+                     + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+
+import_cache = root / "Game" / ".bellows" / "Imported"
+write_png(assets_root / "Textures" / "Slate.png", 32, 32)
+check(editor.texture_compression("Textures/Slate.png"), "a texture is compressed where materials use it unless turned off")
+slate_material = bellows.Material("Slate")
+slate_material.albedo_map = "Textures/Slate.png"
+slate_material.save("Materials/Slate.bmat")
+slate = bellows.create_entity("Slate Box")
+slate_mesh = slate.add_component(bellows.MeshRenderer)
+slate_mesh.mesh = "Builtin/Cube"
+slate_mesh.material = "Materials/Slate.bmat"
+editor.run_frames(2)
+imported = sorted(import_cache.rglob("*.btex")) if import_cache.exists() else []
+check(len(imported) == 1, f"the material's texture was imported into the project's cache ({imported})")
+editor.set_texture_compression("Textures/Slate.png", False)
+check(not editor.texture_compression("Textures/Slate.png"), "compression can be turned off")
+check(json.loads((assets_root / "Textures" / "Slate.png.bimport").read_text())["Texture"]["Compression"] == "None",
+      "the setting is kept in the texture's .bimport")
+editor.run_frames(2)
+check(slate_mesh.material == "Materials/Slate.bmat", "the box keeps its material while it loads again")
+editor.set_texture_compression("Textures/Slate.png", True)
+check(raises(lambda: editor.set_texture_compression("Materials/Slate.bmat", False), RuntimeError),
+      "only a texture's compression can be changed")
+slate.destroy()
+editor.run_frames(1)
+
 # Prefabs ------------------------------------------------------------------------------
 player = bellows.find_entity("Player")
 child = bellows.create_entity("Hat")

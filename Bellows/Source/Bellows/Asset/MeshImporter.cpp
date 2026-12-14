@@ -2,6 +2,7 @@
 #include "Bellows/Asset/MeshImporter.h"
 
 #include "Bellows/Asset/AssetDatabase.h"
+#include "Bellows/Asset/TextureImport.h"
 
 #include "Bellows/Core/FileSystem.h"
 #include "Bellows/Core/JobSystem.h"
@@ -31,11 +32,12 @@ namespace Bellows {
 
 		struct GLTFImportContext
 		{
+			std::filesystem::path SourceFile;
 			std::filesystem::path BaseDirectory;
 			const cgltf_data* Data = nullptr;
-			std::map<std::pair<const cgltf_image*, TextureColorSpace>, Ref<Texture2D>> TextureCache;
-			// The model's images, decoded side by side before its materials are made (nothing when one can't be).
-			std::map<const cgltf_image*, std::optional<DecodedImage>> Decoded;
+			std::map<std::pair<const cgltf_image*, MaterialTextureUse>, Ref<Texture2D>> TextureCache;
+			// The model's images, imported side by side before its materials are made.
+			std::map<std::pair<const cgltf_image*, MaterialTextureUse>, TextureImport::ImportedImage> Imported;
 		};
 
 		std::vector<uint8_t> DecodeDataURI(const char* uri)
@@ -189,60 +191,59 @@ namespace Bellows {
 			return file ? std::vector<uint8_t>(file.Data(), file.Data() + file.Size()) : std::vector<uint8_t>();
 		}
 
-		// Decodes every image the model's materials use on the job system, so a model with many textures
-		// loads in a fraction of the time; making the GPU textures stays on this thread.
-		void DecodeImages(GLTFImportContext& context)
+		// Imports every image the model's materials use, for the use each has (TextureImport.h: compressed,
+		// from the project's import cache), on the job system, so a model with many textures loads in a
+		// fraction of the time; making the GPU textures stays on this thread.
+		void ImportImages(GLTFImportContext& context)
 		{
-			std::vector<const cgltf_image*> images;
+			std::vector<std::pair<const cgltf_image*, MaterialTextureUse>> images;
 			for (cgltf_size i = 0; i < context.Data->materials_count; i++)
 			{
 				const cgltf_material& material = context.Data->materials[i];
-				for (const cgltf_texture_view* view : { &material.pbr_metallic_roughness.base_color_texture, &material.pbr_metallic_roughness.metallic_roughness_texture,
-					&material.normal_texture, &material.occlusion_texture, &material.emissive_texture })
+				const std::pair<const cgltf_texture_view*, MaterialTextureUse> views[] = {
+					{ &material.pbr_metallic_roughness.base_color_texture, MaterialTextureUse::Color },
+					{ &material.pbr_metallic_roughness.metallic_roughness_texture, MaterialTextureUse::Data },
+					{ &material.normal_texture, MaterialTextureUse::Normal },
+					{ &material.occlusion_texture, MaterialTextureUse::Data },
+					{ &material.emissive_texture, MaterialTextureUse::Color },
+				};
+				for (const auto& [view, use] : views)
 				{
-					if (view->texture && view->texture->image && std::find(images.begin(), images.end(), view->texture->image) == images.end())
-						images.push_back(view->texture->image);
+					if (!view->texture || !view->texture->image)
+						continue;
+					const std::pair<const cgltf_image*, MaterialTextureUse> image(view->texture->image, use);
+					if (std::find(images.begin(), images.end(), image) == images.end())
+						images.push_back(image);
 				}
 			}
-			std::vector<std::optional<DecodedImage>> decoded(images.size());
+			std::vector<TextureImport::ImportedImage> imported(images.size());
 			JobSystem::ParallelFor(images.size(), 1, [&](size_t begin, size_t end)
 			{
 				for (size_t i = begin; i < end; i++)
 				{
-					const std::vector<uint8_t> bytes = ReadImageBytes(context, images[i]);
-					if (!bytes.empty())
-						decoded[i] = Texture2D::Decode(bytes.data(), bytes.size(), ImageName(images[i]));
+					const auto& [image, use] = images[i];
+					const std::vector<uint8_t> bytes = ReadImageBytes(context, image);
+					const uint32_t index = static_cast<uint32_t>(image - context.Data->images);
+					imported[i] = TextureImport::ImportImage(bytes.data(), bytes.size(), context.SourceFile, index, use, ImageName(image));
 				}
 			});
 			for (size_t i = 0; i < images.size(); i++)
-				context.Decoded[images[i]] = std::move(decoded[i]);
+				context.Imported[images[i]] = std::move(imported[i]);
 		}
 
-		Ref<Texture2D> LoadTexture(GLTFImportContext& context, const cgltf_texture_view& view, TextureColorSpace colorSpace)
+		Ref<Texture2D> LoadTexture(GLTFImportContext& context, const cgltf_texture_view& view, MaterialTextureUse use)
 		{
 			if (!view.texture || !view.texture->image)
 				return nullptr;
 
-			const cgltf_image* image = view.texture->image;
-			const auto key = std::make_pair(image, colorSpace);
-			auto it = context.TextureCache.find(key);
-			if (it != context.TextureCache.end())
+			const std::pair<const cgltf_image*, MaterialTextureUse> key(view.texture->image, use);
+			if (auto it = context.TextureCache.find(key); it != context.TextureCache.end())
 				return it->second;
 
-			const std::string debugName = ImageName(image);
+			const std::string debugName = ImageName(view.texture->image);
 			Ref<Texture2D> texture;
-			if (auto decoded = context.Decoded.find(image); decoded != context.Decoded.end())
-			{
-				if (decoded->second)
-					texture = Texture2D::CreateFromDecoded(*decoded->second, colorSpace, debugName);
-			}
-			else
-			{
-				const std::vector<uint8_t> bytes = ReadImageBytes(context, image);
-				if (!bytes.empty())
-					texture = Texture2D::LoadFromMemory(bytes.data(), bytes.size(), colorSpace, debugName);
-			}
-
+			if (auto imported = context.Imported.find(key); imported != context.Imported.end())
+				texture = TextureImport::CreateTexture(imported->second, use, debugName);
 			if (!texture)
 				BW_CORE_WARN("glTF: could not load texture '{}'", debugName);
 			context.TextureCache[key] = texture;
@@ -292,15 +293,15 @@ namespace Bellows {
 				properties.AlbedoColor = glm::make_vec4(pbr.base_color_factor);
 				properties.Metallic = pbr.metallic_factor;
 				properties.Roughness = pbr.roughness_factor;
-				material->SetAlbedoMap(LoadTexture(context, pbr.base_color_texture, TextureColorSpace::SRGB));
-				material->SetMetallicRoughnessMap(LoadTexture(context, pbr.metallic_roughness_texture, TextureColorSpace::Linear));
+				material->SetAlbedoMap(LoadTexture(context, pbr.base_color_texture, MaterialTextureUse::Color));
+				material->SetMetallicRoughnessMap(LoadTexture(context, pbr.metallic_roughness_texture, MaterialTextureUse::Data));
 			}
 
-			material->SetNormalMap(LoadTexture(context, source.normal_texture, TextureColorSpace::Linear));
+			material->SetNormalMap(LoadTexture(context, source.normal_texture, MaterialTextureUse::Normal));
 			if (source.normal_texture.texture)
 				properties.NormalStrength = source.normal_texture.scale;
-			material->SetOcclusionMap(LoadTexture(context, source.occlusion_texture, TextureColorSpace::Linear));
-			material->SetEmissiveMap(LoadTexture(context, source.emissive_texture, TextureColorSpace::SRGB));
+			material->SetOcclusionMap(LoadTexture(context, source.occlusion_texture, MaterialTextureUse::Data));
+			material->SetEmissiveMap(LoadTexture(context, source.emissive_texture, MaterialTextureUse::Color));
 
 			ImportSampler(source, properties);
 			properties.EmissiveColor = glm::make_vec3(source.emissive_factor);
@@ -1046,9 +1047,10 @@ namespace Bellows {
 		}
 
 		GLTFImportContext context;
+		context.SourceFile = path;
 		context.BaseDirectory = path.parent_path();
 		context.Data = data;
-		DecodeImages(context);
+		ImportImages(context);
 
 		std::vector<Ref<Material>> materials;
 		materials.reserve(data->materials_count + 1);

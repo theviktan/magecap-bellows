@@ -20,6 +20,7 @@
 #include "Bellows/Animation/Timeline.h"
 #include "Bellows/Asset/AssetManager.h"
 #include "Bellows/Asset/MeshImporter.h"
+#include "Bellows/Asset/TextureImport.h"
 #include "Bellows/Core/Buffer.h"
 #include "Bellows/Core/FileSystem.h"
 #include "Bellows/Core/Log.h"
@@ -725,6 +726,42 @@ TEST_CASE("Fuzz: damaged navmesh files are loaded or refused, never crash")
 		for (int frame = 0; frame < 20; frame++)
 			scene.OnUpdateRuntime(Timestep(1.0f / 20.0f));
 		scene.OnRuntimeStop();
+	});
+}
+
+TEST_CASE("Fuzz: damaged imported textures (.btex) are loaded or refused, never crash")
+{
+	// A normal map's import: 12x8, so its mips end in levels smaller than a block.
+	std::vector<uint8_t> pixels(12 * 8 * 4);
+	for (size_t i = 0; i < pixels.size(); i++)
+		pixels[i] = static_cast<uint8_t>(i * 37);
+	const std::vector<uint8_t> saved = TextureImport::Save(TextureImport::Compress(pixels.data(), 12, 8, MaterialTextureUse::Normal));
+	const Bytes seed(saved.begin(), saved.end());
+	const std::filesystem::path path = GetFuzzDirectory("ImportedTextures") / "Texture.btex";
+	std::string reason;
+	REQUIRE(TextureImport::Load(saved, reason));
+
+	RunFuzzer(0xB7E5u, 900, 1, [&](Mutator& mutator, size_t)
+	{
+		const Bytes bytes = mutator.MutateBytes(seed);
+		WriteInput(path, bytes.data(), bytes.size());
+		std::string why;
+		const std::optional<CompressedImage> image = TextureImport::Load(std::span<const uint8_t>(bytes.data(), bytes.size()), why);
+		if (!image)
+		{
+			REQUIRE_FALSE(why.empty());
+			return;
+		}
+		// What loads holds every byte each level of its size needs, which is what the GPU upload reads.
+		uint32_t width = image->Width, height = image->Height;
+		for (const std::vector<uint8_t>& level : image->Levels)
+		{
+			REQUIRE(level.size() == CompressedImage::GetLevelSize(width, height));
+			volatile uint8_t sink = level.back();
+			(void)sink;
+			width = std::max(width / 2, 1u);
+			height = std::max(height / 2, 1u);
+		}
 	});
 }
 

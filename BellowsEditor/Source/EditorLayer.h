@@ -175,6 +175,10 @@ namespace Bellows {
 		// Writes a model's '.bimport' with this front and reloads it everywhere it is placed. False when
 		// the path isn't a model file or the settings can't be written.
 		bool SetModelFront(const std::string& meshPath, ModelFront front);
+		// Whether a texture is compressed when a material uses it (its .bimport's Texture.Compression),
+		// and the materials and models in the open scenes that use it loaded again. False when the setting
+		// can't be saved.
+		bool SetTextureCompression(const std::string& texturePath, bool compressed);
 		// Saves a clip's events in the model's '.bimport' and gives them to the loaded clip at once (the
 		// model isn't reloaded, so a clip playing goes on). False for a model that isn't the project's,
 		// or settings that can't be saved.

@@ -84,3 +84,6 @@
 [submodule "vendor/meshoptimizer"]
 	path = vendor/meshoptimizer
 	url = https://github.com/zeux/meshoptimizer.git
+[submodule "vendor/bc7enc_rdo"]
+	path = vendor/bc7enc_rdo
+	url = https://github.com/richgel999/bc7enc_rdo.git

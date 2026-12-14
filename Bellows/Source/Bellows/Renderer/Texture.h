@@ -9,6 +9,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace Bellows {
 
@@ -30,6 +31,30 @@ namespace Bellows {
 
 		const uint8_t* GetPixels8() const { return HighDynamicRange ? nullptr : static_cast<const uint8_t*>(Pixels.get()); }
 		const float* GetPixelsFloat() const { return HighDynamicRange ? static_cast<const float*>(Pixels.get()) : nullptr; }
+	};
+
+	// Block-compressed formats an imported texture can have (TextureImport.h): 4 by 4 pixels a block.
+	enum class CompressedFormat : uint32_t
+	{
+		BC7 = 1,		// RGBA, 16 bytes a block: data textures (roughness, masks)
+		BC7SRGB = 2,	// The same, sRGB: color textures (albedo, emissive)
+		BC5 = 3,		// Red and green only, 16 bytes a block: normal maps (the shader works out blue)
+	};
+
+	// A compressed image with its mips: level 0 is Width by Height, each next one half as big (at least 1).
+	struct CompressedImage
+	{
+		CompressedFormat Format = CompressedFormat::BC7;
+		uint32_t Width = 0;
+		uint32_t Height = 0;
+		std::vector<std::vector<uint8_t>> Levels;
+
+		static constexpr uint32_t c_BlockBytes = 16;
+		// The bytes a level 'width' by 'height' pixels takes: whole 4 by 4 blocks, edges padded.
+		static size_t GetLevelSize(uint32_t width, uint32_t height)
+		{
+			return static_cast<size_t>((width + 3) / 4) * ((height + 3) / 4) * c_BlockBytes;
+		}
 	};
 
 	// Immutable 2D GPU texture with a full mip chain.
@@ -54,6 +79,11 @@ namespace Bellows {
 			const std::string& debugName, bool generateMips = true);
 		// Creates a texture from tightly packed RGBA32F pixels (no mips).
 		static Ref<Texture2D> CreateFromRGBA32F(uint32_t width, uint32_t height, const float* pixels, const std::string& debugName);
+		// Creates a texture from a compressed image and its mips, as they are.
+		static Ref<Texture2D> CreateCompressed(const CompressedImage& image, const std::string& debugName);
+		// The mip chain of RGBA8 pixels a texture made from them has: level 0 is the image itself; each next
+		// one averages 2 by 2 pixels (color in linear light for sRGB images).
+		static std::vector<std::vector<uint8_t>> BuildMipLevels(uint32_t width, uint32_t height, const void* pixels, uint32_t mipCount, bool srgb);
 
 		nvrhi::ITexture* GetHandle() const { return m_Texture; }
 		uint32_t GetWidth() const { return m_Width; }
