@@ -248,3 +248,33 @@ TEST_CASE("Renaming keeps an asset's file type: the name box edits the name, and
 	CHECK(FileSystem::Exists(assets.Root / "Models" / "Barrel.glb"));
 	CHECK(FileSystem::Exists(assets.Root / "Models" / "Barrel.glb.bimport"));
 }
+
+TEST_CASE("Renaming, moving and deleting a scene takes its baked navmesh and GI with it")
+{
+	TestAssets assets("AssetFilesSceneBakes");
+	const std::filesystem::path scenes = assets.Root / "Scenes";
+	REQUIRE(FileSystem::WriteTextFile(scenes / "Main.bscene", "{}"));
+	REQUIRE(FileSystem::WriteTextFile(scenes / "Main.bnav", "nav"));
+	REQUIRE(FileSystem::WriteTextFile(scenes / "Main.bgi", "gi"));
+	REQUIRE(FileSystem::WriteTextFile(scenes / "Main.bgi.bimport", "{ \"ID\": \"7\" }"));
+	CHECK(AssetFiles::GetCompanionFiles(scenes / "Main.bscene").size() == 3);
+
+	std::string error;
+	REQUIRE(AssetFiles::Rename(scenes / "Main.bscene", "Level.bscene", error));
+	CHECK(FileSystem::Exists(scenes / "Level.bnav"));
+	CHECK(FileSystem::Exists(scenes / "Level.bgi"));
+	CHECK(FileSystem::ReadTextFile(scenes / "Level.bgi.bimport") == "{ \"ID\": \"7\" }");
+	CHECK_FALSE(FileSystem::Exists(scenes / "Main.bnav"));
+	CHECK_FALSE(FileSystem::Exists(scenes / "Main.bgi"));
+
+	REQUIRE(AssetFiles::Move(scenes / "Level.bscene", assets.Folder, error));
+	CHECK(FileSystem::Exists(assets.Folder / "Level.bnav"));
+	CHECK(FileSystem::Exists(assets.Folder / "Level.bgi"));
+
+	// A scene whose baked file already has the new name isn't renamed over it.
+	REQUIRE(FileSystem::WriteTextFile(assets.Folder / "Other.bgi", "other"));
+	CHECK_FALSE(AssetFiles::Rename(assets.Folder / "Level.bscene", "Other.bscene", error));
+	CHECK(error.find("Other.bgi") != std::string::npos);
+	CHECK(FileSystem::Exists(assets.Folder / "Level.bscene"));
+	CHECK(FileSystem::ReadTextFile(assets.Folder / "Other.bgi") == "other");
+}

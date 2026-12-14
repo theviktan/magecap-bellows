@@ -1,6 +1,7 @@
 #include "bwpch.h"
 #include "Bellows/UI/UITheme.h"
 
+#include "Bellows/Asset/AssetDatabase.h"
 #include "Bellows/Serialization/JsonUtils.h"
 #include "Bellows/UI/UIStyle.h"
 
@@ -345,10 +346,15 @@ namespace Bellows {
 				*outError = "The theme file '" + path.string() + "' could not be opened";
 			return std::nullopt;
 		}
-		std::stringstream text;
-		text << file.rdbuf();
+		std::stringstream stream;
+		stream << file.rdbuf();
+		std::string text = stream.str();
+		// Assets the theme names that have moved since are found by their IDs.
+		Json json = ParseJson(text);
+		if (!json.is_discarded() && AssetDatabase::ResolveMovedAssets(json, path.filename().string()) > 0)
+			text = json.dump();
 		std::string warnings;
-		std::optional<UITheme> theme = ParseUITheme(text.str(), outError, &warnings);
+		std::optional<UITheme> theme = ParseUITheme(text, outError, &warnings);
 		if (theme && !warnings.empty())
 			BW_CORE_WARN("Theme '{}':\n{}", path.filename().string(), warnings);
 		return theme;
@@ -377,6 +383,7 @@ namespace Bellows {
 		json["Classes"] = std::move(classes);
 		json["Sounds"] = { { "Click", theme.Sounds.Click }, { "Toggle", theme.Sounds.Toggle }, { "Hover", theme.Sounds.Hover },
 			{ "Focus", theme.Sounds.Focus }, { "Volume", theme.Sounds.Volume } };
+		AssetDatabase::AddAssetIDs(json);
 		return json.dump(1, '\t') + "\n";
 	}
 

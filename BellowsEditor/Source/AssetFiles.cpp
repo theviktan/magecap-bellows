@@ -13,6 +13,34 @@ namespace Bellows::AssetFiles {
 
 	namespace {
 
+		// Each companion file of 'asset' and where it goes when 'asset' goes to 'target': its .bimport, and
+		// a scene's baked navmesh and GI (named after it) with theirs.
+		std::vector<std::pair<std::filesystem::path, std::filesystem::path>> CompanionMoves(const std::filesystem::path& asset, const std::filesystem::path& target)
+		{
+			std::vector<std::pair<std::filesystem::path, std::filesystem::path>> moves;
+			std::error_code error;
+			if (!std::filesystem::is_regular_file(asset, error))
+				return moves;
+			auto add = [&](const std::filesystem::path& from, const std::filesystem::path& to)
+			{
+				if (std::filesystem::is_regular_file(from, error))
+					moves.emplace_back(from, to);
+			};
+			add(MeshImportSettings::GetFilePath(asset), MeshImportSettings::GetFilePath(target));
+			if (asset.extension() == ".bscene")
+			{
+				for (const char* baked : { ".bnav", ".bgi" })
+				{
+					std::filesystem::path from = asset, to = target;
+					from.replace_extension(baked);
+					to.replace_extension(baked);
+					add(from, to);
+					add(MeshImportSettings::GetFilePath(from), MeshImportSettings::GetFilePath(to));
+				}
+			}
+			return moves;
+		}
+
 		// 'path' is the asset folder or something in it, after resolving "..", "." and links.
 		bool IsInsideAssets(const std::filesystem::path& path)
 		{
@@ -41,8 +69,8 @@ namespace Bellows::AssetFiles {
 				return false;
 			}
 			std::vector<std::pair<std::filesystem::path, std::filesystem::path>> moves = { { asset, target } };
-			for (const std::filesystem::path& companion : GetCompanionFiles(asset))
-				moves.emplace_back(companion, MeshImportSettings::GetFilePath(target));
+			for (const auto& move : CompanionMoves(asset, target))
+				moves.push_back(move);
 			for (const auto& [from, to] : moves)
 			{
 				// The same file under other capitals (Windows) is a rename, not a clash.
@@ -76,13 +104,8 @@ namespace Bellows::AssetFiles {
 	std::vector<std::filesystem::path> GetCompanionFiles(const std::filesystem::path& asset)
 	{
 		std::vector<std::filesystem::path> companions;
-		std::error_code error;
-		if (std::filesystem::is_regular_file(asset, error))
-		{
-			const std::filesystem::path settings = MeshImportSettings::GetFilePath(asset);
-			if (std::filesystem::is_regular_file(settings, error))
-				companions.push_back(settings);
-		}
+		for (const auto& move : CompanionMoves(asset, asset))
+			companions.push_back(move.first);
 		return companions;
 	}
 

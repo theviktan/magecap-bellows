@@ -130,6 +130,10 @@ namespace Bellows {
 		void CancelGIBake();
 		const std::string& GetScenePath() const { return m_ScenePath; }
 		bool IsSceneDirty() const;
+		// After the Content panel renamed or moved an asset (a file or a folder): every project file that
+		// names it, the open scene and its undo steps name it where it is now (AssetDatabase). Scripts that
+		// name it are listed in the Console, since their text isn't changed.
+		void OnAssetMoved(const std::string& oldPath, const std::string& newPath);
 		const Ref<Scene>& GetEditorScene() const { return m_EditorScene; }
 		// The scene being shown: the play-mode copy while playing, otherwise the edited scene.
 		const Ref<Scene>& GetActiveScene() const { return m_RuntimeScene ? m_RuntimeScene : m_EditorScene; }

@@ -78,6 +78,11 @@ namespace Bellows {
 		bool m_OpenRename = false;
 		std::filesystem::path m_DeletePath;
 		bool m_OpenDelete = false;
+		// What names the asset being deleted or looked up: data files, and scripts that mention it.
+		std::vector<std::string> m_Users;
+		std::vector<std::string> m_ScriptMentions;
+		std::string m_UsesPath;			// The asset Find Uses shows
+		bool m_OpenUses = false;
 	};
 
 }

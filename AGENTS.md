@@ -273,6 +273,12 @@ namespace Bellows {
   brute-force sums), so a change to one goes into both. Their tables (`Renderer/LTCTables.inl`) are
   written by `Tools/LTC/GenerateLTCTables.cpp` from the specular lobe in `PBR.glsl`: change the lobe and
   rerun it. Scene set 0's bindings 13 to 16 are the tables, the area shadow map and its faces' matrices.
+* Assets have IDs (`Asset/AssetDatabase.h`), in the `.bimport` beside each file, made when a saved data
+  file first names the asset (`AssetDatabase::EnsureID`, from `AddAssetIDs`). Write a
+  `.bimport` with `AssetDatabase::EditSidecar`, which keeps the keys you don't set (the ID, Forge's),
+  never by writing the whole file. A saver of a Bellows data file that names assets calls
+  `AssetDatabase::AddAssetIDs` on its JSON, and its loader `ResolveMovedAssets`; a new kind of data
+  file also goes in `AssetDatabase::IsDataFile`, so renames rewrite it and Find Uses reads it.
 * Entities are identified by `UUID` (persistent) and drawn with render ID = `entt` handle + 1
   (0 = nothing, used by picking). Scripts (Python and ForgeScript) hold `(sceneID, UUID)` handles,
   never pointers.

@@ -10,6 +10,7 @@
 #include "ScriptDocument.h"
 #include "SpriteFramesEditing.h"
 
+#include "Bellows/Asset/AssetDatabase.h"
 #include "Bellows/Asset/AssetManager.h"
 #include "Bellows/Core/FileSystem.h"
 #include "Bellows/Core/Platform.h"
@@ -347,9 +348,11 @@ namespace Bellows {
 		if (source.parent_path() == folder || source == folder)
 			return;
 		std::string error;
+		AssetManager::Invalidate(assetPath);
 		if (!AssetFiles::Move(source, folder, error))
 			BW_ERROR("Could not move '{}': {}", source.filename().string(), error);
-		AssetManager::Invalidate(assetPath);
+		else
+			m_Editor.OnAssetMoved(assetPath, AssetManager::GetAssetPath(folder / source.filename()));
 		m_LastRefreshTime = -1.0;
 	}
 
@@ -570,6 +573,13 @@ namespace Bellows {
 				m_RenameBuffer = AssetFiles::GetEditableName(item.Path);
 				m_OpenRename = true;
 			}
+			if (ImGui::MenuItem(ICON_SEARCH "  Find Uses"))
+			{
+				m_UsesPath = item.AssetPath;
+				m_Users = AssetDatabase::FindUsers(item.AssetPath);
+				m_ScriptMentions = AssetDatabase::FindScriptMentions(item.AssetPath);
+				m_OpenUses = true;
+			}
 			if (ImGui::MenuItem(ICON_COPY "  Copy Path"))
 				ImGui::SetClipboardText(item.IsDirectory ? item.Path.string().c_str() : item.AssetPath.c_str());
 			if (ImGui::MenuItem(ICON_EXTERNAL_LINK "  Show in File Manager"))
@@ -578,6 +588,8 @@ namespace Bellows {
 			if (ImGui::MenuItem(ICON_TRASH_2 "  Delete"))
 			{
 				m_DeletePath = item.Path;
+				m_Users = AssetDatabase::FindUsers(item.AssetPath);
+				m_ScriptMentions = AssetDatabase::FindScriptMentions(item.AssetPath);
 				m_OpenDelete = true;
 			}
 			ImGui::EndPopup();
@@ -798,7 +810,8 @@ namespace Bellows {
 				bool renamed = true;
 				if (newName != m_RenamePath.filename().string())
 				{
-					AssetManager::Invalidate(AssetManager::GetAssetPath(m_RenamePath));
+					const std::string oldPath = AssetManager::GetAssetPath(m_RenamePath);
+					AssetManager::Invalidate(oldPath);
 					std::string error;
 					renamed = AssetFiles::Rename(m_RenamePath, newName, error);
 					if (!renamed)
@@ -807,6 +820,13 @@ namespace Bellows {
 						m_RenameError = error;
 						m_RenameFailedName = newName;
 					}
+					else
+					{
+						const std::string renamedPath = AssetManager::GetAssetPath(m_RenamePath.parent_path() / std::filesystem::path(reinterpret_cast<const char8_t*>(newName.c_str())));
+						m_Editor.OnAssetMoved(oldPath, renamedPath);
+						if (m_SelectedAsset == oldPath)
+							m_SelectedAsset = renamedPath;
+					}
 				}
 				m_LastRefreshTime = -1.0;
 				if (renamed)
@@ -814,6 +834,38 @@ namespace Bellows {
 			}
 			ImGui::SameLine();
 			if (ImGui::Button("Cancel", ImVec2(110.0f * scale, 0.0f)) || ImGui::IsKeyPressed(ImGuiKey_Escape))
+				ImGui::CloseCurrentPopup();
+			ImGui::EndPopup();
+		}
+
+		if (m_OpenUses)
+		{
+			ImGui::OpenPopup("Find Uses");
+			m_OpenUses = false;
+		}
+		ImGui::SetNextWindowSize(ImVec2(460.0f * scale, 0.0f));
+		if (ImGui::BeginPopupModal("Find Uses", nullptr, ImGuiWindowFlags_NoResize | ImGuiWindowFlags_AlwaysAutoResize))
+		{
+			ImGui::TextWrapped("What names '%s':", m_UsesPath.c_str());
+			ImGui::Spacing();
+			if (m_Users.empty() && m_ScriptMentions.empty())
+				UI::TextMuted("Nothing in the project names it.");
+			if (!m_Users.empty() && ImGui::BeginChild("Users", ImVec2(0.0f, std::min(240.0f * scale, 24.0f * scale * static_cast<float>(m_Users.size() + 1))), ImGuiChildFlags_Borders))
+			{
+				for (const std::string& file : m_Users)
+					ImGui::TextUnformatted(file.c_str());
+			}
+			if (!m_Users.empty())
+				ImGui::EndChild();
+			if (!m_ScriptMentions.empty())
+			{
+				ImGui::Spacing();
+				ImGui::TextWrapped("Scripts that name it in their text (a rename doesn't change these):");
+				for (const std::string& file : m_ScriptMentions)
+					ImGui::BulletText("%s", file.c_str());
+			}
+			ImGui::Spacing();
+			if (ImGui::Button("Close", ImVec2(110.0f * scale, 0.0f)) || ImGui::IsKeyPressed(ImGuiKey_Escape))
 				ImGui::CloseCurrentPopup();
 			ImGui::EndPopup();
 		}
@@ -827,6 +879,26 @@ namespace Bellows {
 		if (ImGui::BeginPopupModal("Delete Asset", nullptr, ImGuiWindowFlags_NoResize | ImGuiWindowFlags_AlwaysAutoResize))
 		{
 			ImGui::TextWrapped("Move '%s' to the %s? You can restore it from there.", m_DeletePath.filename().string().c_str(), c_TrashName);
+			// What names it will find it missing: said before, with the first few named.
+			if (!m_Users.empty() || !m_ScriptMentions.empty())
+			{
+				ImGui::Spacing();
+				ImGui::PushStyleColor(ImGuiCol_Text, Theme::ToVec4(Theme::Warning));
+				const size_t count = m_Users.size() + m_ScriptMentions.size();
+				ImGui::TextWrapped("It's in use: %zu %s %s it, and will find it missing.", count, count == 1 ? "file" : "files", count == 1 ? "names" : "name");
+				ImGui::PopStyleColor();
+				size_t shown = 0;
+				for (const std::vector<std::string>* list : { &m_Users, &m_ScriptMentions })
+				{
+					for (const std::string& file : *list)
+					{
+						if (shown++ < 6)
+							ImGui::BulletText("%s", file.c_str());
+					}
+				}
+				if (count > 6)
+					ImGui::TextDisabled("and %zu more (right-click > Find Uses lists them all)", count - 6);
+			}
 			ImGui::Spacing();
 			ImGui::PushStyleColor(ImGuiCol_Button, Theme::ToVec4(Theme::Error));
 			if (ImGui::Button(ICON_TRASH_2 "  Delete", ImVec2(110.0f * scale, 0.0f)))

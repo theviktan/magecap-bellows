@@ -1,6 +1,7 @@
 #include "bwpch.h"
 #include "Bellows/Asset/AssetManager.h"
 
+#include "Bellows/Asset/AssetDatabase.h"
 #include "Bellows/Asset/MeshImporter.h"
 #include "Bellows/Core/FileSystem.h"
 #include "Bellows/Core/JobSystem.h"
@@ -44,6 +45,13 @@ namespace Bellows {
 		{
 			std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
 			return text;
+		}
+
+		// A data file's JSON as it's written: with the IDs of the assets it names (AssetDatabase.h).
+		Json WithAssetIDs(Json json)
+		{
+			AssetDatabase::AddAssetIDs(json);
+			return json;
 		}
 
 		void ReportMissing(const std::string& assetPath, const char* kind)
@@ -474,6 +482,7 @@ namespace Bellows {
 		json["RoughnessMap"] = material->RoughnessMapPath;
 		json["MetallicMap"] = material->MetallicMapPath;
 		json["EmissiveMap"] = material->EmissiveMapPath;
+		AssetDatabase::AddAssetIDs(json);
 
 		if (!FileSystem::WriteTextFile(GetAbsolutePath(assetPath), json.dump(1, '\t')))
 		{
@@ -497,6 +506,7 @@ namespace Bellows {
 			BW_CORE_ERROR("Material file '{}' is not valid JSON", absolutePath.string());
 			return nullptr;
 		}
+		AssetDatabase::ResolveMovedAssets(json, absolutePath.filename().string());
 
 		Ref<Material> material = CreateRef<Material>(absolutePath.stem().string());
 		std::string name = material->GetName();
@@ -640,7 +650,7 @@ namespace Bellows {
 	{
 		if (!tileSet || assetPath.empty() || IsBuiltinPath(assetPath))
 			return false;
-		if (!FileSystem::WriteTextFile(GetAbsolutePath(assetPath), tileSet->ToJson().dump(1, '\t')))
+		if (!FileSystem::WriteTextFile(GetAbsolutePath(assetPath), WithAssetIDs(tileSet->ToJson()).dump(1, '\t')))
 		{
 			BW_CORE_ERROR("Failed to save tileset '{}'", assetPath);
 			return false;
@@ -655,12 +665,13 @@ namespace Bellows {
 		const std::optional<std::string> text = FileSystem::ReadTextFile(absolutePath);
 		if (!text)
 			return nullptr;
-		const Json json = ParseJson(*text);
+		Json json = ParseJson(*text);
 		if (json.is_discarded() || !json.is_object())
 		{
 			BW_CORE_ERROR("TileSet file '{}' is not valid JSON", absolutePath.string());
 			return nullptr;
 		}
+		AssetDatabase::ResolveMovedAssets(json, absolutePath.filename().string());
 		JsonReadIssues issues;
 		Ref<TileSet> tileSet = TileSet::FromJson(json);
 		if (!issues.IsEmpty())
@@ -758,7 +769,7 @@ namespace Bellows {
 	{
 		if (!frames || assetPath.empty() || IsBuiltinPath(assetPath))
 			return false;
-		if (!FileSystem::WriteTextFile(GetAbsolutePath(assetPath), frames->ToJson().dump(1, '\t')))
+		if (!FileSystem::WriteTextFile(GetAbsolutePath(assetPath), WithAssetIDs(frames->ToJson()).dump(1, '\t')))
 		{
 			BW_CORE_ERROR("Failed to save sprite frames '{}'", assetPath);
 			return false;
@@ -773,12 +784,13 @@ namespace Bellows {
 		const std::optional<std::string> text = FileSystem::ReadTextFile(absolutePath);
 		if (!text)
 			return nullptr;
-		const Json json = ParseJson(*text);
+		Json json = ParseJson(*text);
 		if (json.is_discarded() || !json.is_object())
 		{
 			BW_CORE_ERROR("Sprite frames file '{}' is not valid JSON", absolutePath.string());
 			return nullptr;
 		}
+		AssetDatabase::ResolveMovedAssets(json, absolutePath.filename().string());
 		JsonReadIssues issues;
 		Ref<SpriteFrames> frames = SpriteFrames::FromJson(json);
 		if (!issues.IsEmpty())
@@ -822,7 +834,7 @@ namespace Bellows {
 	{
 		if (!timeline || assetPath.empty() || IsBuiltinPath(assetPath))
 			return false;
-		if (!FileSystem::WriteTextFile(GetAbsolutePath(assetPath), timeline->ToJson().dump(1, '\t')))
+		if (!FileSystem::WriteTextFile(GetAbsolutePath(assetPath), WithAssetIDs(timeline->ToJson()).dump(1, '\t')))
 		{
 			BW_CORE_ERROR("Failed to save timeline '{}'", assetPath);
 			return false;
@@ -837,12 +849,13 @@ namespace Bellows {
 		const std::optional<std::string> text = FileSystem::ReadTextFile(absolutePath);
 		if (!text)
 			return nullptr;
-		const Json json = ParseJson(*text);
+		Json json = ParseJson(*text);
 		if (json.is_discarded() || !json.is_object())
 		{
 			BW_CORE_ERROR("Timeline file '{}' is not valid JSON", absolutePath.string());
 			return nullptr;
 		}
+		AssetDatabase::ResolveMovedAssets(json, absolutePath.filename().string());
 		JsonReadIssues issues;
 		Ref<Timeline> timeline = Timeline::FromJson(json);
 		if (!issues.IsEmpty())
