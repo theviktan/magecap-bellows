@@ -1073,6 +1073,38 @@ namespace Bellows::Scripting {
 			};
 		}
 
+		// A phrase for one of the engine's own functions ("turn HDR on") that calls that function itself, so its
+		// limits, refusals and results are the function's, word for word.
+		FS::NativeFn EngineFunctionPhrase(const char* function, std::optional<bool> fixedValue = std::nullopt)
+		{
+			return [function, fixedValue](FS::CallContext& context)
+			{
+				std::vector<FS::Value> values;
+				if (fixedValue)
+					values.push_back(FS::Value::FromBool(*fixedValue));
+				FS::VM& vm = context.GetVM();
+				return vm.CallFromNative(vm.GetSharedGlobal(function), values);
+			};
+		}
+
+		// The same for a function that takes one number ("change the render scale to 0.75"). The value is
+		// checked to be a number first, so a mistake names the phrase the script used ('example' shows it
+		// written right) rather than a function it didn't call.
+		FS::NativeFn EngineFunctionNumberPhrase(const char* function, const char* phrase, const char* example)
+		{
+			return [function, phrase, example](FS::CallContext& context)
+			{
+				FS::VM& vm = context.GetVM();
+				const FS::Value value = context.Arg(0);
+				if (!value.IsNumber())
+				{
+					throw FS::RuntimeError(std::string("'") + phrase + "' needs a number, like: " + example + ". This is " +
+						WhatThisIs(vm, value) + ".");
+				}
+				return vm.CallFromNative(vm.GetSharedGlobal(function), { value });
+			};
+		}
+
 		// The phrases are thin wrappers over functions of the shared API, so both spellings behave alike.
 		const std::vector<EnginePhrase>& GetEnginePhrases()
 		{
@@ -1094,6 +1126,32 @@ namespace Bellows::Scripting {
 					[](FS::CallContext&) { Guard([] { RequireContextScene().SetGamePaused(false); }); return FS::Value(); } },
 				{ { "the game is paused", "True while the game is paused; same as is_paused()", "bool" },
 					[](FS::CallContext&) { return FS::Value::FromBool(Guard([] { return RequireContextScene().IsGamePaused(); })); } },
+				// Render scale, sharpness and HDR (Ron, Dec 13 2026): 'the ...' reads one, 'change the ... to'
+				// sets it, as the functions do.
+				{ { "the render scale", "How much of the view's width and height the scene is drawn at (0.5 to 1); same as get_render_scale()", "float" },
+					EngineFunctionPhrase("get_render_scale") },
+				{ { "change the render scale to (scale)", "Draws the scene smaller and brings it up to full size, for speed, kept from 0.5 to 1; same as set_render_scale(scale)", "None", true },
+					EngineFunctionNumberPhrase("set_render_scale", "change the render scale to", "change the render scale to 0.67") },
+				{ { "the sharpness", "How much the picture is sharpened (0 to 1); same as get_sharpness()", "float" },
+					EngineFunctionPhrase("get_sharpness") },
+				{ { "change the sharpness to (amount)", "Sharpens the picture when TAA is on or the render scale is below 1, kept from 0 to 1; same as set_sharpness(amount)", "None", true },
+					EngineFunctionNumberPhrase("set_sharpness", "change the sharpness to", "change the sharpness to 0.5") },
+				{ { "the screen can show HDR", "True when this screen can show HDR right now; same as is_hdr_supported()", "bool" },
+					EngineFunctionPhrase("is_hdr_supported") },
+				{ { "HDR is on", "True while the game is shown in HDR; same as is_hdr()", "bool" },
+					EngineFunctionPhrase("is_hdr") },
+				{ { "turn HDR on", "Turns HDR on from the next frame, giving back false where it can't (a screen without HDR, the editor, no window); same as set_hdr(true)", "bool", true },
+					EngineFunctionPhrase("set_hdr", true) },
+				{ { "turn HDR off", "Turns HDR off from the next frame, giving back false where it can't (the editor, no window); same as set_hdr(false)", "bool", true },
+					EngineFunctionPhrase("set_hdr", false) },
+				{ { "the HDR peak brightness", "With HDR on, how bright the brightest highlights get, in nits; same as get_hdr_peak_brightness()", "float" },
+					EngineFunctionPhrase("get_hdr_peak_brightness") },
+				{ { "change the HDR peak brightness to (nits)", "Sets how bright the brightest highlights get with HDR on, kept from 400 to 10000 nits, giving back false while playing in the editor; same as set_hdr_peak_brightness(nits)", "bool", true },
+					EngineFunctionNumberPhrase("set_hdr_peak_brightness", "change the HDR peak brightness to", "change the HDR peak brightness to 1000") },
+				{ { "the HDR UI brightness", "With HDR on, how bright white is in the UI, sprites and text, in nits; same as get_hdr_ui_brightness()", "float" },
+					EngineFunctionPhrase("get_hdr_ui_brightness") },
+				{ { "change the HDR UI brightness to (nits)", "Sets how bright white is in the UI, sprites and text with HDR on, kept from 80 to 500 nits and never above the peak, giving back false while playing in the editor; same as set_hdr_ui_brightness(nits)", "bool", true },
+					EngineFunctionNumberPhrase("set_hdr_ui_brightness", "change the HDR UI brightness to", "change the HDR UI brightness to 200") },
 				{ { "keep (entity) across scenes", "Keeps the entity and its children when load_scene changes the scene, with their scripts, physics and sounds; same as set entity.keep_across_scenes to true", "None", true },
 					[](FS::CallContext& context)
 					{

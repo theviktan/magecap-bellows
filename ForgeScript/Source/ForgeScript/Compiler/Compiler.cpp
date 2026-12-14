@@ -5474,6 +5474,27 @@ namespace ForgeScript {
 			return list;
 		}
 
+		// Whether the phrase's fixed words, from the token 'ahead' places on, lead to where it can end or take
+		// a value, which is as far as matching goes before it either finishes or reports it isn't complete.
+		bool PhraseWordsCarryOn(const PhraseTable::Node* node, size_t ahead) const
+		{
+			while (true)
+			{
+				if (!node->Terminal.empty())
+					return true;
+				const Token& token = Peek(ahead);
+				if (node->Slot && CanStartExpression(token) && !IsBlockKeyword(token.Type))
+					return true;
+				if (!token.IsWord())
+					return false;
+				auto it = node->Words.find(std::string(token.Lexeme));
+				if (it == node->Words.end())
+					return false;
+				node = it->second.get();
+				ahead++;
+			}
+		}
+
 		// Tries to compile a phrase call starting at the current word. Leaves the result on the stack.
 		// As a whole statement each slot takes any expression ("say health is 0" says true or false).
 		// Inside a bigger expression the slots take arithmetic only, so in
@@ -5516,6 +5537,12 @@ namespace ForgeScript {
 				(next.IsWord() && node->Words.count(std::string(next.Lexeme))) ||
 				(node->Slot && CanStartExpression(next));
 			if (!feasible)
+				return false;
+			// A phrase whose next word is also an operator ("HDR is on", ForgeScript 1.11.0) could as well be a
+			// name compared or joined with something ("HDR is 2", for a script's own variable HDR). There it is
+			// the phrase only when its own words carry on to its end or to a value; otherwise the word stays a
+			// name, as it was before the phrase existed. Such a line could only ever be a mistake as the phrase.
+			if (ContinuesValue(next) && !PhraseWordsCarryOn(node, 1))
 				return false;
 
 			Token headToken = head;

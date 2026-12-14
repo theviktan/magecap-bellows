@@ -1954,6 +1954,18 @@ engine sends these events, which the script handles with `when`:
   | `pause the game` | `set_paused(True)` |
   | `resume the game` | `set_paused(False)` |
   | `the game is paused` | `is_paused()` |
+  | `the render scale` | `get_render_scale()` |
+  | `change the render scale to (scale)` | `set_render_scale(scale)` |
+  | `the sharpness` | `get_sharpness()` |
+  | `change the sharpness to (amount)` | `set_sharpness(amount)` |
+  | `the screen can show HDR` | `is_hdr_supported()` |
+  | `HDR is on` | `is_hdr()` |
+  | `turn HDR on` | `set_hdr(True)`, giving back true or false |
+  | `turn HDR off` | `set_hdr(False)`, giving back true or false |
+  | `the HDR peak brightness` | `get_hdr_peak_brightness()` |
+  | `change the HDR peak brightness to (nits)` | `set_hdr_peak_brightness(nits)`, giving back true or false |
+  | `the HDR UI brightness` | `get_hdr_ui_brightness()` |
+  | `change the HDR UI brightness to (nits)` | `set_hdr_ui_brightness(nits)`, giving back true or false |
   | `keep (entity) across scenes` | `entity.keep_across_scenes = True` |
   | `move (entity) to (position) over (seconds) seconds` | `tween(entity, "position", position, seconds)` |
   | `move (entity) by (offset) over (seconds) seconds` | `tween_by(entity, "position", offset, seconds)` |
