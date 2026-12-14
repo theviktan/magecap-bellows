@@ -250,6 +250,59 @@ TEST_CASE("ForgeScript engine phrases call the shared API")
 	CHECK_EQ(rest.substr(0, split + 1), rest.substr(split + 1));
 }
 
+TEST_CASE("The render scale, sharpness and HDR phrases are their functions, and keep old meanings")
+{
+	Ref<Scene> scene = CreateRef<Scene>("Display phrases");
+	scene->CreateEntity("Door");
+	scene->OnRuntimeStart();
+
+	ForgeScriptHarness h(*scene);
+	h.Machine.Load(
+		"say the render scale is get_render_scale()\n"
+		"change the render scale to 0.75\n"
+		"say get_render_scale()\n"
+		"change the render scale to 0.1\n"
+		"say the render scale\n"
+		"change the sharpness to 0.5\n"
+		"say the sharpness\n"
+		"change the sharpness to 3\n"
+		"say get_sharpness()\n"
+		// No window here, so HDR can't be shown or switched; the phrases say what the functions say.
+		"say the screen can show HDR is is_hdr_supported()\n"
+		"say HDR is on\n"
+		"say turn HDR on\n"
+		"say turn HDR off is set_hdr(false)\n"
+		"say the HDR peak brightness is get_hdr_peak_brightness()\n"
+		"say the HDR UI brightness is get_hdr_ui_brightness()\n"
+		"set peak_changed to change the HDR peak brightness to 1500\n"
+		"say peak_changed is set_hdr_peak_brightness(1500)\n"
+		"set ui_changed to change the HDR UI brightness to 250\n"
+		"say ui_changed is set_hdr_ui_brightness(250)\n"
+		"try\n\tchange the render scale to \"big\"\ncatch problem\n\tsay problem\nend\n"
+		"try\n\tchange the HDR UI brightness to nothing\ncatch problem\n\tsay problem\nend\n"
+		"try\n\tchange the sharpness to 1e308 * 10\ncatch problem\n\tsay problem\nend\n"
+		"try\n\tset_sharpness(1e308 * 10)\ncatch problem\n\tsay problem\nend\n"
+		// 'turn' still turns entities, and 'change' and 'HDR' are still a script's own names.
+		"set door to find_entity(\"Door\")\n"
+		"say type(turn door to vector(0, 90, 0) over 1 second)\n"
+		"function change(x)\n\treturn x + 1\nend\n"
+		"say change(4)\n"
+		"set HDR to 2\n"
+		"say HDR + 1\n"
+		"say HDR is 2\n",
+		"display_phrases.forge");
+
+	INFO(h.AllErrors());
+	CHECK(h.Errors.empty());
+	CHECK_EQ(h.Output, std::string("true\n0.75\n0.5\n0.5\n1\n"
+		"true\nfalse\nfalse\ntrue\ntrue\ntrue\ntrue\ntrue\n"
+		"'change the render scale to' needs a number, like: change the render scale to 0.67. This is text.\n"
+		"'change the HDR UI brightness to' needs a number, like: change the HDR UI brightness to 200. This is nothing.\n"
+		"Sharpness needs an ordinary number from 0 to 1\nSharpness needs an ordinary number from 0 to 1\n"
+		"Tween\n5\n3\ntrue\n"));
+	scene->OnRuntimeStop();
+}
+
 TEST_CASE("ForgeScript UI phrases show, hide, enable, disable and focus widgets")
 {
 	Ref<Scene> scene = CreateRef<Scene>("UI phrases");
@@ -511,7 +564,10 @@ TEST_CASE("Engine phrases are listed for tools")
 		CHECK_FALSE(phrase.Returns.empty());
 	}
 	std::vector<std::string> expected = { "save screenshot", "save screenshot to (path)", "user folder",
-		"pause the game", "resume the game", "the game is paused", "keep (entity) across scenes", "show (widget)", "hide (widget)", "enable (widget)", "disable (widget)", "focus (widget)",
+		"pause the game", "resume the game", "the game is paused",
+		"the render scale", "change the render scale to (scale)", "the sharpness", "change the sharpness to (amount)", "the screen can show HDR", "HDR is on",
+		"turn HDR on", "turn HDR off", "the HDR peak brightness", "change the HDR peak brightness to (nits)", "the HDR UI brightness", "change the HDR UI brightness to (nits)",
+		"keep (entity) across scenes", "show (widget)", "hide (widget)", "enable (widget)", "disable (widget)", "focus (widget)",
 		"tag (entity) as (tag)", "untag (entity) as (tag)", "everything tagged (tag)", "everything in group (name)", "everything under group (name)",
 		"group (name) has (entity)", "put (entity) in group (name)", "remove (entity) from group (name)", "the data in (path)", "shake the camera by (strength) over (seconds) seconds", "shake the camera by (strength) over (seconds) second",
 		"play animation (clip) on (entity)", "pause animation on (entity)", "resume animation on (entity)", "drop (entity) through platforms", "play particles on (entity)", "pause particles on (entity)", "clear particles on (entity)", "emit (count) particles from (entity)", "the particles on (entity) are playing",

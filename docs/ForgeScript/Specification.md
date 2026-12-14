@@ -523,6 +523,7 @@ A phrase is a function called by its words: `phrase heal (target) by (amount)` i
 - Phrases can return values, so they work inside expressions: `say average of 4 and 8`.
 - A phrase can be used anywhere in the script, even above its definition, and in scripts that `use` it.
 - A local variable of the same name as a phrase's first word wins over the phrase, except at the start of a statement when the next word can't go on from a value: with a local `move`, `move box to p` is the phrase, while `move(1)`, `move.x`, `say move` and `repeat move times` use the variable.
+- When a phrase's second word is one of `is`, `and`, `or`, `of`, `contains` or `if` (`HDR is on`), a line is the phrase only when the phrase's words carry on to its end or to a slot; otherwise its first word is a name, as without the phrase (1.11.0). So with a variable `HDR`, `HDR is 2` compares the variable, and `HDR is on` is still the phrase.
 - The host can register its own phrases. A host phrase may be marked to **give way to calls**: its first word followed by `(`, `[`, `.`, `'s`, an operator, `of`, `is`, `contains`, `and` or `or` keeps the meaning it had without the phrase. A space doesn't change that: `show (x)` is still a call, and the checker warns about it ([13](#13-mistakes-and-warnings)).
 
 The built-in phrases are `say (value)`, `random number from (a) to (b)`, `random item from (list)` and `distance from (a) to (b)`.

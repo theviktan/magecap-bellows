@@ -101,6 +101,38 @@ TEST_CASE("CompileErrorIncompletePhrase")
 	CHECK_CONTAINS(error.Message, "random number from (low) to (high)");
 }
 
+// 1.11.0 (Ron, Dec 14 2026): a phrase whose second word is an operator ("HDR is on") leaves a
+// script's own name alone when its words don't carry on ("HDR is 2" compares the variable), as before the
+// phrase existed. Where they do, it is still the phrase.
+TEST_CASE("APhraseStartingWithAnOperatorWordLeavesNamesAlone")
+{
+	ForgeTest::RunOptions options;
+	options.Setup = [](ForgeScript::VM& vm)
+	{
+		vm.RegisterPhrase("light is on", [](ForgeScript::CallContext&) { return ForgeScript::Value::FromBool(true); });
+		vm.RegisterPhrase("light and shade of (thing)", [](ForgeScript::CallContext& context) { return ForgeScript::Value::FromNumber(context.Number(0) * 2); });
+	};
+	ForgeTest::ScriptRun run = ForgeTest::RunScript(
+		"say light is on\n"
+		"say light and shade of 4\n"
+		"set light to 2\n"
+		"say light is 2\n"
+		"say light is on\n"
+		"say light and false\n"
+		"if light is 2 then\n\tsay \"two\"\nend\n"
+		"function f(light)\n\treturn light is 3\nend\n"
+		"say f(3)\n",
+		options);
+	INFO(run.AllErrors());
+	CHECK(run.Success);
+	CHECK_EQ(run.Output, "true\n8\ntrue\ntrue\nfalse\ntwo\ntrue\n");
+
+	// Without a variable, a phrase that stops short is still a mistake, now about the name.
+	ForgeTest::ScriptRun typo = ForgeTest::RunScript("say light is onn\n", options);
+	CHECK_FALSE(typo.Success);
+	CHECK_CONTAINS(typo.AllErrors(), "light");
+}
+
 TEST_CASE("CompileErrorBadPlacement")
 {
 	CHECK_CONTAINS(CompileFails("function f()\n\tconstant X is 1\nend").Message, "top level");

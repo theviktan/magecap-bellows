@@ -295,6 +295,47 @@ function test_pause()
 	set_paused(false)
 end
 
+# The English forms of the render scale, sharpness and HDR functions call those functions, so these
+# check that each phrase gives back and changes what its function does. FeatureTest.py checks the
+# functions' own limits.
+function test_display_phrases()
+	check(close(the render scale, get_render_scale()) and close(the sharpness, get_sharpness()), "the render scale, the sharpness")
+	change the render scale to 0.75
+	change the sharpness to 0.5
+	check(close(get_render_scale(), 0.75) and close(get_sharpness(), 0.5), "change the render scale to, change the sharpness to")
+	change the render scale to 0.1
+	change the sharpness to 3
+	check(close(the render scale, 0.5) and close(the sharpness, 1), "the phrases keep the same range")
+	check(fails(function() change the render scale to "big" end), "'change the render scale to' needs a number")
+	check(fails(function() change the sharpness to 1e308 * 10 end), "'change the sharpness to' refuses a number that isn't finite")
+	change the render scale to 1
+	change the sharpness to 0.25
+	# These runs have no HDR screen, so HDR stays off.
+	set can_show to the screen can show HDR
+	set shown to HDR is on
+	check(can_show is is_hdr_supported() and shown is is_hdr() and not shown, "the screen can show HDR, HDR is on")
+	set turned_on to turn HDR on
+	check(not turned_on and not is_hdr(), "turn HDR on can't without an HDR screen")
+	set peak to the HDR peak brightness
+	set ui to the HDR UI brightness
+	check(close(peak, get_hdr_peak_brightness()) and close(ui, get_hdr_ui_brightness()), "the HDR peak brightness, the HDR UI brightness")
+	# A game's own window may change them; playing in the editor's viewport may not.
+	set may_change to turn HDR off
+	if may_change then
+		set peak_set to change the HDR peak brightness to 1500
+		set ui_set to change the HDR UI brightness to 250
+		check(peak_set and ui_set and close(get_hdr_peak_brightness(), 1500) and close(get_hdr_ui_brightness(), 250), "change the HDR peak brightness to, change the HDR UI brightness to")
+		change the HDR peak brightness to 50
+		check(close(the HDR peak brightness, 400), "the peak phrase keeps the same range")
+		change the HDR peak brightness to peak
+		change the HDR UI brightness to ui
+	else
+		set peak_set to change the HDR peak brightness to 1500
+		check(not peak_set and close(the HDR peak brightness, peak), "the editor's HDR brightness follows Project Settings")
+	end
+	check(fails(function() change the HDR UI brightness to 1e308 * 10 end), "'change the HDR UI brightness to' refuses a number that isn't finite")
+end
+
 function test_keep_across_scenes()
 	set kept to create_entity("Kept")
 	check(not kept.keep_across_scenes, "a new entity isn't kept")
@@ -761,6 +802,7 @@ function run_tests()
 		test_materials()
 		test_screenshots()
 		test_pause()
+		test_display_phrases()
 		test_keep_across_scenes()
 		test_tags()
 		test_groups()

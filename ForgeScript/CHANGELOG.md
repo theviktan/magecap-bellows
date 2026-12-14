@@ -7,6 +7,23 @@ with new language or tool features, the patch number with fixes.
 
 Built by MageCap Games. AI tools assist with development; every change is directed, reviewed and tested by a human developer before release.
 
+## 1.11.0 (not released yet)
+
+- **Render scale, sharpness and HDR in plain English** (Ron, 11:28 PM CT Dec 13; MCBellows added the
+  functions for 0.10): `the render scale`, `change the render scale to 0.67`, `the sharpness`, `change
+  the sharpness to 0.5`, `the screen can show HDR`, `HDR is on`, `turn HDR on`, `turn HDR off`, `the HDR
+  peak brightness`, `change the HDR peak brightness to 1500`, `the HDR UI brightness` and `change the HDR
+  UI brightness to 250`, for a game's graphics menu. Each phrase calls its function (`set_render_scale`,
+  `set_hdr(true)` and so on), so it keeps the same range, gives back the same true or false, and refuses
+  the same values; a value that isn't a number names the phrase. Names stay names: a script's own
+  `change(x)` function, or a variable called `HDR`, works as before.
+- **A phrase whose second word is an operator leaves names alone** (Ron, Dec 14): with a phrase like
+  `HDR is on` (`is`, `and`, `or`, `of`, `contains` and `if` are such words), a line where the phrase's
+  words don't carry on, like `HDR is 2` for a script's own variable `HDR`, is that name compared, as
+  before the phrase existed, instead of "This phrase is not complete". As the phrase, such a line could
+  only have been a mistake, so nothing that worked changes. For hosts: the same goes for phrases they
+  register.
+
 ## 1.10.0 (2026-12-11)
 
 - **Spread a long loop over frames** (Ron, 12:47 PM CT Dec 9, the first of the two thread steps

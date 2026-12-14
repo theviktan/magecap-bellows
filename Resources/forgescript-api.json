@@ -6759,6 +6759,72 @@
 			"returns": "bool"
 		},
 		{
+			"pattern": "the render scale",
+			"doc": "How much of the view's width and height the scene is drawn at (0.5 to 1); same as get_render_scale()",
+			"returns": "float"
+		},
+		{
+			"pattern": "change the render scale to (scale)",
+			"doc": "Draws the scene smaller and brings it up to full size, for speed, kept from 0.5 to 1; same as set_render_scale(scale)",
+			"returns": "None",
+			"yields_to_calls": true
+		},
+		{
+			"pattern": "the sharpness",
+			"doc": "How much the picture is sharpened (0 to 1); same as get_sharpness()",
+			"returns": "float"
+		},
+		{
+			"pattern": "change the sharpness to (amount)",
+			"doc": "Sharpens the picture when TAA is on or the render scale is below 1, kept from 0 to 1; same as set_sharpness(amount)",
+			"returns": "None",
+			"yields_to_calls": true
+		},
+		{
+			"pattern": "the screen can show HDR",
+			"doc": "True when this screen can show HDR right now; same as is_hdr_supported()",
+			"returns": "bool"
+		},
+		{
+			"pattern": "HDR is on",
+			"doc": "True while the game is shown in HDR; same as is_hdr()",
+			"returns": "bool"
+		},
+		{
+			"pattern": "turn HDR on",
+			"doc": "Turns HDR on from the next frame, giving back false where it can't (a screen without HDR, the editor, no window); same as set_hdr(true)",
+			"returns": "bool",
+			"yields_to_calls": true
+		},
+		{
+			"pattern": "turn HDR off",
+			"doc": "Turns HDR off from the next frame, giving back false where it can't (the editor, no window); same as set_hdr(false)",
+			"returns": "bool",
+			"yields_to_calls": true
+		},
+		{
+			"pattern": "the HDR peak brightness",
+			"doc": "With HDR on, how bright the brightest highlights get, in nits; same as get_hdr_peak_brightness()",
+			"returns": "float"
+		},
+		{
+			"pattern": "change the HDR peak brightness to (nits)",
+			"doc": "Sets how bright the brightest highlights get with HDR on, kept from 400 to 10000 nits, giving back false while playing in the editor; same as set_hdr_peak_brightness(nits)",
+			"returns": "bool",
+			"yields_to_calls": true
+		},
+		{
+			"pattern": "the HDR UI brightness",
+			"doc": "With HDR on, how bright white is in the UI, sprites and text, in nits; same as get_hdr_ui_brightness()",
+			"returns": "float"
+		},
+		{
+			"pattern": "change the HDR UI brightness to (nits)",
+			"doc": "Sets how bright white is in the UI, sprites and text with HDR on, kept from 80 to 500 nits and never above the peak, giving back false while playing in the editor; same as set_hdr_ui_brightness(nits)",
+			"returns": "bool",
+			"yields_to_calls": true
+		},
+		{
 			"pattern": "keep (entity) across scenes",
 			"doc": "Keeps the entity and its children when load_scene changes the scene, with their scripts, physics and sounds; same as set entity.keep_across_scenes to true",
 			"returns": "None",
