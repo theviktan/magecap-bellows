@@ -2,7 +2,7 @@
 #include "Bellows/Project/Project.h"
 
 #include "Bellows/Asset/AssetManager.h"
-#include "Bellows/Asset/TextureImport.h"
+#include "Bellows/Asset/ImportCache.h"
 #include "Bellows/Audio/AudioEngine.h"
 #include "Bellows/Core/Application.h"
 #include "Bellows/Core/FileSystem.h"
@@ -278,7 +278,7 @@ namespace Bellows {
 		// Imported textures are kept with the project's editor data, so a project being worked on (its
 		// editor data exists) imports; an exported game (it has none) loads what it ships with.
 		const std::filesystem::path editorData = GetEditorDataDirectory();
-		TextureImport::SetCacheDirectory(FileSystem::Exists(editorData) ? editorData / "Imported" : std::filesystem::path());
+		ImportCache::SetDirectory(FileSystem::Exists(editorData) ? editorData / "Imported" : std::filesystem::path());
 	}
 
 	bool Project::Save()

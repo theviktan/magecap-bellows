@@ -2,6 +2,7 @@
 
 #include "TestUtilities.h"
 
+#include "Bellows/Asset/ImportCache.h"
 #include "Bellows/Asset/TextureImport.h"
 #include "Bellows/Core/FileSystem.h"
 #include "Bellows/Math/Math.h"
@@ -123,11 +124,11 @@ namespace {
 			std::filesystem::remove_all(Root);
 			std::filesystem::create_directories(Root);
 			Cache = Root / "Imported";
-			TextureImport::SetCacheDirectory(Cache);
+			ImportCache::SetDirectory(Cache);
 		}
 		~ImportFolder()
 		{
-			TextureImport::SetCacheDirectory({});
+			ImportCache::SetDirectory({});
 		}
 
 		std::vector<std::filesystem::path> GetCacheFiles() const
@@ -326,13 +327,13 @@ TEST_CASE("Textures that can't or mustn't be compressed load as they are")
 	CHECK(folder.GetCacheFiles().size() == 1);
 
 	// Without a cache (unit tests, tools), nothing is imported.
-	TextureImport::SetCacheDirectory({});
+	ImportCache::SetDirectory({});
 	const TextureImport::ImportedImage noCache = ImportFile(pixelArt, MaterialTextureUse::Color);
 	CHECK_FALSE(noCache.Compressed);
 	CHECK(noCache.Decoded);
 
 	// A file that isn't a picture gives neither, and nothing goes into the cache.
-	TextureImport::SetCacheDirectory(folder.Cache);
+	ImportCache::SetDirectory(folder.Cache);
 	const std::filesystem::path junk = folder.Root / "Junk.png";
 	REQUIRE(FileSystem::WriteTextFile(junk, "not a picture"));
 	const TextureImport::ImportedImage nothing = ImportFile(junk, MaterialTextureUse::Color);

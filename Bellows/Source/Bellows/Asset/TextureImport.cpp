@@ -2,9 +2,9 @@
 #include "Bellows/Asset/TextureImport.h"
 
 #include "Bellows/Asset/AssetDatabase.h"
+#include "Bellows/Asset/ImportCache.h"
 #include "Bellows/Core/FileSystem.h"
 #include "Bellows/Core/JobSystem.h"
-#include "Bellows/Core/Sha256.h"
 
 #include <bc7enc.h>
 #include <rgbcx.h>
@@ -32,19 +32,6 @@ namespace Bellows {
 			uint32_t LevelCount;
 		};
 		static_assert(sizeof(FileHeader) == 24, "FileHeader is written as it is in memory, so it has no padding");
-
-		std::filesystem::path& CacheDirectory()
-		{
-			static std::filesystem::path s_Directory;
-			return s_Directory;
-		}
-
-		// Two loads of the same texture at once (two models naming one image) write its cache file once.
-		std::mutex& CacheWriteMutex()
-		{
-			static std::mutex s_Mutex;
-			return s_Mutex;
-		}
 
 		void EncodeBlock(const uint8_t* rgba, CompressedFormat format, uint8_t* out)
 		{
@@ -102,19 +89,27 @@ namespace Bellows {
 			return out;
 		}
 
-		// The cache file for an import: named by what it was made from, so a changed file (or a new
-		// Bellows that imports differently) makes a new one.
+		// The cache file for an import of one image for one use.
 		std::filesystem::path CachePath(const std::filesystem::path& source, std::optional<uint32_t> index, MaterialTextureUse use)
 		{
-			std::error_code error;
-			const uint64_t size = std::filesystem::file_size(source, error);
-			const auto written = std::filesystem::last_write_time(source, error).time_since_epoch().count();
-			std::string key = "texture|" + std::to_string(TextureImport::c_Version) + "|" + std::to_string(static_cast<int>(use)) + "|"
-				+ std::filesystem::absolute(source, error).generic_string() + "|" + std::to_string(size) + "|" + std::to_string(written);
+			std::string details = "use " + std::to_string(static_cast<int>(use));
 			if (index)
-				key += "|image " + std::to_string(*index);
-			const std::string hash = Sha256::Hex(key);
-			return CacheDirectory() / hash.substr(0, 2) / (hash.substr(2, 30) + ".btex");
+				details += "|image " + std::to_string(*index);
+			return ImportCache::GetPath(source, "texture", TextureImport::c_Version, details, ".btex");
+		}
+
+		std::optional<CompressedImage> ReadCached(const std::filesystem::path& cachePath, MaterialTextureUse use, std::string& reason)
+		{
+			const Buffer bytes = ImportCache::Read(cachePath);
+			if (!bytes)
+				return std::nullopt;
+			std::optional<CompressedImage> cached = TextureImport::Load(std::span<const uint8_t>(bytes.Data(), static_cast<size_t>(bytes.Size())), reason);
+			if (cached && cached->Format != TextureImport::GetFormat(use))
+			{
+				reason = "is for another use";
+				return std::nullopt;
+			}
+			return cached;
 		}
 
 	}
@@ -240,16 +235,6 @@ namespace Bellows {
 			return image;
 		}
 
-		void SetCacheDirectory(const std::filesystem::path& directory)
-		{
-			CacheDirectory() = directory;
-		}
-
-		const std::filesystem::path& GetCacheDirectory()
-		{
-			return CacheDirectory();
-		}
-
 		bool IsCompressionAllowed(const std::filesystem::path& file)
 		{
 			const std::filesystem::path sidecar = AssetDatabase::GetSidecarPath(file);
@@ -280,19 +265,17 @@ namespace Bellows {
 			ImportedImage imported;
 			if (!data || size == 0)
 				return imported;
-			const bool import = !CacheDirectory().empty() && FileSystem::Exists(source) && (index || IsCompressionAllowed(source));
-			const std::filesystem::path cachePath = import ? CachePath(source, index, use) : std::filesystem::path();
+			const std::filesystem::path cachePath = index || IsCompressionAllowed(source) ? CachePath(source, index, use) : std::filesystem::path();
+			const bool import = !cachePath.empty();
 			if (import && FileSystem::Exists(cachePath))
 			{
-				const Buffer bytes = FileSystem::ReadBinaryFile(cachePath);
 				std::string reason;
-				std::optional<CompressedImage> cached = Load(std::span<const uint8_t>(bytes.Data(), static_cast<size_t>(bytes.Size())), reason);
-				if (cached && cached->Format == GetFormat(use))
+				if (std::optional<CompressedImage> cached = ReadCached(cachePath, use, reason))
 				{
 					imported.Compressed = std::move(cached);
 					return imported;
 				}
-				BW_CORE_WARN("The imported copy of '{}' {}, so it's imported again", debugName, reason.empty() ? "is for another use" : reason);
+				BW_CORE_WARN("The imported copy of '{}' {}, so it's imported again", debugName, reason);
 			}
 			imported.Decoded = Texture2D::Decode(data, size, debugName);
 			if (!import || !imported.Decoded || imported.Decoded->HighDynamicRange || !CanCompress(imported.Decoded->Width, imported.Decoded->Height))
@@ -301,10 +284,14 @@ namespace Bellows {
 			imported.Compressed = Compress(imported.Decoded->GetPixels8(), imported.Decoded->Width, imported.Decoded->Height, use);
 			imported.Decoded.reset();
 			const std::vector<uint8_t> bytes = Save(*imported.Compressed);
-			std::lock_guard lock(CacheWriteMutex());
-			if (!FileSystem::WriteBinaryFile(cachePath, bytes.data(), bytes.size()))
-				BW_CORE_WARN("The imported copy of '{}' couldn't be kept in '{}'; it's imported again next time", debugName, cachePath.parent_path().string());
+			ImportCache::Write(cachePath, bytes, debugName);
 			return imported;
+		}
+
+		std::optional<CompressedImage> LoadCached(const std::filesystem::path& source, uint32_t index, MaterialTextureUse use)
+		{
+			std::string reason;
+			return ReadCached(CachePath(source, index, use), use, reason);
 		}
 
 		Ref<Texture2D> CreateTexture(const ImportedImage& image, MaterialTextureUse use, const std::string& debugName)

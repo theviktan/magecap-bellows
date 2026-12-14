@@ -20,6 +20,7 @@
 #include "Bellows/Animation/Timeline.h"
 #include "Bellows/Asset/AssetManager.h"
 #include "Bellows/Asset/MeshImporter.h"
+#include "Bellows/Asset/ModelCache.h"
 #include "Bellows/Asset/TextureImport.h"
 #include "Bellows/Core/Buffer.h"
 #include "Bellows/Core/FileSystem.h"
@@ -726,6 +727,39 @@ TEST_CASE("Fuzz: damaged navmesh files are loaded or refused, never crash")
 		for (int frame = 0; frame < 20; frame++)
 			scene.OnUpdateRuntime(Timestep(1.0f / 20.0f));
 		scene.OnRuntimeStop();
+	});
+}
+
+TEST_CASE("Fuzz: damaged imported models (.bmodel) are loaded or refused, never crash")
+{
+	// A skinned, animated model, with a material that names one of its images.
+	const Ref<Mesh> mesh = MeshImporter::ImportGLTF(BellowsTests::GetSourceDirectory() / "BellowsTests" / "Data" / "SkinnedColumn.glb");
+	REQUIRE(mesh);
+	ModelCache::Record record;
+	record.MaterialTextures.resize(mesh->GetMaterials().size());
+	record.MaterialTextures[0][0] = { 0, "Image 0" };
+	record.Messages.push_back({ LogLevel::Warn, "A note from the import" });
+	const std::vector<uint8_t> saved = ModelCache::Save(*mesh, record);
+	const Bytes seed(saved.begin(), saved.end());
+	const std::filesystem::path path = GetFuzzDirectory("ImportedModels") / "Model.bmodel";
+	std::string reason;
+	REQUIRE(ModelCache::Load(saved, reason));
+
+	RunFuzzer(0xB30DEu, 600, 1, [&](Mutator& mutator, size_t)
+	{
+		const Bytes bytes = mutator.MutateBytes(seed);
+		WriteInput(path, bytes.data(), bytes.size());
+		std::string why;
+		std::optional<ModelCache::CachedModel> model = ModelCache::Load(std::span<const uint8_t>(bytes.data(), bytes.size()), why);
+		if (!model)
+		{
+			REQUIRE_FALSE(why.empty());
+			return;
+		}
+		// What loads makes a mesh the engine can use: every part's triangles inside it (Mesh checks).
+		const Ref<Mesh> loaded = ModelCache::CreateMesh(std::move(*model), path);
+		if (loaded)
+			REQUIRE(loaded->GetSubmeshes().size() >= 1);
 	});
 }
 

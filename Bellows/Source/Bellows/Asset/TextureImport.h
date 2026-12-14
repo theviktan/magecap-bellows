@@ -41,10 +41,6 @@ namespace Bellows {
 		std::vector<uint8_t> Save(const CompressedImage& image);
 		std::optional<CompressedImage> Load(std::span<const uint8_t> bytes, std::string& reason);
 
-		// Where imported textures are kept; empty (unit tests, tools) imports nothing: textures load as
-		// they did before.
-		void SetCacheDirectory(const std::filesystem::path& directory);
-		const std::filesystem::path& GetCacheDirectory();
 		// Whether a texture file's .bimport allows compressing it (it does unless it says "None").
 		bool IsCompressionAllowed(const std::filesystem::path& file);
 		// Sets it in the file's .bimport, keeping what else is there. False when that can't be written.
@@ -58,11 +54,15 @@ namespace Bellows {
 			std::optional<CompressedImage> Compressed;
 			std::optional<DecodedImage> Decoded;
 		};
-		// Without the GPU, so on any thread: the encoded image 'data', named in the cache by 'source' (the
-		// file it's in) and 'index' (which image of that file, for a model's; nothing for an image file).
+		// Without the GPU, so on any thread: the encoded image 'data', named in the cache (ImportCache.h) by
+		// 'source' (the file it's in) and 'index' (which image of that file, for a model's; nothing for an
+		// image file). Without a cache it's decoded as it is.
 		ImportedImage ImportImage(const void* data, size_t size, const std::filesystem::path& source, std::optional<uint32_t> index,
 			MaterialTextureUse use, const std::string& debugName);
 		Ref<Texture2D> CreateTexture(const ImportedImage& image, MaterialTextureUse use, const std::string& debugName);
+		// The cached import of a model's image, without reading the model: nothing when there's none (not
+		// imported yet, or it couldn't be compressed). Used by the model cache.
+		std::optional<CompressedImage> LoadCached(const std::filesystem::path& source, uint32_t index, MaterialTextureUse use);
 
 		// A material texture from an image file, imported or as Texture2D::LoadFromFile makes it.
 		Ref<Texture2D> LoadMaterialTexture(const std::filesystem::path& file, MaterialTextureUse use);
