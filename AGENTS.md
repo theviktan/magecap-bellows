@@ -78,7 +78,7 @@ Run a single doctest case with `build/linux-debug/bin/BellowsTests -tc="*name*"`
 
 `BellowsTests/Source/FuzzTests.cpp` fuzzes every loader that reads a file a user or a download can
 hand the engine (images, glTF, fonts, audio, scenes, prefabs, materials, themes, `.bimport`,
-`.bproject`, `.bnav` navmeshes, `.bgi` baked GI, `.btex` imported textures, `.btileset` tilesets, `.bspriteframes` sprite frames, `.btimeline` timelines, `.bterrain` terrains). It mutates valid files from a fixed seed, so a run is the same everywhere, and writes
+`.bproject`, `.bnav` navmeshes, `.bgi` baked GI, `.btex` imported textures, `.bmodel` imported models, `.btileset` tilesets, `.bspriteframes` sprite frames, `.btimeline` timelines, `.bterrain` terrains). It mutates valid files from a fixed seed, so a run is the same everywhere, and writes
 each input to `TestOutput/Fuzz/<target>/` before loading it, so a crash leaves its file there. A
 loader that reads a new kind of file gets a fuzz test there too. CI runs a few hundred inputs per
 loader; before a release, or after changing a loader, run longer and under AddressSanitizer, which
@@ -93,8 +93,8 @@ cmake --build build/asan -j3 --target BellowsTests   # More jobs can run out of 
 cd build/asan/bin && ASAN_OPTIONS=detect_leaks=0 BELLOWS_FUZZ_MINUTES=3 ./BellowsTests -tc="Fuzz:*"
 ```
 
-A long run is capped at one hour (Ron, Dec 2 2026): `BELLOWS_FUZZ_MINUTES=3` gives each of the 16 fuzz
-tests three minutes (48 in all; four would go past the hour), and one test run alone (`-tc="Fuzz: damaged ForgeScript*"`, say) gets
+A long run is capped at one hour (Ron, Dec 2 2026): `BELLOWS_FUZZ_MINUTES=3` gives each of the 17 fuzz
+tests three minutes (51 in all; four would go past the hour), and one test run alone (`-tc="Fuzz: damaged ForgeScript*"`, say) gets
 `BELLOWS_FUZZ_MINUTES=60`. Each timed test says how many inputs it tried; post that count with the
 result. `BELLOWS_FUZZ_ITERATIONS=<number>` runs a set number of inputs instead, and
 `BELLOWS_FUZZ_SEED=<number>` tries different mutations. `BellowsTests/Data/CFFTest.otf`, the CFF font
@@ -282,13 +282,20 @@ namespace Bellows {
   never by writing the whole file. A saver of a Bellows data file that names assets calls
   `AssetDatabase::AddAssetIDs` on its JSON, and its loader `ResolveMovedAssets`; a new kind of data
   file also goes in `AssetDatabase::IsDataFile`, so renames rewrite it and Find Uses reads it.
-* Material textures are imported (`Asset/TextureImport.h`): compressed with their mips (BC7, BC5 for
-  normal maps, by `vendor/bc7enc_rdo`) into the project's `.bellows/Imported` as `.btex` files, named by
-  a hash of the source's path, size and time and the texture's use, and loaded from there afterwards.
+* The import cache (`Asset/ImportCache.h`) is the project's `.bellows/Imported`: files made once from
+  assets and loaded in their place, each named by a hash of its source's path, size and time, the import's
+  kind and version, and what else changes it. Material textures are imported (`Asset/TextureImport.h`):
+  compressed with their mips (BC7, BC5 for normal maps, by `vendor/bc7enc_rdo`) into `.btex` files. Models
+  are too (`Asset/ModelCache.h`): everything `MeshImporter` makes, as a `.bmodel`, with its materials'
+  textures named by the model's image and use, and the import's messages, logged again on each load;
+  clip events come from the `.bimport` after loading. A new message from the importer goes through its
+  `ImportWarn`/`ImportInfo`, so cached loads say it too, and a change to what it makes bumps
+  `ModelCache::c_Version`.
   Code that loads a texture for a material goes through `AssetManager::GetMaterialTexture` (or
   `TextureImport::LoadMaterialTexture`) with its `MaterialTextureUse`; sprites, UI and terrain layers
   load pictures as they are. Shaders read only a normal map's x and y and work out z. Bump
-  `TextureImport::c_Version` when what an import makes changes.
+  `TextureImport::c_Version` when what an import makes changes. Binary files are written and read with
+  `Serialization/BinaryStream.h`, whose reader checks every length against the data and a limit.
 * Entities are identified by `UUID` (persistent) and drawn with render ID = `entt` handle + 1
   (0 = nothing, used by picking). Scripts (Python and ForgeScript) hold `(sceneID, UUID)` handles,
   never pointers.

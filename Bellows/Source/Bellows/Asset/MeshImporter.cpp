@@ -2,6 +2,8 @@
 #include "Bellows/Asset/MeshImporter.h"
 
 #include "Bellows/Asset/AssetDatabase.h"
+#include "Bellows/Asset/ImportCache.h"
+#include "Bellows/Asset/ModelCache.h"
 #include "Bellows/Asset/TextureImport.h"
 
 #include "Bellows/Core/FileSystem.h"
@@ -29,6 +31,59 @@ namespace Bellows {
 		// otherwise ask for billions of vertices.
 		constexpr size_t c_MaxModelVertices = size_t(1) << 25;
 		constexpr size_t c_MaxModelIndices = size_t(1) << 27;
+
+		// What the import being made on this thread says, kept for the model cache, which says it again
+		// whenever the model loads from the cache.
+		thread_local std::vector<ModelCache::Message>* t_Messages = nullptr;
+
+		template<typename... Args>
+		void ImportMessage(LogLevel level, fmt::format_string<Args...> format, Args&&... args)
+		{
+			std::string text = fmt::format(format, std::forward<Args>(args)...);
+			if (level == LogLevel::Warn)
+				BW_CORE_WARN("{}", text);
+			else
+				BW_CORE_INFO("{}", text);
+			if (t_Messages)
+				t_Messages->push_back({ level, std::move(text) });
+		}
+		template<typename... Args>
+		void ImportWarn(fmt::format_string<Args...> format, Args&&... args)
+		{
+			ImportMessage(LogLevel::Warn, format, std::forward<Args>(args)...);
+		}
+		template<typename... Args>
+		void ImportInfo(fmt::format_string<Args...> format, Args&&... args)
+		{
+			ImportMessage(LogLevel::Info, format, std::forward<Args>(args)...);
+		}
+
+		const Ref<Texture2D>& GetMaterialMap(const Material& material, MaterialTexture texture)
+		{
+			switch (texture)
+			{
+				case MaterialTexture::Albedo:				return material.GetAlbedoMap();
+				case MaterialTexture::MetallicRoughness:	return material.GetMetallicRoughnessMap();
+				case MaterialTexture::Normal:				return material.GetNormalMap();
+				case MaterialTexture::Occlusion:			return material.GetOcclusionMap();
+				case MaterialTexture::Emissive:				return material.GetEmissiveMap();
+				case MaterialTexture::Roughness:			return material.GetRoughnessMap();
+				default:									return material.GetMetallicMap();
+			}
+		}
+
+		// The clip events a model's settings give it.
+		void ApplyClipSettings(Mesh& mesh, const MeshImportSettings& settings)
+		{
+			const MeshSkin* skin = mesh.GetSkin();
+			if (!skin)
+				return;
+			for (const Ref<AnimationClip>& clip : skin->Clips)
+			{
+				if (const auto found = settings.Clips.find(clip->GetName()); found != settings.Clips.end())
+					clip->SetEvents(found->second.Events);
+			}
+		}
 
 		struct GLTFImportContext
 		{
@@ -245,7 +300,7 @@ namespace Bellows {
 			if (auto imported = context.Imported.find(key); imported != context.Imported.end())
 				texture = TextureImport::CreateTexture(imported->second, use, debugName);
 			if (!texture)
-				BW_CORE_WARN("glTF: could not load texture '{}'", debugName);
+				ImportWarn("glTF: could not load texture '{}'", debugName);
 			context.TextureCache[key] = texture;
 			return texture;
 		}
@@ -274,7 +329,7 @@ namespace Bellows {
 				const int map = TextureUVMap(*view);
 				if (map < 0 || map >= static_cast<int>(Mesh::MaxUVMaps))
 				{
-					BW_CORE_WARN("glTF: material '{}' puts its {} texture on UV map {} (TEXCOORD_{}); Bellows reads UV maps 0 to {}, so it uses map 0",
+					ImportWarn("glTF: material '{}' puts its {} texture on UV map {} (TEXCOORD_{}); Bellows reads UV maps 0 to {}, so it uses map 0",
 						materialName, MaterialTextureToString(texture), map, map, Mesh::MaxUVMaps - 1);
 					continue;
 				}
@@ -367,7 +422,7 @@ namespace Bellows {
 				return std::nullopt;
 			if (skin.joints_count > Skeleton::MaxJoints)
 			{
-				BW_CORE_WARN("glTF: a skin has {} joints and a model can have up to {}, so it is imported without animation", skin.joints_count, Skeleton::MaxJoints);
+				ImportWarn("glTF: a skin has {} joints and a model can have up to {}, so it is imported without animation", skin.joints_count, Skeleton::MaxJoints);
 				return std::nullopt;
 			}
 
@@ -376,7 +431,7 @@ namespace Bellows {
 			{
 				if (!skin.joints[i] || !skinIndex.emplace(skin.joints[i], i).second)
 				{
-					BW_CORE_WARN("glTF: a skin lists a joint twice or not at all, so the model is imported without animation");
+					ImportWarn("glTF: a skin lists a joint twice or not at all, so the model is imported without animation");
 					return std::nullopt;
 				}
 			}
@@ -473,7 +528,7 @@ namespace Bellows {
 			const size_t existing = skin.Rig ? skin.Rig->GetJointCount() : 0;
 			if (existing + added.size() > Skeleton::MaxJoints)
 			{
-				BW_CORE_WARN("'{}': animations move {} parts besides the skeleton's {} bones, and a model can have up to {}, so those parts don't move",
+				ImportWarn("'{}': animations move {} parts besides the skeleton's {} bones, and a model can have up to {}, so those parts don't move",
 					file, added.size(), existing, Skeleton::MaxJoints);
 				return false;
 			}
@@ -701,7 +756,7 @@ namespace Bellows {
 					}
 					if (!ordered)
 					{
-						BW_CORE_WARN("glTF: a track of animation '{}' has times out of order or values that aren't numbers, so it is left out",
+						ImportWarn("glTF: a track of animation '{}' has times out of order or values that aren't numbers, so it is left out",
 							animation.name ? animation.name : "");
 						continue;
 					}
@@ -995,7 +1050,8 @@ namespace Bellows {
 		});
 	}
 
-	Ref<Mesh> MeshImporter::ImportGLTF(const std::filesystem::path& path, const MeshImportSettings& settings)
+	// The import itself, from the file. With a record, it notes where each material's textures came from.
+	static Ref<Mesh> ImportFile(const std::filesystem::path& path, const MeshImportSettings& settings, ModelCache::Record* record)
 	{
 		const std::string pathString = path.string();
 		cgltf_options options {};
@@ -1197,7 +1253,7 @@ namespace Bellows {
 
 		// Simpler versions of each part, drawn far away.
 		MeshLods::Generate(vertices, indices, submeshes);
-		BW_CORE_INFO("Imported '{}': {} submeshes, {} vertices, {} materials", path.filename().string(), submeshes.size(), vertices.size(), materials.size() - 1);
+		ImportInfo("Imported '{}': {} submeshes, {} vertices, {} materials", path.filename().string(), submeshes.size(), vertices.size(), materials.size() - 1);
 		const size_t vertexCount = vertices.size();
 		Ref<Mesh> mesh = CreateRef<Mesh>(path.stem().string(), std::move(vertices), std::move(indices), std::move(submeshes), std::move(materials));
 		if (uvMaps.Count > 1)
@@ -1207,7 +1263,7 @@ namespace Bellows {
 			for (const ImportedUVMaps::ExtraMaps& vertexMaps : uvMaps.Extra)
 				extraMaps.insert(extraMaps.end(), vertexMaps.begin(), vertexMaps.begin() + (uvMaps.Count - 1));
 			mesh->SetUVMaps(uvMaps.Count, std::move(extraMaps));
-			BW_CORE_INFO("'{}' has {} UV maps", path.filename().string(), uvMaps.Count);
+			ImportInfo("'{}' has {} UV maps", path.filename().string(), uvMaps.Count);
 		}
 		if (skin && std::any_of(mesh->GetSubmeshes().begin(), mesh->GetSubmeshes().end(), [](const Submesh& submesh) { return submesh.Skinned; }))
 		{
@@ -1215,36 +1271,98 @@ namespace Bellows {
 			meshSkin.Rig = skin->Rig;
 			meshSkin.Vertices = std::move(skinVertices);
 			meshSkin.Clips = ImportClips(*data, *skin, notes);
-			for (const Ref<AnimationClip>& clip : meshSkin.Clips)
-			{
-				if (const auto found = settings.Clips.find(clip->GetName()); found != settings.Clips.end())
-					clip->SetEvents(found->second.Events);
-			}
 			if (movingParts)
-				BW_CORE_INFO("'{}' has moving parts: {} parts move, {} animations", path.filename().string(), meshSkin.Rig->GetJointCount(), meshSkin.Clips.size());
+				ImportInfo("'{}' has moving parts: {} parts move, {} animations", path.filename().string(), meshSkin.Rig->GetJointCount(), meshSkin.Clips.size());
 			else
-				BW_CORE_INFO("'{}' is skinned: {} joints, {} animations", path.filename().string(), meshSkin.Rig->GetJointCount(), meshSkin.Clips.size());
+				ImportInfo("'{}' is skinned: {} joints, {} animations", path.filename().string(), meshSkin.Rig->GetJointCount(), meshSkin.Clips.size());
 			mesh->SetSkin(std::move(meshSkin));
 		}
 
 		const std::string file = path.filename().string();
 		if (!notes.DroppedUVMeshes.empty())
-			BW_CORE_WARN("'{}': {} have more than {} UV maps ({}); Bellows reads TEXCOORD_0 to TEXCOORD_{}, so the rest are left out",
+			ImportWarn("'{}': {} have more than {} UV maps ({}); Bellows reads TEXCOORD_0 to TEXCOORD_{}, so the rest are left out",
 				file, JoinNames(notes.DroppedUVMeshes), Mesh::MaxUVMaps, JoinNames(uvMaps.DroppedMaps), Mesh::MaxUVMaps - 1);
 		if (!notes.AttachedMeshes.empty())
-			BW_CORE_INFO("'{}': {} follow the bone they're under (they have no skin of their own)", file, JoinNames(notes.AttachedMeshes));
+			ImportInfo("'{}': {} follow the bone they're under (they have no skin of their own)", file, JoinNames(notes.AttachedMeshes));
 		if (!notes.MorphedMeshes.empty() || notes.MorphWeightAnimations)
-			BW_CORE_WARN("'{}' has shape keys (morph targets){}{}, which Bellows doesn't play: drive faces and shapes with bones", file,
+			ImportWarn("'{}' has shape keys (morph targets){}{}, which Bellows doesn't play: drive faces and shapes with bones", file,
 				notes.MorphedMeshes.empty() ? "" : " on ", JoinNames(notes.MorphedMeshes));
 		if (!notes.ExtraInfluences.empty())
-			BW_CORE_WARN("'{}': {} have more than 4 bone influences on some vertices; only the first 4 (JOINTS_0) are used, so limit "
+			ImportWarn("'{}': {} have more than 4 bone influences on some vertices; only the first 4 (JOINTS_0) are used, so limit "
 				"influences to 4 when exporting", file, JoinNames(notes.ExtraInfluences));
 		if (!notes.OtherSkinMeshes.empty())
-			BW_CORE_WARN("'{}': {} are bound to another armature than the skeleton's and won't move; bind every deforming mesh to one armature",
+			ImportWarn("'{}': {} are bound to another armature than the skeleton's and won't move; bind every deforming mesh to one armature",
 				file, JoinNames(notes.OtherSkinMeshes));
 		if (!notes.NonJointTargets.empty())
-			BW_CORE_WARN("'{}': animations move {}, which aren't bones of the skeleton; those keys are left out (animate bones only)",
+			ImportWarn("'{}': animations move {}, which aren't bones of the skeleton; those keys are left out (animate bones only)",
 				file, JoinNames(notes.NonJointTargets));
+
+		if (record)
+		{
+			// Each texture the import made came from one of the file's images, for one use.
+			std::unordered_map<const Texture2D*, ModelCache::TextureSource> sources;
+			for (const auto& [key, texture] : context.TextureCache)
+			{
+				if (texture)
+					sources[texture.get()] = { static_cast<int32_t>(key.first - data->images), ImageName(key.first) };
+			}
+			for (const Ref<Material>& material : mesh->GetMaterials())
+			{
+				ModelCache::MaterialTextureSources& textures = record->MaterialTextures.emplace_back();
+				for (size_t t = 0; t < ModelCache::c_MaterialTextures.size(); t++)
+				{
+					const Ref<Texture2D>& map = GetMaterialMap(*material, ModelCache::c_MaterialTextures[t]);
+					if (const auto source = map ? sources.find(map.get()) : sources.end(); source != sources.end())
+						textures[t] = source->second;
+				}
+			}
+		}
+		return mesh;
+	}
+
+	Ref<Mesh> MeshImporter::ImportGLTF(const std::filesystem::path& path, const MeshImportSettings& settings)
+	{
+		// Only the model's turn changes what its import makes; its clip events are applied afterwards.
+		const std::string details = std::string("front ") + ModelFrontToString(settings.Front);
+		const std::filesystem::path cachePath = ImportCache::GetPath(path, "model", ModelCache::c_Version, details, ".bmodel");
+		const std::string file = path.filename().string();
+		if (const Buffer bytes = ImportCache::Read(cachePath))
+		{
+			std::string reason;
+			if (std::optional<ModelCache::CachedModel> cached = ModelCache::Load(std::span<const uint8_t>(bytes.Data(), static_cast<size_t>(bytes.Size())), reason))
+			{
+				const std::vector<ModelCache::Message> messages = cached->Messages;
+				if (Ref<Mesh> mesh = ModelCache::CreateMesh(std::move(*cached), path))
+				{
+					for (const ModelCache::Message& message : messages)
+					{
+						if (message.Level >= LogLevel::Warn)
+							BW_CORE_WARN("{}", message.Text);
+						else
+							BW_CORE_INFO("{}", message.Text);
+					}
+					ApplyClipSettings(*mesh, settings);
+					return mesh;
+				}
+			}
+			else
+			{
+				BW_CORE_WARN("The imported copy of '{}' {}, so it's imported again", file, reason);
+			}
+		}
+
+		ModelCache::Record record;
+		std::vector<ModelCache::Message>* outerMessages = std::exchange(t_Messages, &record.Messages);
+		Ref<Mesh> mesh = ImportFile(path, settings, cachePath.empty() ? nullptr : &record);
+		t_Messages = outerMessages;
+		if (!mesh)
+			return nullptr;
+		if (!cachePath.empty())
+		{
+			const std::vector<uint8_t> bytes = ModelCache::Save(*mesh, record);
+			ImportCache::Write(cachePath, bytes, file);
+		}
+		ApplyClipSettings(*mesh, settings);
 		return mesh;
 	}
 
