@@ -10,7 +10,8 @@ namespace Bellows {
 	namespace {
 
 		constexpr char c_Magic[4] = { 'B', 'G', 'I', 'P' };
-		constexpr uint32_t c_FileVersion = 1;
+		// 1: GI Volumes' grids. 2: then Reflection Probes' captures.
+		constexpr uint32_t c_FileVersion = 2;
 
 		// What a .bgi file starts with (little-endian, as every platform Bellows runs on is).
 		struct FileHeader
@@ -18,7 +19,7 @@ namespace Bellows {
 			char Magic[4];
 			uint32_t Version;
 			uint32_t GridCount;
-			uint32_t Reserved;
+			uint32_t ReflectionProbeCount;	// Version 2 on; 0 before
 		};
 		static_assert(sizeof(FileHeader) == 16, "FileHeader is written as it is in memory, so it has no padding");
 
@@ -32,6 +33,19 @@ namespace Bellows {
 			uint32_t Reserved;
 		};
 		static_assert(sizeof(FileGrid) == 88, "FileGrid is written as it is in memory, so it has no padding");
+
+		// Each Reflection Probe, after every grid: this, then its faces (ReflectionProbeCapture::Faces).
+		struct FileReflectionProbe
+		{
+			uint64_t Probe;
+			float BoxToWorld[16];
+			float Position[3];
+			uint32_t Size;
+		};
+		static_assert(sizeof(FileReflectionProbe) == 88, "FileReflectionProbe is written as it is in memory, so it has no padding");
+
+		// A half float that is a number (not infinity or NaN): its exponent isn't all ones.
+		bool FiniteHalf(uint16_t value) { return (value & 0x7C00u) != 0x7C00u; }
 
 		size_t Align4(size_t size) { return (size + 3) & ~size_t(3); }
 
@@ -96,6 +110,26 @@ namespace Bellows {
 
 	}
 
+	namespace Cube {
+
+		glm::vec3 TexelDirection(uint32_t face, uint32_t x, uint32_t y, uint32_t size)
+		{
+			// The cube map's own coordinates on the face, -1 to 1: s to the right, t downwards.
+			const float s = (static_cast<float>(x) + 0.5f) * 2.0f / static_cast<float>(size) - 1.0f;
+			const float t = (static_cast<float>(y) + 0.5f) * 2.0f / static_cast<float>(size) - 1.0f;
+			switch (face)
+			{
+				case 0:		return { 1.0f, -t, -s };
+				case 1:		return { -1.0f, -t, s };
+				case 2:		return { s, 1.0f, t };
+				case 3:		return { s, -1.0f, -t };
+				case 4:		return { s, -t, 1.0f };
+				default:	return { -s, -t, -1.0f };
+			}
+		}
+
+	}
+
 	glm::vec3 LightProbeGrid::GetProbePosition(uint32_t x, uint32_t y, uint32_t z) const
 	{
 		const glm::vec3 last = glm::vec3(Counts) - 1.0f;
@@ -128,6 +162,12 @@ namespace Bellows {
 		return it != Grids.end() ? &*it : nullptr;
 	}
 
+	const ReflectionProbeCapture* LightProbeData::FindReflectionProbe(UUID probe) const
+	{
+		auto it = std::find_if(ReflectionProbes.begin(), ReflectionProbes.end(), [probe](const ReflectionProbeCapture& capture) { return capture.Probe == probe; });
+		return it != ReflectionProbes.end() ? &*it : nullptr;
+	}
+
 	std::vector<uint8_t> LightProbeData::Save() const
 	{
 		std::vector<uint8_t> bytes;
@@ -141,6 +181,7 @@ namespace Bellows {
 		std::memcpy(header.Magic, c_Magic, sizeof(c_Magic));
 		header.Version = c_FileVersion;
 		header.GridCount = static_cast<uint32_t>(Grids.size());
+		header.ReflectionProbeCount = static_cast<uint32_t>(ReflectionProbes.size());
 		append(&header, sizeof(header));
 
 		for (const LightProbeGrid& grid : Grids)
@@ -164,6 +205,22 @@ namespace Bellows {
 			for (size_t i = 0; i < count; i++)
 				bytes.push_back(i < grid.Valid.size() && grid.Valid[i] ? 1 : 0);
 			bytes.resize(bytes.size() + (Align4(count) - count), 0);
+		}
+
+		for (const ReflectionProbeCapture& capture : ReflectionProbes)
+		{
+			FileReflectionProbe fileProbe {};
+			fileProbe.Probe = static_cast<uint64_t>(capture.Probe);
+			std::memcpy(fileProbe.BoxToWorld, &capture.BoxToWorld[0][0], sizeof(fileProbe.BoxToWorld));
+			fileProbe.Position[0] = capture.Position.x;
+			fileProbe.Position[1] = capture.Position.y;
+			fileProbe.Position[2] = capture.Position.z;
+			fileProbe.Size = capture.Size;
+			append(&fileProbe, sizeof(fileProbe));
+			// A capture missing values (made by hand) is written black, so the file stays whole.
+			std::vector<uint16_t> faces = capture.Faces;
+			faces.resize(capture.GetValueCount(), 0);
+			append(faces.data(), faces.size() * sizeof(uint16_t));
 		}
 		return bytes;
 	}
@@ -191,7 +248,9 @@ namespace Bellows {
 			reason = "it was baked by a newer version of Bellows";
 			return nullptr;
 		}
-		if (header.Version == 0 || header.GridCount > c_MaxGrids)
+		if (header.Version < 2)
+			header.ReflectionProbeCount = 0;
+		if (header.Version == 0 || header.GridCount > c_MaxGrids || header.ReflectionProbeCount > c_MaxReflectionProbes)
 		{
 			reason = "it is damaged";
 			return nullptr;
@@ -269,6 +328,63 @@ namespace Bellows {
 				return nullptr;
 			}
 			data->Grids.push_back(std::move(grid));
+		}
+
+		data->ReflectionProbes.reserve(header.ReflectionProbeCount);
+		for (uint32_t p = 0; p < header.ReflectionProbeCount; p++)
+		{
+			FileReflectionProbe fileProbe {};
+			if (!read(&fileProbe, sizeof(fileProbe)))
+			{
+				reason = "it ends too soon";
+				return nullptr;
+			}
+			ReflectionProbeCapture capture;
+			capture.Probe = UUID(fileProbe.Probe);
+			std::memcpy(&capture.BoxToWorld[0][0], fileProbe.BoxToWorld, sizeof(fileProbe.BoxToWorld));
+			for (int column = 0; column < 4; column++)
+			{
+				if (!Reasonable(glm::vec3(capture.BoxToWorld[column])) || !std::isfinite(capture.BoxToWorld[column].w))
+				{
+					reason = "a reflection probe's box is damaged";
+					return nullptr;
+				}
+			}
+			capture.Position = glm::vec3(fileProbe.Position[0], fileProbe.Position[1], fileProbe.Position[2]);
+			if (!Reasonable(capture.Position))
+			{
+				reason = "a reflection probe's place is damaged";
+				return nullptr;
+			}
+			capture.Size = fileProbe.Size;
+			if (capture.Size < ReflectionProbeCapture::c_MinSize || capture.Size > ReflectionProbeCapture::c_MaxSize || (capture.Size & (capture.Size - 1)) != 0)
+			{
+				reason = "a reflection probe's size is damaged";
+				return nullptr;
+			}
+			if (data->FindReflectionProbe(capture.Probe))
+			{
+				reason = "a reflection probe is in it twice";
+				return nullptr;
+			}
+			// Checked before making room, so a damaged size can't ask for memory the file doesn't hold.
+			if (bytes.size() - offset < capture.GetValueCount() * sizeof(uint16_t))
+			{
+				reason = "it ends too soon";
+				return nullptr;
+			}
+			capture.Faces.resize(capture.GetValueCount());
+			if (!read(capture.Faces.data(), capture.Faces.size() * sizeof(uint16_t)))
+			{
+				reason = "it ends too soon";
+				return nullptr;
+			}
+			if (!std::all_of(capture.Faces.begin(), capture.Faces.end(), FiniteHalf))
+			{
+				reason = "a reflection probe's light is damaged";
+				return nullptr;
+			}
+			data->ReflectionProbes.push_back(std::move(capture));
 		}
 		if (offset != bytes.size())
 		{

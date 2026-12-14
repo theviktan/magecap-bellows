@@ -119,7 +119,7 @@ namespace Bellows {
 		// Bakes the edited scene's navmesh and saves it beside the scene (which must have been saved).
 		// False with the reason in 'error'.
 		bool BakeNavigation(std::string& error);
-		// Bakes the edited scene's GI Volumes (GIBake.h) a few probes a frame, with a progress window,
+		// Bakes the edited scene's GI Volumes and Reflection Probes (GIBake.h) a few probes a frame, with a progress window,
 		// and saves the probes beside the scene (which must have been saved). False, with the reason in
 		// 'error', when it can't start.
 		bool StartGIBake(std::string& error);

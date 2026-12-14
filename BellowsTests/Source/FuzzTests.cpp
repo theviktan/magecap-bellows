@@ -776,12 +776,21 @@ TEST_CASE("Fuzz: damaged baked GI files are loaded or refused, never crash, and 
 		probes.Grids.push_back(grid);
 	}
 	const std::vector<uint8_t> saved = probes.Save();
-	const Bytes seed(saved.begin(), saved.end());
+	// And one with a Reflection Probe's view (a small one, so damage lands in its header as often as its light).
+	ReflectionProbeCapture capture;
+	capture.Probe = UUID(9);
+	capture.BoxToWorld = glm::scale(glm::mat4(1.0f), glm::vec3(4.0f, 3.0f, 5.0f));
+	capture.Position = glm::vec3(0.0f, 1.5f, 0.0f);
+	capture.Size = ReflectionProbeCapture::c_MinSize;
+	capture.Faces.assign(capture.GetValueCount(), 0x3C00);		// 1.0 everywhere
+	probes.ReflectionProbes.push_back(capture);
+	const std::vector<uint8_t> savedWithReflections = probes.Save();
+	const std::vector<Bytes> seeds = { Bytes(saved.begin(), saved.end()), Bytes(savedWithReflections.begin(), savedWithReflections.end()) };
 	const std::filesystem::path path = GetFuzzDirectory("BakedGI") / "Level.bgi";
 
-	RunFuzzer(0x4247u, 900, 1, [&](Mutator& mutator, size_t)
+	RunFuzzer(0x4247u, 900, seeds.size(), [&](Mutator& mutator, size_t seedIndex)
 	{
-		const Bytes bytes = mutator.MutateBytes(seed);
+		const Bytes bytes = mutator.MutateBytes(seeds[seedIndex]);
 		WriteInput(path, bytes.data(), bytes.size());
 		std::string reason;
 		const Scope<LightProbeData> read = LightProbeData::Load(std::span<const uint8_t>(bytes.data(), bytes.size()), reason);
@@ -801,6 +810,14 @@ TEST_CASE("Fuzz: damaged baked GI files are loaded or refused, never crash, and 
 				CHECK(std::isfinite(light.r + light.g + light.b));
 			}
 			CHECK(std::isfinite(grid.GetProbePosition(grid.Counts.x - 1, 0, 0).x));
+		}
+		// And whole reflection views of a size the renderer takes.
+		for (const ReflectionProbeCapture& reflection : read->ReflectionProbes)
+		{
+			REQUIRE(reflection.Size >= ReflectionProbeCapture::c_MinSize);
+			REQUIRE(reflection.Size <= ReflectionProbeCapture::c_MaxSize);
+			REQUIRE(reflection.Faces.size() == reflection.GetValueCount());
+			CHECK(std::isfinite(reflection.Position.x + reflection.Position.y + reflection.Position.z));
 		}
 	});
 }

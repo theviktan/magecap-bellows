@@ -596,6 +596,19 @@ namespace Bellows {
 				component.Fade = std::isfinite(component.Fade) ? std::clamp(component.Fade, 0.0f, 100.0f) : 0.5f;
 			}
 
+			if (auto it = json.find("ReflectionProbe"); it != json.end())
+			{
+				auto& component = entity.AddOrReplaceComponent<ReflectionProbeComponent>();
+				JsonRead(*it, "Size", component.Size);
+				JsonRead(*it, "BoxProjection", component.BoxProjection);
+				JsonRead(*it, "Intensity", component.Intensity);
+				JsonRead(*it, "Fade", component.Fade);
+				for (int axis = 0; axis < 3; axis++)
+					component.Size[axis] = std::isfinite(component.Size[axis]) ? std::clamp(component.Size[axis], 0.1f, 10000.0f) : 10.0f;
+				component.Intensity = std::isfinite(component.Intensity) ? std::clamp(component.Intensity, 0.0f, 100.0f) : 1.0f;
+				component.Fade = std::isfinite(component.Fade) ? std::clamp(component.Fade, 0.0f, 100.0f) : 0.5f;
+			}
+
 			if (auto it = json.find("SkyLight"); it != json.end())
 			{
 				auto& component = entity.AddOrReplaceComponent<SkyLightComponent>();
@@ -1743,6 +1756,15 @@ namespace Bellows {
 			j["Size"] = c->Size;
 			j["ProbeSpacing"] = c->ProbeSpacing;
 			j["Bounces"] = c->Bounces;
+			j["Intensity"] = c->Intensity;
+			j["Fade"] = c->Fade;
+		}
+
+		if (const auto* c = entity.TryGetComponent<ReflectionProbeComponent>())
+		{
+			Json& j = json["ReflectionProbe"];
+			j["Size"] = c->Size;
+			j["BoxProjection"] = c->BoxProjection;
 			j["Intensity"] = c->Intensity;
 			j["Fade"] = c->Fade;
 		}

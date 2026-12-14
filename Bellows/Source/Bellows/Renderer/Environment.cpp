@@ -42,7 +42,7 @@ namespace Bellows {
 			void Dispatch(nvrhi::ICommandList* commandList, const glm::vec4* constants, size_t constantCount,
 				nvrhi::ITexture* source, nvrhi::TextureDimension sourceDimension,
 				nvrhi::ITexture* destination, uint32_t destinationMip, uint32_t size,
-				nvrhi::TextureSubresourceSet sourceSubresources = nvrhi::AllSubresources)
+				nvrhi::TextureSubresourceSet sourceSubresources = nvrhi::AllSubresources, uint32_t destinationFirstSlice = 0)
 			{
 				nvrhi::IDevice* device = Renderer::GetDevice();
 				nvrhi::BufferHandle constantBuffer = device->createBuffer(nvrhi::BufferDesc()
@@ -55,7 +55,7 @@ namespace Bellows {
 				setDesc.addItem(nvrhi::BindingSetItem::Texture_SRV(1, source, nvrhi::Format::UNKNOWN, sourceSubresources, sourceDimension));
 				setDesc.addItem(nvrhi::BindingSetItem::Sampler(2, Renderer::GetLinearClampSampler()));
 				setDesc.addItem(nvrhi::BindingSetItem::Texture_UAV(3, destination, nvrhi::Format::UNKNOWN,
-					nvrhi::TextureSubresourceSet(destinationMip, 1, 0, 6), nvrhi::TextureDimension::Texture2DArray));
+					nvrhi::TextureSubresourceSet(destinationMip, 1, destinationFirstSlice, 6), nvrhi::TextureDimension::Texture2DArray));
 				nvrhi::BindingSetHandle bindingSet = device->createBindingSet(setDesc, Renderer::GetComputeBindingLayout());
 
 				nvrhi::ComputeState state;
@@ -172,6 +172,56 @@ namespace Bellows {
 		m_Radiance = CreateRef<TextureCube>(radiance, cubeSize, cubeMips);
 		m_Irradiance = CreateRef<TextureCube>(irradiance, irradianceSize, 1);
 		m_Prefiltered = CreateRef<TextureCube>(prefiltered, prefilteredSize, prefilteredMips);
+		return true;
+	}
+
+	uint32_t Environment::GetPrefilteredMipCount(uint32_t size)
+	{
+		return std::min(Texture2D::CalculateMipCount(size, size), 6u);
+	}
+
+	bool Environment::PrefilterCubeFaces(std::span<const uint16_t> faces, uint32_t size, nvrhi::ITexture* destination, uint32_t cube, uint32_t samples)
+	{
+		if (size == 0 || faces.size() != static_cast<size_t>(size) * size * 6 * 4 || !destination)
+			return false;
+		const uint32_t mips = Texture2D::CalculateMipCount(size, size);
+		const nvrhi::TextureDesc& target = destination->getDesc();
+		const uint32_t prefilteredSize = target.width;
+		const uint32_t prefilteredMips = target.mipLevels;
+		if ((cube + 1) * 6 > target.arraySize)
+			return false;
+		nvrhi::TextureHandle radiance = CreateCube(size, mips, "ReflectionProbeRadiance");
+		ComputePass downsamplePass("CubeDownsample.comp");
+		ComputePass prefilterPass("Prefilter.comp");
+		if (!radiance || !downsamplePass.IsValid() || !prefilterPass.IsValid())
+		{
+			BW_CORE_ERROR("Reflection probes: the prefiltering shaders are missing");
+			return false;
+		}
+
+		Renderer::ExecuteImmediate([&](nvrhi::ICommandList* commandList)
+		{
+			// The faces as seen, then the mip chain the prefilter samples (as for the sky's radiance).
+			const size_t rowPitch = static_cast<size_t>(size) * 4 * sizeof(uint16_t);
+			const size_t faceValues = static_cast<size_t>(size) * size * 4;
+			for (uint32_t face = 0; face < 6; face++)
+				commandList->writeTexture(radiance, face, 0, faces.data() + face * faceValues, rowPitch);
+			for (uint32_t mip = 1; mip < mips; mip++)
+			{
+				const uint32_t mipSize = std::max(size >> mip, 1u);
+				const glm::vec4 constants[] = { glm::vec4(static_cast<float>(mipSize), 0.0f, 0.0f, 0.0f) };
+				downsamplePass.Dispatch(commandList, constants, 1, radiance, nvrhi::TextureDimension::TextureCube, radiance, mip, mipSize,
+					nvrhi::TextureSubresourceSet(mip - 1, 1, 0, 6));
+			}
+			for (uint32_t mip = 0; mip < prefilteredMips; mip++)
+			{
+				const uint32_t mipSize = std::max(prefilteredSize >> mip, 1u);
+				const float roughness = prefilteredMips > 1 ? static_cast<float>(mip) / static_cast<float>(prefilteredMips - 1) : 0.0f;
+				const glm::vec4 constants[] = { glm::vec4(static_cast<float>(mipSize), roughness, static_cast<float>(size), static_cast<float>(samples)) };
+				prefilterPass.Dispatch(commandList, constants, 1, radiance, nvrhi::TextureDimension::TextureCube, destination, mip, mipSize,
+					nvrhi::AllSubresources, cube * 6);
+			}
+		});
 		return true;
 	}
 

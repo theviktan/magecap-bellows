@@ -255,17 +255,25 @@ check(baked["tiles"] >= 1 and baked["polygons"] > 0 and baked["links"] == 0, f"b
 check((pathlib.Path(editor.asset_directory()) / "Scenes" / "Main.bnav").is_file(), "the navmesh is saved beside the scene")
 
 # Global illumination ----------------------------------------------------------------------
-check(raises(lambda: editor.bake_gi(), RuntimeError), "bake_gi without a GI Volume says to add one")
+check(raises(lambda: editor.bake_gi(), RuntimeError), "bake_gi without a GI Volume or Reflection Probe says to add one")
 gi_entity = bellows.create_entity("GI Volume")
 gi_entity.position = bellows.Vec3(0.0, 1.0, 0.0)
 gi_volume = gi_entity.add_component(bellows.GIVolume)
 gi_volume.size, gi_volume.probe_spacing, gi_volume.bounces = bellows.Vec3(2.0, 2.0, 2.0), 2.0, 1
+probe_entity = bellows.create_entity("Reflection Probe")
+probe_entity.position = bellows.Vec3(0.0, 1.0, 0.0)
+reflection_probe = probe_entity.add_component(bellows.ReflectionProbe)
 editor.save_scene()
 gi = editor.bake_gi()
-check(gi["volumes"] == 1 and gi["probes"] == 8 and gi["valid_probes"] <= 8, f"bake_gi ({gi})")
-check(gi_volume.is_baked, "the GI Volume is baked")
-check((pathlib.Path(editor.asset_directory()) / "Scenes" / "Main.bgi").is_file(), "the baked GI is saved beside the scene")
-gi_entity.destroy()
+check(gi["volumes"] == 1 and gi["probes"] == 8 and gi["valid_probes"] <= 8 and gi["reflection_probes"] == 1, f"bake_gi ({gi})")
+check(gi_volume.is_baked and reflection_probe.is_baked, "the GI Volume and Reflection Probe are baked")
+baked_file = pathlib.Path(editor.asset_directory()) / "Scenes" / "Main.bgi"
+check(baked_file.is_file() and baked_file.stat().st_size > 128 * 128 * 6 * 8, "the baked GI and reflections are saved beside the scene")
+check(editor.open_scene("Scenes/Main.bscene"), "reopen the baked scene")
+reflection_probe = bellows.find_entity("Reflection Probe").get_component(bellows.ReflectionProbe)
+check(reflection_probe.is_baked, "the Reflection Probe's view loads with the scene")
+bellows.find_entity("GI Volume").destroy()
+bellows.find_entity("Reflection Probe").destroy()
 editor.save_scene()
 
 # Mesh colors set by a script are saved with the scene and load again -------------------------

@@ -1224,7 +1224,51 @@ namespace Bellows {
 				else
 					m_GIBakeMessage.clear();
 			}
-			UI::Tooltip("Bakes every GI Volume in the scene and saves the probes beside it");
+			UI::Tooltip("Bakes every GI Volume and Reflection Probe in the scene and saves them beside it");
+			if (!m_GIBakeMessage.empty())
+			{
+				ImGui::PushTextWrapPos(0.0f);
+				ImGui::TextUnformatted(m_GIBakeMessage.c_str());
+				ImGui::PopTextWrapPos();
+			}
+		});
+
+		DrawComponent<ReflectionProbeComponent>(m_Editor, entity, ICON_APERTURE, "Reflection Probe", [this, entity](ReflectionProbeComponent& c)
+		{
+			if (UI::BeginPropertyGrid("ReflectionProbe"))
+			{
+				UI::PropertyVec3("Size", c.Size, 10.0f, 0.1f, "Meters along the entity's axes (times its scale): the area whose surfaces reflect what it sees", "%.2f");
+				for (int axis = 0; axis < 3; axis++)
+					c.Size[axis] = std::clamp(c.Size[axis], 0.1f, 10000.0f);
+				UI::Property("Box Projection", c.BoxProjection,
+					"Reflections line up with the box's walls, for a room whose walls are the box's. Off: drawn as if far away, for open spaces");
+				UI::Property("Intensity", c.Intensity, 0.01f, 0.0f, 100.0f, "%.2f", "How bright its reflections are: 1 is as baked");
+				UI::Property("Fade", c.Fade, 0.05f, 0.0f, 100.0f, "%.2f m", "How far outside the box its reflections reach as they blend into the ones around; everything inside gets all of them");
+				UI::EndPropertyGrid();
+			}
+
+			const Scene& scene = *m_Editor.GetEditorScene();
+			const ReflectionProbeCapture* capture = scene.GetLightProbes() ? scene.GetLightProbes()->FindReflectionProbe(entity.GetUUID()) : nullptr;
+			ImGui::PushTextWrapPos(0.0f);
+			if (!capture)
+				UI::TextMuted("Not baked yet: what's inside reflects the sky as usual.");
+			else
+			{
+				const std::string text = "Baked: " + std::to_string(capture->Size) + " x " + std::to_string(capture->Size) + " pixels a side.";
+				UI::TextMuted(text.c_str());
+				if (capture->BoxToWorld != GetReflectionProbeBox(*m_Editor.GetEditorScene(), entity))
+					UI::TextMuted("The probe has moved or changed size since: bake again to reflect from where it is now.");
+			}
+			ImGui::PopTextWrapPos();
+			if (ImGui::Button(ICON_SUN_DIM "  Bake GI", ImVec2(-FLT_MIN, 0.0f)))
+			{
+				std::string error;
+				if (!m_Editor.StartGIBake(error))
+					m_GIBakeMessage = error;
+				else
+					m_GIBakeMessage.clear();
+			}
+			UI::Tooltip("Bakes every GI Volume and Reflection Probe in the scene and saves them beside it");
 			if (!m_GIBakeMessage.empty())
 			{
 				ImGui::PushTextWrapPos(0.0f);
@@ -4280,6 +4324,7 @@ namespace Bellows {
 		entry.operator()<SpotLightComponent>(ICON_FLASHLIGHT, "Spot Light", "Rendering");
 		entry.operator()<AreaLightComponent>(ICON_LAMP_CEILING, "Area Light", "Rendering");
 		entry.operator()<GIVolumeComponent>(ICON_SUN_DIM, "GI Volume", "Rendering");
+		entry.operator()<ReflectionProbeComponent>(ICON_APERTURE, "Reflection Probe", "Rendering");
 		entry.operator()<SkyLightComponent>(ICON_CLOUD, "Sky Light", "Rendering");
 		entry.operator()<TextComponent>(ICON_TYPE, "Text", "Rendering");
 		entry.operator()<ParticleEmitterComponent>(ICON_FLAME, "Particle Emitter", "Rendering");

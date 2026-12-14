@@ -201,6 +201,7 @@ namespace Bellows {
 		m_DecalBuffer = CreateVolatileConstantBuffer(sizeof(ShaderInterop::DecalData), "DecalConstants");
 		m_AreaShadowBuffer = CreateVolatileConstantBuffer(sizeof(ShaderInterop::AreaShadowData), "AreaShadowConstants");
 		m_GIVolumeBuffer = CreateVolatileConstantBuffer(sizeof(ShaderInterop::GIVolumeData), "GIVolumeConstants");
+		m_ReflectionProbeBuffer = CreateVolatileConstantBuffer(sizeof(ShaderInterop::ReflectionProbeData), "ReflectionProbeConstants");
 		m_DecalCopyConstants = CreateVolatileConstantBuffer(sizeof(glm::vec4), "DecalCopyConstants");
 		m_SSAOConstants = CreateVolatileConstantBuffer(sizeof(SSAOConstants), "SSAOConstants");
 		m_SSAOBlurConstantsH = CreateVolatileConstantBuffer(sizeof(BlurConstants), "SSAOBlurH");
@@ -865,6 +866,9 @@ namespace Bellows {
 			sceneDesc.addItem(nvrhi::BindingSetItem::Texture_SRV(17 + i, m_GIProbeTextures[i] ? m_GIProbeTextures[i].Get() : Renderer::GetBlackTexture3D(),
 				nvrhi::Format::UNKNOWN, nvrhi::AllSubresources, nvrhi::TextureDimension::Texture3D));
 		sceneDesc.addItem(nvrhi::BindingSetItem::ConstantBuffer(21, m_GIVolumeBuffer));
+		sceneDesc.addItem(nvrhi::BindingSetItem::Texture_SRV(22, m_ReflectionCubes ? m_ReflectionCubes.Get() : Renderer::GetBlackCubeArray(),
+			nvrhi::Format::UNKNOWN, nvrhi::AllSubresources, nvrhi::TextureDimension::TextureCubeArray));
+		sceneDesc.addItem(nvrhi::BindingSetItem::ConstantBuffer(23, m_ReflectionProbeBuffer));
 		sceneDesc.addItem(nvrhi::BindingSetItem::PushConstants(c_PushConstantSlot, sizeof(ShaderInterop::ObjectData)));
 		m_SceneSet = device->createBindingSet(sceneDesc, Renderer::GetSceneBindingLayout());
 
@@ -969,6 +973,7 @@ namespace Bellows {
 		m_SpotLights.clear();
 		m_AreaLights.clear();
 		m_GIVolumes.clear();
+		m_ReflectionProbes.clear();
 		m_OpaqueDraws.clear();
 		m_TransparentDraws.clear();
 		m_JointMatrices.clear();
@@ -1161,6 +1166,96 @@ namespace Bellows {
 			out.Params = glm::vec4(m_GIVolumes[v].Intensity, m_GIVolumes[v].Fade, 0.0f, 0.0f);
 		}
 		commandList->writeBuffer(m_GIVolumeBuffer, &data, sizeof(data));
+	}
+
+	void SceneRenderer::SubmitReflectionProbe(const Ref<LightProbeData>& probes, const ReflectionProbeCapture& capture, float intensity, float fade, bool boxProjection)
+	{
+		if (m_CaptureMode || !probes || capture.Size < ReflectionProbeCapture::c_MinSize || capture.Faces.size() != capture.GetValueCount())
+			return;
+		m_ReflectionProbes.push_back({ probes, &capture, std::isfinite(intensity) ? std::max(intensity, 0.0f) : 1.0f,
+			std::isfinite(fade) ? std::max(fade, 0.0f) : 0.5f, boxProjection });
+	}
+
+	bool SceneRenderer::UpdateReflectionProbeCubes()
+	{
+		// Bigger boxes first, so smaller ones inside them are laid over them; past the most the shader
+		// takes, the smallest are left out.
+		auto boxVolume = [](const ReflectionProbeCapture& capture) { return std::abs(glm::determinant(glm::mat3(capture.BoxToWorld))); };
+		std::stable_sort(m_ReflectionProbes.begin(), m_ReflectionProbes.end(),
+			[&boxVolume](const ReflectionProbeSubmission& a, const ReflectionProbeSubmission& b) { return boxVolume(*a.Capture) > boxVolume(*b.Capture); });
+		if (m_ReflectionProbes.size() > ShaderInterop::MaxReflectionProbes)
+		{
+			// Said when the number changes, not every frame.
+			if (m_ReflectionProbesOverLimit != m_ReflectionProbes.size())
+				BW_CORE_WARN("Reflection probes: {} are in view; the {} biggest are used", m_ReflectionProbes.size(), ShaderInterop::MaxReflectionProbes);
+			m_ReflectionProbesOverLimit = m_ReflectionProbes.size();
+			m_ReflectionProbes.resize(ShaderInterop::MaxReflectionProbes);
+		}
+		else
+			m_ReflectionProbesOverLimit = 0;
+
+		std::vector<const ReflectionProbeCapture*> captures;
+		uint32_t size = 0;
+		for (const ReflectionProbeSubmission& probe : m_ReflectionProbes)
+		{
+			captures.push_back(probe.Capture);
+			size = std::max(size, probe.Capture->Size);
+		}
+		if (captures == m_ReflectionCubeCaptures)
+			return false;
+
+		m_ReflectionCubeCaptures = captures;
+		m_ReflectionCubeOwners.clear();
+		for (const ReflectionProbeSubmission& probe : m_ReflectionProbes)
+			m_ReflectionCubeOwners.push_back(probe.Probes);
+		if (captures.empty())
+		{
+			const bool had = m_ReflectionCubes != nullptr;
+			m_ReflectionCubes = nullptr;
+			return had;
+		}
+
+		// Room for every probe the shader takes, as wide as the widest capture, made again only when that grows.
+		bool remade = false;
+		if (!m_ReflectionCubes || m_ReflectionCubes->getDesc().width != size)
+		{
+			nvrhi::TextureDesc desc;
+			desc.width = size;
+			desc.height = size;
+			desc.arraySize = 6 * ShaderInterop::MaxReflectionProbes;
+			desc.mipLevels = Environment::GetPrefilteredMipCount(size);
+			desc.dimension = nvrhi::TextureDimension::TextureCubeArray;
+			desc.format = nvrhi::Format::RGBA16_FLOAT;
+			desc.isUAV = true;
+			desc.debugName = "ReflectionProbeCubes";
+			desc.initialState = nvrhi::ResourceStates::ShaderResource;
+			desc.keepInitialState = true;
+			m_ReflectionCubes = Renderer::GetDevice()->createTexture(desc);
+			remade = true;
+		}
+		for (uint32_t cube = 0; cube < captures.size(); cube++)
+			Environment::PrefilterCubeFaces(captures[cube]->Faces, captures[cube]->Size, m_ReflectionCubes, cube, 256);
+		return remade;
+	}
+
+	void SceneRenderer::UploadReflectionProbes(nvrhi::ICommandList* commandList)
+	{
+		ShaderInterop::ReflectionProbeData data {};
+		data.Count.x = static_cast<uint32_t>(m_ReflectionProbes.size());
+		const float lastMip = m_ReflectionCubes ? static_cast<float>(m_ReflectionCubes->getDesc().mipLevels - 1) : 0.0f;
+		for (size_t p = 0; p < m_ReflectionProbes.size(); p++)
+		{
+			const ReflectionProbeCapture& capture = *m_ReflectionProbes[p].Capture;
+			// From camera-relative positions, worked out in doubles so a box far from the origin stays exact.
+			const glm::dmat4 boxFromWorld = glm::inverse(glm::dmat4(capture.BoxToWorld)) * glm::translate(glm::dmat4(1.0), glm::dvec3(m_RenderOrigin));
+			ShaderInterop::ReflectionProbe& out = data.Probes[p];
+			out.BoxFromWorld = glm::mat4(boxFromWorld);
+			out.Position = glm::vec4(glm::vec3(glm::dvec3(capture.Position) - glm::dvec3(m_RenderOrigin)), static_cast<float>(p));
+			out.Extent = glm::vec4(glm::length(glm::vec3(capture.BoxToWorld[0])), glm::length(glm::vec3(capture.BoxToWorld[1])),
+				glm::length(glm::vec3(capture.BoxToWorld[2])), lastMip);
+			out.Params = glm::vec4(m_ReflectionProbes[p].Intensity, m_ReflectionProbes[p].Fade, m_ReflectionProbes[p].BoxProjection ? 1.0f : 0.0f, 0.0f);
+		}
+		commandList->writeBuffer(m_ReflectionProbeBuffer, &data, sizeof(data));
 	}
 
 	void SceneRenderer::SubmitMesh(const Ref<Mesh>& mesh, const glm::mat4& transform, uint32_t entityID,
@@ -1821,6 +1916,7 @@ namespace Bellows {
 			areaShadows.FaceViewProjection[face.Layer] = face.ViewProjection;
 		commandList->writeBuffer(m_AreaShadowBuffer, &areaShadows, sizeof(areaShadows));
 		UploadGIVolumes(commandList);
+		UploadReflectionProbes(commandList);
 
 		m_Statistics.PointLights = static_cast<uint32_t>(m_PointLights.size());
 		m_Statistics.SpotLights = static_cast<uint32_t>(m_SpotLights.size());
@@ -1959,6 +2055,7 @@ namespace Bellows {
 
 		const bool decalAtlasMade = PrepareDecals();
 		const bool giTexturesMade = UpdateGIProbeTextures();
+		const bool reflectionCubesMade = UpdateReflectionProbeCubes();
 
 		// React to settings that require new GPU resources.
 		const bool shadowResize = !m_ShadowMap || m_Settings.ShadowMapSize != m_AppliedSettings.ShadowMapSize
@@ -1971,7 +2068,7 @@ namespace Bellows {
 			&& std::any_of(m_AreaLights.begin(), m_AreaLights.end(), [](const AreaLightData& light) { return light.CastShadows; });
 		const bool areaShadowResize = areaShadowsWanted
 			&& (!m_AreaShadowMap || m_AreaShadowMap->getDesc().width != std::clamp(m_Settings.AreaShadowMapSize, 128u, 2048u));
-		if (m_TargetsDirty || shadowResize || ssaoResize || environmentChanged || decalAtlasMade || areaShadowResize || giTexturesMade || !m_SceneSet)
+		if (m_TargetsDirty || shadowResize || ssaoResize || environmentChanged || decalAtlasMade || areaShadowResize || giTexturesMade || reflectionCubesMade || !m_SceneSet)
 		{
 			Renderer::GetDevice()->waitForIdle();
 			if (m_TargetsDirty || ssaoResize || !m_DepthTexture)

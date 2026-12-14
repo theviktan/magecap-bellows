@@ -1016,6 +1016,8 @@ class Entity:
     @typing.overload
     def get_component(self, component: typing.Literal['GIVolume']) -> GIVolume | None: ...
     @typing.overload
+    def get_component(self, component: typing.Literal['ReflectionProbe']) -> ReflectionProbe | None: ...
+    @typing.overload
     def get_component(self, component: typing.Literal['SkyLight']) -> SkyLight | None: ...
     @typing.overload
     def get_component(self, component: typing.Literal['RigidBody']) -> RigidBody | None: ...
@@ -1123,6 +1125,8 @@ class Entity:
     def add_component(self, component: typing.Literal['AreaLight']) -> AreaLight: ...
     @typing.overload
     def add_component(self, component: typing.Literal['GIVolume']) -> GIVolume: ...
+    @typing.overload
+    def add_component(self, component: typing.Literal['ReflectionProbe']) -> ReflectionProbe: ...
     @typing.overload
     def add_component(self, component: typing.Literal['SkyLight']) -> SkyLight: ...
     @typing.overload
@@ -2078,6 +2082,33 @@ class RaycastHit:
     @property
     def distance(self) -> float: ...
     def __repr__(self) -> str: ...
+
+
+class ReflectionProbe:
+    """A box whose surfaces reflect what was seen from its middle when baked, in place of the sky: a room's shiny floor shows the room. Baked in the editor with the GI Volumes (Inspector > Bake GI); size and box projection take effect at the next bake"""
+    @property
+    def size(self) -> Vec3:
+        """Meters along the entity's axes, times its scale"""
+    @size.setter
+    def size(self, value: Vec3 | typing.Sequence[float]) -> None: ...
+    @property
+    def box_projection(self) -> bool:
+        """Reflections line up with the box's walls, as in a room (True), or are drawn as if far away (False); takes effect right away"""
+    @box_projection.setter
+    def box_projection(self, value: bool) -> None: ...
+    @property
+    def intensity(self) -> float:
+        """How bright its reflections are (1 as baked); takes effect right away"""
+    @intensity.setter
+    def intensity(self, value: float) -> None: ...
+    @property
+    def fade(self) -> float:
+        """Meters outside the box over which its reflections blend into the ones around; takes effect right away"""
+    @fade.setter
+    def fade(self, value: float) -> None: ...
+    @property
+    def is_baked(self) -> bool:
+        """Whether the scene has a baked view for this probe"""
 
 
 class RigidBody:

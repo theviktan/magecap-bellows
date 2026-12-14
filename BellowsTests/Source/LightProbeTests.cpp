@@ -200,3 +200,129 @@ TEST_CASE("Light probes: a damaged .bgi file is refused with a reason")
 	CHECK(refused(twice));
 	CHECK(reason == "a volume is in it twice");
 }
+
+TEST_CASE("Reflection probes: cube texels point the way the GPU reads them, and neighboring faces meet")
+{
+	constexpr uint32_t size = 8;
+	// The middle of each face looks along its axis: +X, -X, +Y, -Y, +Z, -Z.
+	const glm::vec3 axes[6] = { { 1, 0, 0 }, { -1, 0, 0 }, { 0, 1, 0 }, { 0, -1, 0 }, { 0, 0, 1 }, { 0, 0, -1 } };
+	for (uint32_t face = 0; face < 6; face++)
+	{
+		const glm::vec3 middle = glm::normalize(Cube::TexelDirection(face, size / 2 - 1, size / 2 - 1, size) + Cube::TexelDirection(face, size / 2, size / 2, size));
+		CHECK(glm::dot(middle, axes[face]) > 0.999f);
+	}
+	// Top rows look up on the side faces, and +X's right edge is -Z's left edge (cube maps are seen from inside).
+	CHECK(Cube::TexelDirection(0, 3, 0, size).y > 0.5f);
+	CHECK(Cube::TexelDirection(4, 3, 0, size).y > 0.5f);
+	auto edge = [](uint32_t face, uint32_t x, uint32_t y) { return glm::normalize(Cube::TexelDirection(face, x, y, 8)); };
+	for (uint32_t row = 0; row < size; row++)
+	{
+		CHECK(glm::length(edge(0, size - 1, row) - edge(5, 0, row)) < 0.2f);		// +X right, -Z left
+		CHECK(glm::length(edge(4, size - 1, row) - edge(0, 0, row)) < 0.2f);		// +Z right, +X left
+		CHECK(glm::length(edge(2, row, size - 1) - edge(4, row, 0)) < 0.2f);		// +Y bottom, +Z top
+		CHECK(glm::length(edge(3, row, 0) - edge(4, row, size - 1)) < 0.2f);		// -Y top, +Z bottom
+	}
+}
+
+TEST_CASE("Reflection probes: the .bgi file keeps their views, and files from before them still load")
+{
+	LightProbeData data;
+	LightProbeGrid grid;
+	grid.Volume = UUID(5);
+	grid.Counts = glm::uvec3(2);
+	grid.Probes.assign(8, ProbeSH { glm::vec3(0.5f) });
+	grid.Valid.assign(8, 1);
+	data.Grids.push_back(grid);
+	const std::vector<uint8_t> withoutReflections = data.Save();
+	for (uint64_t probe : { 7ull, 8ull })
+	{
+		ReflectionProbeCapture capture;
+		capture.Probe = UUID(probe);
+		capture.BoxToWorld = glm::scale(glm::translate(glm::mat4(1.0f), glm::vec3(static_cast<float>(probe), 2.0f, 0.0f)), glm::vec3(6.0f, 4.0f, 8.0f));
+		capture.Position = glm::vec3(static_cast<float>(probe), 2.0f, 0.0f);
+		capture.Size = probe == 7 ? 16u : 32u;
+		capture.Faces.resize(capture.GetValueCount());
+		for (size_t i = 0; i < capture.Faces.size(); i++)
+			capture.Faces[i] = static_cast<uint16_t>(0x3C00 + (i % 512));		// 1.0 and a little more, so every value is checked
+		data.ReflectionProbes.push_back(capture);
+	}
+
+	std::string reason;
+	Scope<LightProbeData> loaded = LightProbeData::Load(data.Save(), reason);
+	INFO(reason);
+	REQUIRE(loaded);
+	REQUIRE(loaded->Grids.size() == 1);
+	REQUIRE(loaded->ReflectionProbes.size() == 2);
+	for (size_t p = 0; p < 2; p++)
+	{
+		const ReflectionProbeCapture& in = data.ReflectionProbes[p];
+		const ReflectionProbeCapture& out = loaded->ReflectionProbes[p];
+		CHECK(out.Probe == in.Probe);
+		CHECK(out.BoxToWorld == in.BoxToWorld);
+		CHECK(out.Position == in.Position);
+		CHECK(out.Size == in.Size);
+		CHECK(out.Faces == in.Faces);
+	}
+	CHECK(loaded->FindReflectionProbe(UUID(8)) == &loaded->ReflectionProbes[1]);
+	CHECK(loaded->FindReflectionProbe(UUID(5)) == nullptr);
+
+	// A file of version 1 (GI Volumes only) loads, whatever its last header field held.
+	std::vector<uint8_t> versionOne = withoutReflections;
+	versionOne[4] = 1;
+	versionOne[12] = 3;
+	loaded = LightProbeData::Load(versionOne, reason);
+	REQUIRE(loaded);
+	CHECK(loaded->Grids.size() == 1);
+	CHECK(loaded->ReflectionProbes.empty());
+}
+
+TEST_CASE("Reflection probes: a damaged view in a .bgi file is refused with a reason")
+{
+	LightProbeData data;
+	ReflectionProbeCapture capture;
+	capture.Probe = UUID(7);
+	capture.Size = 16;
+	capture.Faces.assign(capture.GetValueCount(), 0x3C00);
+	data.ReflectionProbes.push_back(capture);
+	const std::vector<uint8_t> good = data.Save();
+	constexpr size_t probeStart = 16;			// After the header (no grids)
+	constexpr size_t sizeField = probeStart + 8 + 64 + 12;
+	constexpr size_t facesStart = probeStart + 88;
+	std::string reason;
+	auto refused = [&reason](const std::vector<uint8_t>& bytes)
+	{
+		reason.clear();
+		return LightProbeData::Load(bytes, reason) == nullptr && !reason.empty();
+	};
+	REQUIRE_FALSE(refused(good));
+
+	std::vector<uint8_t> oddSize = good;
+	oddSize[sizeField] = 24;					// Not a power of two
+	CHECK(refused(oddSize));
+	CHECK(reason == "a reflection probe's size is damaged");
+	std::vector<uint8_t> huge = good;
+	huge[sizeField + 1] = 4;					// 1024: more than the file holds, or the renderer takes
+	CHECK(refused(huge));
+	std::vector<uint8_t> big = good;
+	big[sizeField] = 0;
+	big[sizeField + 1] = 2;						// 512: allowed, but the file is far too short
+	CHECK(refused(big));
+	CHECK(reason == "it ends too soon");
+	std::vector<uint8_t> notNumber = good;
+	notNumber[facesStart] = 0x00;
+	notNumber[facesStart + 1] = 0x7E;			// A NaN
+	CHECK(refused(notNumber));
+	CHECK(reason == "a reflection probe's light is damaged");
+	std::vector<uint8_t> twice = good;
+	twice[12] = 2;
+	twice.insert(twice.end(), good.begin() + probeStart, good.end());
+	CHECK(refused(twice));
+	CHECK(reason == "a reflection probe is in it twice");
+	std::vector<uint8_t> tooMany = good;
+	tooMany[12] = 200;
+	CHECK(refused(tooMany));
+	std::vector<uint8_t> box = good;
+	const float infinity = INFINITY;
+	std::memcpy(box.data() + probeStart + 8, &infinity, sizeof(infinity));
+	CHECK(refused(box));
+}

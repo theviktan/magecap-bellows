@@ -66,15 +66,43 @@ namespace Bellows {
 		static glm::uvec3 CountsFor(const glm::vec3& size, float spacing);
 	};
 
-	// A scene's baked probes, one grid per GI Volume: what its .bgi file holds.
+	namespace Cube {
+
+		// The direction through the middle of texel (x, y) of a cube face 'size' texels across, as the GPU
+		// reads cube maps: faces +X, -X, +Y, -Y, +Z, -Z, the top row first. Not normalized.
+		glm::vec3 TexelDirection(uint32_t face, uint32_t x, uint32_t y, uint32_t size);
+
+	}
+
+	// One Reflection Probe's baked view of its surroundings: the six faces of a cube seen from its middle,
+	// in linear light, and the box it reflects into, as they were when baked.
+	struct ReflectionProbeCapture
+	{
+		static constexpr uint32_t c_MinSize = 16;
+		static constexpr uint32_t c_MaxSize = 512;
+
+		UUID Probe = 0;								// The Reflection Probe's entity
+		glm::mat4 BoxToWorld { 1.0f };				// Maps the box (-0.5 to 0.5 on each axis) into the world
+		glm::vec3 Position { 0.0f };				// Where the faces were seen from
+		uint32_t Size = 0;							// Texels across a face: a power of two, c_MinSize to c_MaxSize
+		std::vector<uint16_t> Faces;				// Half floats, RGBA: face by face (Cube::TexelDirection's order), rows top first
+
+		size_t GetValueCount() const { return static_cast<size_t>(Size) * Size * 6 * 4; }
+	};
+
+	// A scene's baked probes, one grid per GI Volume and one capture per Reflection Probe: what its .bgi
+	// file holds.
 	class LightProbeData
 	{
 	public:
 		static constexpr uint32_t c_MaxGrids = 64;
+		static constexpr uint32_t c_MaxReflectionProbes = 64;
 
 		std::vector<LightProbeGrid> Grids;
+		std::vector<ReflectionProbeCapture> ReflectionProbes;
 
 		const LightProbeGrid* Find(UUID volume) const;
+		const ReflectionProbeCapture* FindReflectionProbe(UUID probe) const;
 
 		// The .bgi file's bytes, and back. Load says why a file can't be used (damaged, from a newer
 		// Bellows) rather than trusting it.

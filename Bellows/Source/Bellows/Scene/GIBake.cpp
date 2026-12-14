@@ -17,6 +17,7 @@
 #include <Jolt/Physics/Collision/Shape/SubShapeID.h>
 
 #include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtc/packing.hpp>
 
 #include <algorithm>
 #include <array>
@@ -63,6 +64,12 @@ namespace Bellows {
 	{
 		const GIVolumeComponent& volume = entity.GetComponent<GIVolumeComponent>();
 		return scene.GetWorldTransform(entity) * glm::scale(glm::mat4(1.0f), volume.Size);
+	}
+
+	glm::mat4 GetReflectionProbeBox(Scene& scene, Entity entity)
+	{
+		const ReflectionProbeComponent& probe = entity.GetComponent<ReflectionProbeComponent>();
+		return scene.GetWorldTransform(entity) * glm::scale(glm::mat4(1.0f), probe.Size);
 	}
 
 	// ------------------------------------------------------------------------------------------------
@@ -229,10 +236,27 @@ namespace Bellows {
 		auto volumes = scene.GetActiveEntitiesWith<GIVolumeComponent>();
 		for (entt::entity handle : volumes)
 			Entity(handle, &scene).GetComponent<GIVolumeComponent>().Intensity = 1.0f;
-		if (volumes.begin() == volumes.end())
+		auto reflectionProbes = scene.GetActiveEntitiesWith<ReflectionProbeComponent>();
+		if (volumes.begin() == volumes.end() && reflectionProbes.begin() == reflectionProbes.end())
 		{
-			error = "The scene has no GI Volume: add one (Create > Light > GI Volume) around the area to light.";
+			error = "The scene has no GI Volume or Reflection Probe: add one (Create > Light > GI Volume, or Reflection Probe) "
+				"around the area to light.";
 			return nullptr;
+		}
+		for (entt::entity handle : reflectionProbes)
+		{
+			Entity entity(handle, &scene);
+			if (bake->m_Reflections.size() >= LightProbeData::c_MaxReflectionProbes)
+			{
+				BW_CORE_WARN("GI: a scene bakes {} Reflection Probes at most; '{}' is left out", LightProbeData::c_MaxReflectionProbes, entity.GetName());
+				continue;
+			}
+			ReflectionProbeCapture capture;
+			capture.Probe = entity.GetUUID();
+			capture.BoxToWorld = GetReflectionProbeBox(scene, entity);
+			capture.Position = glm::vec3(capture.BoxToWorld[3]);
+			capture.Size = ReflectionProbeComponent::c_Resolution;
+			bake->m_Reflections.push_back(std::move(capture));
 		}
 
 		bake->m_Renderer = CreateScope<SceneRenderer>();
@@ -314,7 +338,15 @@ namespace Bellows {
 	{
 		if (IsDone())
 			return 1.0f;
-		return m_CapturesTotal > 0 ? static_cast<float>(static_cast<double>(m_CapturesDone) / static_cast<double>(m_CapturesTotal)) : 0.0f;
+		const uint64_t reflections = static_cast<uint64_t>(m_Reflections.size()) * c_ReflectionProbeCost;
+		const uint64_t total = m_CapturesTotal + reflections;
+		const uint64_t done = m_CapturesDone + static_cast<uint64_t>(m_Reflection) * c_ReflectionProbeCost;
+		return total > 0 ? static_cast<float>(static_cast<double>(done) / static_cast<double>(total)) : 0.0f;
+	}
+
+	uint32_t GIBake::GetReflectionProbeCount() const
+	{
+		return static_cast<uint32_t>(m_Reflections.size());
 	}
 
 	uint32_t GIBake::GetProbeCount() const
@@ -337,6 +369,8 @@ namespace Bellows {
 	{
 		if (IsDone())
 			return "Done";
+		if (m_Reflecting)
+			return "Reflections: probe " + std::to_string(m_Reflection + 1) + " of " + std::to_string(m_Reflections.size());
 		uint32_t probe = 0, total = 0;
 		for (size_t g = 0; g < m_Lit->Grids.size(); g++)
 		{
@@ -358,6 +392,18 @@ namespace Bellows {
 	{
 		while (!IsDone() && probes > 0)
 		{
+			if (m_Reflecting)
+			{
+				CaptureReflectionProbe(m_Reflections[m_Reflection++]);
+				probes = probes > c_ReflectionProbeCost ? probes - c_ReflectionProbeCost : 0;
+				if (m_Reflection >= m_Reflections.size())
+				{
+					m_Lit->ReflectionProbes = std::move(m_Reflections);
+					m_Reflections.clear();
+					m_Result = m_Lit;
+				}
+				continue;
+			}
 			if (m_Grid >= m_Next->Grids.size())
 			{
 				FinishBounce();
@@ -402,6 +448,52 @@ namespace Bellows {
 		target.Probes[index] = sh;
 	}
 
+	void GIBake::CaptureReflectionProbe(ReflectionProbeCapture& capture)
+	{
+		const uint32_t size = capture.Size;
+		if (!m_ReflectionRenderer)
+		{
+			m_ReflectionRenderer = CreateScope<SceneRenderer>();
+			m_ReflectionRenderer->SetViewportSize(size, size);
+			m_ReflectionRenderer->SetCaptureMode(true);
+		}
+		capture.Faces.assign(capture.GetValueCount(), 0);
+		const size_t faceValues = static_cast<size_t>(size) * size * 4;
+		for (uint32_t face = 0; face < 6; face++)
+		{
+			RenderCamera camera;
+			camera.Position = capture.Position;
+			camera.View = glm::lookAt(capture.Position, capture.Position + c_FaceForward[face], c_FaceUp[face]);
+			camera.NearClip = 0.05f;
+			camera.FarClip = 2000.0f;
+			camera.Projection = Math::PerspectiveProjection(glm::radians(90.0f), 1.0f, camera.NearClip, camera.FarClip);
+			m_Scene->OnRender(*m_ReflectionRenderer, camera);
+			const std::vector<glm::vec4> pixels = Renderer::ReadbackTextureFloat(m_ReflectionRenderer->GetHDRImage());
+			if (pixels.size() < static_cast<size_t>(size) * size)
+				continue;
+
+			// The camera's picture into the cube face as the GPU reads it: each texel takes the pixel its
+			// direction falls on (the same grid, so exactly one, mirrored or turned as the face needs).
+			const glm::mat3 worldToCamera = glm::mat3(camera.View);
+			uint16_t* out = capture.Faces.data() + face * faceValues;
+			for (uint32_t y = 0; y < size; y++)
+			{
+				for (uint32_t x = 0; x < size; x++)
+				{
+					const glm::vec3 view = worldToCamera * Cube::TexelDirection(face, x, y, size);
+					const float u = view.x / -view.z, v = view.y / -view.z;
+					const int column = std::clamp(static_cast<int>(std::floor((u + 1.0f) * 0.5f * static_cast<float>(size))), 0, static_cast<int>(size) - 1);
+					const int row = std::clamp(static_cast<int>(std::floor((1.0f - v) * 0.5f * static_cast<float>(size))), 0, static_cast<int>(size) - 1);
+					const glm::vec4& pixel = pixels[static_cast<size_t>(row) * size + static_cast<size_t>(column)];
+					uint16_t* texel = out + (static_cast<size_t>(y) * size + x) * 4;
+					for (int c = 0; c < 3; c++)
+						texel[c] = static_cast<uint16_t>(glm::packHalf1x16(std::clamp(std::isfinite(pixel[c]) ? pixel[c] : 0.0f, 0.0f, 65000.0f)));
+					texel[3] = static_cast<uint16_t>(glm::packHalf1x16(1.0f));
+				}
+			}
+		}
+	}
+
 	void GIBake::FinishBounce()
 	{
 		m_Lit = Ref<LightProbeData>(std::move(m_Next));
@@ -411,7 +503,11 @@ namespace Bellows {
 		m_Probe = 0;
 		if (m_Bounce >= m_MaxBounces || m_CapturesTotal == 0)
 		{
-			m_Result = m_Lit;
+			// The light is done; Reflection Probes, if any, look at the scene it lights.
+			if (m_Reflections.empty())
+				m_Result = m_Lit;
+			else
+				m_Reflecting = true;
 			return;
 		}
 		m_Next = CreateScope<LightProbeData>(*m_Lit);

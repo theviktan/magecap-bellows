@@ -22,7 +22,7 @@ namespace Bellows::HierarchyLogic {
 		{
 			return entity.HasComponent<DirectionalLightComponent>() || entity.HasComponent<PointLightComponent>()
 				|| entity.HasComponent<SpotLightComponent>() || entity.HasComponent<AreaLightComponent>() || entity.HasComponent<SkyLightComponent>()
-				|| entity.HasComponent<GIVolumeComponent>();
+				|| entity.HasComponent<GIVolumeComponent>() || entity.HasComponent<ReflectionProbeComponent>();
 		}
 
 		bool HasKind(Entity entity, std::string_view kind)

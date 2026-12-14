@@ -257,6 +257,13 @@ namespace Bellows {
   eight probes around them, weighted against probes inside walls or behind the surface. `SH::Irradiance`
   is the C++ copy of the shader's math. Scene set 0's bindings 17 to 20 are the probe textures (every
   volume stacked along z) and 21 the volumes. A scene's probes are in its `.bgi` file, beside it.
+* Reflection Probes (`ReflectionProbeCapture` in `Renderer/LightProbes.h`, `Shaders/Include/ReflectionProbes.glsl`):
+  after the GI bounces, `GIBake` keeps six views from each probe as a cube in the GPU's own face order
+  (`Cube::TexelDirection`, which the bake's capture and the tests share), in the same `.bgi` (version 2).
+  `SceneRenderer` prefilters each by roughness as the sky's are (`Environment::PrefilterCubeFaces`) into one
+  cube array; inside a probe's box its view, box-projected, replaces the sky's reflection. Scene set 0's
+  binding 22 is that cube array and 23 the probes. Overlapping GI Volumes and probes are laid smaller over
+  bigger, kept premultiplied by how much each covers.
 * The opaque and terrain passes also write, at color locations 1 and 2, the environment reflection each
   surface got and how much reflected light it lets through (`ReflectionTargets` in `Lighting.glsl`);
   screen-space reflections (`SSR.frag`, `SSRComposite.frag`) put what's on screen in their place. A new

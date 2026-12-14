@@ -2889,6 +2889,19 @@ namespace Bellows {
 				const GIVolumeComponent& volume = giVolumes.get<GIVolumeComponent>(entity);
 				renderer.SubmitGIVolume(m_LightProbes, *grid, volume.Intensity, volume.Fade);
 			}
+
+			// Reflection Probes reflect what they saw from where they were when baked.
+			auto reflectionProbes = m_Registry.view<ReflectionProbeComponent, IDComponent>();
+			for (entt::entity entity : reflectionProbes)
+			{
+				if (skip(entity))
+					continue;
+				const ReflectionProbeCapture* capture = m_LightProbes->FindReflectionProbe(reflectionProbes.get<IDComponent>(entity).ID);
+				if (!capture)
+					continue;
+				const ReflectionProbeComponent& probe = reflectionProbes.get<ReflectionProbeComponent>(entity);
+				renderer.SubmitReflectionProbe(m_LightProbes, *capture, probe.Intensity, probe.Fade, probe.BoxProjection);
+			}
 		}
 
 		auto meshes = m_Registry.view<MeshRendererComponent>();

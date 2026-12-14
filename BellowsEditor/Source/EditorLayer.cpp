@@ -514,7 +514,8 @@ namespace Bellows {
 		m_GIBake = GIBake::Start(m_EditorScene, error);
 		if (!m_GIBake)
 			return false;
-		BW_INFO("Baking GI for '{}': {} probes, {} of them in the open", m_ScenePath, m_GIBake->GetProbeCount(), m_GIBake->GetValidProbeCount());
+		BW_INFO("Baking GI for '{}': {} probes, {} of them in the open, and {} reflection probes", m_ScenePath, m_GIBake->GetProbeCount(),
+			m_GIBake->GetValidProbeCount(), m_GIBake->GetReflectionProbeCount());
 		return true;
 	}
 
@@ -568,7 +569,8 @@ namespace Bellows {
 			error = "The GI was baked but couldn't be saved beside the scene.";
 			return false;
 		}
-		BW_INFO("Baked GI for '{}': {} probes, {} in the open", m_ScenePath, bake->GetProbeCount(), bake->GetValidProbeCount());
+		BW_INFO("Baked GI for '{}': {} probes, {} in the open, and {} reflection probes", m_ScenePath, bake->GetProbeCount(),
+			bake->GetValidProbeCount(), bake->GetReflectionProbeCount());
 		return true;
 	}
 
@@ -1856,6 +1858,15 @@ namespace Bellows {
 								renderer.SubmitLine(p - glm::vec3(0, 0, size), p + glm::vec3(0, 0, size), color);
 							}
 				}
+			}
+
+			if (entity.HasComponent<ReflectionProbeComponent>())
+			{
+				// The box it reflects into, and a small star where it looks from.
+				const glm::vec4 probeColor(0.75f, 0.85f, 0.95f, 1.0f);
+				renderer.SubmitWireBox(GetReflectionProbeBox(*scene, entity), glm::vec3(0.5f), probeColor);
+				for (const glm::vec3& axis : { glm::vec3(0.2f, 0.0f, 0.0f), glm::vec3(0.0f, 0.2f, 0.0f), glm::vec3(0.0f, 0.0f, 0.2f) })
+					renderer.SubmitLine(position - axis, position + axis, probeColor);
 			}
 
 			if (entity.HasComponent<DirectionalLightComponent>())

@@ -12,6 +12,7 @@
 #define MAX_SHADOWED_AREA_LIGHTS 4
 #define MAX_DECALS 64
 #define MAX_GI_VOLUMES 8
+#define MAX_REFLECTION_PROBES 8
 
 struct FrameData
 {
@@ -78,6 +79,14 @@ struct GIVolume
 	vec4 Counts;			// xyz = probes along each axis, w = the first z slice in the probe textures
 	vec4 Spacing;			// xyz = meters between probes along each axis, w = normal offset (meters)
 	vec4 Params;			// x = intensity, y = fade distance outside the box (meters)
+};
+
+struct ReflectionProbe
+{
+	mat4 BoxFromWorld;		// Camera-relative position into the box (-0.5 to 0.5 on each axis)
+	vec4 Position;			// xyz = where its view was seen from (camera-relative), w = its cube in the array
+	vec4 Extent;			// xyz = the box's size in meters along its axes, w = the cube's last mip
+	vec4 Params;			// x = intensity, y = fade distance outside the box (meters), z = 1 for box projection
 };
 
 struct Decal
