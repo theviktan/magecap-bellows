@@ -196,11 +196,13 @@ TEST_CASE("[gpu] A scene's models and textures load together on many threads and
 		CHECK(raw->GetMipCount() == Texture2D::CalculateMipCount(raw->GetWidth(), raw->GetHeight()));
 
 		// The material's maps were loaded ahead; the material finds them in the cache.
-		const Ref<Texture2D> tiles = AssetManager::GetTexture("Textures/Tiles.png", TextureColorSpace::SRGB);
+		// They're material textures, kept apart from the same files loaded as pictures.
+		const Ref<Texture2D> tiles = AssetManager::GetMaterialTexture("Textures/Tiles.png", MaterialTextureUse::Color);
 		const Ref<Material> material = AssetManager::GetMaterial("Materials/Tiled.bmat");
 		REQUIRE(material);
 		CHECK(material->GetAlbedoMap() == tiles);
-		CHECK(material->GetNormalMap() == AssetManager::GetTexture("Textures/Crate.png", TextureColorSpace::Linear));
+		CHECK(material->GetAlbedoMap() != AssetManager::GetTexture("Textures/Tiles.png", TextureColorSpace::SRGB));
+		CHECK(material->GetNormalMap() == AssetManager::GetMaterialTexture("Textures/Crate.png", MaterialTextureUse::Normal));
 		CHECK(material->GetNormalMap()->GetHandle());
 	}
 

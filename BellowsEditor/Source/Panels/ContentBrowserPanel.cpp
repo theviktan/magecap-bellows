@@ -12,6 +12,7 @@
 
 #include "Bellows/Asset/AssetDatabase.h"
 #include "Bellows/Asset/AssetManager.h"
+#include "Bellows/Asset/TextureImport.h"
 #include "Bellows/Core/FileSystem.h"
 #include "Bellows/Core/Platform.h"
 #include "Bellows/Core/Application.h"
@@ -558,6 +559,14 @@ namespace Bellows {
 				if (ImGui::MenuItem("+Z (turn to face forward)", nullptr, current == ModelFront::PositiveZ))
 					m_Editor.SetModelFront(item.AssetPath, ModelFront::PositiveZ);
 				ImGui::EndMenu();
+			}
+			if (type == AssetType::Texture)
+			{
+				const bool compressed = TextureImport::IsCompressionAllowed(item.Path);
+				if (ImGui::MenuItem(ICON_PACKAGE "  Compress in Materials", nullptr, compressed))
+					m_Editor.SetTextureCompression(item.AssetPath, !compressed);
+				UI::Tooltip("Compressed for the GPU where materials use it: a quarter of the memory, and faster to load.\n"
+					"Turn it off for a texture that must stay exactly as drawn.");
 			}
 			if (type == AssetType::Texture && ImGui::MenuItem(ICON_BRICK_WALL "  Create TileSet"))
 				CreateTileSet(item.AssetPath, item.Path.stem().string());

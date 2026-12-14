@@ -222,25 +222,20 @@ namespace Bellows {
 		return CreateFromRGBA8(image.Width, image.Height, image.GetPixels8(), colorSpace, debugName);
 	}
 
-	namespace {
-
-		// The mip chain of RGBA8 pixels, made on the CPU: level 0 is the image itself.
-		std::vector<std::vector<uint8_t>> BuildRGBA8Levels(uint32_t width, uint32_t height, const void* pixels, uint32_t mipCount, bool srgb)
+	std::vector<std::vector<uint8_t>> Texture2D::BuildMipLevels(uint32_t width, uint32_t height, const void* pixels, uint32_t mipCount, bool srgb)
+	{
+		std::vector<std::vector<uint8_t>> levels;
+		levels.reserve(mipCount);
+		levels.emplace_back(static_cast<const uint8_t*>(pixels), static_cast<const uint8_t*>(pixels) + static_cast<size_t>(width) * height * 4);
+		uint32_t levelWidth = width;
+		uint32_t levelHeight = height;
+		while (levels.size() < mipCount)
 		{
-			std::vector<std::vector<uint8_t>> levels;
-			levels.reserve(mipCount);
-			levels.emplace_back(static_cast<const uint8_t*>(pixels), static_cast<const uint8_t*>(pixels) + static_cast<size_t>(width) * height * 4);
-			uint32_t levelWidth = width;
-			uint32_t levelHeight = height;
-			while (levels.size() < mipCount)
-			{
-				levels.push_back(DownsampleRGBA8(levels.back(), levelWidth, levelHeight, srgb));
-				levelWidth = std::max(levelWidth / 2, 1u);
-				levelHeight = std::max(levelHeight / 2, 1u);
-			}
-			return levels;
+			levels.push_back(DownsampleRGBA8(levels.back(), levelWidth, levelHeight, srgb));
+			levelWidth = std::max(levelWidth / 2, 1u);
+			levelHeight = std::max(levelHeight / 2, 1u);
 		}
-
+		return levels;
 	}
 
 	Ref<Texture2D> Texture2D::CreateFromRGBA8(uint32_t width, uint32_t height, const void* pixels, TextureColorSpace colorSpace,
@@ -251,7 +246,7 @@ namespace Bellows {
 
 		const bool srgb = colorSpace == TextureColorSpace::SRGB;
 		const uint32_t mipCount = generateMips ? CalculateMipCount(width, height) : 1;
-		std::vector<std::vector<uint8_t>> levels = BuildRGBA8Levels(width, height, pixels, mipCount, srgb);
+		std::vector<std::vector<uint8_t>> levels = BuildMipLevels(width, height, pixels, mipCount, srgb);
 
 		Ref<Texture2D> texture = CreateRef<Texture2D>();
 		texture->m_Width = width;
@@ -291,6 +286,61 @@ namespace Bellows {
 
 		// Loading on a job system thread: the mips are made here, and the main thread makes the GPU
 		// texture later; the texture is handed out now, without a handle until then.
+		if (DeferredGpuWork::IsDeferring())
+		{
+			DeferredGpuWork::Defer([upload = std::move(upload)] { upload(); });
+			return texture;
+		}
+		return upload() ? texture : nullptr;
+	}
+
+	Ref<Texture2D> Texture2D::CreateCompressed(const CompressedImage& image, const std::string& debugName)
+	{
+		if (image.Width == 0 || image.Height == 0 || image.Levels.empty())
+			return nullptr;
+		Ref<Texture2D> texture = CreateRef<Texture2D>();
+		texture->m_Width = image.Width;
+		texture->m_Height = image.Height;
+		texture->m_MipCount = static_cast<uint32_t>(image.Levels.size());
+		texture->m_DebugName = debugName;
+
+		auto upload = [texture, image]
+		{
+			nvrhi::TextureDesc desc;
+			desc.width = texture->m_Width;
+			desc.height = texture->m_Height;
+			desc.mipLevels = texture->m_MipCount;
+			switch (image.Format)
+			{
+				case CompressedFormat::BC7:		desc.format = nvrhi::Format::BC7_UNORM; break;
+				case CompressedFormat::BC7SRGB:	desc.format = nvrhi::Format::BC7_UNORM_SRGB; break;
+				case CompressedFormat::BC5:		desc.format = nvrhi::Format::BC5_UNORM; break;
+			}
+			desc.debugName = texture->m_DebugName;
+			desc.initialState = nvrhi::ResourceStates::ShaderResource;
+			desc.keepInitialState = true;
+			nvrhi::TextureHandle handle = Renderer::GetDevice()->createTexture(desc);
+			if (!handle)
+			{
+				BW_CORE_ERROR("Failed to create texture '{}'", texture->m_DebugName);
+				return false;
+			}
+			Renderer::ExecuteImmediate([&](nvrhi::ICommandList* commandList)
+			{
+				uint32_t levelWidth = texture->m_Width;
+				for (uint32_t mip = 0; mip < image.Levels.size(); mip++)
+				{
+					// A row of blocks at a time: four rows of pixels.
+					const size_t blockRow = static_cast<size_t>((levelWidth + 3) / 4) * CompressedImage::c_BlockBytes;
+					commandList->writeTexture(handle, 0, mip, image.Levels[mip].data(), blockRow);
+					levelWidth = std::max(levelWidth / 2, 1u);
+				}
+			});
+			texture->m_Texture = handle;
+			return true;
+		};
+
+		// Loading on a job system thread: the main thread makes the GPU texture later.
 		if (DeferredGpuWork::IsDeferring())
 		{
 			DeferredGpuWork::Defer([upload = std::move(upload)] { upload(); });

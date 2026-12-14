@@ -20,6 +20,7 @@
 
 #include "Bellows/Asset/AssetDatabase.h"
 #include "Bellows/Asset/AssetManager.h"
+#include "Bellows/Asset/TextureImport.h"
 #include "Bellows/Core/Application.h"
 #include "Bellows/Core/BuildInfo.h"
 #include "Bellows/Core/FileSystem.h"
@@ -1204,6 +1205,47 @@ namespace Bellows {
 		{
 			BW_ERROR("Could not save the import settings of '{}'", meshPath);
 			return false;
+		}
+		return true;
+	}
+
+	bool EditorLayer::SetTextureCompression(const std::string& texturePath, bool compressed)
+	{
+		if (AssetManager::GetAssetType(texturePath) != AssetType::Texture || !AssetManager::Exists(texturePath))
+			return false;
+		if (!TextureImport::SetCompressionAllowed(AssetManager::GetAbsolutePath(texturePath), compressed))
+		{
+			BW_ERROR("Could not save the import settings of '{}'", texturePath);
+			return false;
+		}
+		AssetManager::Invalidate(texturePath);
+		// Materials hold the texture they loaded: each one that names it is loaded again, and so is every
+		// placed copy that draws with one.
+		std::vector<std::string> materials;
+		for (const std::string& user : AssetDatabase::FindUsers(texturePath))
+		{
+			if (AssetManager::GetAssetType(user) == AssetType::Material)
+			{
+				AssetManager::Invalidate(user);
+				materials.push_back(user);
+			}
+		}
+		for (const Ref<Scene>& scene : { m_EditorScene, m_RuntimeScene })
+		{
+			if (!scene)
+				continue;
+			for (entt::entity handle : scene->GetAllEntitiesWith<MeshRendererComponent>())
+			{
+				MeshRendererComponent& renderer = Entity(handle, scene.get()).GetComponent<MeshRendererComponent>();
+				if (std::find(materials.begin(), materials.end(), renderer.MaterialPath) != materials.end())
+					renderer.LoadedMaterialPath.clear();
+			}
+			for (entt::entity handle : scene->GetAllEntitiesWith<MeshInstancesComponent>())
+			{
+				MeshInstancesComponent& instances = Entity(handle, scene.get()).GetComponent<MeshInstancesComponent>();
+				if (std::find(materials.begin(), materials.end(), instances.MaterialPath) != materials.end())
+					instances.LoadedMaterialPath.clear();
+			}
 		}
 		return true;
 	}

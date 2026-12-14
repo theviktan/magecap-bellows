@@ -3,6 +3,7 @@
 
 #include "Bellows/Asset/AssetDatabase.h"
 #include "Bellows/Asset/MeshImporter.h"
+#include "Bellows/Asset/TextureImport.h"
 #include "Bellows/Core/FileSystem.h"
 #include "Bellows/Core/JobSystem.h"
 #include "Bellows/Core/Platform.h"
@@ -216,8 +217,26 @@ namespace Bellows {
 			return assetPath + (colorSpace == TextureColorSpace::SRGB ? "|srgb" : "|linear");
 		}
 
+		// A material texture is kept apart from the same file loaded as a picture: it may be compressed.
+		std::string MaterialTextureKey(const std::string& assetPath, MaterialTextureUse use)
+		{
+			switch (use)
+			{
+				case MaterialTextureUse::Color:		return assetPath + "|material color";
+				case MaterialTextureUse::Normal:	return assetPath + "|material normal";
+				default:							return assetPath + "|material data";
+			}
+		}
+
+		constexpr std::pair<const char*, MaterialTextureUse> c_MaterialMaps[] = {
+			{ "AlbedoMap", MaterialTextureUse::Color }, { "NormalMap", MaterialTextureUse::Normal },
+			{ "MetallicRoughnessMap", MaterialTextureUse::Data }, { "OcclusionMap", MaterialTextureUse::Data },
+			{ "EmissiveMap", MaterialTextureUse::Color }, { "RoughnessMap", MaterialTextureUse::Data },
+			{ "MetallicMap", MaterialTextureUse::Data },
+		};
+
 		// A material file's maps, as LoadMaterialFile reads them; a file that can't be read adds nothing.
-		void AddMaterialTextures(const std::filesystem::path& absolutePath, std::vector<std::pair<std::string, TextureColorSpace>>& textures)
+		void AddMaterialTextures(const std::filesystem::path& absolutePath, std::vector<std::pair<std::string, MaterialTextureUse>>& textures)
 		{
 			const std::optional<std::string> text = FileSystem::ReadTextFile(absolutePath);
 			if (!text)
@@ -225,18 +244,12 @@ namespace Bellows {
 			const Json json = ParseJson(*text);
 			if (json.is_discarded() || !json.is_object())
 				return;
-			static constexpr std::pair<const char*, TextureColorSpace> c_Maps[] = {
-				{ "AlbedoMap", TextureColorSpace::SRGB }, { "NormalMap", TextureColorSpace::Linear },
-				{ "MetallicRoughnessMap", TextureColorSpace::Linear }, { "OcclusionMap", TextureColorSpace::Linear },
-				{ "EmissiveMap", TextureColorSpace::SRGB }, { "RoughnessMap", TextureColorSpace::Linear },
-				{ "MetallicMap", TextureColorSpace::Linear },
-			};
-			for (const auto& [key, colorSpace] : c_Maps)
+			for (const auto& [key, use] : c_MaterialMaps)
 			{
 				std::string path;
 				JsonRead(json, key, path);
 				if (!path.empty())
-					textures.emplace_back(std::move(path), colorSpace);
+					textures.emplace_back(std::move(path), use);
 			}
 		}
 
@@ -256,6 +269,7 @@ namespace Bellows {
 			bool IsMesh = false;
 			MeshImportSettings Settings;
 			TextureColorSpace ColorSpace = TextureColorSpace::SRGB;
+			std::optional<MaterialTextureUse> MaterialUse;	// A material's texture: imported (TextureImport.h)
 			Ref<Mesh> Model;
 			Ref<Texture2D> Image;
 			DeferredGpuWork GpuWork;
@@ -273,11 +287,22 @@ namespace Bellows {
 			job.IsMesh = true;
 			job.Settings = GetMeshImportSettings(path);
 		}
-		std::vector<std::pair<std::string, TextureColorSpace>> textures = assets.Textures;
+		const std::vector<std::pair<std::string, TextureColorSpace>>& textures = assets.Textures;
+		std::vector<std::pair<std::string, MaterialTextureUse>> materialTextures;
 		for (const std::string& path : assets.Materials)
 		{
 			if (!path.empty() && !IsBuiltinPath(path) && path != "Builtin/DefaultMaterial" && !cache.Materials.contains(path))
-				AddMaterialTextures(GetAbsolutePath(path), textures);
+				AddMaterialTextures(GetAbsolutePath(path), materialTextures);
+		}
+		for (const auto& [path, use] : materialTextures)
+		{
+			const std::string key = MaterialTextureKey(path, use);
+			if (path.empty() || cache.Textures.contains(key) || cache.FailedPreloads.contains(key) || !queued.insert(key).second)
+				continue;
+			Job& job = jobs.emplace_back();
+			job.Key = key;
+			job.File = GetAbsolutePath(path);
+			job.MaterialUse = use;
 		}
 		for (const auto& [path, colorSpace] : textures)
 		{
@@ -309,6 +334,8 @@ namespace Bellows {
 					{
 						if (job.IsMesh)
 							job.Model = MeshImporter::ImportGLTF(job.File, job.Settings);
+						else if (job.MaterialUse)
+							job.Image = TextureImport::LoadMaterialTexture(job.File, *job.MaterialUse);
 						else
 							job.Image = Texture2D::LoadFromFile(job.File, job.ColorSpace);
 					}
@@ -399,6 +426,24 @@ namespace Bellows {
 			return it->second;
 
 		Ref<Texture2D> texture = cache.FailedPreloads.erase(key) ? nullptr : Texture2D::LoadFromFile(GetAbsolutePath(assetPath), colorSpace);
+		if (!texture)
+		{
+			ReportMissing(assetPath, "Texture");
+			return nullptr;
+		}
+		cache.Textures[key] = texture;
+		return texture;
+	}
+
+	Ref<Texture2D> AssetManager::GetMaterialTexture(const std::string& assetPath, MaterialTextureUse use)
+	{
+		if (assetPath.empty())
+			return nullptr;
+		AssetCache& cache = GetCache();
+		const std::string key = MaterialTextureKey(assetPath, use);
+		if (auto it = cache.Textures.find(key); it != cache.Textures.end())
+			return it->second;
+		Ref<Texture2D> texture = cache.FailedPreloads.erase(key) ? nullptr : TextureImport::LoadMaterialTexture(GetAbsolutePath(assetPath), use);
 		if (!texture)
 		{
 			ReportMissing(assetPath, "Texture");
@@ -562,13 +607,13 @@ namespace Bellows {
 		JsonRead(json, "RoughnessMap", material->RoughnessMapPath);
 		JsonRead(json, "MetallicMap", material->MetallicMapPath);
 
-		material->SetAlbedoMap(GetTexture(material->AlbedoMapPath, TextureColorSpace::SRGB));
-		material->SetNormalMap(GetTexture(material->NormalMapPath, TextureColorSpace::Linear));
-		material->SetMetallicRoughnessMap(GetTexture(material->MetallicRoughnessMapPath, TextureColorSpace::Linear));
-		material->SetOcclusionMap(GetTexture(material->OcclusionMapPath, TextureColorSpace::Linear));
-		material->SetEmissiveMap(GetTexture(material->EmissiveMapPath, TextureColorSpace::SRGB));
-		material->SetRoughnessMap(GetTexture(material->RoughnessMapPath, TextureColorSpace::Linear));
-		material->SetMetallicMap(GetTexture(material->MetallicMapPath, TextureColorSpace::Linear));
+		material->SetAlbedoMap(GetMaterialTexture(material->AlbedoMapPath, MaterialTextureUse::Color));
+		material->SetNormalMap(GetMaterialTexture(material->NormalMapPath, MaterialTextureUse::Normal));
+		material->SetMetallicRoughnessMap(GetMaterialTexture(material->MetallicRoughnessMapPath, MaterialTextureUse::Data));
+		material->SetOcclusionMap(GetMaterialTexture(material->OcclusionMapPath, MaterialTextureUse::Data));
+		material->SetEmissiveMap(GetMaterialTexture(material->EmissiveMapPath, MaterialTextureUse::Color));
+		material->SetRoughnessMap(GetMaterialTexture(material->RoughnessMapPath, MaterialTextureUse::Data));
+		material->SetMetallicMap(GetMaterialTexture(material->MetallicMapPath, MaterialTextureUse::Data));
 		return material;
 	}
 
@@ -882,6 +927,8 @@ namespace Bellows {
 		cache.Environments.erase(assetPath);
 		cache.Textures.erase(assetPath + "|srgb");
 		cache.Textures.erase(assetPath + "|linear");
+		for (MaterialTextureUse use : { MaterialTextureUse::Color, MaterialTextureUse::Data, MaterialTextureUse::Normal })
+			cache.Textures.erase(MaterialTextureKey(assetPath, use));
 		cache.ReportedMissing.erase(assetPath);
 	}
 

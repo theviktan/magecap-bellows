@@ -47,7 +47,7 @@ set(EDITOR_LOGIC_SOURCES
 
 add_executable(BellowsTests ${TEST_SOURCES} ${EDITOR_LOGIC_SOURCES})
 target_include_directories(BellowsTests PRIVATE "${PROJECT_SOURCE_DIR}/BellowsEditor/Source")
-target_link_libraries(BellowsTests PRIVATE Bellows BellowsDoctest ForgeScript)
+target_link_libraries(BellowsTests PRIVATE Bellows BellowsDoctest ForgeScript BellowsBC7Enc)
 bellows_set_compile_options(BellowsTests)
 bellows_copy_python_runtime(BellowsTests)
 target_compile_definitions(BellowsTests PRIVATE BELLOWS_SOURCE_DIR="${PROJECT_SOURCE_DIR}")

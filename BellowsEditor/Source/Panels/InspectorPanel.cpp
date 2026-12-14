@@ -4089,12 +4089,12 @@ namespace Bellows {
 
 			// Each texture, and under one that's set, the mesh UV map it reads (a model's file says which).
 			const char* uvMaps[Mesh::MaxUVMaps] = { "UV Map 0", "UV Map 1", "UV Map 2", "UV Map 3", "UV Map 4", "UV Map 5", "UV Map 6", "UV Map 7" };
-			auto textureField = [&](const char* label, std::string& path, TextureColorSpace colorSpace, void (Material::*setter)(Ref<Texture2D>),
+			auto textureField = [&](const char* label, std::string& path, MaterialTextureUse use, void (Material::*setter)(Ref<Texture2D>),
 				MaterialTexture texture)
 			{
 				if (UI::PropertyAsset(label, path, AssetType::Texture))
 				{
-					(material.get()->*setter)(AssetManager::GetTexture(path, colorSpace));
+					(material.get()->*setter)(AssetManager::GetMaterialTexture(path, use));
 					changed = true;
 				}
 				if (path.empty())
@@ -4109,14 +4109,14 @@ namespace Bellows {
 				}
 				ImGui::PopID();
 			};
-			textureField("Albedo Map", material->AlbedoMapPath, TextureColorSpace::SRGB, &Material::SetAlbedoMap, MaterialTexture::Albedo);
-			textureField("Normal Map", material->NormalMapPath, TextureColorSpace::Linear, &Material::SetNormalMap, MaterialTexture::Normal);
-			textureField("Roughness Map", material->RoughnessMapPath, TextureColorSpace::Linear, &Material::SetRoughnessMap, MaterialTexture::Roughness);
-			textureField("Metallic Map", material->MetallicMapPath, TextureColorSpace::Linear, &Material::SetMetallicMap, MaterialTexture::Metallic);
-			textureField("Metal/Rough Map", material->MetallicRoughnessMapPath, TextureColorSpace::Linear, &Material::SetMetallicRoughnessMap,
+			textureField("Albedo Map", material->AlbedoMapPath, MaterialTextureUse::Color, &Material::SetAlbedoMap, MaterialTexture::Albedo);
+			textureField("Normal Map", material->NormalMapPath, MaterialTextureUse::Normal, &Material::SetNormalMap, MaterialTexture::Normal);
+			textureField("Roughness Map", material->RoughnessMapPath, MaterialTextureUse::Data, &Material::SetRoughnessMap, MaterialTexture::Roughness);
+			textureField("Metallic Map", material->MetallicMapPath, MaterialTextureUse::Data, &Material::SetMetallicMap, MaterialTexture::Metallic);
+			textureField("Metal/Rough Map", material->MetallicRoughnessMapPath, MaterialTextureUse::Data, &Material::SetMetallicRoughnessMap,
 				MaterialTexture::MetallicRoughness);
-			textureField("Occlusion Map", material->OcclusionMapPath, TextureColorSpace::Linear, &Material::SetOcclusionMap, MaterialTexture::Occlusion);
-			textureField("Emissive Map", material->EmissiveMapPath, TextureColorSpace::SRGB, &Material::SetEmissiveMap, MaterialTexture::Emissive);
+			textureField("Occlusion Map", material->OcclusionMapPath, MaterialTextureUse::Data, &Material::SetOcclusionMap, MaterialTexture::Occlusion);
+			textureField("Emissive Map", material->EmissiveMapPath, MaterialTextureUse::Color, &Material::SetEmissiveMap, MaterialTexture::Emissive);
 			UI::EndPropertyGrid();
 		}
 

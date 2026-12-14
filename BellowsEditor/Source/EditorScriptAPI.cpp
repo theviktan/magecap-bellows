@@ -9,6 +9,7 @@
 
 #include "Bellows/Asset/AssetDatabase.h"
 #include "Bellows/Asset/AssetManager.h"
+#include "Bellows/Asset/TextureImport.h"
 #include "Bellows/Core/Application.h"
 #include "Bellows/Core/FileSystem.h"
 #include "Bellows/Core/Log.h"
@@ -405,6 +406,15 @@ namespace Bellows {
 			}, py::arg("path"),
 				"What names an asset (or anything in a folder): {'files': data files such as scenes, prefabs and materials, "
 				"'scripts': scripts whose text names it}");
+			m.def("texture_compression", [](const std::string& path) { return TextureImport::IsCompressionAllowed(AssetManager::GetAbsolutePath(path)); },
+				py::arg("path"), "Whether a texture is compressed where a material uses it (it is unless turned off)");
+			m.def("set_texture_compression", [](const std::string& path, bool compressed)
+			{
+				if (!Editor().SetTextureCompression(path, compressed))
+					throw std::runtime_error("Could not change the compression of '" + path + "': it must be a texture in the project");
+			}, py::arg("path"), py::arg("compressed"),
+				"Turns compression on or off for a texture where materials use it (saved in its .bimport); the materials and "
+				"models that use it in the open scenes load it again");
 			m.def("asset_id", [](const std::string& path) -> std::optional<std::string>
 			{
 				const std::optional<UUID> id = AssetDatabase::ReadID(AssetManager::GetAbsolutePath(path));

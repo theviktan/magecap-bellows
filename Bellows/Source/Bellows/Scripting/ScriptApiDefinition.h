@@ -472,7 +472,7 @@ namespace Bellows::Scripting {
 
 		// Assigns (or clears) one texture slot of a material from an asset path.
 		inline void SetMaterialTexture(Material& material, const std::optional<std::string>& value, std::string& pathSlot,
-			TextureColorSpace colorSpace, void (Material::*setter)(Ref<Texture2D>))
+			MaterialTextureUse use, void (Material::*setter)(Ref<Texture2D>))
 		{
 			if (!value || value->empty())
 			{
@@ -480,7 +480,7 @@ namespace Bellows::Scripting {
 				(material.*setter)(nullptr);
 				return;
 			}
-			Ref<Texture2D> texture = AssetManager::GetTexture(*value, colorSpace);
+			Ref<Texture2D> texture = AssetManager::GetMaterialTexture(*value, use);
 			if (!texture)
 				throw ScriptValueError("Texture '" + *value + "' could not be loaded");
 			pathSlot = *value;
@@ -1566,25 +1566,25 @@ namespace Bellows::Scripting {
 		material.Property("uv_offset", [](const ScriptMaterial& m) { return m.Instance->GetProperties().UVOffset; },
 			[](const ScriptMaterial& m, const glm::vec2& v) { m.Instance->EditProperties().UVOffset = v; }, "");
 		material.Property("albedo_map", [](const ScriptMaterial& m) { return m.Instance->AlbedoMapPath; },
-			[](const ScriptMaterial& m, const std::optional<std::string>& v) { Detail::SetMaterialTexture(*m.Instance, v, m.Instance->AlbedoMapPath, TextureColorSpace::SRGB, &Material::SetAlbedoMap); },
+			[](const ScriptMaterial& m, const std::optional<std::string>& v) { Detail::SetMaterialTexture(*m.Instance, v, m.Instance->AlbedoMapPath, MaterialTextureUse::Color, &Material::SetAlbedoMap); },
 			"Albedo (base color) texture path, or None");
 		material.Property("normal_map", [](const ScriptMaterial& m) { return m.Instance->NormalMapPath; },
-			[](const ScriptMaterial& m, const std::optional<std::string>& v) { Detail::SetMaterialTexture(*m.Instance, v, m.Instance->NormalMapPath, TextureColorSpace::Linear, &Material::SetNormalMap); },
+			[](const ScriptMaterial& m, const std::optional<std::string>& v) { Detail::SetMaterialTexture(*m.Instance, v, m.Instance->NormalMapPath, MaterialTextureUse::Normal, &Material::SetNormalMap); },
 			"Tangent-space normal map path, or None");
 		material.Property("roughness_map", [](const ScriptMaterial& m) { return m.Instance->RoughnessMapPath; },
-			[](const ScriptMaterial& m, const std::optional<std::string>& v) { Detail::SetMaterialTexture(*m.Instance, v, m.Instance->RoughnessMapPath, TextureColorSpace::Linear, &Material::SetRoughnessMap); },
+			[](const ScriptMaterial& m, const std::optional<std::string>& v) { Detail::SetMaterialTexture(*m.Instance, v, m.Instance->RoughnessMapPath, MaterialTextureUse::Data, &Material::SetRoughnessMap); },
 			"Grayscale roughness texture path (as downloaded texture sets have it), or None");
 		material.Property("metallic_map", [](const ScriptMaterial& m) { return m.Instance->MetallicMapPath; },
-			[](const ScriptMaterial& m, const std::optional<std::string>& v) { Detail::SetMaterialTexture(*m.Instance, v, m.Instance->MetallicMapPath, TextureColorSpace::Linear, &Material::SetMetallicMap); },
+			[](const ScriptMaterial& m, const std::optional<std::string>& v) { Detail::SetMaterialTexture(*m.Instance, v, m.Instance->MetallicMapPath, MaterialTextureUse::Data, &Material::SetMetallicMap); },
 			"Grayscale metallic texture path, or None");
 		material.Property("metallic_roughness_map", [](const ScriptMaterial& m) { return m.Instance->MetallicRoughnessMapPath; },
-			[](const ScriptMaterial& m, const std::optional<std::string>& v) { Detail::SetMaterialTexture(*m.Instance, v, m.Instance->MetallicRoughnessMapPath, TextureColorSpace::Linear, &Material::SetMetallicRoughnessMap); },
+			[](const ScriptMaterial& m, const std::optional<std::string>& v) { Detail::SetMaterialTexture(*m.Instance, v, m.Instance->MetallicRoughnessMapPath, MaterialTextureUse::Data, &Material::SetMetallicRoughnessMap); },
 			"glTF metallic (B) / roughness (G) texture path, or None");
 		material.Property("occlusion_map", [](const ScriptMaterial& m) { return m.Instance->OcclusionMapPath; },
-			[](const ScriptMaterial& m, const std::optional<std::string>& v) { Detail::SetMaterialTexture(*m.Instance, v, m.Instance->OcclusionMapPath, TextureColorSpace::Linear, &Material::SetOcclusionMap); },
+			[](const ScriptMaterial& m, const std::optional<std::string>& v) { Detail::SetMaterialTexture(*m.Instance, v, m.Instance->OcclusionMapPath, MaterialTextureUse::Data, &Material::SetOcclusionMap); },
 			"Ambient occlusion (R) texture path, or None");
 		material.Property("emissive_map", [](const ScriptMaterial& m) { return m.Instance->EmissiveMapPath; },
-			[](const ScriptMaterial& m, const std::optional<std::string>& v) { Detail::SetMaterialTexture(*m.Instance, v, m.Instance->EmissiveMapPath, TextureColorSpace::SRGB, &Material::SetEmissiveMap); },
+			[](const ScriptMaterial& m, const std::optional<std::string>& v) { Detail::SetMaterialTexture(*m.Instance, v, m.Instance->EmissiveMapPath, MaterialTextureUse::Color, &Material::SetEmissiveMap); },
 			"Emissive texture path, or None");
 		// Which of the mesh's UV maps each texture reads (a model's file sets them on import).
 		auto uvMapProperty = [&](const char* name, MaterialTexture texture, const char* doc)

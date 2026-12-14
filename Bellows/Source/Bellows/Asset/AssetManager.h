@@ -3,6 +3,7 @@
 #include "Bellows/Core/Base.h"
 #include "Bellows/Animation/Timeline.h"
 #include "Bellows/Asset/MeshImporter.h"
+#include "Bellows/Asset/TextureImport.h"
 #include "Bellows/Renderer/Environment.h"
 #include "Bellows/Renderer/Material.h"
 #include "Bellows/Renderer/Mesh.h"
@@ -81,6 +82,9 @@ namespace Bellows {
 		static ModelFront GetDefaultModelFront();
 		static Ref<Material> GetMaterial(const std::string& assetPath);
 		static Ref<Texture2D> GetTexture(const std::string& assetPath, TextureColorSpace colorSpace);
+		// A texture for a material's map: imported (compressed, from the project's import cache) where it
+		// can be (TextureImport.h), kept apart from the same file loaded with GetTexture.
+		static Ref<Texture2D> GetMaterialTexture(const std::string& assetPath, MaterialTextureUse use);
 		static Ref<Environment> GetEnvironment(const std::string& assetPath);
 		// A font with its distance-field atlas. An empty path is the built-in font (Inter, shipped in
 		// Resources/Fonts next to the programs and in exported games). Fonts load without a GPU.
