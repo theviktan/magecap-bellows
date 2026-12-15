@@ -305,6 +305,13 @@ namespace Bellows {
   callbacks, Python's finder (`Python/bellows/_packed_assets.py`). The exporter adds each model's and
   material texture's import under `ImportCache::c_PackFolder`, named by `ImportCache::GetPackedPath`; in
   a packed game the import cache is read-only. A lookup that misses the exact path finds it in other case.
+* A placed prefab is a linked copy (`Scene/PrefabInstances.h`): `SceneSerializer::SerializeEntityTree`
+  saves it as one `"Instance"` entry (its prefab, and the overrides, added entities and removed parts that
+  differ, found by comparing the copy with the prefab it was expanded from, `PrefabComponent::RuntimeBase`),
+  and `DeserializeEntityTree` expands it again. A part's ID is `PrefabInstances::PartID(copy's ID, its
+  path in the prefab)`, so it's the same on every load; code that makes entities from saved JSON goes
+  through `DeserializeEntityTree`, never around it. A component that holds another entity's ID is
+  remapped in `SceneSerializer::RemapEntityReferences` and listed in `PrefabInstances.cpp`'s `HoldsReferences`.
 * Entities are identified by `UUID` (persistent) and drawn with render ID = `entt` handle + 1
   (0 = nothing, used by picking). Scripts (Python and ForgeScript) hold `(sceneID, UUID)` handles,
   never pointers.
