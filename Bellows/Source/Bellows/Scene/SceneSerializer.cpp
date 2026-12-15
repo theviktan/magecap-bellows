@@ -10,6 +10,7 @@
 #include "Bellows/Scene/SceneLightProbes.h"
 #include "Bellows/Scene/EffectShapeSystem.h"
 #include "Bellows/Scene/ParticleSystem.h"
+#include "Bellows/Scene/PrefabInstances.h"
 #include "Bellows/Scene/SpriteSystem.h"
 #include "Bellows/Scene/TileMapSystem.h"
 #include "Bellows/Scene/TrailSystem.h"
@@ -1544,6 +1545,11 @@ namespace Bellows {
 			{
 				auto& component = entity.AddOrReplaceComponent<PrefabComponent>();
 				JsonRead(*it, "Prefab", component.PrefabPath);
+				JsonRead(*it, "Linked", component.Linked);
+				if (auto kept = it->find("Kept"); kept != it->end() && kept->is_array() && !kept->empty())
+					component.KeptOverrides = kept->dump();
+				if (auto unexpanded = it->find("Unexpanded"); unexpanded != it->end() && unexpanded->is_object())
+					component.Unexpanded = unexpanded->dump();
 			}
 		}
 
@@ -2332,7 +2338,16 @@ namespace Bellows {
 		}
 
 		if (const auto* c = entity.TryGetComponent<PrefabComponent>())
-			json["Prefab"]["Prefab"] = c->PrefabPath;
+		{
+			Json& j = json["Prefab"];
+			j["Prefab"] = c->PrefabPath;
+			if (c->Linked)
+				j["Linked"] = true;
+			if (const Json kept = c->KeptOverrides.empty() ? Json() : ParseJson(c->KeptOverrides); kept.is_array())
+				j["Kept"] = kept;
+			if (const Json unexpanded = c->Unexpanded.empty() ? Json() : ParseJson(c->Unexpanded); unexpanded.is_object())
+				j["Unexpanded"] = unexpanded;
+		}
 
 		return json;
 	}
@@ -2342,6 +2357,20 @@ namespace Bellows {
 		Json entities = Json::array();
 		std::function<void(Entity)> visit = [&](Entity entity)
 		{
+			if (PrefabInstances::IsLinkedRoot(entity))
+			{
+				if (std::optional<Json> entry = PrefabInstances::Collapse(entity))
+				{
+					entities.push_back(std::move(*entry));
+					// A stand-in for a prefab that can't be read has no parts: what's under it is saved too.
+					if (!entity.GetComponent<PrefabComponent>().Unexpanded.empty())
+					{
+						for (Entity child : entity.GetChildren())
+							visit(child);
+					}
+					return;
+				}
+			}
 			entities.push_back(SerializeEntity(entity));
 			for (Entity child : entity.GetChildren())
 				visit(child);
@@ -2350,10 +2379,78 @@ namespace Bellows {
 		return entities;
 	}
 
-	Entity SceneSerializer::DeserializeEntityTree(Scene& scene, const Json& entities, bool generateNewUUIDs, Entity parent)
+	void SceneSerializer::DeserializeEntity(Entity entity, const Json& json)
 	{
+		DeserializeComponents(entity, json);
+	}
+
+	// A new component that holds an entity's ID goes here, and in PrefabInstances.cpp's HoldsReferences.
+	void SceneSerializer::RemapEntityReferences(const std::vector<Entity>& entities, const std::function<std::optional<UUID>(uint64_t)>& lookup)
+	{
+		auto remap = [&](UUID& reference)
+		{
+			if (reference == 0)
+				return;
+			if (std::optional<UUID> to = lookup(static_cast<uint64_t>(reference)))
+				reference = *to;
+		};
+		for (Entity entity : entities)
+		{
+			if (BeamComponent* beam = entity.TryGetComponent<BeamComponent>())
+				remap(beam->Target);
+			if (Camera2DComponent* camera = entity.TryGetComponent<Camera2DComponent>())
+				remap(camera->Follow);
+			if (AnimatorComponent* animator = entity.TryGetComponent<AnimatorComponent>())
+			{
+				for (IKChain& chain : animator->IK)
+				{
+					remap(chain.Target);
+					remap(chain.Pole);
+				}
+			}
+			if (JointComponent* joint = entity.TryGetComponent<JointComponent>())
+				remap(joint->ConnectedEntity);
+			if (ScriptComponent* script = entity.TryGetComponent<ScriptComponent>())
+			{
+				for (auto& [name, value] : script->Fields)
+				{
+					if (ScriptFieldEntity* reference = std::get_if<ScriptFieldEntity>(&value))
+						remap(reference->ID);
+				}
+			}
+		}
+	}
+
+	Entity SceneSerializer::DeserializeEntityTree(Scene& scene, const Json& source, bool generateNewUUIDs, Entity parent)
+	{
+		// Linked prefab copies become their prefab's entities first.
+		PrefabInstances::Expansion expansion;
+		const bool expanded = PrefabInstances::HasInstances(source);
+		if (expanded)
+		{
+			PrefabInstances::Context context;
+			expansion = PrefabInstances::Expand(source, context);
+		}
+		const Json& entities = expanded ? expansion.Entities : source;
 		if (!entities.is_array() || entities.empty())
 			return {};
+
+		// New IDs: a part of a linked copy gets its ID from the copy's new ID and its path, so the copy
+		// stays linked; everything else gets a fresh one.
+		std::unordered_map<uint64_t, UUID> fresh;
+		auto newID = [&](uint64_t id) -> UUID
+		{
+			if (auto it = fresh.find(id); it != fresh.end())
+				return it->second;
+			UUID uuid;
+			if (auto part = expansion.Parts.find(id); part != expansion.Parts.end() && !part->second.Path.empty())
+			{
+				const UUID root = fresh.contains(part->second.RootID) ? fresh[part->second.RootID] : (fresh[part->second.RootID] = UUID());
+				uuid = UUID(PrefabInstances::PartID(root, part->second.Path));
+			}
+			fresh[id] = uuid;
+			return uuid;
+		};
 
 		std::unordered_map<uint64_t, UUID> remap;
 		std::vector<std::pair<Entity, uint64_t>> created;
@@ -2367,10 +2464,11 @@ namespace Bellows {
 			JsonRead(entityJson, "ID", id);
 			JsonRead(entityJson, "Name", name);
 
-			UUID uuid = generateNewUUIDs || id == 0 ? UUID() : UUID(id);
-			if (!generateNewUUIDs && scene.TryGetEntityByUUID(uuid))
+			UUID uuid = id == 0 ? UUID() : generateNewUUIDs ? newID(id) : UUID(id);
+			if (scene.TryGetEntityByUUID(uuid))
 			{
-				BW_CORE_WARN("Duplicate entity ID {} while loading; assigning a new ID", id);
+				if (!generateNewUUIDs)
+					BW_CORE_WARN("Duplicate entity ID {} while loading; assigning a new ID", id);
 				uuid = UUID();
 			}
 			remap[id] = uuid;
@@ -2410,45 +2508,23 @@ namespace Bellows {
 		}
 		// A beam aimed at (or a 2D camera following, an IK chain reaching for, a joint joined to, or a script
 		// field holding) an entity of the same tree does so under its new ID.
+		std::vector<Entity> made;
+		made.reserve(created.size());
 		for (const auto& entry : created)
+			made.push_back(entry.first);
+		RemapEntityReferences(made, [&](uint64_t id) -> std::optional<UUID>
 		{
-			if (BeamComponent* beam = Entity(entry.first).TryGetComponent<BeamComponent>())
-			{
-				if (auto it = remap.find(static_cast<uint64_t>(beam->Target)); beam->Target != 0 && it != remap.end())
-					beam->Target = it->second;
-			}
-			if (Camera2DComponent* camera = Entity(entry.first).TryGetComponent<Camera2DComponent>())
-			{
-				if (auto it = remap.find(static_cast<uint64_t>(camera->Follow)); camera->Follow != 0 && it != remap.end())
-					camera->Follow = it->second;
-			}
-			if (AnimatorComponent* animator = Entity(entry.first).TryGetComponent<AnimatorComponent>())
-			{
-				for (IKChain& chain : animator->IK)
-				{
-					for (UUID* reference : { &chain.Target, &chain.Pole })
-					{
-						if (auto it = remap.find(static_cast<uint64_t>(*reference)); *reference != 0 && it != remap.end())
-							*reference = it->second;
-					}
-				}
-			}
-			if (JointComponent* joint = Entity(entry.first).TryGetComponent<JointComponent>())
-			{
-				if (auto it = remap.find(static_cast<uint64_t>(joint->ConnectedEntity)); joint->ConnectedEntity != 0 && it != remap.end())
-					joint->ConnectedEntity = it->second;
-			}
-			if (ScriptComponent* script = Entity(entry.first).TryGetComponent<ScriptComponent>())
-			{
-				for (auto& [name, value] : script->Fields)
-				{
-					ScriptFieldEntity* reference = std::get_if<ScriptFieldEntity>(&value);
-					if (!reference || reference->ID == 0)
-						continue;
-					if (auto it = remap.find(static_cast<uint64_t>(reference->ID)); it != remap.end())
-						reference->ID = it->second;
-				}
-			}
+			if (auto it = remap.find(id); it != remap.end())
+				return it->second;
+			return std::nullopt;
+		});
+		// Each linked copy remembers the prefab it was expanded from, which saving compares it with.
+		for (const PrefabInstances::Expansion::Root& copy : expansion.Roots)
+		{
+			auto it = remap.find(copy.ID);
+			Entity entity = it != remap.end() ? scene.TryGetEntityByUUID(it->second) : Entity();
+			if (PrefabComponent* prefab = entity ? entity.TryGetComponent<PrefabComponent>() : nullptr)
+				prefab->RuntimeBase = copy.Base;
 		}
 		// The tree's top entity keeps its group when the scene has it (a prefab placed in the scene it was
 		// made in, a paste); otherwise it goes in none. SetParent cleared the children's.
@@ -2763,47 +2839,93 @@ namespace Bellows {
 		return true;
 	}
 
+	namespace {
+
+		bool WritePrefabFile(Json& json, const std::filesystem::path& path)
+		{
+			AssetDatabase::AddAssetIDs(json);
+			if (!FileSystem::WriteTextFile(path, json.dump(1, '\t')))
+			{
+				BW_CORE_ERROR("Failed to write prefab '{}'", path.string());
+				return false;
+			}
+			return true;
+		}
+
+	}
+
 	bool SceneSerializer::SavePrefab(Entity root, const std::filesystem::path& path)
 	{
 		if (!root)
 			return false;
+		// The root is saved whole (a linked copy saved as a prefab of its own); copies under it are saved
+		// linked, as nested prefabs.
+		Json entities = Json::array();
+		entities.push_back(SerializeEntity(root));
+		entities[0]["Parent"] = 0;
+		entities[0].erase("Prefab");
+		for (Entity child : root.GetChildren())
+		{
+			for (Json& entity : SerializeEntityTree(child))
+				entities.push_back(std::move(entity));
+		}
+		const std::string assetPath = AssetManager::GetAssetPath(path);
+		if (std::optional<std::string> loop = PrefabInstances::FindLoop(entities, assetPath))
+		{
+			BW_CORE_ERROR("Prefab '{}' wasn't saved: it would contain itself ({})", assetPath, *loop);
+			return false;
+		}
+		WarnAboutScriptMaterials(entities, "prefab", path);
+
 		Json json;
 		json["Prefab"] = root.GetName();
 		json["Version"] = SceneFormatVersion;
-		Json entities = SerializeEntityTree(root);
-		entities[0]["Parent"] = 0;
-		entities[0].erase("Prefab");
-		WarnAboutScriptMaterials(entities, "prefab", path);
 		json["Entities"] = std::move(entities);
-		AssetDatabase::AddAssetIDs(json);
-		if (!FileSystem::WriteTextFile(path, json.dump(1, '\t')))
+		return WritePrefabFile(json, path);
+	}
+
+	bool SceneSerializer::SavePrefabVariant(Entity root, const std::filesystem::path& path)
+	{
+		if (!PrefabInstances::IsLinkedRoot(root))
 		{
-			BW_CORE_ERROR("Failed to write prefab '{}'", path.string());
+			BW_CORE_ERROR("A variant can only be saved from a linked prefab copy");
 			return false;
 		}
-		return true;
+		std::optional<Json> variant = PrefabInstances::CollapseAsVariant(root);
+		if (!variant)
+		{
+			BW_CORE_ERROR("Prefab variant '{}' wasn't saved: its base '{}' can't be read", path.string(), root.GetComponent<PrefabComponent>().PrefabPath);
+			return false;
+		}
+		const std::string assetPath = AssetManager::GetAssetPath(path);
+		const Json probe = Json::array({ Json{ { "ID", 1 }, { "Instance", *variant } } });
+		if (std::optional<std::string> loop = PrefabInstances::FindLoop(probe, assetPath))
+		{
+			BW_CORE_ERROR("Prefab variant '{}' wasn't saved: it would contain itself ({})", assetPath, *loop);
+			return false;
+		}
+
+		Json json;
+		json["Prefab"] = root.GetName();
+		json["Version"] = SceneFormatVersion;
+		for (auto& [key, value] : variant->items())
+			json[key] = std::move(value);
+		return WritePrefabFile(json, path);
 	}
 
 	Entity SceneSerializer::InstantiatePrefab(Scene& scene, const std::string& prefabAssetPath, Entity parent)
 	{
-		const std::optional<std::string> text = FileSystem::ReadTextFile(AssetManager::GetAbsolutePath(prefabAssetPath));
-		if (!text)
 		{
-			BW_CORE_ERROR("Prefab '{}' could not be read", prefabAssetPath);
-			return {};
+			// Checked first, so a prefab that can't be read places nothing rather than a stand-in.
+			PrefabInstances::Context context;
+			if (!PrefabInstances::LoadPrefab(prefabAssetPath, context))
+				return {};
 		}
-		Json json = ParseJson(*text);
-		if (json.is_discarded() || !json.contains("Entities"))
-		{
-			BW_CORE_ERROR("Prefab '{}' is not valid", prefabAssetPath);
-			return {};
-		}
-		AssetDatabase::ResolveMovedAssets(json, prefabAssetPath);
-
-		Entity root = DeserializeEntityTree(scene, json["Entities"], true, parent);
-		if (root)
-			root.AddOrReplaceComponent<PrefabComponent>().PrefabPath = prefabAssetPath;
-		return root;
+		Json entry = Json::object();
+		entry["ID"] = static_cast<uint64_t>(UUID());
+		entry["Parent"] = parent ? static_cast<uint64_t>(parent.GetUUID()) : 0;
+		entry["Instance"] = Json{ { "Prefab", prefabAssetPath } };
+		return DeserializeEntityTree(scene, Json::array({ std::move(entry) }), false, parent);
 	}
 
 }

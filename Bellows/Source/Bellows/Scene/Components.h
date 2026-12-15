@@ -1502,10 +1502,24 @@ namespace Bellows {
 		ViewCache RuntimeView;
 	};
 
-	// Marks an entity instantiated from a prefab file.
+	struct PrefabBase;
+
+	// Marks an entity placed from a prefab file. A linked copy (every copy placed since 0.10) stays tied
+	// to its file: it's saved as the prefab plus what differs, and shows the file's changes when loaded.
+	// A copy from an older scene isn't linked: it's saved whole, as it always was.
 	struct PrefabComponent
 	{
 		std::string PrefabPath;
+		bool Linked = false;
+		// Overrides whose part or component the prefab no longer has, kept as JSON text so they're saved
+		// again (and apply if the part comes back).
+		std::string KeptOverrides;
+		// The copy's whole "Instance" entry as JSON text when its prefab couldn't be expanded (the file
+		// is missing, or it would contain itself): saved back unchanged, so nothing is lost.
+		std::string Unexpanded;
+		// The prefab as this copy was expanded from it, in the prefab's own IDs; what saving compares the
+		// copy with. Not saved.
+		std::shared_ptr<const PrefabBase> RuntimeBase;
 	};
 
 	// Lists every component type the scene copies, serializes and exposes to scripts.

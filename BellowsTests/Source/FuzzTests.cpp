@@ -1014,7 +1014,35 @@ TEST_CASE("Fuzz: damaged scenes and prefabs are loaded or refused, never crash")
 	const std::filesystem::path assets = GetFuzzDirectory("Scenes");
 	AssetManager::SetAssetDirectory(assets);
 
-	RunFuzzer(0x5CE7u, 300, 2, [&](Mutator& mutator, size_t target)
+	// Linked prefab copies (format 2): a wheel, a car holding two wheels, and a variant of the car; the
+	// scene places the car and the variant with overrides, added entities and removed parts.
+	const Json wheel = Json::parse(R"({ "Prefab": "Wheel", "Version": 2, "Entities": [
+		{ "ID": 1, "Name": "Wheel", "Parent": 0, "SphereCollider": { "Radius": 0.4, "Offset": [0, 0, 0] } },
+		{ "ID": 2, "Name": "Hub", "Parent": 1, "Beam": { "Target": 1 } } ] })");
+	const Json car = Json::parse(R"({ "Prefab": "Car", "Version": 2, "Entities": [
+		{ "ID": 10, "Name": "Car", "Parent": 0, "PointLight": { "Intensity": 2.0 } },
+		{ "ID": 11, "Parent": 10, "Instance": { "Prefab": "Wheel.bprefab",
+			"Overrides": [ { "Target": [], "Component": "Transform", "Key": "Translation", "Value": [0, 0, 1] } ] } },
+		{ "ID": 12, "Parent": 10, "Instance": { "Prefab": "Wheel.bprefab", "Removed": [ [2] ] } } ] })");
+	const Json variant = Json::parse(R"({ "Prefab": "Car Variant", "Version": 2, "Base": "Car.bprefab",
+		"Overrides": [ { "Target": [], "Component": "PointLight", "Key": "Intensity", "Value": 0.5 },
+			{ "Target": [11, 2], "RemoveComponent": "Beam" }, { "Target": [12], "Key": "Name", "Value": "Back" } ],
+		"Added": [ { "ID": 30, "Name": "Crate", "Parent": 10, "BoxCollider": {} } ] })");
+	for (const auto& [name, json] : { std::pair{ "Wheel.bprefab", &wheel }, std::pair{ "Car.bprefab", &car }, std::pair{ "Car Variant.bprefab", &variant } })
+	{
+		const std::string text = json->dump();
+		WriteInput(assets / name, text.data(), text.size());
+	}
+	scene["Entities"].push_back(Json::parse(R"({ "ID": 5000, "Name": "Car", "Parent": 0, "Instance": { "Prefab": "Car.bprefab",
+		"Overrides": [ { "Target": [11], "Component": "SphereCollider", "Key": "Radius", "Value": 0.7 },
+			{ "Target": [11, 2], "Key": "Parent", "Value": 12 }, { "Target": [], "AddComponent": "BoxCollider", "Value": {} } ],
+		"Added": [ { "ID": 5001, "Name": "Flag", "Parent": 5000 },
+			{ "ID": 5002, "Parent": 5001, "Instance": { "Prefab": "Wheel.bprefab" } } ],
+		"Removed": [ [12] ] } })"));
+	scene["Entities"].push_back(Json::parse(R"({ "ID": 6000, "Name": "Loaded Car", "Parent": 0, "Instance": { "Prefab": "Car Variant.bprefab",
+		"Overrides": [ { "Target": [30], "Component": "Transform", "Key": "Scale", "Value": [2, 2, 2] } ] } })"));
+
+	RunFuzzer(0x5CE7u, 300, 4, [&](Mutator& mutator, size_t target)
 	{
 		Ref<Scene> loaded = CreateRef<Scene>("Fuzz");
 		if (target == 0)
@@ -1023,11 +1051,18 @@ TEST_CASE("Fuzz: damaged scenes and prefabs are loaded or refused, never crash")
 			WriteInput(assets / "Input.bscene", text.data(), text.size());
 			SceneSerializer::Deserialize(*loaded, assets / "Input.bscene");
 		}
-		else
+		else if (target == 1)
 		{
 			const std::string text = mutator.MutateJson(prefab);
 			WriteInput(assets / "Input.bprefab", text.data(), text.size());
 			SceneSerializer::InstantiatePrefab(*loaded, "Input.bprefab");
+		}
+		else
+		{
+			// A damaged car holding wheels, or a damaged variant of the car (which may name itself).
+			const std::string text = mutator.MutateJson(target == 2 ? car : variant);
+			WriteInput(assets / "Input Linked.bprefab", text.data(), text.size());
+			SceneSerializer::InstantiatePrefab(*loaded, "Input Linked.bprefab");
 		}
 		// Whatever loaded can be saved again and updated.
 		const Json saved = SceneSerializer::SerializeToJson(*loaded);
