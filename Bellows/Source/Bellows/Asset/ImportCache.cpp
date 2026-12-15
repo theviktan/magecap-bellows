@@ -1,6 +1,7 @@
 #include "bwpch.h"
 #include "Bellows/Asset/ImportCache.h"
 
+#include "Bellows/Asset/AssetPack.h"
 #include "Bellows/Core/FileSystem.h"
 #include "Bellows/Core/Sha256.h"
 
@@ -42,9 +43,32 @@ namespace Bellows {
 			return !Directory().empty();
 		}
 
+		std::string GetPackedPath(const std::string& assetPath, std::string_view kind, uint32_t version, std::string_view details,
+			std::string_view extension)
+		{
+			std::string key = "packed " + std::string(kind) + "|" + std::to_string(version) + "|" + assetPath;
+			if (!details.empty())
+				key += "|" + std::string(details);
+			const std::string hash = Sha256::Hex(key);
+			return std::string(c_PackFolder) + "/" + hash.substr(0, 2) + "/" + hash.substr(2, 30) + std::string(extension);
+		}
+
+		bool IsReadOnly(const std::filesystem::path& file)
+		{
+			return FileSystem::IsInPackFolder(file);
+		}
+
 		std::filesystem::path GetPath(const std::filesystem::path& source, std::string_view kind, uint32_t version,
 			std::string_view details, std::string_view extension)
 		{
+			FileSystem::PackedFile packed;
+			if (FileSystem::IsInPackFolder(source, &packed))
+			{
+				if (!packed.Entry)
+					return {};
+				// The pack's own spelling of the path, as the exporter named the import.
+				return packed.Folder / GetPackedPath(packed.Entry->Path, kind, version, details, extension);
+			}
 			std::error_code error;
 			if (!IsEnabled() || !std::filesystem::is_regular_file(source, error))
 				return {};
@@ -67,6 +91,8 @@ namespace Bellows {
 
 		bool Write(const std::filesystem::path& file, std::span<const uint8_t> bytes, std::string_view what)
 		{
+			if (IsReadOnly(file))
+				return false;
 			std::lock_guard lock(WriteMutex());
 			if (FileSystem::WriteBinaryFile(file, bytes.data(), bytes.size()))
 				return true;

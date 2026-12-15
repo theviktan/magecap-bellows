@@ -2,6 +2,7 @@
 #include "Bellows/Scripting/ForgeScriptRuntime.h"
 
 #include "Bellows/Asset/AssetManager.h"
+#include "Bellows/Core/FileSystem.h"
 #include "Bellows/Core/Profiler.h"
 #include "Bellows/Scene/Components.h"
 #include "Bellows/Scene/Entity.h"
@@ -13,8 +14,6 @@
 #include "ForgeScript/Tools/ProjectPaths.h"
 
 #include <algorithm>
-#include <fstream>
-#include <sstream>
 
 namespace Bellows::Scripting {
 
@@ -26,14 +25,13 @@ namespace Bellows::Scripting {
 		// freezing the game (for example "repeat forever" without a wait).
 		constexpr uint64_t c_InstructionLimit = 50'000'000;
 
+		// Through FileSystem, so a packed game's scripts come from its pack.
 		bool ReadScript(const std::string& scriptPath, std::string& outSource)
 		{
-			std::ifstream stream(AssetManager::GetAbsolutePath(scriptPath), std::ios::in | std::ios::binary);
-			if (!stream)
+			std::optional<std::string> text = FileSystem::ReadTextFile(AssetManager::GetAbsolutePath(scriptPath));
+			if (!text)
 				return false;
-			std::ostringstream contents;
-			contents << stream.rdbuf();
-			outSource = contents.str();
+			outSource = std::move(*text);
 			return true;
 		}
 
@@ -237,9 +235,12 @@ namespace Bellows::Scripting {
 		{
 			// The VM has already refused absolute paths, ".." and other extensions (CheckUsePath); a link
 			// inside the assets can still point outside, so the file it reaches must be in the asset folder.
+			// A packed game's pack holds no links: a file in it is inside.
 			const std::string scriptPath = std::filesystem::path(path).has_extension() ? path : path + ".forge";
-			if (!ForgeScript::CheckUsePath(path).empty() ||
-				!ForgeScript::IsInsideFolder(AssetManager::GetAssetDirectory(), AssetManager::GetAbsolutePath(scriptPath)))
+			const std::filesystem::path file = AssetManager::GetAbsolutePath(scriptPath);
+			FileSystem::PackedFile packed;
+			const bool inPack = FileSystem::IsInPackFolder(file, &packed) && packed.Entry;
+			if (!ForgeScript::CheckUsePath(path).empty() || !(inPack || ForgeScript::IsInsideFolder(AssetManager::GetAssetDirectory(), file)))
 				return false;
 			outName = scriptPath;
 			return ReadScript(scriptPath, outSource);

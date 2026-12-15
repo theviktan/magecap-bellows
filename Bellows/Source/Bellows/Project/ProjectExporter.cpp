@@ -1,6 +1,12 @@
 #include "bwpch.h"
 #include "Bellows/Project/ProjectExporter.h"
 
+#include "Bellows/Asset/AssetManager.h"
+#include "Bellows/Asset/AssetPack.h"
+#include "Bellows/Asset/ImportCache.h"
+#include "Bellows/Asset/MeshImporter.h"
+#include "Bellows/Asset/ModelCache.h"
+#include "Bellows/Asset/TextureImport.h"
 #include "Bellows/Core/FileSystem.h"
 #include "Bellows/Core/Platform.h"
 #include "Bellows/Scripting/ScriptEngine.h"
@@ -8,6 +14,10 @@
 
 #include <pybind11/embed.h>
 
+#include <algorithm>
+#include <cctype>
+#include <functional>
+#include <set>
 #include <utility>
 
 namespace py = pybind11;
@@ -117,6 +127,143 @@ namespace Bellows {
 				return false;
 			}
 			totalBytes += std::filesystem::file_size(destination, error);
+			return true;
+		}
+
+		// A path inside the assets as the engine names it: relative, with /, in UTF-8 (on Windows too).
+		std::string AssetPathOf(const std::filesystem::path& relative)
+		{
+			const std::u8string text = relative.lexically_normal().generic_u8string();
+			return std::string(text.begin(), text.end());
+		}
+
+		std::filesystem::path FromAssetPath(const std::string& assetPath)
+		{
+			return std::filesystem::path(std::u8string(assetPath.begin(), assetPath.end()));
+		}
+
+		// Adds a cached import to the pack under its packed name; false when the project has none.
+		bool AddImport(AssetPackWriter& writer, const std::filesystem::path& cacheFile, const std::string& packedPath)
+		{
+			const Buffer bytes = ImportCache::Read(cacheFile);
+			if (!bytes)
+				return false;
+			return writer.AddBytes(packedPath, std::vector<uint8_t>(bytes.Data(), bytes.Data() + bytes.Size()));
+		}
+
+		// The game's assets as one pack: every file in the asset folder (but the editor's data and Python's
+		// caches), and, when the project has an import cache, the imports of its models and material
+		// textures, made now if they weren't yet, so the game loads them as the editor does.
+		bool PackAssets(const std::filesystem::path& assets, const std::filesystem::path& packFile, ExportResult& result,
+			const std::function<void(const std::string&)>& note, std::string& error)
+		{
+			AssetPackWriter writer;
+			std::vector<std::pair<std::string, std::filesystem::path>> files;
+			std::error_code iterateError;
+			for (auto it = std::filesystem::recursive_directory_iterator(assets, std::filesystem::directory_options::skip_permission_denied, iterateError);
+				it != std::filesystem::recursive_directory_iterator(); it.increment(iterateError))
+			{
+				if (iterateError)
+					break;
+				std::error_code fileError;
+				const std::filesystem::path relative = std::filesystem::relative(it->path(), assets, fileError);
+				const std::string first = relative.begin() != relative.end() ? relative.begin()->string() : std::string();
+				if (first == ".bellows" || first == ImportCache::c_PackFolder || relative.filename() == "__pycache__")
+				{
+					if (it->is_directory(fileError))
+						it.disable_recursion_pending();
+					continue;
+				}
+				if (!it->is_regular_file(fileError) || relative.extension() == ".pyc")
+					continue;
+				const std::string assetPath = AssetPathOf(relative);
+				if (!writer.AddFile(assetPath, it->path()))
+				{
+					note("Warning: '" + assetPath + "' was left out: its name can't be a game file's");
+					continue;
+				}
+				files.emplace_back(assetPath, it->path());
+			}
+			if (iterateError)
+			{
+				error = "the asset folder could not be read (" + iterateError.message() + ")";
+				return false;
+			}
+
+			size_t imports = 0;
+			if (ImportCache::IsEnabled())
+			{
+				std::set<std::pair<std::string, MaterialTextureUse>> materialTextures;
+				for (const auto& [assetPath, file] : files)
+				{
+					std::string extension = file.extension().string();
+					std::transform(extension.begin(), extension.end(), extension.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+					if (extension == ".bmat")
+					{
+						std::vector<std::pair<std::string, MaterialTextureUse>> textures;
+						AssetManager::AddMaterialFileTextures(file, textures);
+						for (auto& [texture, use] : textures)
+							materialTextures.emplace(AssetPathOf(FromAssetPath(texture)), use);
+						continue;
+					}
+					if (extension != ".glb" && extension != ".gltf")
+						continue;
+					const MeshImportSettings settings = AssetManager::GetMeshImportSettings(assetPath);
+					const std::string details = MeshImporter::GetCacheDetails(settings);
+					const std::filesystem::path cacheFile = ImportCache::GetPath(file, "model", ModelCache::c_Version, details, ".bmodel");
+					if (!FileSystem::Exists(cacheFile))
+						MeshImporter::ImportGLTF(file, settings);
+					if (!AddImport(writer, cacheFile, ImportCache::GetPackedPath(assetPath, "model", ModelCache::c_Version, details, ".bmodel")))
+						continue;
+					imports++;
+					// The model's textures, which its cached copy names by image and use.
+					const Buffer bytes = ImportCache::Read(cacheFile);
+					std::string reason;
+					const std::optional<ModelCache::CachedModel> model = ModelCache::Load(std::span<const uint8_t>(bytes.Data(), static_cast<size_t>(bytes.Size())), reason);
+					if (!model)
+						continue;
+					std::set<std::pair<int32_t, MaterialTextureUse>> images;
+					for (const ModelCache::CachedMaterial& material : model->Materials)
+					{
+						for (size_t t = 0; t < ModelCache::c_MaterialTextures.size(); t++)
+						{
+							if (material.Textures[t].Image >= 0)
+								images.emplace(material.Textures[t].Image, ModelCache::GetTextureUse(ModelCache::c_MaterialTextures[t]));
+						}
+					}
+					for (const auto& [image, use] : images)
+					{
+						const std::string imageDetails = TextureImport::GetCacheDetails(static_cast<uint32_t>(image), use);
+						if (AddImport(writer, ImportCache::GetPath(file, "texture", TextureImport::c_Version, imageDetails, ".btex"),
+							ImportCache::GetPackedPath(assetPath, "texture", TextureImport::c_Version, imageDetails, ".btex")))
+							imports++;
+					}
+				}
+				for (const auto& [assetPath, use] : materialTextures)
+				{
+					const std::filesystem::path file = assets / FromAssetPath(assetPath);
+					if (!FileSystem::Exists(file) || !TextureImport::IsCompressionAllowed(file))
+						continue;
+					const std::string details = TextureImport::GetCacheDetails(std::nullopt, use);
+					const std::filesystem::path cacheFile = ImportCache::GetPath(file, "texture", TextureImport::c_Version, details, ".btex");
+					if (!FileSystem::Exists(cacheFile))
+					{
+						const Buffer picture = FileSystem::ReadBinaryFile(file);
+						if (picture)
+							TextureImport::ImportImage(picture.Data(), static_cast<size_t>(picture.Size()), file, std::nullopt, use, assetPath);
+					}
+					if (AddImport(writer, cacheFile, ImportCache::GetPackedPath(assetPath, "texture", TextureImport::c_Version, details, ".btex")))
+						imports++;
+				}
+			}
+
+			uint64_t bytes = 0;
+			const size_t fileCount = files.size();
+			if (!writer.Finish(packFile, error, &bytes))
+				return false;
+			result.TotalBytes += bytes;
+			note("Assets packed: " + std::to_string(fileCount) + " files"
+				+ (imports > 0 ? ", with " + std::to_string(imports) + " imported textures and models" : std::string()));
 			return true;
 		}
 
@@ -247,6 +394,7 @@ namespace Bellows {
 		// Start from a clean folder so no stale files ship.
 		for (const char* folder : { "Assets", "Resources", "Shaders", "Python", ScriptEngine::BundledRuntimeFolder })
 			std::filesystem::remove_all(output / folder, error);
+		std::filesystem::remove(output / (std::string("Assets") + AssetPackExtension), error);
 		if (!FileSystem::CreateDirectories(output))
 			return fail("Could not create '" + output.string() + "'");
 
@@ -296,16 +444,11 @@ namespace Bellows {
 				note(std::string("Warning: could not copy ") + source + " (" + copyError.message() + ")");
 		}
 
-		auto assetExclusions = [](const std::filesystem::path& relative)
-		{
-			const std::string first = relative.begin() != relative.end() ? relative.begin()->string() : std::string();
-			return first == ".bellows" || relative.filename() == "__pycache__" || relative.extension() == ".pyc";
-		};
-		if (!CopyFiltered(project.GetAssetDirectory(), output / "Assets", assetExclusions, result.TotalBytes))
-			return fail("Could not copy project assets");
-		note("Assets copied");
+		std::string packError;
+		if (!PackAssets(project.GetAssetDirectory(), output / (std::string("Assets") + AssetPackExtension), result, note, packError))
+			return fail("Could not pack the game's assets: " + packError);
 
-		// The exported project file always points at the bundled Assets folder.
+		// The exported project file always points at the Assets folder, which the pack beside it stands in for.
 		{
 			const std::optional<std::string> projectText = FileSystem::ReadTextFile(project.GetProjectFilePath());
 			Json json = projectText ? ParseJson(*projectText) : Json();

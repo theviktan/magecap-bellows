@@ -3,11 +3,17 @@
 #include "TestUtilities.h"
 
 #include "Bellows/Asset/AssetManager.h"
+#include "Bellows/Asset/AssetPack.h"
+#include "Bellows/Asset/ImportCache.h"
+#include "Bellows/Asset/MeshImporter.h"
+#include "Bellows/Asset/ModelCache.h"
+#include "Bellows/Asset/TextureImport.h"
 #include "Bellows/Audio/AudioEngine.h"
 #include "Bellows/Core/FileSystem.h"
 #include "Bellows/Core/InputMap.h"
 #include "Bellows/Core/Platform.h"
 #include "Bellows/Physics/PhysicsWorld.h"
+#include "Bellows/Renderer/Image.h"
 #include "Bellows/Project/Project.h"
 #include "Bellows/Project/ProjectExporter.h"
 #include "Bellows/Scene/Components.h"
@@ -361,22 +367,62 @@ TEST_CASE("A new project's file is named after its cleaned name and stays in its
 	Project::SetActive(nullptr);
 }
 
-TEST_CASE("[gpu] Exported games run standalone with a bundled Python runtime")
+TEST_CASE("[gpu] Exported games run standalone from their pack with a bundled Python runtime")
 {
 	BellowsTests::GetTestApplication();
 
 	const std::filesystem::path directory = BellowsTests::GetTestOutputDirectory() / "Projects" / "Exported";
+	std::filesystem::remove_all(directory);
 	Ref<Project> project = Project::Create(directory, "Export Test");
 	REQUIRE(project);
+	// A project being worked on: it has editor data, so its import cache is on, as in the editor.
+	REQUIRE(FileSystem::CreateDirectories(project->GetEditorDataDirectory()));
+	project->ApplyImportSettings();
+	REQUIRE(ImportCache::IsEnabled());
+	const std::filesystem::path assets = project->GetAssetDirectory();
 
-	// A script that moves the cube, checks itself and quits with a status code.
-	REQUIRE(FileSystem::WriteTextFile(project->GetAssetDirectory() / "Scripts" / "Checker.py", R"PY(
+	// Everything a game reads from its assets, which a packed game reads from its pack: a ForgeScript entity
+	// script with a module and a worker, a Python package import, a data file, a material's texture and a
+	// textured model.
+	REQUIRE(FileSystem::WriteTextFile(assets / "Scripts" / "Helpers.forge", "function double(n)\n\treturn n * 2\nend\n"));
+	REQUIRE(FileSystem::WriteTextFile(assets / "Scripts" / "Planner.forge", "when plan with n\n\treply planned with n * 3\nend\n"));
+	REQUIRE(FileSystem::WriteTextFile(assets / "Scripts" / "Packed.forge", R"FORGE(use "Scripts/Helpers"
+set planner to start worker "Scripts/Planner.forge"
+
+when created
+	tell planner plan with double(7)
+end
+
+when planner says planned with value
+	set level to the data in "Data/Level.json"
+	trigger "forge ready" with value, level["name"]
+end
+)FORGE"));
+	REQUIRE(FileSystem::WriteTextFile(assets / "Scripts" / "Helper.py", "def greet():\n    return 'hi from the pack'\n"));
+	REQUIRE(FileSystem::WriteTextFile(assets / "Data" / "Level.json", R"({ "name": "Packed" })"));
+	Image crate;
+	crate.Width = 32;
+	crate.Height = 32;
+	crate.Pixels.assign(32 * 32 * 4, 200);
+	REQUIRE(crate.SavePNG(assets / "Textures" / "Crate.png"));
+	REQUIRE(FileSystem::WriteTextFile(assets / "Materials" / "Crate.bmat", R"({ "Name": "Crate", "AlbedoMap": "Textures/Crate.png" })"));
+	std::filesystem::create_directories(assets / "Models");
+	std::filesystem::copy_file(BellowsTests::GetSourceDirectory() / "BellowsTests" / "Data" / "FoundryStarterHouse.glb", assets / "Models" / "House.glb");
+
+	// A script that moves the cube, checks the rest and quits with a status code.
+	REQUIRE(FileSystem::WriteTextFile(assets / "Scripts" / "Checker.py", R"PY(
 import bellows
+from Scripts import Helper
 
 class Checker(bellows.Script):
     def on_create(self):
         self.frames = 0
         self.cube = bellows.find_entity("Cube")
+        self.forge = None
+
+    def on_event(self, name, *values):
+        if name == "forge ready":
+            self.forge = values
 
     def on_update(self, dt):
         self.frames += 1
@@ -384,14 +430,30 @@ class Checker(bellows.Script):
         if self.frames == 20:
             import json, math
             ok = self.cube is not None and bellows.scene_name() == "Main" and math.isclose(dt, 1.0 / 60.0, rel_tol=1e-4)
-            bellows.quit(0 if ok else 3)
+            if not ok:
+                bellows.quit(3)
+            if Helper.greet() != "hi from the pack" or bellows.load_json("Data/Level.json")["name"] != "Packed":
+                bellows.quit(4)
+            if bellows.find_entity("House") is None:
+                bellows.quit(5)
+        if self.frames >= 20 and self.forge is not None:
+            bellows.quit(0 if self.forge == (42.0, "Packed") else 6)
+        if self.frames == 90:
+            bellows.quit(7)
 )PY"));
 
 	Ref<Scene> scene = CreateRef<Scene>();
-	const std::filesystem::path scenePath = project->GetAssetDirectory() / project->GetConfig().StartScene;
+	const std::filesystem::path scenePath = assets / project->GetConfig().StartScene;
 	REQUIRE(SceneSerializer::Deserialize(*scene, scenePath));
 	scene->CreateEntity("Checker").AddComponent<ScriptComponent>().ScriptPath = "Scripts/Checker.py";
+	scene->CreateEntity("Forge").AddComponent<ScriptComponent>().ScriptPath = "Scripts/Packed.forge";
 	scene->CreateEntity("Title").AddComponent<TextComponent>().Text = "Exported";
+	Entity house = scene->CreateEntity("House");
+	house.AddComponent<MeshRendererComponent>().MeshPath = "Models/House.glb";
+	Entity crateBox = scene->CreateEntity("Crate");
+	MeshRendererComponent& crateRenderer = crateBox.AddComponent<MeshRendererComponent>();
+	crateRenderer.MeshPath = "Builtin/Cube";
+	crateRenderer.MaterialPath = "Materials/Crate.bmat";
 	REQUIRE(SceneSerializer::Serialize(*scene, scenePath));
 
 	ExportOptions options;
@@ -402,7 +464,50 @@ class Checker(bellows.Script):
 	REQUIRE(result.Success);
 	CHECK(FileSystem::Exists(result.ExecutablePath));
 	CHECK(FileSystem::Exists(options.OutputDirectory / "Export Test.bproject"));
-	CHECK(FileSystem::Exists(options.OutputDirectory / "Assets" / "Scripts" / "Checker.py"));
+	// The assets are one pack, with the imports of the material's texture and the model.
+	CHECK_FALSE(FileSystem::Exists(options.OutputDirectory / "Assets"));
+	const std::filesystem::path packFile = options.OutputDirectory / "Assets.bpak";
+	REQUIRE(FileSystem::Exists(packFile));
+	std::string packError;
+	{
+		const Scope<AssetPackReader> pack = AssetPackReader::Open(packFile, packError);
+		REQUIRE(pack);
+		CHECK(pack->Find("Scripts/Checker.py"));
+		CHECK(pack->Find("Scripts/Packed.forge"));
+		CHECK(pack->Find("Models/House.glb"));
+		CHECK(pack->Find(ImportCache::GetPackedPath("Models/House.glb", "model", ModelCache::c_Version,
+			MeshImporter::GetCacheDetails(AssetManager::GetMeshImportSettings("Models/House.glb")), ".bmodel")));
+		CHECK(pack->Find(ImportCache::GetPackedPath("Textures/Crate.png", "texture", TextureImport::c_Version,
+			TextureImport::GetCacheDetails(std::nullopt, MaterialTextureUse::Color), ".btex")));
+	}
+
+	// The exported game's project, opened here, reads its pack: the texture and the model come from the
+	// imports it carries, though the game has no import cache of its own.
+	{
+		Ref<Project> game = Project::Load(options.OutputDirectory / "Export Test.bproject");
+		REQUIRE(game);
+		game->ApplyImportSettings();
+		CHECK(FileSystem::HasMountedPacks());
+		CHECK_FALSE(ImportCache::IsEnabled());
+		const std::filesystem::path gameAssets = game->GetAssetDirectory();
+		CHECK(FileSystem::Exists(gameAssets / "Data" / "Level.json"));
+		CHECK(FileSystem::ReadTextFile(gameAssets / "Data" / "Level.json") == R"({ "name": "Packed" })");
+		const Buffer picture = FileSystem::ReadBinaryFile(gameAssets / "Textures" / "Crate.png");
+		REQUIRE(picture);
+		const TextureImport::ImportedImage packedTexture = TextureImport::ImportImage(picture.Data(), static_cast<size_t>(picture.Size()),
+			gameAssets / "Textures" / "Crate.png", std::nullopt, MaterialTextureUse::Color, "Crate");
+		CHECK(packedTexture.Compressed);
+		const Ref<Mesh> packedHouse = MeshImporter::ImportGLTF(gameAssets / "Models" / "House.glb");
+		REQUIRE(packedHouse);
+		bool textured = false;
+		for (const Ref<Material>& material : packedHouse->GetMaterials())
+			textured = textured || material->GetAlbedoMap();
+		CHECK(textured);
+		CHECK(TextureImport::LoadCached(gameAssets / "Models" / "House.glb", 0, MaterialTextureUse::Color));
+		Project::SetActive(nullptr);
+		CHECK_FALSE(FileSystem::HasMountedPacks());
+	}
+	Project::SetActive(project);
 	CHECK(FileSystem::Exists(options.OutputDirectory / "Shaders" / "PBR.frag.spv"));
 	CHECK(FileSystem::Exists(options.OutputDirectory / "ThirdPartyNotices.md"));
 	CHECK(FileSystem::ReadTextFile(options.OutputDirectory / "Bellows-LICENSE.txt").value_or("").find("Apache License") != std::string::npos);
@@ -428,8 +533,12 @@ class Checker(bellows.Script):
 	// The game quit itself after 20 frames, so it never reached the screenshot frame.
 	CHECK_FALSE(FileSystem::Exists(screenshot));
 
-	// A second run without the checker script renders and saves a screenshot.
-	std::filesystem::remove(options.OutputDirectory / "Assets" / "Scripts" / "Checker.py");
+	// A second export without the checker script renders and saves a screenshot.
+	Project::SetActive(project);
+	project->ApplyImportSettings();
+	std::filesystem::remove(assets / "Scripts" / "Checker.py");
+	REQUIRE(ProjectExporter::Export(*project, options).Success);
+	Project::SetActive(nullptr);
 	const int secondStatus = std::system(command.c_str());
 #if defined(BW_PLATFORM_WINDOWS)
 	CHECK(secondStatus == 2);	// The scene still references the deleted script: reported as a script error

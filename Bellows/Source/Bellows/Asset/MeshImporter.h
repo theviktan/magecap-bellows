@@ -53,6 +53,9 @@ namespace Bellows {
 	{
 	public:
 		static Ref<Mesh> ImportGLTF(const std::filesystem::path& path, const MeshImportSettings& settings = {});
+		// What a model's import is named by in the import cache, besides its source: the settings that
+		// change what it makes (its turn). Clip events don't; they're applied after loading.
+		static std::string GetCacheDetails(const MeshImportSettings& settings);
 	};
 
 }

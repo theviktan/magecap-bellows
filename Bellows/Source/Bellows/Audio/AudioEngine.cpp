@@ -2,6 +2,7 @@
 #include "Bellows/Audio/AudioEngine.h"
 
 #include "Bellows/Asset/AssetManager.h"
+#include "Bellows/Audio/AudioFiles.h"
 #include "Bellows/Core/FileSystem.h"
 #include "Bellows/Scene/Entity.h"
 #include "Bellows/Scene/Scene.h"
@@ -24,6 +25,7 @@ namespace Bellows {
 		struct AudioState
 		{
 			ma_engine Engine {};
+			AudioFiles Files;
 			bool Initialized = false;
 			bool NullDevice = false;
 			std::vector<ma_sound*> OneShots;	// Fire-and-forget sounds, released once finished
@@ -99,7 +101,15 @@ namespace Bellows {
 		if (s_Audio.Initialized)
 			return true;
 
+		// Sounds are opened through AudioFiles, so a packed game's come from its pack.
+		if (!s_Audio.Files.Init())
+		{
+			BW_CORE_ERROR("Failed to initialize the audio engine's file access");
+			return false;
+		}
+		ma_vfs* files = reinterpret_cast<ma_vfs*>(&s_Audio.Files);
 		ma_engine_config config = ma_engine_config_init();
+		config.pResourceManagerVFS = files;
 		if (!forceNullDevice && ma_engine_init(&config, &s_Audio.Engine) == MA_SUCCESS)
 		{
 			s_Audio.Initialized = true;
@@ -111,6 +121,7 @@ namespace Bellows {
 
 		// No usable device: run the full mixer without output so behaviour stays identical.
 		config = ma_engine_config_init();
+		config.pResourceManagerVFS = files;
 		config.noDevice = MA_TRUE;
 		config.channels = 2;
 		config.sampleRate = 48000;
@@ -306,8 +317,7 @@ namespace Bellows {
 			return nullptr;
 
 		const std::filesystem::path path = ResolveAudioPath(source.ClipPath);
-		std::error_code error;
-		const bool stream = std::filesystem::file_size(path, error) > 4 * 1024 * 1024;
+		const bool stream = FileSystem::GetFileSize(path).value_or(0) > 4 * 1024 * 1024;
 
 		auto* sound = new ma_sound();
 		ma_uint32 flags = stream ? MA_SOUND_FLAG_STREAM : MA_SOUND_FLAG_DECODE;

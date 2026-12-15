@@ -92,10 +92,7 @@ namespace Bellows {
 		// The cache file for an import of one image for one use.
 		std::filesystem::path CachePath(const std::filesystem::path& source, std::optional<uint32_t> index, MaterialTextureUse use)
 		{
-			std::string details = "use " + std::to_string(static_cast<int>(use));
-			if (index)
-				details += "|image " + std::to_string(*index);
-			return ImportCache::GetPath(source, "texture", TextureImport::c_Version, details, ".btex");
+			return ImportCache::GetPath(source, "texture", TextureImport::c_Version, TextureImport::GetCacheDetails(index, use), ".btex");
 		}
 
 		std::optional<CompressedImage> ReadCached(const std::filesystem::path& cachePath, MaterialTextureUse use, std::string& reason)
@@ -266,8 +263,9 @@ namespace Bellows {
 			if (!data || size == 0)
 				return imported;
 			const std::filesystem::path cachePath = index || IsCompressionAllowed(source) ? CachePath(source, index, use) : std::filesystem::path();
-			const bool import = !cachePath.empty();
-			if (import && FileSystem::Exists(cachePath))
+			// A packed game's imports are the ones its pack carries: one it lacks loads as the picture is.
+			const bool import = !cachePath.empty() && !ImportCache::IsReadOnly(cachePath);
+			if (!cachePath.empty() && FileSystem::Exists(cachePath))
 			{
 				std::string reason;
 				if (std::optional<CompressedImage> cached = ReadCached(cachePath, use, reason))
@@ -275,7 +273,7 @@ namespace Bellows {
 					imported.Compressed = std::move(cached);
 					return imported;
 				}
-				BW_CORE_WARN("The imported copy of '{}' {}, so it's imported again", debugName, reason);
+				BW_CORE_WARN("The imported copy of '{}' {}, so it's {}", debugName, reason, import ? "imported again" : "loaded as it is");
 			}
 			imported.Decoded = Texture2D::Decode(data, size, debugName);
 			if (!import || !imported.Decoded || imported.Decoded->HighDynamicRange || !CanCompress(imported.Decoded->Width, imported.Decoded->Height))
@@ -286,6 +284,14 @@ namespace Bellows {
 			const std::vector<uint8_t> bytes = Save(*imported.Compressed);
 			ImportCache::Write(cachePath, bytes, debugName);
 			return imported;
+		}
+
+		std::string GetCacheDetails(std::optional<uint32_t> index, MaterialTextureUse use)
+		{
+			std::string details = "use " + std::to_string(static_cast<int>(use));
+			if (index)
+				details += "|image " + std::to_string(*index);
+			return details;
 		}
 
 		std::optional<CompressedImage> LoadCached(const std::filesystem::path& source, uint32_t index, MaterialTextureUse use)

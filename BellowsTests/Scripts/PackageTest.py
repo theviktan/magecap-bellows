@@ -9,7 +9,7 @@ so this test packages the build into a scratch folder and checks it in three way
    package, including every file under Resources, Shaders and Python.
 2. The files the programs load by name (fonts, icons, the script API description, docs) are there.
 3. The packaged programs work on their own: forgescript and the editor's check run, the runtime
-   passes FeatureTest, and the packaged editor exports a game that starts.
+   passes FeatureTest, and the packaged editor exports a game that passes FeatureTest from its pack.
 
 Run by ctest as BellowsPackageTest with the Python the engine was built against:
 
@@ -52,6 +52,7 @@ LOADED_FILES = (
     "forgescript-api.json",
     "Python/bellows/__init__.py",
     "Python/bellows/editor.py",
+    "Python/bellows/_packed_assets.py",
     "Python/_bellows.pyi",
     "LICENSE",
     "NOTICE",
@@ -159,8 +160,13 @@ def check_programs(package: pathlib.Path, scratch: pathlib.Path, failures: Failu
                            f"the exported game is missing the built-in font file {name}")
         for name in ("Bellows-LICENSE.txt", "Bellows-NOTICE.txt", "ThirdPartyNotices.md"):
             failures.check((export_folder / name).is_file(), f"the exported game is missing the license file {name}")
-        result = run([game, "--headless", "--width", "320", "--height", "180", "--frames", "30"], export_folder, environment)
-        failures.check(result.returncode == 0, "the game exported by the packaged editor did not run")
+        # Its assets are one pack, and the whole FeatureTest passes reading them from it.
+        failures.check((export_folder / "Assets.bpak").is_file(), "the exported game has no Assets.bpak")
+        failures.check(not (export_folder / "Assets").exists(), "the exported game still has a loose Assets folder")
+        result = run([game, "--headless", "--width", "320", "--height", "180", "--frames", "5000"], export_folder,
+                     dict(environment, BELLOWS_FEATURE_TEST="1"), timeout=900)
+        failures.check(result.returncode == 0 and "FEATURE TEST PASSED" in result.stdout + result.stderr,
+                       "the game exported by the packaged editor did not pass FeatureTest from its pack")
 
         # Games log to user_folder()/Logs, keeping the last run's log (the packaged FeatureTest run above
         # is the same game), and write nothing next to the program.

@@ -60,6 +60,8 @@ namespace Bellows {
 		ImportedImage ImportImage(const void* data, size_t size, const std::filesystem::path& source, std::optional<uint32_t> index,
 			MaterialTextureUse use, const std::string& debugName);
 		Ref<Texture2D> CreateTexture(const ImportedImage& image, MaterialTextureUse use, const std::string& debugName);
+		// What an import of one image for one use is named by in the cache, besides its source (ImportCache).
+		std::string GetCacheDetails(std::optional<uint32_t> index, MaterialTextureUse use);
 		// The cached import of a model's image, without reading the model: nothing when there's none (not
 		// imported yet, or it couldn't be compressed). Used by the model cache.
 		std::optional<CompressedImage> LoadCached(const std::filesystem::path& source, uint32_t index, MaterialTextureUse use);

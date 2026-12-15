@@ -210,7 +210,7 @@ editor.set_breakpoint("Scripts/Player.forge", 20, log_message="hit for {amount}"
 | `open_search(query="")`, `close_search()`, `is_search_open()` | Opens the title bar's search with `query` typed in it (for screenshots), closes it, or says whether it's open. |
 | `check_for_updates(url="")`, `update_status()`, `close_update_dialog()` | Looks for a new version as **Help → Check for Updates** does (in the background; `url` replaces the update server with an `https://` or `file://` `update.json`), then reports `{state, version, notes, offered, error, dialog_open}`: `state` is `"idle"`, `"checking"`, `"up_to_date"`, `"available"`, `"failed"`, `"downloading"` or `"downloaded"`. Headless and scripted runs never check on their own. |
 | `logs(since=0)`, `latest_log_sequence()`, `error_count()`, `script_error_count()` | Console messages and error counters. |
-| `export_game(output_directory)` | Builds a standalone game; returns `{success, executable, messages, bytes}`. |
+| `export_game(output_directory)` | Builds a standalone game, its assets packed into `Assets.bpak` with their imported textures and models; returns `{success, executable, messages, bytes}`. |
 | `frame()`, `quit(exit_code=0)` | Frame counter; close the editor. |
 
 ### Profiler
