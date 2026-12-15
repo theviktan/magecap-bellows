@@ -381,6 +381,86 @@ check(copy is not None and copy.find_child("Hat") is not None, "prefab instantia
 copy.name = "Player Copy"
 editor.commit("Instantiate")
 
+# Linked prefabs: Save as Prefab linked the player; copies follow their file and keep their own changes --
+info = editor.prefab_copy(player)
+check(info is not None and info["linked"] and info["prefab"] == "Prefabs/Player.bprefab", f"save_prefab links the entity to its new prefab ({info})")
+check(editor.prefab_overrides(player) == [], "a freshly linked copy has no overrides")
+check(editor.prefab_copy(copy.find_child("Hat"))["copy"] == copy, "a part knows the copy it's in")
+copy.find_child("Hat").transform.position = bellows.Vec3(0.0, 2.0, 0.0)
+editor.commit("Raise the hat")
+overrides = editor.prefab_overrides(copy)
+check(len(overrides) == 1 and overrides[0]["entity"] == "Hat" and overrides[0]["what"] == "Transform > Translation"
+      and overrides[0]["kind"] == "changed", f"the copy lists its override ({overrides})")
+prefab_file = assets_root / "Prefabs" / "Player.bprefab"
+before_apply = prefab_file.read_text(encoding="utf-8")
+hat_height = bellows.find_entity("Player").find_child("Hat").transform.position.y
+copy = editor.apply_prefab(copy)
+check(editor.prefab_overrides(copy) == [], "an applied copy has nothing left to list")
+player = bellows.find_entity("Player")
+check(abs(player.find_child("Hat").transform.position.y - 2.0) < 1e-5, "every copy shows what was applied")
+check(abs(copy.transform.position.x - 5.0) < 1e-5, "the applied copy stays where it was placed")
+editor.undo()
+check(prefab_file.read_text(encoding="utf-8") == before_apply, "undo writes the prefab file back")
+check(abs(bellows.find_entity("Player").find_child("Hat").transform.position.y - hat_height) < 1e-5, "undo puts the other copies back")
+check(len(editor.prefab_overrides(bellows.find_entity("Player Copy"))) == 1, "undo gives the copy its override back")
+editor.redo()
+check(abs(bellows.find_entity("Player").find_child("Hat").transform.position.y - 2.0) < 1e-5, "redo applies again")
+copy = bellows.find_entity("Player Copy")
+copy.find_child("Hat").name = "Cap"
+editor.commit("Rename the hat")
+copy = editor.revert_prefab_override(copy, 0)
+check(copy.find_child("Hat") is not None and copy.find_child("Cap") is None, "one override can be reverted")
+check(raises(lambda: editor.revert_prefab_override(copy, 5), ValueError), "an override number past the list is refused")
+
+# A prefab changed on disk updates its copies within a second or so.
+data = json.loads(prefab_file.read_text(encoding="utf-8"))
+next(entity for entity in data["Entities"] if entity["Name"] == "Hat")["Name"] = "Crown"
+prefab_file.write_text(json.dumps(data, indent=1), encoding="utf-8")
+deadline = time.time() + 5.0
+while time.time() < deadline and bellows.find_entity("Player Copy").find_child("Crown") is None:
+    editor.run_frames(5)
+check(bellows.find_entity("Player Copy").find_child("Crown") is not None, "a prefab saved outside the editor updates its copies")
+
+# Variants and prefab mode.
+variant = editor.create_prefab_variant("Prefabs/Player.bprefab")
+check(variant == "Prefabs/Player Variant.bprefab", f"create_prefab_variant names it after its base ({variant})")
+check(editor.create_prefab_variant("Prefabs/Player.bprefab") == "Prefabs/Player Variant 2.bprefab", "a second variant gets the next name")
+scene_dirty = editor.is_dirty()
+editor.open_prefab(variant)
+check(editor.editing_prefab() == variant, "open_prefab opens prefab mode")
+editor.play()
+check(editor.state() == "edit", "a prefab isn't played on its own")
+variant_root = bellows.find_entity("Player")
+check(variant_root is not None and bellows.find_entity("Player Copy") is None, "prefab mode shows the prefab in place of the scene")
+variant_root.transform.scale = bellows.Vec3(2.0, 2.0, 2.0)
+editor.commit("Bigger")
+check(editor.is_dirty(), "a change in prefab mode is unsaved until saved")
+editor.close_prefab(save=True)
+check(editor.editing_prefab() is None and bellows.find_entity("Player Copy") is not None, "back to the scene as it was")
+check(editor.is_dirty() == scene_dirty, "going back keeps whether the scene had unsaved changes")
+check(json.loads((assets_root / "Prefabs" / "Player Variant.bprefab").read_text(encoding="utf-8"))["Base"] == "Prefabs/Player.bprefab",
+      "the variant is saved as a variant")
+big = bellows.instantiate(variant, bellows.Vec3(-5.0, 0.0, 0.0))
+check(abs(big.transform.scale.x - 2.0) < 1e-5 and big.find_child("Crown") is not None, "a copy of the variant has its change and its base's parts")
+big.name = "Big Player"
+editor.commit("Place the variant")
+variant_text = (assets_root / "Prefabs" / "Player Variant.bprefab").read_text(encoding="utf-8")
+editor.open_prefab(variant)
+bellows.find_entity("Player").transform.scale = bellows.Vec3(3.0, 3.0, 3.0)
+editor.commit("Even bigger")
+editor.close_prefab(save=False)
+check((assets_root / "Prefabs" / "Player Variant.bprefab").read_text(encoding="utf-8") == variant_text, "close_prefab(save=False) leaves the file as it was")
+
+# Unlink and link again.
+big = bellows.find_entity("Big Player")
+check(abs(big.transform.scale.x - 2.0) < 1e-5, "the copy of the variant kept the saved variant, not the change let go")
+editor.unlink_prefab(big)
+check(not editor.prefab_copy(big)["linked"], "unlink_prefab turns a copy into plain entities")
+big = editor.link_prefab(big)
+check(editor.prefab_copy(big)["linked"] and editor.prefab_overrides(big) == [], "link_prefab links it again, matching its entities")
+# Updating copies loads the scene again (as undo does): entities are found again by name.
+player = bellows.find_entity("Player")
+
 # Model front: a +Z-front model is turned at import, by a setting kept beside it ------------
 import struct
 models = pathlib.Path(editor.asset_directory()) / "Models"

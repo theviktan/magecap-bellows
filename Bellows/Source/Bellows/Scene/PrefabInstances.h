@@ -98,6 +98,48 @@ namespace Bellows {
 		// the loop, "A → B → A"; or nothing.
 		std::optional<std::string> FindLoop(const Json& entities, const std::string& assetPath);
 
+		// Editing linked copies -------------------------------------------------------------------------
+		// A copy's root keeps where it was placed: its name, position, rotation and group are its own,
+		// never listed as overrides, never reverted and never applied to the prefab.
+
+		// The linked copy an entity is in: itself when it's a copy's root, or the nearest copy's root above
+		// it. Null when it's in none.
+		Entity FindCopy(Entity entity);
+
+		struct Override
+		{
+			enum class Kind { Changed, Added, Removed, Kept };
+			Kind Type = Kind::Changed;
+			std::string Entity;			// The entity's name, as the copy has it (a removed part's, as the prefab has it)
+			std::string What;			// "PointLight > Intensity", "added BoxCollider", "Name"...
+			UUID Target = 0;			// The entity in the scene, when it's there
+			size_t Index = 0;			// Where it is in its list, for RevertOverride
+		};
+		// What the copy changes from its prefab, in the order the copy has its entities.
+		std::vector<Override> ListOverrides(Entity root);
+		// The copy without one of its changes, made again in its place (same IDs, same place among its
+		// siblings). Returns its new root, or null when it can't be done.
+		Entity RevertOverride(Entity root, const Override& change);
+		// The copy as its prefab has it, keeping where it was placed.
+		Entity RevertAll(Entity root);
+
+		// Writes the copy as its prefab (or, for a copy of a variant, as the variant), keeping the prefab's
+		// own IDs, then makes the copy again from it: 'root' becomes the new root, entities it added are the
+		// prefab's parts now, and references elsewhere in the scene follow them. False with the reason in
+		// 'error' when it can't be.
+		bool ApplyToPrefab(Entity& root, std::string& error);
+
+		// Links a plain copy (from an older scene, or an entity just saved as a prefab) to the prefab:
+		// its entities are matched with the prefab's by ID, or else by name in the same place, and what
+		// differs becomes overrides. References elsewhere in the scene follow the parts to their new IDs.
+		// Returns the copy's new root, or null with the reason in 'error'.
+		Entity Link(Entity root, const std::string& prefabPath, std::string& error);
+		// Turns a linked copy into a plain one, as it looks now. Copies inside it stay linked to their own prefabs.
+		void Unlink(Entity root);
+
+		// Writes a new variant of a prefab: its base and no changes yet.
+		bool CreateVariant(const std::string& basePath, const std::string& variantPath, std::string& error);
+
 	}
 
 }

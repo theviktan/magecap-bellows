@@ -792,11 +792,6 @@ namespace Bellows {
 
 		ImGui::PushFont(Theme::GetFonts().Regular, 0.0f);
 		ImGui::TextDisabled("ID %llu", static_cast<unsigned long long>(static_cast<uint64_t>(entity.GetUUID())));
-		if (const auto* prefab = entity.TryGetComponent<PrefabComponent>())
-		{
-			ImGui::SameLine();
-			ImGui::TextDisabled(ICON_PACKAGE " %s", prefab->PrefabPath.c_str());
-		}
 		UI::ToggleSwitch("##KeepAcrossScenes", entity.GetComponent<TagComponent>().KeepAcrossScenes,
 			"This entity and its children stay when the game changes scene (load_scene), keeping their "
 			"scripts, physics and sounds. A scene that has it too doesn't add a second copy.");
@@ -813,6 +808,13 @@ namespace Bellows {
 		ImGui::BeginChild(ImHashStr("InspectorComponents"));
 		const std::string entityID = std::to_string(static_cast<uint64_t>(entity.GetUUID()));
 		ImGui::PushID(entityID.c_str());
+		if (DrawPrefabSection(entity))
+		{
+			// The copy was made again (or another scene opened): the entity drawn so far is gone.
+			ImGui::PopID();
+			ImGui::EndChild();
+			return;
+		}
 
 		DrawComponent<TransformComponent>(m_Editor, entity, ICON_MOVE, "Transform", [&](TransformComponent& c)
 		{
@@ -2354,6 +2356,156 @@ namespace Bellows {
 		ImGui::Spacing();
 		ImGui::PopID();
 		ImGui::EndChild();
+	}
+
+	bool InspectorPanel::DrawPrefabSection(Entity entity)
+	{
+		Entity copy = PrefabInstances::FindCopy(entity);
+		const PrefabComponent* plain = copy ? nullptr : entity.TryGetComponent<PrefabComponent>();
+		if (!copy && !plain)
+			return false;
+		const bool editing = m_Editor.GetSceneState() == SceneState::Edit;
+
+		// The buttons only choose; it's done after the section is drawn, since most of them make the
+		// copy again and the entities drawn here would be gone.
+		enum class Action { None, Link, Open, Apply, RevertAll, Unlink, RevertOne };
+		Action action = Action::None;
+		PrefabInstances::Override revert;
+
+		UI::BeginComponentCard();
+		ImGui::Spacing();
+		const std::string prefabPath = plain ? plain->PrefabPath : copy.GetComponent<PrefabComponent>().PrefabPath;
+		if (plain)
+		{
+			// A copy from a scene made before 0.10: saved whole, not following its file.
+			ImGui::TextUnformatted(ICON_PACKAGE "  Copy of a prefab, not linked");
+			UI::TextMutedWrapped(prefabPath.c_str());
+			ImGui::BeginDisabled(!editing);
+			if (ImGui::Button(ICON_LINK "  Link to Prefab"))
+				action = Action::Link;
+			ImGui::EndDisabled();
+			UI::Tooltip("Links this copy to its prefab: it follows the file from now on, and what differs here is kept as overrides.");
+		}
+		else
+		{
+			const bool expanded = copy.GetComponent<PrefabComponent>().Unexpanded.empty();
+			if (copy == entity)
+				ImGui::TextUnformatted(ICON_PACKAGE "  Prefab copy");
+			else
+				ImGui::Text(ICON_PACKAGE "  Part of '%s', a prefab copy", copy.GetName().c_str());
+			UI::TextMutedWrapped(prefabPath.c_str());
+			if (!expanded)
+			{
+				ImGui::PushStyleColor(ImGuiCol_Text, Theme::ToVec4(Theme::Warning));
+				ImGui::TextWrapped(ICON_TRIANGLE_ALERT "  The prefab file can't be read. This copy keeps everything it had and is saved back the same way, so it comes back when the file does.");
+				ImGui::PopStyleColor();
+			}
+
+			// The buttons go on as few lines as the Inspector's width allows.
+			const float lineEnd = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
+			bool firstButton = true;
+			auto place = [&](const char* label)
+			{
+				const float width = ImGui::CalcTextSize(label, nullptr, true).x + ImGui::GetStyle().FramePadding.x * 2.0f;
+				if (!firstButton)
+				{
+					ImGui::SameLine();
+					if (ImGui::GetCursorScreenPos().x + width > lineEnd)
+						ImGui::NewLine();
+				}
+				firstButton = false;
+				return label;
+			};
+			ImGui::BeginDisabled(!editing);
+			ImGui::BeginDisabled(!expanded);
+			if (ImGui::Button(place(ICON_EXTERNAL_LINK "  Open")))
+				action = Action::Open;
+			UI::Tooltip("Opens the prefab in place of the scene, to change it for every copy.");
+			if (ImGui::Button(place(ICON_UPLOAD "  Apply to Prefab")))
+				action = Action::Apply;
+			UI::Tooltip("Writes this copy, as it is now, into its prefab file. Every copy of the prefab shows it. Undo writes the file back.");
+			if (ImGui::Button(place(ICON_UNDO_2 "  Revert All")))
+				action = Action::RevertAll;
+			UI::Tooltip("Makes this copy the same as its prefab again. Its name, position, rotation and group stay.");
+			ImGui::EndDisabled();
+			if (ImGui::Button(place(ICON_UNLINK "  Unlink")))
+				action = Action::Unlink;
+			UI::Tooltip("Turns this copy into ordinary entities that no longer follow the prefab, looking as they do now.");
+			ImGui::EndDisabled();
+
+			if (expanded)
+			{
+				const double now = ImGui::GetTime();
+				if (m_PrefabOverrides.Copy != copy.GetUUID() || now - m_PrefabOverrides.Time > 0.25)
+				{
+					m_PrefabOverrides.Copy = copy.GetUUID();
+					m_PrefabOverrides.Time = now;
+					m_PrefabOverrides.List = PrefabInstances::ListOverrides(copy);
+				}
+				const std::vector<PrefabInstances::Override>& list = m_PrefabOverrides.List;
+				ImGui::Spacing();
+				if (list.empty())
+				{
+					UI::TextMuted("Same as the prefab.");
+				}
+				else
+				{
+					const std::string title = "Overrides (" + std::to_string(list.size()) + ")###PrefabOverrides";
+					if (ImGui::TreeNodeEx(title.c_str(), ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_DefaultOpen))
+					{
+						for (size_t i = 0; i < list.size(); i++)
+						{
+							const PrefabInstances::Override& item = list[i];
+							ImGui::PushID(static_cast<int>(i));
+							const bool kept = item.Type == PrefabInstances::Override::Kind::Kept;
+							std::string line = (item.Entity.empty() ? std::string("(gone)") : item.Entity) + "  " + item.What;
+							if (kept)
+								line += "  (not in the prefab now)";
+							ImGui::AlignTextToFramePadding();
+							if (kept)
+								UI::TextMuted(line.c_str());
+							else
+								ImGui::TextUnformatted(line.c_str());
+							ImGui::SameLine(std::max(ImGui::GetContentRegionAvail().x + ImGui::GetCursorPosX() - ImGui::GetFrameHeight(), ImGui::GetCursorPosX()));
+							ImGui::BeginDisabled(!editing);
+							const char* tip = item.Type == PrefabInstances::Override::Kind::Removed ? "Bring this part back"
+								: item.Type == PrefabInstances::Override::Kind::Added ? "Remove this entity, which the prefab doesn't have"
+								: "Revert this to the prefab's value";
+							if (UI::IconButton(ICON_UNDO_2, tip))
+							{
+								action = Action::RevertOne;
+								revert = item;
+							}
+							ImGui::EndDisabled();
+							ImGui::PopID();
+						}
+						ImGui::TreePop();
+					}
+				}
+			}
+		}
+		ImGui::Spacing();
+		UI::EndComponentCard();
+		ImGui::Spacing();
+
+		if (action == Action::None)
+			return false;
+		std::string error;
+		bool done = false;
+		switch (action)
+		{
+			case Action::Link: done = m_Editor.LinkPrefab(entity, error); break;
+			case Action::Open: done = m_Editor.OpenPrefab(prefabPath, error); break;
+			case Action::Apply: done = m_Editor.ApplyPrefab(copy, error); break;
+			case Action::RevertAll: done = m_Editor.RevertPrefab(copy, error); break;
+			case Action::Unlink: done = m_Editor.UnlinkPrefab(copy, error); break;
+			case Action::RevertOne: done = m_Editor.RevertPrefabOverride(copy, revert, error); break;
+			case Action::None: break;
+		}
+		if (!done && !error.empty())
+			m_Editor.ShowMessage(error);
+		m_PrefabOverrides.Time = -1.0;
+		return done;
 	}
 
 	void InspectorPanel::DrawTags(Entity entity)

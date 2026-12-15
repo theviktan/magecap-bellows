@@ -548,6 +548,19 @@ namespace Bellows {
 				OpenItem(item);
 			if (type == AssetType::Prefab && ImGui::MenuItem(ICON_PLUS "  Instantiate in Scene"))
 				m_Editor.InstantiatePrefab(item.AssetPath, m_Editor.GetCamera().GetFocusPoint());
+			if (type == AssetType::Prefab && ImGui::MenuItem(ICON_COPY "  Create Variant"))
+			{
+				std::string error;
+				if (std::optional<std::string> variant = m_Editor.CreatePrefabVariant(item.AssetPath, {}, error))
+				{
+					m_SelectedAsset = *variant;
+					m_LastRefreshTime = -1.0;
+				}
+				else
+				{
+					m_Editor.ShowMessage(error);
+				}
+			}
 			if (type == AssetType::Mesh && ImGui::MenuItem(ICON_PLUS "  Add to Scene"))
 				m_Editor.CreateMeshEntity(item.AssetPath, m_Editor.GetCamera().GetFocusPoint());
 			if (type == AssetType::Mesh && ImGui::BeginMenu(ICON_ROTATE_3D "  Front Faces"))
@@ -621,6 +634,18 @@ namespace Bellows {
 			{
 				const std::string path = item.AssetPath;
 				Application::Get().SubmitToMainThread([this, path] { m_Editor.OpenScene(path); });
+				break;
+			}
+			case AssetType::Prefab:
+			{
+				// Prefab mode, in place of the scene.
+				const std::string path = item.AssetPath;
+				Application::Get().SubmitToMainThread([this, path]
+				{
+					std::string error;
+					if (!m_Editor.OpenPrefab(path, error))
+						m_Editor.ShowMessage(error);
+				});
 				break;
 			}
 			case AssetType::Script:

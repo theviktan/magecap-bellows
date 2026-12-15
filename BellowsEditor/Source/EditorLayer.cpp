@@ -268,6 +268,8 @@ namespace Bellows {
 
 		m_Selection.clear();
 		m_UndoHistory.Clear();
+		m_PrefabMode.reset();
+		m_PrefabWatcher.Stop();
 		ScriptEngine::SetContextScene(nullptr);
 		m_RuntimeScene.reset();
 		m_EditorScene.reset();
@@ -296,6 +298,7 @@ namespace Bellows {
 			return false;
 		}
 		m_Project = project;
+		m_PrefabMode.reset();
 		m_Settings.AddRecentProject(project->GetProjectFilePath().string(), EditorSettings::Now());
 		m_ProjectManager->Invalidate();
 		m_Settings.Save();
@@ -307,8 +310,11 @@ namespace Bellows {
 		project->ApplyInputSettings();
 		project->ApplyImportSettings();
 		project->ApplyDisplaySettings();
-		// IDs found in another project's files mean nothing here.
+		// IDs found in another project's files mean nothing here, nor its expanded prefabs.
 		AssetDatabase::Clear();
+		PrefabInstances::ClearCache();
+		m_PrefabWatcher.Start(project->GetAssetDirectory(), { ".bprefab" });
+		m_PrefabWatchElapsed = 0.0f;
 		// A 2D project opens in the 2D view, a 3D one in the 3D view (before the scene frames its camera).
 		m_Camera.Set2D(project->GetConfig().Dimension == ProjectDimension::TwoD);
 
@@ -322,6 +328,11 @@ namespace Bellows {
 
 	void EditorLayer::NewScene(const std::string& name)
 	{
+		if (m_PrefabMode)
+		{
+			m_DialogMessage = "Go back to the scene first: Back to Scene, in the bar over the view.";
+			return;
+		}
 		// A bake in progress belongs to the scene being replaced.
 		CancelGIBake();
 		if (m_SceneState != SceneState::Edit)
@@ -354,6 +365,11 @@ namespace Bellows {
 
 	bool EditorLayer::OpenScene(const std::string& path)
 	{
+		if (m_PrefabMode)
+		{
+			m_DialogMessage = "Go back to the scene first: Back to Scene, in the bar over the view.";
+			return false;
+		}
 		// A bake in progress belongs to the scene being replaced.
 		CancelGIBake();
 		if (m_SceneState != SceneState::Edit)
@@ -411,6 +427,14 @@ namespace Bellows {
 	{
 		if (!m_EditorScene || !m_Project)
 			return false;
+		// Ctrl+S in prefab mode saves the prefab.
+		if (m_PrefabMode)
+		{
+			std::string error;
+			if (!SavePrefabMode(error))
+				m_DialogMessage = error;
+			return error.empty();
+		}
 		if (m_ScenePath.empty())
 		{
 			m_DialogPath = "Scenes/" + m_EditorScene->GetName() + ".bscene";
@@ -424,6 +448,11 @@ namespace Bellows {
 	{
 		if (!m_EditorScene || !m_Project)
 			return false;
+		if (m_PrefabMode)
+		{
+			m_DialogMessage = "Go back to the scene first: Back to Scene, in the bar over the view.";
+			return false;
+		}
 		// A timeline's previewed pose isn't saved.
 		m_TimelinePanel->EndPreview();
 
@@ -515,7 +544,10 @@ namespace Bellows {
 		if (m_Project)
 		{
 			title = m_Project->GetConfig().Name + "  -  ";
-			title += m_ScenePath.empty() ? std::string("Untitled scene") : m_ScenePath;
+			if (m_PrefabMode)
+				title += "Prefab " + m_PrefabMode->PrefabPath;
+			else
+				title += m_ScenePath.empty() ? std::string("Untitled scene") : m_ScenePath;
 			if (IsSceneDirty())
 				title += " *";
 			title += "  -  MageCap Bellows";
@@ -714,10 +746,12 @@ namespace Bellows {
 		if (!previous)
 			return;
 		// The ground a terrain step changed, as it is now, goes to the redo side with the scene.
-		UndoHistory::Snapshot current { m_CurrentSnapshot, m_Selection, {}, CaptureTerrainPatches(previous->Terrain) };
+		UndoHistory::Snapshot current { m_CurrentSnapshot, m_Selection, {}, CaptureTerrainPatches(previous->Terrain), CapturePrefabFiles(previous->PrefabFiles) };
 		if (!m_UndoHistory.Undo(current))
 			return;
-		if (current.SceneJson != m_CurrentSnapshot)
+		// A prefab file goes back first, so the scene's copies are made from it.
+		RestorePrefabFiles(current.PrefabFiles);
+		if (current.SceneJson != m_CurrentSnapshot || !current.PrefabFiles.empty())
 			LoadSnapshot(current);
 		ApplyTerrainPatches(current.Terrain);
 	}
@@ -731,10 +765,11 @@ namespace Bellows {
 		const UndoHistory::Snapshot* next = m_UndoHistory.PeekRedo();
 		if (!next)
 			return;
-		UndoHistory::Snapshot current { m_CurrentSnapshot, m_Selection, {}, CaptureTerrainPatches(next->Terrain) };
+		UndoHistory::Snapshot current { m_CurrentSnapshot, m_Selection, {}, CaptureTerrainPatches(next->Terrain), CapturePrefabFiles(next->PrefabFiles) };
 		if (!m_UndoHistory.Redo(current))
 			return;
-		if (current.SceneJson != m_CurrentSnapshot)
+		RestorePrefabFiles(current.PrefabFiles);
+		if (current.SceneJson != m_CurrentSnapshot || !current.PrefabFiles.empty())
 			LoadSnapshot(current);
 		ApplyTerrainPatches(current.Terrain);
 	}
@@ -861,6 +896,11 @@ namespace Bellows {
 	{
 		if (!m_EditorScene || m_SceneState != SceneState::Edit)
 			return;
+		if (m_PrefabMode)
+		{
+			m_DialogMessage = "A prefab can't be played on its own: go back to the scene to play.";
+			return;
+		}
 		// The game starts from the scene as it is, not as a timeline's preview shows it.
 		m_TimelinePanel->EndPreview();
 		FinishTerrainStroke();
@@ -897,6 +937,11 @@ namespace Bellows {
 		m_TimelinePanel->EndPreview();
 		if (!m_Project || !m_EditorScene)
 			return false;
+		if (m_PrefabMode)
+		{
+			m_DialogMessage = "A prefab can't be played on its own: go back to the scene to play.";
+			return false;
+		}
 		// One game at a time.
 		if (m_SceneState != SceneState::Edit)
 			Stop();
@@ -959,6 +1004,8 @@ namespace Bellows {
 
 		std::erase_if(m_Selection, [this](UUID uuid) { return !m_EditorScene->TryGetEntityByUUID(uuid); });
 		BW_INFO("Play mode stopped");
+		if (m_PrefabRefreshPending)
+			RefreshPrefabCopies();
 	}
 
 	void EditorLayer::SetPaused(bool paused)
@@ -1398,10 +1445,380 @@ namespace Bellows {
 		std::string path = ToAssetPath(assetPath);
 		if (std::filesystem::path(path).extension() != ".bprefab")
 			path += ".bprefab";
-		const bool saved = SceneSerializer::SavePrefab(entity, AssetManager::GetAbsolutePath(path));
-		if (saved)
-			BW_INFO("Saved prefab '{}'", path);
-		return saved;
+		if (!SceneSerializer::SavePrefab(entity, AssetManager::GetAbsolutePath(path)))
+			return false;
+		BW_INFO("Saved prefab '{}'", path);
+
+		// The entity becomes a linked copy of what it was saved as (not while playing: the edited scene
+		// isn't the one shown, and play never changes it). One inside another copy stays a part of that
+		// copy: linking it would take its entities out of the copy it's in.
+		if (Entity copy = PrefabInstances::FindCopy(entity))
+		{
+			BW_INFO("'{}' stays part of its copy of '{}'; place the new prefab to use it", entity.GetName(), copy.GetComponent<PrefabComponent>().PrefabPath);
+			return true;
+		}
+		if (m_SceneState == SceneState::Edit && entity.GetScene() == m_EditorScene.get())
+		{
+			const bool wasSelected = IsSelected(entity);
+			std::string error;
+			Entity linked = PrefabInstances::Link(entity, path, error);
+			if (!linked)
+			{
+				BW_WARN("'{}' was saved as a prefab, but couldn't be linked to it: {}", path, error);
+				return true;
+			}
+			if (wasSelected)
+				Select(linked);
+			CommitChange("Save as Prefab " + path);
+		}
+		return true;
+	}
+
+	Entity EditorLayer::FindPrefabCopy(Entity entity, std::string& error) const
+	{
+		if (m_SceneState != SceneState::Edit)
+		{
+			error = "Stop the game to change prefab copies.";
+			return {};
+		}
+		Entity copy = PrefabInstances::FindCopy(entity);
+		if (!copy)
+			error = "This entity isn't in a linked prefab copy.";
+		return copy;
+	}
+
+	bool EditorLayer::ApplyPrefab(Entity entity, std::string& error)
+	{
+		Entity copy = FindPrefabCopy(entity, error);
+		if (!copy)
+			return false;
+		const std::string path = copy.GetComponent<PrefabComponent>().PrefabPath;
+		const std::optional<std::string> before = FileSystem::ReadTextFile(AssetManager::GetAbsolutePath(path));
+		if (!before)
+		{
+			error = "'" + path + "' can't be read.";
+			return false;
+		}
+		UndoHistory::Snapshot previous { m_CurrentSnapshot, m_Selection, "Apply to Prefab " + path, {}, { { path, *before } } };
+		if (!PrefabInstances::ApplyToPrefab(copy, error))
+			return false;
+		m_UndoHistory.Push(std::move(previous));
+		// Every copy of it, here and in the copies nested in other prefabs, is made again from the file.
+		RefreshPrefabCopies();
+		m_CurrentSnapshot = SerializeEditorScene();
+		UpdateWindowTitle();
+		BW_INFO("Applied the copy to '{}'", path);
+		return true;
+	}
+
+	bool EditorLayer::RevertPrefab(Entity entity, std::string& error)
+	{
+		Entity copy = FindPrefabCopy(entity, error);
+		if (!copy)
+			return false;
+		if (!PrefabInstances::RevertAll(copy))
+		{
+			error = "The copy couldn't be made again from its prefab.";
+			return false;
+		}
+		std::erase_if(m_Selection, [this](UUID uuid) { return !m_EditorScene->TryGetEntityByUUID(uuid); });
+		CommitChange("Revert Prefab Copy");
+		return true;
+	}
+
+	bool EditorLayer::RevertPrefabOverride(Entity entity, const PrefabInstances::Override& change, std::string& error)
+	{
+		Entity copy = FindPrefabCopy(entity, error);
+		if (!copy)
+			return false;
+		if (!PrefabInstances::RevertOverride(copy, change))
+		{
+			error = "That override couldn't be reverted.";
+			return false;
+		}
+		std::erase_if(m_Selection, [this](UUID uuid) { return !m_EditorScene->TryGetEntityByUUID(uuid); });
+		CommitChange("Revert " + change.Entity + " " + change.What);
+		return true;
+	}
+
+	bool EditorLayer::UnlinkPrefab(Entity entity, std::string& error)
+	{
+		Entity copy = FindPrefabCopy(entity, error);
+		if (!copy)
+			return false;
+		PrefabInstances::Unlink(copy);
+		CommitChange("Unlink Prefab Copy");
+		return true;
+	}
+
+	bool EditorLayer::LinkPrefab(Entity entity, std::string& error)
+	{
+		if (m_SceneState != SceneState::Edit)
+		{
+			error = "Stop the game to change prefab copies.";
+			return false;
+		}
+		const PrefabComponent* prefab = entity ? entity.TryGetComponent<PrefabComponent>() : nullptr;
+		if (!prefab || prefab->Linked)
+		{
+			error = prefab ? "This copy is linked already." : "This entity wasn't placed from a prefab.";
+			return false;
+		}
+		const bool wasSelected = IsSelected(entity);
+		Entity linked = PrefabInstances::Link(entity, prefab->PrefabPath, error);
+		if (!linked)
+			return false;
+		std::erase_if(m_Selection, [this](UUID uuid) { return !m_EditorScene->TryGetEntityByUUID(uuid); });
+		if (wasSelected && !IsSelected(linked))
+			Select(linked, true);
+		CommitChange("Link to Prefab");
+		return true;
+	}
+
+	std::optional<std::string> EditorLayer::CreatePrefabVariant(const std::string& basePath, const std::string& variantPath, std::string& error)
+	{
+		const std::string base = ToAssetPath(basePath);
+		std::string path = variantPath.empty() ? std::string() : ToAssetPath(variantPath);
+		if (path.empty())
+		{
+			// "Car Variant.bprefab", then "Car Variant 2.bprefab"... beside the base.
+			const std::filesystem::path folder = std::filesystem::path(base).parent_path();
+			const std::string stem = std::filesystem::path(base).stem().string() + " Variant";
+			for (int number = 1; path.empty() || AssetManager::Exists(path); number++)
+				path = (folder / (number == 1 ? stem : stem + " " + std::to_string(number))).generic_string() + ".bprefab";
+		}
+		else if (std::filesystem::path(path).extension() != ".bprefab")
+		{
+			path += ".bprefab";
+		}
+		if (!PrefabInstances::CreateVariant(base, path, error))
+			return std::nullopt;
+		BW_INFO("Made '{}', a variant of '{}'", path, base);
+		return path;
+	}
+
+	void EditorLayer::RefreshPrefabCopies()
+	{
+		if (!m_EditorScene)
+			return;
+		if (m_SceneState != SceneState::Edit)
+		{
+			m_PrefabRefreshPending = true;
+			return;
+		}
+		m_PrefabRefreshPending = false;
+		// A scene with no linked copies has nothing to update (and reloading it would cost scripts their
+		// entity handles for nothing).
+		bool hasCopies = false;
+		for (auto [handle, prefab] : m_EditorScene->GetAllEntitiesWith<PrefabComponent>().each())
+			hasCopies |= prefab.Linked;
+		if (!hasCopies)
+			return;
+		// Saved as it is (each copy against the prefab it was made from) and loaded again: the copies are
+		// made from the files as they are now, and keep their own changes. Not an undo step: nothing the
+		// scene saves changes.
+		UndoHistory::Snapshot now { SerializeEditorScene(), m_Selection };
+		const bool wasDirty = IsSceneDirty();
+		LoadSnapshot(now);
+		if (!wasDirty)
+			m_SavedSnapshot = m_CurrentSnapshot;
+	}
+
+	std::vector<std::pair<std::string, std::string>> EditorLayer::CapturePrefabFiles(const std::vector<std::pair<std::string, std::string>>& like) const
+	{
+		std::vector<std::pair<std::string, std::string>> files;
+		for (const auto& [path, text] : like)
+		{
+			const std::optional<std::string> now = FileSystem::ReadTextFile(AssetManager::GetAbsolutePath(path));
+			files.emplace_back(path, now.value_or(std::string()));
+		}
+		return files;
+	}
+
+	void EditorLayer::RestorePrefabFiles(const std::vector<std::pair<std::string, std::string>>& files)
+	{
+		for (const auto& [path, text] : files)
+		{
+			if (!FileSystem::WriteTextFile(AssetManager::GetAbsolutePath(path), text))
+				BW_ERROR("Undo couldn't write '{}' back", path);
+		}
+	}
+
+	const std::string& EditorLayer::GetPrefabModePath() const
+	{
+		static const std::string none;
+		return m_PrefabMode ? m_PrefabMode->PrefabPath : none;
+	}
+
+	bool EditorLayer::OpenPrefab(const std::string& path, std::string& error)
+	{
+		if (!m_Project)
+		{
+			error = "Open a project first.";
+			return false;
+		}
+		const std::string assetPath = ToAssetPath(path);
+		if (m_PrefabMode)
+		{
+			if (m_PrefabMode->PrefabPath == assetPath)
+				return true;
+			error = "Finish the open prefab first: Back to Scene, in the bar over the view.";
+			return false;
+		}
+		const std::optional<std::string> text = FileSystem::ReadTextFile(AssetManager::GetAbsolutePath(assetPath));
+		Json file = text ? ParseJson(*text) : Json();
+		if (!file.is_object())
+		{
+			error = "'" + assetPath + "' can't be read.";
+			return false;
+		}
+		AssetDatabase::ResolveMovedAssets(file, assetPath);
+		CancelGIBake();
+		if (m_SceneState != SceneState::Edit)
+			Stop();
+		m_TimelinePanel->EndPreview(false);
+		FinishTerrainStroke();
+
+		// A variant opens as a linked copy of its base with the variant's changes, and is saved back as them.
+		Ref<Scene> scene = CreateRef<Scene>(std::filesystem::path(assetPath).stem().string());
+		const bool variant = file.contains("Base");
+		Entity root;
+		if (variant)
+		{
+			Json spec = { { "Prefab", file["Base"] } };
+			for (const char* key : { "Overrides", "Added", "Removed" })
+			{
+				if (file.contains(key))
+					spec[key] = file[key];
+			}
+			const Json entry = Json::array({ Json{ { "ID", static_cast<uint64_t>(UUID()) }, { "Name", file.value("Prefab", scene->GetName()) }, { "Parent", 0 }, { "Instance", spec } } });
+			root = SceneSerializer::DeserializeEntityTree(*scene, entry, false);
+			if (root && !root.GetComponent<PrefabComponent>().Unexpanded.empty())
+				root = {};
+		}
+		else if (file.contains("Entities"))
+		{
+			root = SceneSerializer::DeserializeEntityTree(*scene, file["Entities"], false);
+		}
+		if (!root)
+		{
+			error = "'" + assetPath + "' can't be opened: see the Console.";
+			return false;
+		}
+
+		// A prefab has no lights of its own: a sun and a sky light it while it's open, in a group that says
+		// they aren't saved with it.
+		std::vector<UUID> lighting;
+		{
+			const UUID group = scene->CreateGroup("Lighting (not saved)").ID;
+			Entity sky = scene->CreateEntity("Sky");
+			sky.AddComponent<SkyLightComponent>();
+			Entity sun = scene->CreateEntity("Sun");
+			sun.AddComponent<DirectionalLightComponent>();
+			sun.GetTransform().SetRotationEuler(glm::radians(glm::vec3(-50.0f, 35.0f, 0.0f)));
+			for (Entity light : { sky, sun })
+			{
+				scene->SetEntityGroup(light, group);
+				lighting.push_back(light.GetUUID());
+			}
+		}
+
+		PrefabModeState aside;
+		aside.PrefabPath = assetPath;
+		aside.Lighting = std::move(lighting);
+		aside.Variant = variant;
+		aside.SceneAside = m_EditorScene;
+		aside.ScenePath = m_ScenePath;
+		aside.History = std::move(m_UndoHistory);
+		aside.CurrentSnapshot = m_CurrentSnapshot;
+		aside.SavedSnapshot = m_SavedSnapshot;
+		aside.Selection = m_Selection;
+		aside.CameraPosition = m_Camera.GetPosition();
+		aside.CameraFocus = m_Camera.GetFocusPoint();
+		m_PrefabMode = std::move(aside);
+
+		m_EditorScene = scene;
+		// Nothing scene-bound (navmesh and GI bakes, Save As) writes beside the scene from here.
+		m_ScenePath.clear();
+		m_UndoHistory = UndoHistory();
+		m_CurrentSnapshot = SerializeEditorScene();
+		m_SavedSnapshot = m_CurrentSnapshot;
+		m_Selection = { root.GetUUID() };
+		ScriptEngine::SetContextScene(m_EditorScene.get());
+
+		// The view frames the whole prefab: each entity's mesh where it's loaded, or a box around it.
+		AABB bounds;
+		std::function<void(Entity)> addBounds = [&](Entity entity)
+		{
+			const glm::mat4 world = scene->GetWorldTransform(entity);
+			const auto* mesh = entity.TryGetComponent<MeshRendererComponent>();
+			if (mesh && mesh->RuntimeMesh)
+				bounds.Expand(mesh->RuntimeMesh->GetBoundingBox().Transformed(world));
+			else
+				bounds.Expand(AABB(glm::vec3(world[3]) - 0.5f, glm::vec3(world[3]) + 0.5f));
+			for (Entity child : entity.GetChildren())
+				addBounds(child);
+		};
+		addBounds(root);
+		m_Camera.Focus(bounds.GetCenter(), glm::length(bounds.GetExtents()) * 2.0f);
+		UpdateWindowTitle();
+		BW_INFO("Editing prefab '{}'", assetPath);
+		return true;
+	}
+
+	bool EditorLayer::SavePrefabMode(std::string& error)
+	{
+		if (!m_PrefabMode || !m_EditorScene)
+		{
+			error = "No prefab is open.";
+			return false;
+		}
+		std::vector<Entity> roots = m_EditorScene->GetRootEntities();
+		const std::vector<UUID>& lighting = m_PrefabMode->Lighting;
+		std::erase_if(roots, [&](Entity root) { return std::find(lighting.begin(), lighting.end(), root.GetUUID()) != lighting.end(); });
+		if (roots.size() != 1)
+		{
+			error = roots.empty() ? "The prefab is empty: it needs one entity at the top."
+				: "A prefab has one entity at the top: move '" + roots[1].GetName() + "' under '" + roots[0].GetName() + "' first.";
+			return false;
+		}
+		m_TimelinePanel->EndPreview();
+		const std::filesystem::path file = AssetManager::GetAbsolutePath(m_PrefabMode->PrefabPath);
+		const bool saved = m_PrefabMode->Variant ? SceneSerializer::SavePrefabVariant(roots[0], file) : SceneSerializer::SavePrefab(roots[0], file);
+		if (!saved)
+		{
+			error = "'" + m_PrefabMode->PrefabPath + "' wasn't saved: see the Console.";
+			return false;
+		}
+		m_CurrentSnapshot = SerializeEditorScene();
+		m_SavedSnapshot = m_CurrentSnapshot;
+		UpdateWindowTitle();
+		BW_INFO("Saved prefab '{}'", m_PrefabMode->PrefabPath);
+		return true;
+	}
+
+	bool EditorLayer::ClosePrefabMode(bool save, std::string& error)
+	{
+		if (!m_PrefabMode)
+			return true;
+		if (save && IsSceneDirty() && !SavePrefabMode(error))
+			return false;
+		m_TimelinePanel->EndPreview(false);
+		FinishTerrainStroke();
+		PrefabModeState aside = std::move(*m_PrefabMode);
+		m_PrefabMode.reset();
+		m_EditorScene = aside.SceneAside;
+		m_ScenePath = aside.ScenePath;
+		m_UndoHistory = std::move(aside.History);
+		m_CurrentSnapshot = aside.CurrentSnapshot;
+		m_SavedSnapshot = aside.SavedSnapshot;
+		m_Selection = aside.Selection;
+		m_Camera.SetPose(aside.CameraPosition, aside.CameraFocus);
+		ScriptEngine::SetContextScene(m_EditorScene.get());
+		// The scene's copies show what was saved.
+		RefreshPrefabCopies();
+		UpdateWindowTitle();
+		return true;
 	}
 
 	// -------------------------------------------------------------------------
@@ -1464,6 +1881,18 @@ namespace Bellows {
 			{
 				m_ScriptWatchElapsed = 0.0f;
 				ReloadChangedScripts();
+			}
+		}
+
+		// Prefab files changed on disk: polled while editing; changes made during play wait for its end.
+		if (m_PrefabWatcher.IsWatching() && m_SceneState == SceneState::Edit)
+		{
+			m_PrefabWatchElapsed += timestep.GetSeconds();
+			if (m_PrefabWatchElapsed >= c_PrefabWatchInterval)
+			{
+				m_PrefabWatchElapsed = 0.0f;
+				if (!m_PrefabWatcher.Poll().empty())
+					RefreshPrefabCopies();
 			}
 		}
 
@@ -2267,6 +2696,11 @@ namespace Bellows {
 			m_UpdateInstallError = "A script couldn't be saved, so the update waited. Save or close it, then try again.";
 			return;
 		}
+		if (m_PrefabMode)
+		{
+			m_UpdateInstallError = "Go back to the scene first (Back to Scene, in the bar over the view), then install the update.";
+			return;
+		}
 		if (m_Project && IsSceneDirty())
 		{
 			if (m_ScenePath.empty())
@@ -2768,7 +3202,9 @@ namespace Bellows {
 			if (ImGui::MenuItem(ICON_LAYOUT_GRID "  Project Manager..."))
 			{
 				// Like Godot's "Quit to Project List": asks about unsaved scene changes first.
-				if (IsSceneDirty() && m_SceneState == SceneState::Edit)
+				if (m_PrefabMode)
+					m_DialogMessage = "Go back to the scene first: Back to Scene, in the bar over the view.";
+				else if (IsSceneDirty() && m_SceneState == SceneState::Edit)
 					m_ShowCloseProjectDialog = true;
 				else
 					Application::Get().SubmitToMainThread([this] { CloseProject(); });
@@ -2989,7 +3425,8 @@ namespace Bellows {
 		const float y = barTop + (barHeight - height) * 0.5f;
 		// Widths first, so the group can sit flush with the right edge.
 		const std::string project = m_Project->GetConfig().Name;
-		const std::string scene = m_ScenePath.empty() ? std::string("Untitled") : std::filesystem::path(m_ScenePath).stem().string();
+		const std::string scene = m_PrefabMode ? std::filesystem::path(m_PrefabMode->PrefabPath).stem().string() + " (prefab)"
+			: m_ScenePath.empty() ? std::string("Untitled") : std::filesystem::path(m_ScenePath).stem().string();
 		const bool dirty = IsSceneDirty();
 		const float slashWidth = ImGui::CalcTextSize(" / ").x;
 		const float crumbsWidth = ImGui::CalcTextSize(project.c_str()).x + slashWidth + ImGui::CalcTextSize(scene.c_str()).x + (dirty ? 14.0f * scale : 0.0f);
@@ -3362,7 +3799,9 @@ namespace Bellows {
 		command("Open Project...", "", true, [this] { m_ShowOpenProjectDialog = true; });
 		command("Project Manager...", "", true, [this]
 		{
-			if (IsSceneDirty() && m_SceneState == SceneState::Edit)
+			if (m_PrefabMode)
+				m_DialogMessage = "Go back to the scene first: Back to Scene, in the bar over the view.";
+			else if (IsSceneDirty() && m_SceneState == SceneState::Edit)
 				m_ShowCloseProjectDialog = true;
 			else
 				Application::Get().SubmitToMainThread([this] { CloseProject(); });
@@ -3568,7 +4007,8 @@ namespace Bellows {
 		ImGui::PopStyleColor();
 
 		ImGui::SameLine(0.0f, 18.0f * scale);
-		const std::string scene = (m_ScenePath.empty() ? std::string("Untitled scene") : m_ScenePath) + (IsSceneDirty() ? "  (unsaved)" : "");
+		const std::string scene = (m_PrefabMode ? "Prefab " + m_PrefabMode->PrefabPath : m_ScenePath.empty() ? std::string("Untitled scene") : m_ScenePath)
+			+ (IsSceneDirty() ? "  (unsaved)" : "");
 		UI::TextMuted(scene.c_str());
 
 		const SceneRendererStatistics& stats = m_ViewportRenderer->GetStatistics();
@@ -4030,6 +4470,47 @@ namespace Bellows {
 			}
 		}
 
+		// Prefab mode: which prefab is open, Save, and Back to Scene, under the toolbar.
+		if (m_PrefabMode)
+		{
+			const bool unsaved = IsSceneDirty();
+			const std::string label = std::string(ICON_PACKAGE "  Prefab  ") + m_PrefabMode->PrefabPath
+				+ (m_PrefabMode->Variant ? "  (variant)" : "") + (unsaved ? "  *" : "");
+			const char* saveLabel = ICON_SAVE "  Save";
+			const char* backLabel = ICON_ARROW_LEFT "  Back to Scene";
+			const float framePadding = ImGui::GetStyle().FramePadding.x * 2.0f;
+			const float textWidth = ImGui::CalcTextSize(label.c_str()).x;
+			const float saveWidth = ImGui::CalcTextSize(saveLabel).x + framePadding;
+			const float backWidth = ImGui::CalcTextSize(backLabel).x + framePadding;
+			const float width = padding * 4.0f + textWidth + 14.0f * scale + saveWidth + padding + backWidth;
+			const float height = buttonSize + padding * 2.0f;
+			const ImVec2 min(std::floor(m_ViewportPosition.x + (m_ViewportSize.x - width) * 0.5f), barMin.y + barHeight + padding * 2.0f);
+			floatingBox(min, ImVec2(min.x + width, min.y + height));
+			drawList->AddText(ImVec2(min.x + padding * 3.0f, min.y + (height - ImGui::GetTextLineHeight()) * 0.5f), Theme::Text, label.c_str());
+			ImGui::PushID("PrefabModeBar");
+			ImGui::SetCursorScreenPos(ImVec2(min.x + padding * 3.0f + textWidth + 14.0f * scale, min.y + padding));
+			ImGui::BeginDisabled(!unsaved);
+			UI::PushPrimaryButtonColors();
+			if (ImGui::Button(saveLabel))
+			{
+				std::string error;
+				if (!SavePrefabMode(error))
+					m_DialogMessage = error;
+			}
+			UI::PopPrimaryButtonColors();
+			ImGui::EndDisabled();
+			UI::Tooltip("Saves the prefab (Ctrl+S). Every copy of it shows the change.");
+			ImGui::SameLine(0.0f, padding);
+			if (ImGui::Button(backLabel))
+			{
+				if (unsaved)
+					m_ShowClosePrefabDialog = true;
+				else
+					Application::Get().SubmitToMainThread([this] { std::string error; ClosePrefabMode(false, error); });
+			}
+			UI::Tooltip("Back to the scene, as you left it, with its copies of this prefab updated.");
+			ImGui::PopID();
+		}
 	}
 
 	void EditorLayer::DrawOrientationGizmo(ImVec2 center, float radius)
@@ -4641,6 +5122,41 @@ namespace Bellows {
 
 		if (m_Project)
 			m_ProjectManager->DrawDialogs();
+
+		if (beginModal("Unsaved Prefab", m_ShowClosePrefabDialog, 480.0f))
+		{
+			ImGui::PushTextWrapPos(0.0f);
+			ImGui::Text("Save changes to '%s' before going back to the scene?", GetPrefabModePath().c_str());
+			ImGui::PopTextWrapPos();
+			ImGui::Spacing();
+			ImGui::Separator();
+			ImGui::Spacing();
+			std::optional<bool> close;
+			if (primaryButton(ICON_SAVE "  Save"))
+				close = true;
+			ImGui::SameLine();
+			if (ImGui::Button("Don't Save", ImVec2(120.0f * scale, 0.0f)))
+				close = false;
+			ImGui::SameLine();
+			if (ImGui::Button("Cancel", ImVec2(120.0f * scale, 0.0f)))
+			{
+				m_ShowClosePrefabDialog = false;
+				ImGui::CloseCurrentPopup();
+			}
+			if (close)
+			{
+				m_ShowClosePrefabDialog = false;
+				ImGui::CloseCurrentPopup();
+				const bool save = *close;
+				Application::Get().SubmitToMainThread([this, save]
+				{
+					std::string error;
+					if (!ClosePrefabMode(save, error))
+						m_DialogMessage = error;
+				});
+			}
+			ImGui::EndPopup();
+		}
 
 		if (beginModal("Close Project", m_ShowCloseProjectDialog, 480.0f))
 		{

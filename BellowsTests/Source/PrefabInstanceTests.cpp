@@ -471,3 +471,223 @@ TEST_CASE("Parts of a linked copy get the same IDs from the copy's ID and their 
 	CHECK(PrefabInstances::PartID(42, { 7, 9 }) != PrefabInstances::PartID(42, { 9, 7 }));
 	CHECK(PrefabInstances::PartID(43, { 7 }) != PrefabInstances::PartID(42, { 7 }));
 }
+
+TEST_CASE("A copy's overrides are listed, and each can be reverted, keeping where the copy was placed")
+{
+	PrefabProject project("PrefabRevertProject");
+	Scene source("Source");
+	REQUIRE(SceneSerializer::SavePrefab(MakeCart(source), project / "Prefabs/Cart.bprefab"));
+
+	Scene scene("Level");
+	Entity group = scene.CreateEntity("Street");
+	scene.CreateChildEntity(group, "Before");
+	Entity copy = SceneSerializer::InstantiatePrefab(scene, "Prefabs/Cart.bprefab", group);
+	scene.CreateChildEntity(group, "After");
+	copy.GetTransform().Translation = { 3.0f, 0.0f, 0.0f };
+	copy.GetComponent<TagComponent>().Tag = "Cart 2";
+	Entity lamp = copy.GetChildren()[0];
+	lamp.GetComponent<PointLightComponent>().Intensity = 1.0f;
+	scene.CreateChildEntity(lamp, "Sticker");
+	scene.DestroyEntity(copy.GetChildren()[1]);
+
+	// Placement (name, position) isn't listed; the light, the added sticker and the removed wheel are.
+	const UUID copyID = copy.GetUUID();
+	std::vector<PrefabInstances::Override> list = PrefabInstances::ListOverrides(copy);
+	REQUIRE(list.size() == 3);
+	CHECK(list[0].Type == PrefabInstances::Override::Kind::Changed);
+	CHECK(list[0].Entity == "Lamp");
+	CHECK(list[0].What == "PointLight > Intensity");
+	CHECK(list[0].Target == lamp.GetUUID());
+	CHECK(list[1].Type == PrefabInstances::Override::Kind::Added);
+	CHECK(list[1].Entity == "Sticker");
+	CHECK(list[2].Type == PrefabInstances::Override::Kind::Removed);
+	CHECK(list[2].Entity == "Wheel");
+
+	// Bringing the wheel back keeps the rest, and the copy stays in its place among its siblings.
+	Entity again = PrefabInstances::RevertOverride(copy, list[2]);
+	REQUIRE(again);
+	CHECK(again.GetUUID() == copyID);
+	CHECK(group.GetChildren()[1] == again);
+	REQUIRE(again.GetChildren().size() == 2);
+	CHECK(again.GetChildren()[1].GetName() == "Wheel");
+	CHECK(again.GetChildren()[0].GetComponent<PointLightComponent>().Intensity == 1.0f);
+	CHECK(again.GetChildren()[0].GetChildren().size() == 1);
+
+	// Revert All: the prefab's own lamp, no sticker, but still named and placed as it was.
+	Entity reverted = PrefabInstances::RevertAll(again);
+	REQUIRE(reverted);
+	CHECK(reverted.GetName() == "Cart 2");
+	CHECK(reverted.GetTransform().Translation == glm::vec3(3.0f, 0.0f, 0.0f));
+	CHECK(reverted.GetChildren()[0].GetComponent<PointLightComponent>().Intensity == 5.0f);
+	CHECK(reverted.GetChildren()[0].GetChildren().empty());
+	CHECK(PrefabInstances::ListOverrides(reverted).empty());
+	CHECK(group.GetChildren()[1] == reverted);
+}
+
+TEST_CASE("Apply to Prefab writes a copy into its prefab under the prefab's own IDs")
+{
+	PrefabProject project("PrefabApplyProject");
+	Scene source("Source");
+	REQUIRE(SceneSerializer::SavePrefab(MakeCart(source), project / "Prefabs/Cart.bprefab"));
+	const Json before = ReadJson(project / "Prefabs/Cart.bprefab");
+
+	Scene scene("Level");
+	Entity copy = SceneSerializer::InstantiatePrefab(scene, "Prefabs/Cart.bprefab");
+	Entity other = SceneSerializer::InstantiatePrefab(scene, "Prefabs/Cart.bprefab");
+	copy.GetTransform().Translation = { 8.0f, 0.0f, 1.0f };
+	copy.GetChildren()[0].GetComponent<PointLightComponent>().Intensity = 3.0f;
+	Entity basket = scene.CreateChildEntity(copy, "Basket");
+	Entity spotlight = scene.CreateEntity("Spotlight");
+	spotlight.AddComponent<BeamComponent>().Target = basket.GetUUID();
+	std::string error;
+	REQUIRE(PrefabInstances::ApplyToPrefab(copy, error));
+	// The basket is the prefab's now, with a part's ID; the spotlight still aims at it.
+	REQUIRE(copy.GetChildren().size() == 3);
+	CHECK(copy.GetChildren()[2].GetName() == "Basket");
+	CHECK(spotlight.GetComponent<BeamComponent>().Target == copy.GetChildren()[2].GetUUID());
+	CHECK(PrefabInstances::ListOverrides(copy).empty());
+
+	// The file keeps its IDs and its root's place; the lamp and the new basket are in it.
+	const Json after = ReadJson(project / "Prefabs/Cart.bprefab");
+	REQUIRE(after["Entities"].size() == 4);
+	CHECK(after["Entities"][0]["ID"] == before["Entities"][0]["ID"]);
+	CHECK(after["Entities"][1]["ID"] == before["Entities"][1]["ID"]);
+	CHECK(after["Entities"][0]["Transform"]["Translation"] == Json::array({ 0.0, 0.0, 0.0 }));
+	CHECK(after["Entities"][1]["PointLight"]["Intensity"] == 3.0);
+
+	// Both copies show it once the scene loads again; the applied one has nothing left to list.
+	Ref<Scene> loaded = Reload(scene);
+	Entity copyAgain = loaded->TryGetEntityByUUID(copy.GetUUID());
+	Entity otherAgain = loaded->TryGetEntityByUUID(other.GetUUID());
+	CHECK(PrefabInstances::ListOverrides(copyAgain).empty());
+	CHECK(copyAgain.GetTransform().Translation == glm::vec3(8.0f, 0.0f, 1.0f));
+	REQUIRE(otherAgain.GetChildren().size() == 3);
+	CHECK(otherAgain.GetChildren()[0].GetComponent<PointLightComponent>().Intensity == 3.0f);
+	CHECK(otherAgain.GetChildren()[2].GetName() == "Basket");
+	CHECK(otherAgain.GetTransform().Translation == glm::vec3(0.0f));
+}
+
+TEST_CASE("Apply to Prefab on a copy of a variant writes the variant, not its base")
+{
+	PrefabProject project("PrefabApplyVariantProject");
+	Scene source("Source");
+	REQUIRE(SceneSerializer::SavePrefab(MakeCart(source), project / "Prefabs/Cart.bprefab"));
+	std::string error;
+	REQUIRE(PrefabInstances::CreateVariant("Prefabs/Cart.bprefab", "Prefabs/Cart Blue.bprefab", error));
+	CHECK_FALSE(PrefabInstances::CreateVariant("Prefabs/Cart.bprefab", "Prefabs/Cart Blue.bprefab", error));
+	CHECK(error.find("already exists") != std::string::npos);
+	const std::string baseBefore = *FileSystem::ReadTextFile(project / "Prefabs/Cart.bprefab");
+
+	Scene scene("Level");
+	Entity copy = SceneSerializer::InstantiatePrefab(scene, "Prefabs/Cart Blue.bprefab");
+	REQUIRE(copy);
+	copy.GetTransform().Translation = { 2.0f, 0.0f, 0.0f };
+	copy.GetComponent<PointLightComponent>().Intensity = 0.75f;
+	scene.CreateChildEntity(copy, "Flag");
+	REQUIRE(PrefabInstances::ApplyToPrefab(copy, error));
+	CHECK(*FileSystem::ReadTextFile(project / "Prefabs/Cart.bprefab") == baseBefore);
+
+	const Json variant = ReadJson(project / "Prefabs/Cart Blue.bprefab");
+	CHECK(variant["Base"] == "Prefabs/Cart.bprefab");
+	REQUIRE(variant["Overrides"].size() == 1);
+	CHECK(variant["Overrides"][0]["Key"] == "Intensity");
+	REQUIRE(variant["Added"].size() == 1);
+
+	// Applied again with the flag kept, the flag keeps its ID in the variant.
+	Ref<Scene> loaded = Reload(scene);
+	Entity copyAgain = loaded->TryGetEntityByUUID(copy.GetUUID());
+	CHECK(PrefabInstances::ListOverrides(copyAgain).empty());
+	copyAgain.GetComponent<PointLightComponent>().Range = 4.0f;
+	REQUIRE(PrefabInstances::ApplyToPrefab(copyAgain, error));
+	const Json again = ReadJson(project / "Prefabs/Cart Blue.bprefab");
+	REQUIRE(again["Added"].size() == 1);
+	CHECK(again["Added"][0]["ID"] == variant["Added"][0]["ID"]);
+	CHECK(again["Overrides"].size() == 2);
+}
+
+TEST_CASE("Linking a plain copy matches its entities by name and keeps references to them")
+{
+	PrefabProject project("PrefabLinkProject");
+	Scene source("Source");
+	REQUIRE(SceneSerializer::SavePrefab(MakeCart(source), project / "Prefabs/Cart.bprefab"));
+
+	// A copy as an older scene has it: plain entities with their own IDs, one of them changed.
+	const Json json = Json::parse(R"({ "Scene": "Old", "Version": 1, "Entities": [
+		{ "ID": 10, "Name": "Cart", "Parent": 0, "Prefab": { "Prefab": "Prefabs/Cart.bprefab" },
+			"Transform": { "Translation": [5, 0, 0] }, "PointLight": { "Intensity": 2.0 } },
+		{ "ID": 11, "Name": "Lamp", "Parent": 10, "Transform": { "Translation": [0, 2, 0] }, "PointLight": { "Intensity": 6.0 } },
+		{ "ID": 12, "Name": "Wheel", "Parent": 10 },
+		{ "ID": 13, "Name": "Spare", "Parent": 10 },
+		{ "ID": 20, "Name": "Spotlight", "Parent": 0, "Beam": { "Target": 11 } } ] })");
+	Scene scene("Old");
+	REQUIRE(SceneSerializer::DeserializeFromJson(scene, json));
+	std::string error;
+	Entity linked = PrefabInstances::Link(scene.TryGetEntityByUUID(UUID(10)), "Prefabs/Cart.bprefab", error);
+	REQUIRE(linked);
+	CHECK(linked.GetUUID() == UUID(10));
+	CHECK(linked.GetComponent<PrefabComponent>().Linked);
+	CHECK(linked.GetTransform().Translation == glm::vec3(5.0f, 0.0f, 0.0f));
+	REQUIRE(linked.GetChildren().size() == 3);
+	Entity lamp = linked.GetChildren()[0];
+	CHECK(lamp.GetName() == "Lamp");
+	CHECK(lamp.GetUUID() != UUID(11));
+	CHECK(lamp.GetComponent<PointLightComponent>().Intensity == 6.0f);
+	CHECK(scene.TryGetEntityByUUID(UUID(20)).GetComponent<BeamComponent>().Target == lamp.GetUUID());
+
+	std::vector<PrefabInstances::Override> list = PrefabInstances::ListOverrides(linked);
+	REQUIRE(list.size() == 2);
+	CHECK(list[0].What == "PointLight > Intensity");
+	CHECK(list[1].Type == PrefabInstances::Override::Kind::Added);
+	CHECK(list[1].Entity == "Spare");
+
+	// Saved, the copy is one entry, and the spotlight still aims at the lamp after loading.
+	Ref<Scene> loaded = Reload(scene);
+	Entity lampAgain = loaded->TryGetEntityByUUID(lamp.GetUUID());
+	REQUIRE(lampAgain);
+	CHECK(loaded->TryGetEntityByUUID(UUID(20)).GetComponent<BeamComponent>().Target == lamp.GetUUID());
+}
+
+TEST_CASE("An entity saved as a prefab can be linked to it in place, with the copies under it nested")
+{
+	PrefabProject project("PrefabSaveLinkProject");
+	Scene scene("Level");
+	{
+		Scene source("Source");
+		REQUIRE(SceneSerializer::SavePrefab(source.CreateEntity("Wheel"), project / "Prefabs/Wheel.bprefab"));
+	}
+	Entity car = scene.CreateEntity("Car");
+	Entity body = scene.CreateChildEntity(car, "Body");
+	Entity wheel = SceneSerializer::InstantiatePrefab(scene, "Prefabs/Wheel.bprefab", car);
+	REQUIRE(SceneSerializer::SavePrefab(car, project / "Prefabs/Car.bprefab"));
+	const UUID bodyID = body.GetUUID(), wheelID = wheel.GetUUID();
+
+	std::string error;
+	Entity linked = PrefabInstances::Link(car, "Prefabs/Car.bprefab", error);
+	REQUIRE(linked);
+	CHECK(PrefabInstances::ListOverrides(linked).empty());
+	REQUIRE(linked.GetChildren().size() == 2);
+	CHECK(linked.GetChildren()[0].GetName() == "Body");
+	CHECK(linked.GetChildren()[0].GetUUID() != bodyID);
+	CHECK(linked.GetChildren()[1].GetComponent<PrefabComponent>().PrefabPath == "Prefabs/Wheel.bprefab");
+	CHECK(linked.GetChildren()[1].GetUUID() != wheelID);
+	const Json saved = SceneSerializer::SerializeToJson(scene);
+	REQUIRE(saved["Entities"].size() == 1);
+	CHECK(saved["Entities"][0]["Instance"] == Json{ { "Prefab", "Prefabs/Car.bprefab" } });
+}
+
+TEST_CASE("Unlinking a copy keeps how it looks and saves it whole")
+{
+	PrefabProject project("PrefabUnlinkProject");
+	Scene source("Source");
+	REQUIRE(SceneSerializer::SavePrefab(MakeCart(source), project / "Prefabs/Cart.bprefab"));
+	Scene scene("Level");
+	Entity copy = SceneSerializer::InstantiatePrefab(scene, "Prefabs/Cart.bprefab");
+	copy.GetChildren()[0].GetComponent<PointLightComponent>().Intensity = 0.5f;
+	PrefabInstances::Unlink(copy);
+	CHECK_FALSE(copy.GetComponent<PrefabComponent>().Linked);
+	CHECK(PrefabInstances::FindCopy(copy.GetChildren()[0]) == Entity());
+	const Json saved = SceneSerializer::SerializeToJson(scene);
+	REQUIRE(saved["Entities"].size() == 3);
+	CHECK_FALSE(saved["Entities"][0].contains("Instance"));
+	CHECK(saved["Entities"][1]["PointLight"]["Intensity"] == 0.5);
+}
