@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <functional>
 #include <map>
+#include <set>
 #include <mutex>
 #include <unordered_set>
 
@@ -663,25 +664,94 @@ namespace Bellows::PrefabInstances {
 			Json Overrides = Json::array();
 			Json Added = Json::array();
 			Json Removed = Json::array();
+			Json Kept = Json::array();
 			IDMap ToPrefab;			// Scene ID -> the prefab's ID, for each part
 		};
 
-		std::optional<Collapsed> CollapseParts(Entity root, std::shared_ptr<const PrefabBase>& base)
+		// A copy root's own: where it was placed (name, position, rotation, group).
+		bool IsPlacement(const Json& change)
+		{
+			auto target = change.find("Target");
+			if (target == change.end() || !target->is_array() || !target->empty() || !change.contains("Key") || !change["Key"].is_string())
+				return false;
+			const std::string key = change["Key"].get<std::string>();
+			auto component = change.find("Component");
+			if (component == change.end())
+				return key == "Name" || key == "Group";
+			return *component == "Transform" && (key == "Translation" || key == "RotationEuler");
+		}
+
+		// Sets a root's place (name, position, rotation, group) to the one in 'from'.
+		void CopyPlacement(Json& root, const Json& from)
+		{
+			for (const char* key : { "Name", "Group" })
+			{
+				if (from.contains(key))
+					root[key] = from[key];
+				else
+					root.erase(key);
+			}
+			if (auto transform = from.find("Transform"); transform != from.end() && transform->is_object())
+			{
+				for (const char* key : { "Translation", "RotationEuler" })
+				{
+					if (transform->contains(key))
+						root["Transform"][key] = (*transform)[key];
+				}
+			}
+		}
+
+		std::shared_ptr<const PrefabBase> BaseOf(Entity root)
 		{
 			PrefabComponent& prefab = root.GetComponent<PrefabComponent>();
-			base = prefab.RuntimeBase;
-			if (!base)
-			{
-				Context context;
-				base = LoadPrefab(prefab.PrefabPath, context);
-				if (!base)
-					return std::nullopt;
-			}
+			if (prefab.RuntimeBase)
+				return prefab.RuntimeBase;
+			Context context;
+			return LoadPrefab(prefab.PrefabPath, context);
+		}
 
+		IDMap MapParts(uint64_t rootID, const PrefabBase& base)
+		{
+			IDMap map;
+			for (const auto& [id, path] : base.Paths)
+				map[PartID(rootID, path)] = id;
+			return map;
+		}
+
+		// The entries with their IDs, parents and references changed through 'map', in order; a linked
+		// copy's entry keeps its own changes, and what's added in it is changed the same way.
+		Json RemapEntries(Json entries, const IDMap& map)
+		{
+			auto mapped = [&](uint64_t id) { auto it = map.find(id); return it != map.end() ? it->second : id; };
+			Json result = Json::array();
+			for (Json& entry : entries)
+			{
+				if (!entry.is_object())
+					continue;
+				if (entry.contains("Instance") && entry["Instance"].is_object())
+				{
+					entry["ID"] = mapped(ReadID(entry, "ID"));
+					entry["Parent"] = mapped(ReadID(entry, "Parent"));
+					if (auto added = entry["Instance"].find("Added"); added != entry["Instance"].end() && added->is_array())
+						*added = RemapEntries(std::move(*added), map);
+					result.push_back(std::move(entry));
+				}
+				else
+				{
+					for (Json& entity : RemapEntities(Json::array({ std::move(entry) }), map))
+						result.push_back(std::move(entity));
+				}
+			}
+			return result;
+		}
+
+		// What a copy changes from 'base': each of the copy's entities that 'toPrefab' names is compared with
+		// the base's entity it names (or added, when the base hasn't it); the others are added. With
+		// 'placement', the root's place is taken from it first, so it never counts as a change.
+		Collapsed CollapseParts(Entity root, const PrefabBase& base, IDMap toPrefab, const std::string& keptOverrides, const Json* placement = nullptr)
+		{
 			Collapsed result;
-			const uint64_t rootID = root.GetUUID();
-			for (const auto& [id, path] : base->Paths)
-				result.ToPrefab[PartID(rootID, path)] = id;
+			result.ToPrefab = std::move(toPrefab);
 
 			// The copy's parts as they are now, and the entities added among them (saved as they're saved
 			// anywhere: a linked copy added there as its own entry).
@@ -724,27 +794,31 @@ namespace Bellows::PrefabInstances {
 				}
 			};
 			visitPart(root);
+			if (placement && !parts.empty())
+				CopyPlacement(parts[0], *placement);
 
 			Json current = RemapEntities(std::move(parts), result.ToPrefab);
 			std::unordered_map<uint64_t, const Json*> now;
 			for (const Json& entity : current)
 				now[ReadID(entity, "ID")] = &entity;
+			std::unordered_set<uint64_t> inBase;
 
 			std::unordered_set<uint64_t> removed;
-			for (const Json& was : base->Entities)
+			for (const Json& was : base.Entities)
 			{
 				const uint64_t id = ReadID(was, "ID");
+				inBase.insert(id);
 				auto it = now.find(id);
 				if (it == now.end())
 				{
 					if (!removed.contains(ReadID(was, "Parent")))
-						result.Removed.push_back(base->Paths.at(id));
+						result.Removed.push_back(base.Paths.at(id));
 					removed.insert(id);
 					continue;
 				}
 				const Json& is = *it->second;
-				const bool isRoot = id == base->RootID;
-				const Json target = base->Paths.at(id);
+				const bool isRoot = id == base.RootID;
+				const Json target = base.Paths.at(id);
 				auto skip = [&](const std::string& key) { return key == "ID" || key == "Prefab" || (isRoot && key == "Parent"); };
 				for (const auto& [key, value] : is.items())
 				{
@@ -785,27 +859,98 @@ namespace Bellows::PrefabInstances {
 						result.Overrides.push_back({ { "Target", target }, { "Key", key }, { "Value", nullptr } });
 				}
 			}
-
-			if (!prefab.KeptOverrides.empty())
+			// The copy's own entities the base hasn't (a variant's additions, when comparing with its base).
+			for (const Json& entity : current)
 			{
-				const Json kept = ParseJson(prefab.KeptOverrides);
+				if (!inBase.contains(ReadID(entity, "ID")))
+					result.Added.push_back(entity);
+			}
+
+			if (!keptOverrides.empty())
+			{
+				const Json kept = ParseJson(keptOverrides);
 				if (kept.is_array())
-				{
-					for (const Json& change : kept)
-						result.Overrides.push_back(change);
-				}
+					result.Kept = kept;
 			}
 			return result;
 		}
 
 		void PutChanges(Json& into, Collapsed& collapsed)
 		{
+			for (Json& change : collapsed.Kept)
+				collapsed.Overrides.push_back(std::move(change));
 			if (!collapsed.Overrides.empty())
 				into["Overrides"] = std::move(collapsed.Overrides);
 			if (!collapsed.Added.empty())
 				into["Added"] = std::move(collapsed.Added);
 			if (!collapsed.Removed.empty())
 				into["Removed"] = std::move(collapsed.Removed);
+		}
+
+		Json MakeEntry(Entity root, const std::string& prefabPath, Collapsed& collapsed)
+		{
+			Json entry = Json::object();
+			entry["ID"] = static_cast<uint64_t>(root.GetUUID());
+			entry["Name"] = root.GetName();
+			Entity parent = root.GetParent();
+			entry["Parent"] = parent ? static_cast<uint64_t>(parent.GetUUID()) : 0;
+			Json spec = { { "Prefab", prefabPath } };
+			PutChanges(spec, collapsed);
+			entry["Instance"] = std::move(spec);
+			return entry;
+		}
+
+		std::optional<Collapsed> CollapseCopy(Entity root)
+		{
+			const PrefabComponent& prefab = root.GetComponent<PrefabComponent>();
+			std::shared_ptr<const PrefabBase> base = BaseOf(root);
+			if (!base)
+				return std::nullopt;
+			return CollapseParts(root, *base, MapParts(root.GetUUID(), *base), prefab.KeptOverrides);
+		}
+
+		size_t SiblingIndex(Entity entity)
+		{
+			Entity parent = entity.GetParent();
+			const std::vector<Entity> siblings = parent ? parent.GetChildren() : entity.GetScene()->GetRootEntities();
+			auto it = std::find(siblings.begin(), siblings.end(), entity);
+			return it != siblings.end() ? static_cast<size_t>(it - siblings.begin()) : siblings.size();
+		}
+
+		// The copy made again from its entry, in the same place among its siblings.
+		Entity ReplaceCopy(Entity root, const Json& entry)
+		{
+			Scene& scene = *root.GetScene();
+			Entity parent = root.GetParent();
+			const size_t index = SiblingIndex(root);
+			scene.DestroyEntity(root);
+			Entity made = SceneSerializer::DeserializeEntityTree(scene, Json::array({ entry }), false, parent);
+			if (made)
+				scene.SetSiblingIndex(made, index);
+			return made;
+		}
+
+		std::string Describe(const Json& change)
+		{
+			if (auto add = change.find("AddComponent"); add != change.end() && add->is_string())
+				return "added " + add->get<std::string>();
+			if (auto remove = change.find("RemoveComponent"); remove != change.end() && remove->is_string())
+				return "removed " + remove->get<std::string>();
+			const std::string key = change.value("Key", std::string());
+			if (auto component = change.find("Component"); component != change.end() && component->is_string())
+				return component->get<std::string>() + " > " + key;
+			return key;
+		}
+
+		bool WritePrefabJson(Json json, const std::string& assetPath, std::string& error)
+		{
+			AssetDatabase::AddAssetIDs(json);
+			if (!FileSystem::WriteTextFile(AssetManager::GetAbsolutePath(assetPath), json.dump(1, '\t')))
+			{
+				error = "'" + assetPath + "' couldn't be written.";
+				return false;
+			}
+			return true;
 		}
 
 	}
@@ -815,65 +960,410 @@ namespace Bellows::PrefabInstances {
 		if (!IsLinkedRoot(root))
 			return std::nullopt;
 		PrefabComponent& prefab = root.GetComponent<PrefabComponent>();
-		Json entry = Json::object();
-		entry["ID"] = static_cast<uint64_t>(root.GetUUID());
-		entry["Name"] = root.GetName();
-		Entity parent = root.GetParent();
-		entry["Parent"] = parent ? static_cast<uint64_t>(parent.GetUUID()) : 0;
-
 		if (!prefab.Unexpanded.empty())
 		{
 			Json spec = ParseJson(prefab.Unexpanded);
 			if (spec.is_object())
 			{
+				Json entry = Json::object();
+				entry["ID"] = static_cast<uint64_t>(root.GetUUID());
+				entry["Name"] = root.GetName();
+				Entity parent = root.GetParent();
+				entry["Parent"] = parent ? static_cast<uint64_t>(parent.GetUUID()) : 0;
 				entry["Instance"] = std::move(spec);
 				return entry;
 			}
 		}
-
-		std::shared_ptr<const PrefabBase> base;
-		std::optional<Collapsed> collapsed = CollapseParts(root, base);
+		std::optional<Collapsed> collapsed = CollapseCopy(root);
 		if (!collapsed)
 			return std::nullopt;
-		Json spec = { { "Prefab", prefab.PrefabPath } };
-		PutChanges(spec, *collapsed);
-		entry["Instance"] = std::move(spec);
-		return entry;
+		return MakeEntry(root, prefab.PrefabPath, *collapsed);
 	}
 
 	std::optional<Json> CollapseAsVariant(Entity root)
 	{
 		if (!IsLinkedRoot(root) || !root.GetComponent<PrefabComponent>().Unexpanded.empty())
 			return std::nullopt;
-		std::shared_ptr<const PrefabBase> base;
-		std::optional<Collapsed> collapsed = CollapseParts(root, base);
+		std::optional<Collapsed> collapsed = CollapseCopy(root);
 		if (!collapsed)
 			return std::nullopt;
-
 		// In a variant file, the entities it adds name the parts they're under by the base's IDs.
-		Json added = Json::array();
-		Json plain = Json::array();
-		for (Json& entity : collapsed->Added)
+		collapsed->Added = RemapEntries(std::move(collapsed->Added), collapsed->ToPrefab);
+		// A scene's groups mean nothing to a prefab.
+		Json overrides = Json::array();
+		for (Json& change : collapsed->Overrides)
 		{
-			if (entity.contains("Instance"))
-			{
-				const uint64_t parent = ReadID(entity, "Parent");
-				if (auto it = collapsed->ToPrefab.find(parent); it != collapsed->ToPrefab.end())
-					entity["Parent"] = it->second;
-				added.push_back(std::move(entity));
-			}
-			else
-			{
-				plain.push_back(std::move(entity));
-			}
+			if (!IsPlacement(change) || change["Key"] != "Group")
+				overrides.push_back(std::move(change));
 		}
-		for (Json& entity : RemapEntities(std::move(plain), collapsed->ToPrefab))
-			added.push_back(std::move(entity));
-		collapsed->Added = std::move(added);
-
+		collapsed->Overrides = std::move(overrides);
 		Json variant = { { "Base", root.GetComponent<PrefabComponent>().PrefabPath } };
 		PutChanges(variant, *collapsed);
 		return variant;
+	}
+
+	Entity FindCopy(Entity entity)
+	{
+		for (Entity at = entity; at; at = at.GetParent())
+		{
+			if (IsLinkedRoot(at))
+				return at;
+		}
+		return {};
+	}
+
+	std::vector<Override> ListOverrides(Entity root)
+	{
+		std::vector<Override> list;
+		if (!IsLinkedRoot(root) || !root.GetComponent<PrefabComponent>().Unexpanded.empty())
+			return list;
+		std::shared_ptr<const PrefabBase> base = BaseOf(root);
+		if (!base)
+			return list;
+		Collapsed collapsed = CollapseParts(root, *base, MapParts(root.GetUUID(), *base), root.GetComponent<PrefabComponent>().KeptOverrides);
+		Scene& scene = *root.GetScene();
+		auto nameAt = [&](const Json& target, UUID& uuid) -> std::string
+		{
+			const std::optional<std::vector<uint64_t>> path = ReadPath(target);
+			if (!path)
+				return {};
+			Entity entity = scene.TryGetEntityByUUID(UUID(PartID(root.GetUUID(), *path)));
+			if (!entity)
+				return {};
+			uuid = entity.GetUUID();
+			return entity.GetName();
+		};
+
+		for (size_t i = 0; i < collapsed.Overrides.size(); i++)
+		{
+			const Json& change = collapsed.Overrides[i];
+			if (IsPlacement(change))
+				continue;
+			Override item;
+			item.Type = Override::Kind::Changed;
+			item.Index = i;
+			item.Entity = nameAt(change["Target"], item.Target);
+			item.What = Describe(change);
+			list.push_back(std::move(item));
+		}
+		for (size_t i = 0; i < collapsed.Added.size(); i++)
+		{
+			const Json& entity = collapsed.Added[i];
+			const uint64_t parent = ReadID(entity, "Parent");
+			// Only the top of each added branch is listed: what's under it goes with it.
+			if (std::none_of(collapsed.Added.begin(), collapsed.Added.end(), [&](const Json& other) { return ReadID(other, "ID") == parent; }))
+			{
+				Override item;
+				item.Type = Override::Kind::Added;
+				item.Index = i;
+				item.Entity = entity.value("Name", std::string("Entity"));
+				item.Target = UUID(ReadID(entity, "ID"));
+				item.What = "added";
+				list.push_back(std::move(item));
+			}
+		}
+		for (size_t i = 0; i < collapsed.Removed.size(); i++)
+		{
+			Override item;
+			item.Type = Override::Kind::Removed;
+			item.Index = i;
+			item.What = "removed";
+			const std::optional<std::vector<uint64_t>> path = ReadPath(collapsed.Removed[i]);
+			for (const Json& entity : base->Entities)
+			{
+				if (path && base->Paths.at(ReadID(entity, "ID")) == *path)
+					item.Entity = entity.value("Name", std::string("Entity"));
+			}
+			list.push_back(std::move(item));
+		}
+		for (size_t i = 0; i < collapsed.Kept.size(); i++)
+		{
+			Override item;
+			item.Type = Override::Kind::Kept;
+			item.Index = i;
+			item.Entity = collapsed.Kept[i].is_object() && collapsed.Kept[i].contains("Target") ? nameAt(collapsed.Kept[i]["Target"], item.Target) : std::string();
+			item.What = collapsed.Kept[i].is_object() ? Describe(collapsed.Kept[i]) : std::string();
+			list.push_back(std::move(item));
+		}
+		return list;
+	}
+
+	Entity RevertOverride(Entity root, const Override& change)
+	{
+		if (!IsLinkedRoot(root) || !root.GetComponent<PrefabComponent>().Unexpanded.empty())
+			return {};
+		std::optional<Collapsed> collapsed = CollapseCopy(root);
+		if (!collapsed)
+			return {};
+		Json* list = nullptr;
+		switch (change.Type)
+		{
+			case Override::Kind::Changed: list = &collapsed->Overrides; break;
+			case Override::Kind::Added: list = &collapsed->Added; break;
+			case Override::Kind::Removed: list = &collapsed->Removed; break;
+			case Override::Kind::Kept: list = &collapsed->Kept; break;
+		}
+		if (!list || change.Index >= list->size())
+			return {};
+		if (change.Type == Override::Kind::Added)
+		{
+			// The added entity goes with everything under it.
+			std::unordered_set<uint64_t> gone = { ReadID((*list)[change.Index], "ID") };
+			Json left = Json::array();
+			for (Json& entity : *list)
+			{
+				const uint64_t id = ReadID(entity, "ID");
+				if (gone.contains(id) || gone.contains(ReadID(entity, "Parent")))
+					gone.insert(id);
+				else
+					left.push_back(std::move(entity));
+			}
+			*list = std::move(left);
+		}
+		else
+		{
+			list->erase(list->begin() + static_cast<std::ptrdiff_t>(change.Index));
+		}
+		const std::string prefabPath = root.GetComponent<PrefabComponent>().PrefabPath;
+		return ReplaceCopy(root, MakeEntry(root, prefabPath, *collapsed));
+	}
+
+	Entity RevertAll(Entity root)
+	{
+		if (!IsLinkedRoot(root) || !root.GetComponent<PrefabComponent>().Unexpanded.empty())
+			return {};
+		std::optional<Collapsed> collapsed = CollapseCopy(root);
+		if (!collapsed)
+			return {};
+		Json placement = Json::array();
+		for (Json& change : collapsed->Overrides)
+		{
+			if (IsPlacement(change))
+				placement.push_back(std::move(change));
+		}
+		collapsed->Overrides = std::move(placement);
+		collapsed->Added = Json::array();
+		collapsed->Removed = Json::array();
+		collapsed->Kept = Json::array();
+		const std::string prefabPath = root.GetComponent<PrefabComponent>().PrefabPath;
+		return ReplaceCopy(root, MakeEntry(root, prefabPath, *collapsed));
+	}
+
+	bool ApplyToPrefab(Entity& root, std::string& error)
+	{
+		if (!IsLinkedRoot(root))
+		{
+			error = "Only a linked prefab copy can be applied to its prefab.";
+			return false;
+		}
+		const PrefabComponent& prefab = root.GetComponent<PrefabComponent>();
+		const std::string prefabPath = prefab.PrefabPath;
+		std::shared_ptr<const PrefabBase> own = prefab.Unexpanded.empty() ? BaseOf(root) : nullptr;
+		const std::optional<std::string> text = FileSystem::ReadTextFile(AssetManager::GetAbsolutePath(prefabPath));
+		const Json file = text ? ParseJson(*text) : Json();
+		if (!own || !file.is_object())
+		{
+			error = "'" + prefabPath + "' can't be read.";
+			return false;
+		}
+		const IDMap toPrefab = MapParts(root.GetUUID(), *own);
+		const std::string name = file.value("Prefab", StemOf(prefabPath));
+
+		Json json = Json::object();
+		json["Prefab"] = name;
+		json["Version"] = SceneSerializer::SceneFormatVersion;
+		if (auto baseName = file.find("Base"); baseName != file.end())
+		{
+			// A copy of a variant: the variant is written again as the base plus what the copy has now.
+			Context context;
+			std::shared_ptr<const PrefabBase> from = baseName->is_string() ? LoadPrefab(baseName->get<std::string>(), context) : nullptr;
+			if (!from)
+			{
+				error = "The base of '" + prefabPath + "' can't be read.";
+				return false;
+			}
+			Collapsed collapsed = CollapseParts(root, *from, toPrefab, {}, &own->Entities[0]);
+			collapsed.Added = RemapEntries(std::move(collapsed.Added), toPrefab);
+			json["Base"] = *baseName;
+			PutChanges(json, collapsed);
+			// The loop check expands it as a copy of its base with its changes.
+			Json spec = json;
+			spec["Prefab"] = *baseName;
+			spec.erase("Base");
+			const Json probe = Json::array({ Json{ { "ID", 1 }, { "Instance", std::move(spec) } } });
+			if (std::optional<std::string> loop = FindLoop(probe, prefabPath))
+			{
+				error = "'" + prefabPath + "' would contain itself (" + *loop + ").";
+				return false;
+			}
+		}
+		else
+		{
+			// The copy's entities as the prefab's, under the prefab's own IDs, the root back where the
+			// prefab has it.
+			Json entities = Json::array();
+			entities.push_back(SceneSerializer::SerializeEntity(root));
+			entities[0].erase("Prefab");
+			CopyPlacement(entities[0], own->Entities[0]);
+			for (Entity child : root.GetChildren())
+			{
+				for (Json& entity : SceneSerializer::SerializeEntityTree(child))
+					entities.push_back(std::move(entity));
+			}
+			entities = RemapEntries(std::move(entities), toPrefab);
+			entities[0]["Parent"] = 0;
+			if (std::optional<std::string> loop = FindLoop(entities, prefabPath))
+			{
+				error = "'" + prefabPath + "' would contain itself (" + *loop + ").";
+				return false;
+			}
+			json["Entities"] = std::move(entities);
+		}
+		if (!WritePrefabJson(std::move(json), prefabPath, error))
+			return false;
+
+		// The copy, made again from what was just written: only its place and its kept overrides stay.
+		Context context;
+		std::shared_ptr<const PrefabBase> applied = LoadPrefab(prefabPath, context);
+		if (!applied)
+		{
+			error = "'" + prefabPath + "' was written but can't be read back.";
+			return false;
+		}
+		// What the copy added is the prefab's now, at [its ID, ...]; it gets a part's ID.
+		std::set<std::vector<uint64_t>> known;
+		for (const auto& [id, path] : own->Paths)
+			known.insert(path);
+		IDMap renamed;
+		const uint64_t rootID = root.GetUUID();
+		for (const auto& [id, path] : applied->Paths)
+		{
+			if (path.empty() || known.contains(path))
+				continue;
+			const uint64_t was = PartID(path[0], std::vector<uint64_t>(path.begin() + 1, path.end()));
+			renamed[was] = PartID(rootID, path);
+		}
+		Collapsed placed = CollapseParts(root, *own, toPrefab, prefab.KeptOverrides);
+		Json keep = Json::array();
+		for (Json& change : placed.Overrides)
+		{
+			if (IsPlacement(change))
+				keep.push_back(std::move(change));
+		}
+		placed.Overrides = std::move(keep);
+		placed.Added = Json::array();
+		placed.Removed = Json::array();
+		Scene& scene = *root.GetScene();
+		Entity made = ReplaceCopy(root, MakeEntry(root, prefabPath, placed));
+		if (!made)
+		{
+			error = "The copy couldn't be made again from '" + prefabPath + "'.";
+			return false;
+		}
+		root = made;
+		SceneSerializer::RemapEntityReferences(scene.GetAllEntities(), [&](uint64_t id) -> std::optional<UUID>
+		{
+			if (auto it = renamed.find(id); it != renamed.end())
+				return UUID(it->second);
+			return std::nullopt;
+		});
+		return true;
+	}
+
+	Entity Link(Entity root, const std::string& prefabPath, std::string& error)
+	{
+		if (!root)
+			return {};
+		Context context;
+		std::shared_ptr<const PrefabBase> base = LoadPrefab(prefabPath, context);
+		if (!base)
+		{
+			error = "'" + prefabPath + "' can't be read.";
+			return {};
+		}
+
+		// Each of the prefab's entities finds its own in the copy: the child with its ID, or else the
+		// first one with its name, in the same place.
+		std::unordered_map<uint64_t, std::vector<const Json*>> children;
+		for (const Json& entity : base->Entities)
+			children[ReadID(entity, "Parent")].push_back(&entity);
+		IDMap toPrefab;
+		std::function<void(Entity, uint64_t)> match = [&](Entity entity, uint64_t id)
+		{
+			toPrefab[entity.GetUUID()] = id;
+			auto wanted = children.find(id);
+			if (wanted == children.end())
+				return;
+			std::vector<Entity> left = entity.GetChildren();
+			for (const Json* child : wanted->second)
+			{
+				const uint64_t childID = ReadID(*child, "ID");
+				const std::string childName = child->value("Name", std::string());
+				auto found = std::find_if(left.begin(), left.end(), [&](Entity candidate) { return static_cast<uint64_t>(candidate.GetUUID()) == childID; });
+				if (found == left.end())
+					found = std::find_if(left.begin(), left.end(), [&](Entity candidate) { return candidate.GetName() == childName; });
+				if (found == left.end())
+					continue;
+				Entity part = *found;
+				left.erase(found);
+				match(part, childID);
+			}
+		};
+		match(root, base->RootID);
+
+		// References to the parts follow them to the IDs they get as parts of the copy.
+		IDMap renamed;
+		for (const auto& [sceneID, id] : toPrefab)
+			renamed[sceneID] = PartID(root.GetUUID(), base->Paths.at(id));
+
+		const PrefabComponent* old = root.TryGetComponent<PrefabComponent>();
+		Collapsed collapsed = CollapseParts(root, *base, toPrefab, old ? old->KeptOverrides : std::string());
+		collapsed.Added = RemapEntries(std::move(collapsed.Added), renamed);
+		Scene& scene = *root.GetScene();
+		Entity made = ReplaceCopy(root, MakeEntry(root, prefabPath, collapsed));
+		if (!made)
+		{
+			error = "The copy couldn't be made again from '" + prefabPath + "'.";
+			return {};
+		}
+		SceneSerializer::RemapEntityReferences(scene.GetAllEntities(), [&](uint64_t id) -> std::optional<UUID>
+		{
+			if (auto it = renamed.find(id); it != renamed.end())
+				return UUID(it->second);
+			return std::nullopt;
+		});
+		return made;
+	}
+
+	void Unlink(Entity root)
+	{
+		PrefabComponent* prefab = root ? root.TryGetComponent<PrefabComponent>() : nullptr;
+		if (!prefab)
+			return;
+		prefab->Linked = false;
+		prefab->KeptOverrides.clear();
+		prefab->Unexpanded.clear();
+		prefab->RuntimeBase.reset();
+	}
+
+	bool CreateVariant(const std::string& basePath, const std::string& variantPath, std::string& error)
+	{
+		Context context;
+		if (!LoadPrefab(basePath, context))
+		{
+			error = "'" + basePath + "' can't be read.";
+			return false;
+		}
+		if (FileSystem::Exists(AssetManager::GetAbsolutePath(variantPath)))
+		{
+			error = "'" + variantPath + "' already exists.";
+			return false;
+		}
+		Json json = Json::object();
+		json["Prefab"] = StemOf(variantPath);
+		json["Version"] = SceneSerializer::SceneFormatVersion;
+		json["Base"] = basePath;
+		return WritePrefabJson(std::move(json), variantPath, error);
 	}
 
 	std::optional<std::string> FindLoop(const Json& entities, const std::string& assetPath)

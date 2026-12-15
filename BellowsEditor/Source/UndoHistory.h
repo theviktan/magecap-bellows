@@ -5,6 +5,7 @@
 
 #include <functional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace Bellows {
@@ -22,6 +23,8 @@ namespace Bellows {
 			// Terrains keep their ground in .bterrain files, not the scene document: a sculpting step keeps
 			// the patches of ground it changed, as they were in this state.
 			std::vector<TerrainSculpting::TerrainPatch> Terrain;
+			// Prefab files a step wrote (Apply to Prefab), each as its text was in this state.
+			std::vector<std::pair<std::string, std::string>> PrefabFiles;
 		};
 
 		explicit UndoHistory(size_t capacity = 128)

@@ -15,6 +15,8 @@
 #include "Bellows/Core/Log.h"
 #include "Bellows/Core/Profiler.h"
 #include "Bellows/Renderer/GpuTimer.h"
+#include "Bellows/Scene/Components.h"
+#include "Bellows/Scene/PrefabInstances.h"
 #include "Bellows/Scripting/ScriptApi.h"
 #include "Bellows/Scripting/ScriptEngine.h"
 #include "Bellows/Scripting/ScriptGlue.h"
@@ -66,6 +68,25 @@ namespace Bellows {
 			if (entity.GetScene() != Editor().GetActiveScene().get())
 				throw std::runtime_error("The entity belongs to a scene the editor is not showing");
 			return entity;
+		}
+
+		// Prefab commands make copies again, and updating copies loads the edited scene again: an entity is
+		// found by its ID there, so a handle from before such a command still works.
+		Entity ResolveInEditedScene(const ScriptEntity& handle)
+		{
+			const Ref<Scene>& scene = Editor().GetEditorScene();
+			Entity entity = scene ? scene->TryGetEntityByUUID(handle.ID) : Entity();
+			if (!entity)
+				throw std::runtime_error("The entity isn't in the scene the editor is editing");
+			return entity;
+		}
+
+		// The copy's root, found again after a command made it again.
+		std::optional<ScriptEntity> CopyAfter(UUID copy)
+		{
+			const Ref<Scene>& scene = Editor().GetEditorScene();
+			Entity entity = scene ? scene->TryGetEntityByUUID(copy) : Entity();
+			return entity ? std::optional<ScriptEntity>(ScriptEntity(entity)) : std::nullopt;
 		}
 
 		void Define(py::module_& m)
@@ -350,7 +371,139 @@ namespace Bellows {
 
 			// Prefabs and assets ----------------------------------------------------------------
 			m.def("save_prefab", [](const ScriptEntity& entity, const std::string& path) { return Editor().SavePrefab(entity.Resolve(), path); },
-				py::arg("entity"), py::arg("path"), "Saves an entity and its children as a .bprefab asset");
+				py::arg("entity"), py::arg("path"), "Saves an entity and its children as a .bprefab asset, and links the entity to it");
+			m.def("prefab_copy", [](const ScriptEntity& handle) -> std::optional<py::dict>
+			{
+				Entity entity = ResolveInEditedScene(handle);
+				Entity copy = PrefabInstances::FindCopy(entity);
+				if (!copy && !entity.HasComponent<PrefabComponent>())
+					return std::nullopt;
+				const Entity root = copy ? copy : entity;
+				const PrefabComponent& prefab = root.GetComponent<PrefabComponent>();
+				py::dict result;
+				result["prefab"] = prefab.PrefabPath;
+				result["linked"] = prefab.Linked;
+				result["copy"] = ScriptEntity(root);
+				result["readable"] = prefab.Unexpanded.empty();
+				return result;
+			}, py::arg("entity"),
+				"The prefab copy an entity is in: {'prefab': its prefab, 'linked': whether it follows the file, 'copy': its root, "
+				"'readable': False when the prefab file can't be read}; None when it's in none");
+			m.def("prefab_overrides", [](const ScriptEntity& handle)
+			{
+				Entity copy = PrefabInstances::FindCopy(ResolveInEditedScene(handle));
+				py::list result;
+				if (!copy)
+					return result;
+				const Ref<Scene>& scene = Editor().GetEditorScene();
+				for (const PrefabInstances::Override& item : PrefabInstances::ListOverrides(copy))
+				{
+					static const char* const c_Kinds[] = { "changed", "added", "removed", "kept" };
+					py::dict entry;
+					entry["kind"] = c_Kinds[static_cast<int>(item.Type)];
+					entry["entity"] = item.Entity;
+					entry["what"] = item.What;
+					Entity target = item.Target != 0 ? scene->TryGetEntityByUUID(item.Target) : Entity();
+					entry["target"] = target ? py::cast(ScriptEntity(target)) : py::none();
+					result.append(entry);
+				}
+				return result;
+			}, py::arg("entity"),
+				"What the prefab copy an entity is in changes from its prefab, as the Inspector lists it: dicts with 'kind' "
+				"('changed', 'added', 'removed' or 'kept': a change to something the prefab no longer has), 'entity' (a name), "
+				"'what' ('PointLight > Intensity', 'added BoxCollider'...) and 'target' (the entity, when it's in the scene)");
+			m.def("revert_prefab_override", [](const ScriptEntity& handle, size_t index)
+			{
+				Entity copy = PrefabInstances::FindCopy(ResolveInEditedScene(handle));
+				if (!copy)
+					throw std::runtime_error("The entity isn't in a linked prefab copy");
+				const std::vector<PrefabInstances::Override> list = PrefabInstances::ListOverrides(copy);
+				if (index >= list.size())
+					throw std::invalid_argument("The copy has " + std::to_string(list.size()) + " overrides; there's no number " + std::to_string(index));
+				const UUID id = copy.GetUUID();
+				std::string error;
+				if (!Editor().RevertPrefabOverride(copy, list[index], error))
+					throw std::runtime_error(error);
+				return CopyAfter(id);
+			}, py::arg("entity"), py::arg("index"),
+				"Reverts one of prefab_overrides(entity) (by its place in that list), as one undo step; returns the copy's root");
+			m.def("apply_prefab", [](const ScriptEntity& handle)
+			{
+				Entity copy = PrefabInstances::FindCopy(ResolveInEditedScene(handle));
+				const UUID id = copy ? copy.GetUUID() : UUID(0);
+				std::string error;
+				if (!Editor().ApplyPrefab(ResolveInEditedScene(handle), error))
+					throw std::runtime_error(error);
+				return CopyAfter(id);
+			}, py::arg("entity"),
+				"Writes the prefab copy an entity is in into its prefab file, as one undo step (undo writes the file back); every "
+				"copy of the prefab is updated. Returns the copy's root");
+			m.def("revert_prefab", [](const ScriptEntity& handle)
+			{
+				Entity copy = PrefabInstances::FindCopy(ResolveInEditedScene(handle));
+				const UUID id = copy ? copy.GetUUID() : UUID(0);
+				std::string error;
+				if (!Editor().RevertPrefab(ResolveInEditedScene(handle), error))
+					throw std::runtime_error(error);
+				return CopyAfter(id);
+			}, py::arg("entity"),
+				"Makes the prefab copy an entity is in the same as its prefab again (its name, position, rotation and group stay); "
+				"returns the copy's root");
+			m.def("unlink_prefab", [](const ScriptEntity& handle)
+			{
+				std::string error;
+				if (!Editor().UnlinkPrefab(ResolveInEditedScene(handle), error))
+					throw std::runtime_error(error);
+			}, py::arg("entity"), "Turns the prefab copy an entity is in into ordinary entities that no longer follow the prefab");
+			m.def("link_prefab", [](const ScriptEntity& handle)
+			{
+				Entity entity = ResolveInEditedScene(handle);
+				const UUID id = entity.GetUUID();
+				std::string error;
+				if (!Editor().LinkPrefab(entity, error))
+					throw std::runtime_error(error);
+				return CopyAfter(id);
+			}, py::arg("entity"),
+				"Links a plain prefab copy (from a scene made before 0.10) to its prefab: its entities are matched by name, and "
+				"what differs becomes overrides. Returns the copy's root");
+			m.def("create_prefab_variant", [](const std::string& base, const std::string& path)
+			{
+				std::string error;
+				std::optional<std::string> made = Editor().CreatePrefabVariant(base, path, error);
+				if (!made)
+					throw std::runtime_error(error);
+				return *made;
+			}, py::arg("base"), py::arg("path") = "",
+				"Makes a variant of a prefab (its base, and no changes yet), by default '<base> Variant.bprefab' beside it; "
+				"returns its asset path");
+			m.def("refresh_prefab_copies", [] { Editor().RefreshPrefabCopies(); },
+				"Makes every linked copy in the edited scene again from its prefab file as it is now (the editor also does this "
+				"by itself within a second of a prefab file changing)");
+			m.def("open_prefab", [](const std::string& path)
+			{
+				std::string error;
+				if (!Editor().OpenPrefab(path, error))
+					throw std::runtime_error(error);
+			}, py::arg("path"), "Opens a prefab in prefab mode, in place of the scene (which is kept, with its undo steps)");
+			m.def("editing_prefab", []() -> std::optional<std::string>
+			{
+				if (!Editor().IsInPrefabMode())
+					return std::nullopt;
+				return Editor().GetPrefabModePath();
+			}, "The prefab open in prefab mode, or None");
+			m.def("save_open_prefab", []
+			{
+				std::string error;
+				if (!Editor().SavePrefabMode(error))
+					throw std::runtime_error(error);
+			}, "Saves the prefab open in prefab mode (a variant as a variant)");
+			m.def("close_prefab", [](bool save)
+			{
+				std::string error;
+				if (!Editor().ClosePrefabMode(save, error))
+					throw std::runtime_error(error);
+			}, py::arg("save") = true,
+				"Leaves prefab mode, back to the scene as it was, its copies updated; saves the prefab first unless save=False");
 			m.def("import_asset", [](const std::string& source, const std::string& folder)
 			{
 				const std::filesystem::path sourcePath(source);

@@ -98,6 +98,12 @@ namespace Bellows {
 		UUID m_PressedSelected = 0;			// A selected row pressed without keys: selected alone on release, unless dragged
 		std::string m_RenameBuffer;
 		bool m_RenameFocusPending = false;
+		// A prefab command chosen from an entity's menu, done at the start of the next frame (most of them
+		// make the copy again, and this frame's rows hold its old entities).
+		enum class PrefabCommand { None, Open, Apply, Revert, Unlink, Link };
+		PrefabCommand m_PendingPrefabCommand = PrefabCommand::None;
+		UUID m_PendingPrefabEntity = 0;
+		void RunPendingPrefabCommand();
 		bool m_Focused = false;
 
 		View m_View = View::Groups;

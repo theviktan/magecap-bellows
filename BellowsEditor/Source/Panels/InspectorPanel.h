@@ -7,6 +7,7 @@
 #include "Bellows/Asset/AssetManager.h"
 #include "Bellows/Renderer/Material.h"
 #include "Bellows/Scene/Entity.h"
+#include "Bellows/Scene/PrefabInstances.h"
 #include "Bellows/Scripting/ScriptEngine.h"
 
 #include <filesystem>
@@ -38,6 +39,9 @@ namespace Bellows {
 		void DrawTerrainTools(Entity entity, TerrainComponent& c);
 		void DrawAddComponentMenu(Entity entity);
 		void DrawTags(Entity entity);
+		// For an entity in a prefab copy: which prefab, Open, Apply, Revert, Unlink (or Link), and its overrides.
+		// True when one of them was done (the copy may have been made again: its entities are new).
+		bool DrawPrefabSection(Entity entity);
 		void DrawScriptComponent(Entity entity, ScriptComponent& component);
 		void DrawMeshRenderer(Entity entity, MeshRendererComponent& component);
 		void DrawAnimator(Entity entity, AnimatorComponent& component);
@@ -77,6 +81,15 @@ namespace Bellows {
 		std::unordered_map<std::string, CachedScriptInfo> m_ScriptInfoCache;
 		std::unordered_map<std::string, CachedScriptPreview> m_ScriptPreviewCache;
 		std::string m_ComponentFilter;
+		// The selected copy's overrides, worked out again a few times a second (not every frame: it compares
+		// the whole copy with its prefab).
+		struct CachedPrefabOverrides
+		{
+			UUID Copy = 0;
+			double Time = -1.0;
+			std::vector<PrefabInstances::Override> List;
+		};
+		CachedPrefabOverrides m_PrefabOverrides;
 		std::string m_NewTag;		// The tag being typed into the Tags field
 		std::string m_TagProblem;	// Why the last tag typed there can't be used
 		std::string m_GIBakeMessage;	// Why the last Bake GI couldn't start

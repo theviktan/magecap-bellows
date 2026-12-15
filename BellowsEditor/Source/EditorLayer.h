@@ -22,6 +22,7 @@
 #include "Bellows/Renderer/Texture.h"
 #include "Bellows/Scene/Entity.h"
 #include "Bellows/Scene/GIBake.h"
+#include "Bellows/Scene/PrefabInstances.h"
 #include "Bellows/Scene/Scene.h"
 
 #include <array>
@@ -100,6 +101,8 @@ namespace Bellows {
 		void OnEvent(Event& event) override;
 
 		static EditorLayer& Get() { return *s_Instance; }
+		// Shows a message in the editor's message window (a command that couldn't be done, and why).
+		void ShowMessage(std::string message) { m_DialogMessage = std::move(message); }
 		static bool HasInstance() { return s_Instance != nullptr; }
 
 		// Project ------------------------------------------------------------
@@ -189,7 +192,33 @@ namespace Bellows {
 		void DeleteSelection();
 		void DuplicateSelection();
 		void FocusSelection();
+		// Saves an entity and its children as a prefab, and links the entity to it (a linked copy now).
 		bool SavePrefab(Entity entity, const std::string& assetPath);
+
+		// Linked prefab copies (Scene/PrefabInstances.h) -----------------------
+		// Each acts on the linked copy the entity is in, as one undo step; false with the reason in 'error'.
+		// Apply writes the copy into its prefab file (undo writes the file back) and updates every copy.
+		bool ApplyPrefab(Entity entity, std::string& error);
+		bool RevertPrefab(Entity entity, std::string& error);
+		bool RevertPrefabOverride(Entity entity, const PrefabInstances::Override& change, std::string& error);
+		bool UnlinkPrefab(Entity entity, std::string& error);
+		// Links a plain copy (an entity with an unlinked PrefabComponent) to the prefab it was placed from.
+		bool LinkPrefab(Entity entity, std::string& error);
+		// Writes '<base> Variant.bprefab' (or the path given) beside the base; returns its asset path.
+		std::optional<std::string> CreatePrefabVariant(const std::string& basePath, const std::string& variantPath, std::string& error);
+		// Every linked copy in the edited scene made again from its prefab file as it is now (after a
+		// prefab was saved here or changed on disk). While playing, it waits until play stops.
+		void RefreshPrefabCopies();
+
+		// Prefab mode: a prefab opened in place of the scene (the editor shows one scene at a time). The
+		// scene is put aside with its undo steps and comes back as it was, its copies updated.
+		bool OpenPrefab(const std::string& assetPath, std::string& error);
+		bool IsInPrefabMode() const { return m_PrefabMode.has_value(); }
+		const std::string& GetPrefabModePath() const;
+		// Saves the open prefab (a variant as a variant). False with the reason in 'error'.
+		bool SavePrefabMode(std::string& error);
+		// Back to the scene, saving the prefab first when 'save', or letting its unsaved changes go.
+		bool ClosePrefabMode(bool save, std::string& error);
 		// Gives the entity a Script component running 'scriptPath' (.forge or .py), replacing any script it had.
 		bool AttachScript(Entity entity, const std::string& scriptPath);
 		void DetachScript(Entity entity);
@@ -366,6 +395,11 @@ namespace Bellows {
 		void ResetEditorStateForScene();
 		std::string SerializeEditorScene() const;
 		void LoadSnapshot(const UndoHistory::Snapshot& snapshot);
+		// The prefab files a step names, with their text as it is now; and writing such texts back.
+		std::vector<std::pair<std::string, std::string>> CapturePrefabFiles(const std::vector<std::pair<std::string, std::string>>& like) const;
+		void RestorePrefabFiles(const std::vector<std::pair<std::string, std::string>>& files);
+		// The linked copy 'entity' is in, or null with the reason in 'error'.
+		Entity FindPrefabCopy(Entity entity, std::string& error) const;
 		void UpdateWindowTitle();
 		void StartAgentServer();
 		Json HandleAgentRequest(const std::string& method, const Json& params);
@@ -392,6 +426,24 @@ namespace Bellows {
 
 		std::vector<UUID> m_Selection;
 		UndoHistory m_UndoHistory;
+		// The scene put aside while a prefab is open in its place.
+		struct PrefabModeState
+		{
+			std::string PrefabPath;
+			bool Variant = false;
+			Ref<Scene> SceneAside;
+			std::string ScenePath;
+			UndoHistory History;
+			std::string CurrentSnapshot;
+			std::string SavedSnapshot;
+			std::vector<UUID> Selection;
+			glm::vec3 CameraPosition { 0.0f };
+			glm::vec3 CameraFocus { 0.0f };
+			// The sun and sky that light the prefab while it's open (in their own group); never saved with it.
+			std::vector<UUID> Lighting;
+		};
+		std::optional<PrefabModeState> m_PrefabMode;
+		bool m_PrefabRefreshPending = false;
 		std::string m_CurrentSnapshot;		// Serialized edited scene as of the last commit
 		std::string m_SavedSnapshot;		// Serialized edited scene as of the last save
 		bool m_WasEditingWidget = false;
@@ -417,6 +469,10 @@ namespace Bellows {
 		static constexpr float c_ScriptWatchInterval = 0.5f;
 		FileWatcher m_ScriptWatcher;
 		float m_ScriptWatchElapsed = 0.0f;
+		// Prefab files saved outside the editor (or by it) update the linked copies in the open scene.
+		static constexpr float c_PrefabWatchInterval = 1.0f;
+		FileWatcher m_PrefabWatcher;
+		float m_PrefabWatchElapsed = 0.0f;
 		// Declared before the panels, which use it, so it outlives them.
 		ScriptDebugger m_ScriptDebugger;
 		bool m_DebugStopPending = false;	// A script stopped; the game pauses at the end of the update
@@ -455,6 +511,7 @@ namespace Bellows {
 
 		// Dialog state
 		bool m_ShowCloseProjectDialog = false;
+		bool m_ShowClosePrefabDialog = false;	// Back to Scene with the prefab unsaved
 		bool m_ShowOpenProjectDialog = false;
 		bool m_ShowExportDialog = false;
 		bool m_ShowAboutDialog = false;

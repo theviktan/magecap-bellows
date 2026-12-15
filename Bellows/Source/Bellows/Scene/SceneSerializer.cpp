@@ -2898,7 +2898,11 @@ namespace Bellows {
 			return false;
 		}
 		const std::string assetPath = AssetManager::GetAssetPath(path);
-		const Json probe = Json::array({ Json{ { "ID", 1 }, { "Instance", *variant } } });
+		// The loop check expands it as a copy of its base with its changes.
+		Json spec = *variant;
+		spec["Prefab"] = spec["Base"];
+		spec.erase("Base");
+		const Json probe = Json::array({ Json{ { "ID", 1 }, { "Instance", std::move(spec) } } });
 		if (std::optional<std::string> loop = PrefabInstances::FindLoop(probe, assetPath))
 		{
 			BW_CORE_ERROR("Prefab variant '{}' wasn't saved: it would contain itself ({})", assetPath, *loop);

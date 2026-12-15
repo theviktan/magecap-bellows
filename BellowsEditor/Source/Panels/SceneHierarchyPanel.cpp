@@ -8,6 +8,7 @@
 #include "UITemplates.h"
 
 #include "Bellows/Asset/AssetManager.h"
+#include "Bellows/Scene/PrefabInstances.h"
 #include "Bellows/Scene/SceneGroups.h"
 
 #include <glm/gtc/type_ptr.hpp>
@@ -182,6 +183,29 @@ namespace Bellows {
 		return Theme::TextMuted;
 	}
 
+	void SceneHierarchyPanel::RunPendingPrefabCommand()
+	{
+		const PrefabCommand command = m_PendingPrefabCommand;
+		m_PendingPrefabCommand = PrefabCommand::None;
+		const Ref<Scene>& scene = m_Editor.GetEditorScene();
+		Entity entity = command != PrefabCommand::None && scene ? scene->TryGetEntityByUUID(m_PendingPrefabEntity) : Entity();
+		if (!entity)
+			return;
+		std::string error;
+		bool done = false;
+		switch (command)
+		{
+			case PrefabCommand::Open: done = m_Editor.OpenPrefab(entity.GetComponent<PrefabComponent>().PrefabPath, error); break;
+			case PrefabCommand::Apply: done = m_Editor.ApplyPrefab(entity, error); break;
+			case PrefabCommand::Revert: done = m_Editor.RevertPrefab(entity, error); break;
+			case PrefabCommand::Unlink: done = m_Editor.UnlinkPrefab(entity, error); break;
+			case PrefabCommand::Link: done = m_Editor.LinkPrefab(entity, error); break;
+			case PrefabCommand::None: break;
+		}
+		if (!done && !error.empty())
+			m_Editor.ShowMessage(error);
+	}
+
 	void SceneHierarchyPanel::OnImGuiRender(bool* open)
 	{
 		// A pressed row scrolled out of view never sees its release.
@@ -211,6 +235,7 @@ namespace Bellows {
 		// as a small one. The rows that are showing (inside open nodes, or matching the search) are
 		// listed first; that walk skips closed subtrees.
 		// Every row is one frame high, so the clipper can place the ones it skips.
+		RunPendingPrefabCommand();
 		CollectRows(*scene);
 		ImGuiListClipper clipper;
 		clipper.Begin(static_cast<int>(m_Rows.size()));
@@ -820,10 +845,33 @@ namespace Bellows {
 					m_Editor.DetachScript(entity);
 			}
 			ImGui::Separator();
-			if (ImGui::MenuItem(ICON_PACKAGE "  Save as Prefab"))
+			const Entity copy = PrefabInstances::FindCopy(entity);
+			const PrefabComponent* plainCopy = copy ? nullptr : entity.TryGetComponent<PrefabComponent>();
+			if (ImGui::MenuItem(ICON_PACKAGE "  Save as Prefab", nullptr, false, editing))
 			{
 				const std::string path = "Prefabs/" + entity.GetName() + ".bprefab";
 				m_Editor.SavePrefab(entity, path);
+			}
+			auto choose = [&](PrefabCommand command, Entity target)
+			{
+				m_PendingPrefabCommand = command;
+				m_PendingPrefabEntity = target.GetUUID();
+			};
+			if (copy)
+			{
+				const bool readable = copy.GetComponent<PrefabComponent>().Unexpanded.empty();
+				if (ImGui::MenuItem(ICON_EXTERNAL_LINK "  Open Prefab", nullptr, false, editing && readable))
+					choose(PrefabCommand::Open, copy);
+				if (ImGui::MenuItem(ICON_UPLOAD "  Apply to Prefab", nullptr, false, editing && readable))
+					choose(PrefabCommand::Apply, copy);
+				if (ImGui::MenuItem(ICON_UNDO_2 "  Revert to Prefab", nullptr, false, editing && readable))
+					choose(PrefabCommand::Revert, copy);
+				if (ImGui::MenuItem(ICON_UNLINK "  Unlink from Prefab", nullptr, false, editing))
+					choose(PrefabCommand::Unlink, copy);
+			}
+			else if (plainCopy && ImGui::MenuItem(ICON_LINK "  Link to Prefab", nullptr, false, editing))
+			{
+				choose(PrefabCommand::Link, entity);
 			}
 			ImGui::Separator();
 			if (ImGui::MenuItem(ICON_TRASH_2 "  Delete", "Del"))

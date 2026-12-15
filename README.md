@@ -109,7 +109,8 @@ can drive end to end.
   [docs/Roadmap.md](docs/Roadmap.md).
 * **Editor**: hierarchy, inspector, content browser with drag and drop, console with a Python
   prompt (select and copy its lines), transform gizmos, picking, undo/redo, play/pause/step,
-  prefabs, render settings, project manager, and **Export Game** (a standalone build with its own
+  linked prefabs (nested prefabs, variants, overrides you can apply or revert, and a prefab mode to edit
+  them in), render settings, project manager, and **Export Game** (a standalone build with its own
   Python runtime, its assets packed into one file with their imported textures and models). **Ctrl+K** (or the search box in the title bar) finds any command, entity, scene
   or script by a few letters.
 * **Project Manager** like Godot's: every project in one list with search, sorting, favorites,
