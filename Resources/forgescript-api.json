@@ -1157,7 +1157,7 @@
 			"name": "bus_names",
 			"params": [],
 			"returns": "list[str]",
-			"doc": "The audio buses: Master, Music, Effects"
+			"doc": "The audio buses: Master, Music, Effects and the ones the project adds in Project Settings"
 		},
 		{
 			"name": "set_bus_volume",
@@ -1207,6 +1207,124 @@
 				{
 					"name": "bus",
 					"type": "str"
+				}
+			],
+			"returns": "bool",
+			"doc": ""
+		},
+		{
+			"name": "bus_effects",
+			"params": [
+				{
+					"name": "bus",
+					"type": "str"
+				}
+			],
+			"returns": "list[str]",
+			"doc": "The effects a bus's sound runs through, in order: low_pass, high_pass, reverb, delay, compressor, limiter"
+		},
+		{
+			"name": "add_bus_effect",
+			"params": [
+				{
+					"name": "bus",
+					"type": "str"
+				},
+				{
+					"name": "effect",
+					"type": "str"
+				}
+			],
+			"returns": "int",
+			"doc": "Adds an effect (low_pass, high_pass, reverb, delay, compressor or limiter) at the end of a bus's chain, with its default settings; returns its number in the chain"
+		},
+		{
+			"name": "remove_bus_effect",
+			"params": [
+				{
+					"name": "bus",
+					"type": "str"
+				},
+				{
+					"name": "index",
+					"type": "int"
+				}
+			],
+			"returns": "None",
+			"doc": "Removes the effect at that number in a bus's chain (the first is 0); the ones after it move up"
+		},
+		{
+			"name": "set_bus_effect",
+			"params": [
+				{
+					"name": "bus",
+					"type": "str"
+				},
+				{
+					"name": "index",
+					"type": "int"
+				},
+				{
+					"name": "setting",
+					"type": "str"
+				},
+				{
+					"name": "value",
+					"type": "float"
+				}
+			],
+			"returns": "None",
+			"doc": "Changes one setting of a bus's effect (kept in its range), as the sound plays: a low_pass's cutoff and resonance; a reverb's room_size, damping, width, wet and dry; a delay's time, feedback, wet and dry; a compressor's threshold, ratio, attack, release and makeup; a limiter's ceiling and release"
+		},
+		{
+			"name": "get_bus_effect",
+			"params": [
+				{
+					"name": "bus",
+					"type": "str"
+				},
+				{
+					"name": "index",
+					"type": "int"
+				},
+				{
+					"name": "setting",
+					"type": "str"
+				}
+			],
+			"returns": "float",
+			"doc": "One setting of a bus's effect"
+		},
+		{
+			"name": "set_bus_effect_enabled",
+			"params": [
+				{
+					"name": "bus",
+					"type": "str"
+				},
+				{
+					"name": "index",
+					"type": "int"
+				},
+				{
+					"name": "enabled",
+					"type": "bool",
+					"default": true
+				}
+			],
+			"returns": "None",
+			"doc": "Turns a bus's effect on or off, keeping it and its settings in the chain"
+		},
+		{
+			"name": "is_bus_effect_enabled",
+			"params": [
+				{
+					"name": "bus",
+					"type": "str"
+				},
+				{
+					"name": "index",
+					"type": "int"
 				}
 			],
 			"returns": "bool",

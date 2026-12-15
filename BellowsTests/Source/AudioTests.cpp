@@ -120,8 +120,8 @@ TEST_CASE("Audio buses set volumes for groups of sounds")
 	CHECK_FALSE(AudioEngine::SetBusVolume("Voices", 0.5f));
 	CHECK_FALSE(AudioEngine::PlayOneShot("Audio/Tone.wav", 1.0f, "Voices"));
 
-	// The engine's own volume is the Master bus; the others are miniaudio groups.
-	CHECK(AudioEngine::GetBusGroup("Master") == nullptr);
+	// Every bus is a miniaudio group, Master too (so it can run effects).
+	CHECK(AudioEngine::GetBusGroup("Master") != nullptr);
 	REQUIRE(AudioEngine::GetBusGroup("Music") != nullptr);
 	CHECK(AudioEngine::SetBusVolume("Music", 0.4f));
 	CHECK(AudioEngine::GetBusVolume("Music") == doctest::Approx(0.4f));
