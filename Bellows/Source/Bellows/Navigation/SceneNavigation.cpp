@@ -260,8 +260,7 @@ namespace Bellows {
 	Ref<NavMesh> LoadSceneNavMesh(const std::filesystem::path& sceneFile)
 	{
 		const std::filesystem::path path = GetNavMeshPath(sceneFile);
-		std::error_code error;
-		if (!std::filesystem::is_regular_file(path, error))
+		if (!FileSystem::Exists(path) || FileSystem::IsDirectory(path))
 			return nullptr;
 		const Buffer file = FileSystem::ReadBinaryFile(path);
 		const std::vector<uint8_t> bytes(file.Data(), file.Data() + file.Size());

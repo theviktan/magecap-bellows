@@ -26,10 +26,9 @@ using namespace Bellows;
 
 namespace {
 
-	// The test models without images: making a texture takes the GPU, so the textured house is in the GPU
-	// test below.
-	const char* const c_Models[] = { "FoundryCharacter.glb", "FoundryMovingParts.glb", "SkinnedColumn.glb", "SkinnedImportCases.glb",
-		"SkinnedLeg.glb", "SkinnedLegShort.glb", "TwoMaterials.glb" };
+	// Every test model. Without the GPU the house's textures aren't made, but they're still imported.
+	const char* const c_Models[] = { "FoundryCharacter.glb", "FoundryMovingParts.glb", "FoundryStarterHouse.glb", "SkinnedColumn.glb",
+		"SkinnedImportCases.glb", "SkinnedLeg.glb", "SkinnedLegShort.glb", "TwoMaterials.glb" };
 
 	std::filesystem::path GetModel(const char* name)
 	{

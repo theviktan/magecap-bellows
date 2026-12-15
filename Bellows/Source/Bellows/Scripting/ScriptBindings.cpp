@@ -1,6 +1,9 @@
 #include "bwpch.h"
 #include "Bellows/Scripting/ScriptGlue.h"
 
+#include "Bellows/Asset/AssetManager.h"
+#include "Bellows/Asset/AssetPack.h"
+#include "Bellows/Core/FileSystem.h"
 #include "Bellows/Scripting/PythonWatchdog.h"
 #include "Bellows/Scripting/ScriptApiDefinition.h"
 #include "Bellows/Scripting/ScriptEngine.h"
@@ -527,6 +530,27 @@ namespace Bellows::Scripting {
 				BW_ERROR("{}", line);
 			else
 				BW_INFO("{}", line);
+		});
+		// For bellows._packed_assets, which imports a packed game's Python files from its pack: what an asset
+		// path names there (0: nothing, 1: a file, 2: a folder) and a file's bytes.
+		m.def("_packed_asset_kind", [](const std::string& path)
+		{
+			const std::filesystem::path file = AssetManager::GetAbsolutePath(path);
+			FileSystem::PackedFile packed;
+			if (!FileSystem::IsInPackFolder(file, &packed))
+				return 0;
+			return packed.Entry ? 1 : (packed.Path.empty() || packed.Pack->HasFolder(packed.Path) ? 2 : 0);
+		});
+		m.def("_packed_asset", [](const std::string& path) -> py::object
+		{
+			const std::filesystem::path file = AssetManager::GetAbsolutePath(path);
+			FileSystem::PackedFile packed;
+			if (!FileSystem::IsInPackFolder(file, &packed) || !packed.Entry)
+				return py::none();
+			std::optional<std::string> text = FileSystem::ReadTextFile(file);
+			if (!text)
+				return py::none();
+			return py::bytes(*text);
 		});
 
 		// --- The shared engine API (ScriptApiDefinition.h) --------------------

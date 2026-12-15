@@ -9,6 +9,9 @@
 
 namespace Bellows {
 
+	class AssetPackReader;
+	struct AssetPackEntry;
+
 	class FileSystem
 	{
 	public:
@@ -32,6 +35,28 @@ namespace Bellows {
 
 		// Copies a directory tree. Existing files are overwritten.
 		static bool CopyDirectory(const std::filesystem::path& source, const std::filesystem::path& destination);
+
+		// A pack (Asset/AssetPack.h) laid over a folder, as an exported game's Assets.bpak over its Assets
+		// folder: ReadTextFile, ReadBinaryFile, Exists, IsDirectory and GetFileSize of a path inside the
+		// folder answer from the pack's file of the same relative path, so the game reads what was exported.
+		// A path the pack lacks is looked for on disk, so files a game saves there later (a material
+		// script-saved into its assets) are found. Packs are mounted before anything loads and stay until
+		// UnmountPacks.
+		static bool MountPack(const std::filesystem::path& packFile, const std::filesystem::path& folder, std::string& error);
+		static void UnmountPacks();
+		static bool HasMountedPacks();
+		struct PackedFile
+		{
+			const AssetPackReader* Pack = nullptr;
+			const AssetPackEntry* Entry = nullptr;
+			std::filesystem::path Folder;	// The folder the pack is mounted over
+			std::string Path;				// The path's place in the pack, with /, in UTF-8 (empty for the folder)
+		};
+		// Whether a path is inside a mounted pack's folder, and its file there (Entry is null when the pack
+		// has no such file).
+		static bool IsInPackFolder(const std::filesystem::path& path, PackedFile* file = nullptr);
+		static bool IsDirectory(const std::filesystem::path& path);
+		static std::optional<uint64_t> GetFileSize(const std::filesystem::path& path);
 	};
 
 }

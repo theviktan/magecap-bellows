@@ -2,6 +2,7 @@
 #include "Bellows/Scripting/ScriptEngine.h"
 
 #include "Bellows/Asset/AssetManager.h"
+#include "Bellows/Core/FileSystem.h"
 #include "Bellows/Core/Platform.h"
 #include "Bellows/Core/Profiler.h"
 #include "Bellows/Scene/Entity.h"
@@ -182,12 +183,22 @@ namespace Bellows {
 			return name;
 		}
 
+		// The asset folder for Python, in UTF-8 with / (generic_string would use Windows' code page).
+		std::string AssetFolderText()
+		{
+			const std::u8string text = AssetManager::GetAssetDirectory().generic_u8string();
+			return std::string(text.begin(), text.end());
+		}
+
 		// Imports (or re-imports after a change) a project script as a module.
 		py::object LoadScriptModule(const std::string& scriptPath)
 		{
 			const std::filesystem::path absolutePath = AssetManager::GetAbsolutePath(scriptPath);
+			// A packed game's scripts come from its pack, and never change.
+			FileSystem::PackedFile packed;
+			const bool inPack = FileSystem::IsInPackFolder(absolutePath, &packed) && packed.Entry;
 			std::error_code error;
-			const auto writeTime = std::filesystem::last_write_time(absolutePath, error);
+			const auto writeTime = inPack ? std::filesystem::file_time_type() : std::filesystem::last_write_time(absolutePath, error);
 			if (error)
 				throw std::runtime_error("Script file '" + scriptPath + "' was not found");
 
@@ -197,7 +208,9 @@ namespace Bellows {
 
 			const std::string moduleName = ModuleNameForPath(scriptPath);
 			py::module_ importlibUtil = py::module_::import("importlib.util");
-			py::object spec = importlibUtil.attr("spec_from_file_location")(moduleName, absolutePath.string());
+			py::object spec = inPack
+				? py::module_::import("bellows._packed_assets").attr("spec_for_script")(moduleName, scriptPath, AssetFolderText())
+				: importlibUtil.attr("spec_from_file_location")(moduleName, absolutePath.string());
 			if (spec.is_none())
 				throw std::runtime_error("Script file '" + scriptPath + "' could not be imported");
 			py::object module = importlibUtil.attr("module_from_spec")(spec);
@@ -606,10 +619,18 @@ sys.stderr = _BellowsLogWriter(2)
 
 			for (const char* name : { "bellows.py", "bellows", "_bellows.py" })
 			{
-				std::error_code error;
-				if (std::filesystem::exists(assetDirectory / name, error))
+				if (FileSystem::Exists(assetDirectory / name))
 					BW_CORE_WARN("Assets/{} has the name of one of MageCap Bellows' own Python modules, so it is never imported. Rename it.", name);
 			}
+		}
+
+		// A packed game has no asset folder to read: its Python files come from the pack, by a finder placed
+		// last as the folder is on sys.path. Needs the bellows package, so it's installed after that loads.
+		void InstallPackedAssetFinder()
+		{
+			const std::filesystem::path assetDirectory = AssetManager::GetAssetDirectory();
+			if (!assetDirectory.empty() && FileSystem::IsInPackFolder(assetDirectory))
+				py::module_::import("bellows._packed_assets").attr("install")(AssetFolderText());
 		}
 
 	}
@@ -687,6 +708,7 @@ sys.stderr = _BellowsLogWriter(2)
 
 			py::module_ bellows = py::module_::import("bellows");
 			s_Data->ScriptBaseClass = bellows.attr("Script");
+			InstallPackedAssetFinder();
 			// Automation code (ExecuteSource) can use 'bellows' without importing it.
 			py::module_::import("__main__").attr("bellows") = bellows;
 		}
@@ -788,6 +810,7 @@ sys.stderr = _BellowsLogWriter(2)
 		try
 		{
 			AddAssetDirectoryToPath();
+			InstallPackedAssetFinder();
 			py::module_::import("importlib").attr("invalidate_caches")();
 		}
 		catch (const std::exception& exception)

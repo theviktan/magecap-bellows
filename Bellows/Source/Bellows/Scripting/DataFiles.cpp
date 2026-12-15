@@ -2,9 +2,11 @@
 #include "Bellows/Scripting/DataFiles.h"
 
 #include "Bellows/Asset/AssetManager.h"
+#include "Bellows/Asset/AssetPack.h"
+#include "Bellows/Core/FileSystem.h"
 #include "Bellows/Serialization/JsonUtils.h"
 
-#include <fstream>
+#include <optional>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -44,13 +46,16 @@ namespace Bellows::Scripting {
 		CachedFile& ReadFile(const std::string& path)
 		{
 			const std::filesystem::path file = ResolveDataFile(path);
-			// Each call gets its own error, so a failed size can't pass for a huge file.
-			std::error_code sizeError;
+			// A packed game's file can't change, so its size alone tells it apart. Each call gets its own
+			// error, so a failed size can't pass for a huge file.
+			FileSystem::PackedFile packedFile;
+			const bool packed = FileSystem::IsInPackFolder(file, &packedFile) && packedFile.Entry;
 			std::error_code timeError;
-			const uintmax_t size = std::filesystem::file_size(file, sizeError);
-			const std::filesystem::file_time_type writeTime = std::filesystem::last_write_time(file, timeError);
-			if (sizeError || timeError)
-				throw ScriptValueError("Can't read the data file '" + path + "': " + (sizeError ? sizeError : timeError).message());
+			const std::optional<uint64_t> fileSize = FileSystem::GetFileSize(file);
+			const std::filesystem::file_time_type writeTime = packed ? std::filesystem::file_time_type() : std::filesystem::last_write_time(file, timeError);
+			if (!fileSize || timeError)
+				throw ScriptValueError("Can't read the data file '" + path + "'" + (timeError ? ": " + timeError.message() : std::string()));
+			const uintmax_t size = *fileSize;
 			if (size > MaxDataFileBytes)
 				throw ScriptValueError("The data file '" + path + "' is " + std::to_string(size / (1024 * 1024)) + " MB; data files can be at most 16 MB");
 
@@ -58,10 +63,10 @@ namespace Bellows::Scripting {
 			if (auto it = s_Cache.find(key); it != s_Cache.end() && it->second.WriteTime == writeTime && it->second.Size == size)
 				return it->second;
 
-			std::ifstream stream(file, std::ios::binary);
-			std::string text(static_cast<size_t>(size), '\0');
-			if (!stream || !stream.read(text.data(), static_cast<std::streamsize>(size)))
+			std::optional<std::string> read = FileSystem::ReadTextFile(file);
+			if (!read || read->size() != size)
 				throw ScriptValueError("Can't read the data file '" + path + "'");
+			std::string text = std::move(*read);
 			if (text.starts_with("\xEF\xBB\xBF"))
 				text.erase(0, 3);
 
@@ -166,6 +171,15 @@ namespace Bellows::Scripting {
 
 		const std::filesystem::path& assets = AssetManager::GetAssetDirectory();
 		const std::filesystem::path file = assets / relative;
+		// A packed game's files are its pack's, which holds no links.
+		FileSystem::PackedFile packed;
+		if (FileSystem::IsInPackFolder(file, &packed))
+		{
+			if (packed.Entry)
+				return file.lexically_normal();
+			if (packed.Path.empty() || packed.Pack->HasFolder(packed.Path))
+				throw ScriptValueError("'" + path + "' is a folder, not a data file");
+		}
 		std::error_code error;
 		if (!std::filesystem::exists(file, error))
 			throw ScriptValueError("There's no data file '" + path + "' in the Assets folder");

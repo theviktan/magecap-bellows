@@ -235,24 +235,23 @@ namespace Bellows {
 			{ "MetallicMap", MaterialTextureUse::Data },
 		};
 
-		// A material file's maps, as LoadMaterialFile reads them; a file that can't be read adds nothing.
-		void AddMaterialTextures(const std::filesystem::path& absolutePath, std::vector<std::pair<std::string, MaterialTextureUse>>& textures)
-		{
-			const std::optional<std::string> text = FileSystem::ReadTextFile(absolutePath);
-			if (!text)
-				return;
-			const Json json = ParseJson(*text);
-			if (json.is_discarded() || !json.is_object())
-				return;
-			for (const auto& [key, use] : c_MaterialMaps)
-			{
-				std::string path;
-				JsonRead(json, key, path);
-				if (!path.empty())
-					textures.emplace_back(std::move(path), use);
-			}
-		}
+	}
 
+	void AssetManager::AddMaterialFileTextures(const std::filesystem::path& absolutePath, std::vector<std::pair<std::string, MaterialTextureUse>>& textures)
+	{
+		const std::optional<std::string> text = FileSystem::ReadTextFile(absolutePath);
+		if (!text)
+			return;
+		const Json json = ParseJson(*text);
+		if (json.is_discarded() || !json.is_object())
+			return;
+		for (const auto& [key, use] : c_MaterialMaps)
+		{
+			std::string path;
+			JsonRead(json, key, path);
+			if (!path.empty())
+				textures.emplace_back(std::move(path), use);
+		}
 	}
 
 	void AssetManager::Preload(const AssetPreloadList& assets)
@@ -292,7 +291,7 @@ namespace Bellows {
 		for (const std::string& path : assets.Materials)
 		{
 			if (!path.empty() && !IsBuiltinPath(path) && path != "Builtin/DefaultMaterial" && !cache.Materials.contains(path))
-				AddMaterialTextures(GetAbsolutePath(path), materialTextures);
+				AddMaterialFileTextures(GetAbsolutePath(path), materialTextures);
 		}
 		for (const auto& [path, use] : materialTextures)
 		{

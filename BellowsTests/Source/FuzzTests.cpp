@@ -19,6 +19,7 @@
 
 #include "Bellows/Animation/Timeline.h"
 #include "Bellows/Asset/AssetManager.h"
+#include "Bellows/Asset/AssetPack.h"
 #include "Bellows/Asset/MeshImporter.h"
 #include "Bellows/Asset/ModelCache.h"
 #include "Bellows/Asset/TextureImport.h"
@@ -727,6 +728,40 @@ TEST_CASE("Fuzz: damaged navmesh files are loaded or refused, never crash")
 		for (int frame = 0; frame < 20; frame++)
 			scene.OnUpdateRuntime(Timestep(1.0f / 20.0f));
 		scene.OnRuntimeStop();
+	});
+}
+
+TEST_CASE("Fuzz: damaged asset packs (.bpak) are opened or refused, never crash")
+{
+	AssetPackWriter writer;
+	REQUIRE(writer.AddBytes("Scenes/Main.bscene", { '{', '}' }));
+	REQUIRE(writer.AddBytes("Scripts/Player.forge", { 's', 'a', 'y', ' ', '1' }));
+	REQUIRE(writer.AddBytes("Textures/Crate.png", std::vector<uint8_t>(40, 7)));
+	const std::filesystem::path path = GetFuzzDirectory("AssetPacks") / "Assets.bpak";
+	std::string error;
+	REQUIRE(writer.Finish(path, error));
+	const Buffer saved = FileSystem::ReadBinaryFile(path);
+	REQUIRE(saved);
+	const Bytes seed(saved.Data(), saved.Data() + saved.Size());
+
+	RunFuzzer(0xB9A4u, 900, 1, [&](Mutator& mutator, size_t)
+	{
+		const Bytes bytes = mutator.MutateBytes(seed);
+		WriteInput(path, bytes.data(), bytes.size());
+		std::string why;
+		const Scope<AssetPackReader> pack = AssetPackReader::OpenBytes(std::vector<uint8_t>(bytes.begin(), bytes.end()), why);
+		if (!pack)
+		{
+			REQUIRE_FALSE(why.empty());
+			return;
+		}
+		// What opens can be read whole, every file inside the pack.
+		for (const AssetPackEntry& entry : pack->GetEntries())
+		{
+			REQUIRE(pack->Find(entry.Path));
+			const Buffer file = pack->Read(entry);
+			REQUIRE((entry.Size == 0 || file));
+		}
 	});
 }
 

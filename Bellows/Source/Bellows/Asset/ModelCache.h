@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Bellows/Animation/AnimationClip.h"
+#include "Bellows/Asset/TextureImport.h"
 #include "Bellows/Animation/Skeleton.h"
 #include "Bellows/Core/Base.h"
 #include "Bellows/Core/Log.h"
@@ -39,6 +40,8 @@ namespace Bellows {
 		constexpr std::array<MaterialTexture, 5> c_MaterialTextures = { MaterialTexture::Albedo, MaterialTexture::MetallicRoughness,
 			MaterialTexture::Normal, MaterialTexture::Occlusion, MaterialTexture::Emissive };
 		using MaterialTextureSources = std::array<TextureSource, c_MaterialTextures.size()>;
+		// What a material texture is imported for: color (albedo, emissive), a normal map, or data.
+		MaterialTextureUse GetTextureUse(MaterialTexture texture);
 
 		// What the importer said about the model, logged again whenever it loads from the cache.
 		struct Message

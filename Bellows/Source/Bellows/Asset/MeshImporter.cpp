@@ -149,11 +149,10 @@ namespace Bellows {
 				cgltf_decode_uri(uri.data());
 				uri.resize(std::strlen(uri.c_str()));
 				const std::filesystem::path file = baseDirectory / std::filesystem::path(reinterpret_cast<const char8_t*>(uri.c_str()));
-				std::error_code error;
-				const uintmax_t fileSize = std::filesystem::file_size(file, error);
-				if (error || fileSize < buffer.size)
+				const std::optional<uint64_t> fileSize = FileSystem::GetFileSize(file);
+				if (!fileSize || *fileSize < buffer.size)
 				{
-					outError = "buffer file '" + uri + "' " + (error ? std::string("can't be read") : "has " + std::to_string(fileSize) + " bytes; the model says "
+					outError = "buffer file '" + uri + "' " + (!fileSize ? std::string("can't be read") : "has " + std::to_string(*fileSize) + " bytes; the model says "
 						+ std::to_string(buffer.size));
 					return false;
 				}
@@ -987,8 +986,7 @@ namespace Bellows {
 	std::optional<MeshImportSettings> MeshImportSettings::Load(const std::filesystem::path& modelPath)
 	{
 		const std::filesystem::path file = GetFilePath(modelPath);
-		std::error_code error;
-		if (!std::filesystem::is_regular_file(file, error))
+		if (!FileSystem::Exists(file) || FileSystem::IsDirectory(file))
 			return std::nullopt;
 		const std::optional<std::string> text = FileSystem::ReadTextFile(file);
 		const Json json = text ? ParseJson(*text) : Json();
@@ -1055,9 +1053,25 @@ namespace Bellows {
 	{
 		const std::string pathString = path.string();
 		cgltf_options options {};
+		// Every file cgltf reads (the model, its buffers) comes through FileSystem, so a packed game's do too.
+		options.file.read = [](const cgltf_memory_options*, const cgltf_file_options*, const char* file, cgltf_size* size, void** outData)
+		{
+			const Buffer bytes = FileSystem::ReadBinaryFile(std::filesystem::path(reinterpret_cast<const char8_t*>(file)));
+			if (!bytes)
+				return cgltf_result_file_not_found;
+			void* copy = std::malloc(static_cast<size_t>(bytes.Size()));
+			if (!copy)
+				return cgltf_result_out_of_memory;
+			std::memcpy(copy, bytes.Data(), static_cast<size_t>(bytes.Size()));
+			*size = static_cast<cgltf_size>(bytes.Size());
+			*outData = copy;
+			return cgltf_result_success;
+		};
+		options.file.release = [](const cgltf_memory_options*, const cgltf_file_options*, void* fileData) { std::free(fileData); };
 		cgltf_data* data = nullptr;
 
-		cgltf_result result = cgltf_parse_file(&options, pathString.c_str(), &data);
+		const std::string pathUtf8 = std::string(reinterpret_cast<const char*>(path.u8string().c_str()));
+		cgltf_result result = cgltf_parse_file(&options, pathUtf8.c_str(), &data);
 		if (result != cgltf_result_success)
 		{
 			BW_CORE_ERROR("glTF: failed to parse '{}' (error {})", pathString, static_cast<int>(result));
@@ -1085,7 +1099,7 @@ namespace Bellows {
 			BW_CORE_ERROR("glTF: '{}' can't be loaded: {}", pathString, error);
 			return nullptr;
 		}
-		result = cgltf_load_buffers(&options, data, pathString.c_str());
+		result = cgltf_load_buffers(&options, data, pathUtf8.c_str());
 		if (result != cgltf_result_success)
 		{
 			BW_CORE_ERROR("glTF: failed to load buffers of '{}' (error {})", pathString, static_cast<int>(result));
@@ -1320,11 +1334,14 @@ namespace Bellows {
 		return mesh;
 	}
 
+	std::string MeshImporter::GetCacheDetails(const MeshImportSettings& settings)
+	{
+		return std::string("front ") + ModelFrontToString(settings.Front);
+	}
+
 	Ref<Mesh> MeshImporter::ImportGLTF(const std::filesystem::path& path, const MeshImportSettings& settings)
 	{
-		// Only the model's turn changes what its import makes; its clip events are applied afterwards.
-		const std::string details = std::string("front ") + ModelFrontToString(settings.Front);
-		const std::filesystem::path cachePath = ImportCache::GetPath(path, "model", ModelCache::c_Version, details, ".bmodel");
+		const std::filesystem::path cachePath = ImportCache::GetPath(path, "model", ModelCache::c_Version, GetCacheDetails(settings), ".bmodel");
 		const std::string file = path.filename().string();
 		if (const Buffer bytes = ImportCache::Read(cachePath))
 		{

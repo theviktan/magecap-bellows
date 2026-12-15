@@ -241,7 +241,8 @@ namespace Bellows {
 	Ref<Texture2D> Texture2D::CreateFromRGBA8(uint32_t width, uint32_t height, const void* pixels, TextureColorSpace colorSpace,
 		const std::string& debugName, bool generateMips)
 	{
-		if (width == 0 || height == 0 || !pixels)
+		// Without the renderer (tools, tests, exporting without a window) there's no GPU to make it on.
+		if (width == 0 || height == 0 || !pixels || !Renderer::IsInitialized())
 			return nullptr;
 
 		const bool srgb = colorSpace == TextureColorSpace::SRGB;
@@ -296,7 +297,7 @@ namespace Bellows {
 
 	Ref<Texture2D> Texture2D::CreateCompressed(const CompressedImage& image, const std::string& debugName)
 	{
-		if (image.Width == 0 || image.Height == 0 || image.Levels.empty())
+		if (image.Width == 0 || image.Height == 0 || image.Levels.empty() || !Renderer::IsInitialized())
 			return nullptr;
 		Ref<Texture2D> texture = CreateRef<Texture2D>();
 		texture->m_Width = image.Width;
@@ -351,6 +352,8 @@ namespace Bellows {
 
 	Ref<Texture2D> Texture2D::CreateFromRGBA32F(uint32_t width, uint32_t height, const float* pixels, const std::string& debugName)
 	{
+		if (!Renderer::IsInitialized())
+			return nullptr;
 		// Loading on a job system thread: handed out now, made on the main thread later.
 		if (DeferredGpuWork::IsDeferring() && width > 0 && height > 0 && pixels)
 		{

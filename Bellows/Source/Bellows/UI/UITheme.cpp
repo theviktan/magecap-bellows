@@ -2,10 +2,10 @@
 #include "Bellows/UI/UITheme.h"
 
 #include "Bellows/Asset/AssetDatabase.h"
+#include "Bellows/Core/FileSystem.h"
 #include "Bellows/Serialization/JsonUtils.h"
 #include "Bellows/UI/UIStyle.h"
 
-#include <fstream>
 #include <sstream>
 
 namespace Bellows {
@@ -339,16 +339,14 @@ namespace Bellows {
 
 	std::optional<UITheme> LoadUITheme(const std::filesystem::path& path, std::string* outError)
 	{
-		std::ifstream file(path, std::ios::binary);
-		if (!file)
+		std::optional<std::string> read = FileSystem::ReadTextFile(path);
+		if (!read)
 		{
 			if (outError)
 				*outError = "The theme file '" + path.string() + "' could not be opened";
 			return std::nullopt;
 		}
-		std::stringstream stream;
-		stream << file.rdbuf();
-		std::string text = stream.str();
+		std::string text = std::move(*read);
 		// Assets the theme names that have moved since are found by their IDs.
 		Json json = ParseJson(text);
 		if (!json.is_discarded() && AssetDatabase::ResolveMovedAssets(json, path.filename().string()) > 0)

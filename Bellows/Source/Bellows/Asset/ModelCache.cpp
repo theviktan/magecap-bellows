@@ -28,17 +28,6 @@ namespace Bellows {
 		constexpr size_t c_MaxName = 4096;
 		constexpr size_t c_MaxMessage = 64 * 1024;
 
-		MaterialTextureUse GetTextureUse(MaterialTexture texture)
-		{
-			switch (texture)
-			{
-				case MaterialTexture::Albedo:
-				case MaterialTexture::Emissive:		return MaterialTextureUse::Color;
-				case MaterialTexture::Normal:		return MaterialTextureUse::Normal;
-				default:							return MaterialTextureUse::Data;
-			}
-		}
-
 		void SetTexture(Material& material, MaterialTexture texture, Ref<Texture2D> map)
 		{
 			switch (texture)
@@ -215,6 +204,17 @@ namespace Bellows {
 	}
 
 	namespace ModelCache {
+
+		MaterialTextureUse GetTextureUse(MaterialTexture texture)
+		{
+			switch (texture)
+			{
+				case MaterialTexture::Albedo:
+				case MaterialTexture::Emissive:		return MaterialTextureUse::Color;
+				case MaterialTexture::Normal:		return MaterialTextureUse::Normal;
+				default:							return MaterialTextureUse::Data;
+			}
+		}
 
 		std::vector<uint8_t> Save(const Mesh& mesh, const Record& record)
 		{

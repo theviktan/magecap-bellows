@@ -19,8 +19,7 @@ namespace Bellows {
 	Ref<LightProbeData> LoadSceneLightProbes(const std::filesystem::path& sceneFile)
 	{
 		const std::filesystem::path path = GetLightProbePath(sceneFile);
-		std::error_code error;
-		if (!std::filesystem::is_regular_file(path, error))
+		if (!FileSystem::Exists(path) || FileSystem::IsDirectory(path))
 			return nullptr;
 		const Buffer file = FileSystem::ReadBinaryFile(path);
 		std::string reason;

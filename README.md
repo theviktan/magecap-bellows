@@ -110,7 +110,7 @@ can drive end to end.
 * **Editor**: hierarchy, inspector, content browser with drag and drop, console with a Python
   prompt (select and copy its lines), transform gizmos, picking, undo/redo, play/pause/step,
   prefabs, render settings, project manager, and **Export Game** (a standalone build with its own
-  Python runtime). **Ctrl+K** (or the search box in the title bar) finds any command, entity, scene
+  Python runtime, its assets packed into one file with their imported textures and models). **Ctrl+K** (or the search box in the title bar) finds any command, entity, scene
   or script by a few letters.
 * **Project Manager** like Godot's: every project in one list with search, sorting, favorites,
   New Project templates, Import and Scan. Panels can be closed from their tab and brought back from

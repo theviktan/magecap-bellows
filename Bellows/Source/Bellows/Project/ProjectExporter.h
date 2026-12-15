@@ -25,7 +25,8 @@ namespace Bellows {
 	// Produces a standalone, distributable build of a project for the current platform:
 	//   <Output>/<Game>[.exe]      the runtime (no editor code)
 	//   <Output>/<Game>.bproject   project settings
-	//   <Output>/Assets/           project assets
+	//   <Output>/Assets.bpak       project assets, one pack (AssetPack.h), with their imported textures and
+	//                              models; the game reads it as its Assets folder
 	//   <Output>/Shaders/, Python/ engine data
 	//   <Output>/PythonRuntime/    bundled Python runtime
 	class ProjectExporter

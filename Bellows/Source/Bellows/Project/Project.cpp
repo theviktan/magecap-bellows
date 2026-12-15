@@ -2,6 +2,7 @@
 #include "Bellows/Project/Project.h"
 
 #include "Bellows/Asset/AssetManager.h"
+#include "Bellows/Asset/AssetPack.h"
 #include "Bellows/Asset/ImportCache.h"
 #include "Bellows/Audio/AudioEngine.h"
 #include "Bellows/Core/Application.h"
@@ -77,6 +78,15 @@ namespace Bellows {
 	void Project::SetActive(const Ref<Project>& project)
 	{
 		s_ActiveProject = project;
+		// An exported game's assets are one pack beside where its asset folder would be (Assets.bpak).
+		FileSystem::UnmountPacks();
+		if (project)
+		{
+			const std::filesystem::path pack = project->GetAssetDirectory().string() + AssetPackExtension;
+			std::string error;
+			if (FileSystem::Exists(pack) && !FileSystem::MountPack(pack, project->GetAssetDirectory(), error))
+				BW_CORE_ERROR("The game's assets in '{}' can't be read: the file {}", pack.filename().string(), error);
+		}
 		AssetManager::SetAssetDirectory(project ? project->GetAssetDirectory() : std::filesystem::path());
 	}
 

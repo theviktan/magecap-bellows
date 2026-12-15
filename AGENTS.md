@@ -78,7 +78,7 @@ Run a single doctest case with `build/linux-debug/bin/BellowsTests -tc="*name*"`
 
 `BellowsTests/Source/FuzzTests.cpp` fuzzes every loader that reads a file a user or a download can
 hand the engine (images, glTF, fonts, audio, scenes, prefabs, materials, themes, `.bimport`,
-`.bproject`, `.bnav` navmeshes, `.bgi` baked GI, `.btex` imported textures, `.bmodel` imported models, `.btileset` tilesets, `.bspriteframes` sprite frames, `.btimeline` timelines, `.bterrain` terrains). It mutates valid files from a fixed seed, so a run is the same everywhere, and writes
+`.bproject`, `.bnav` navmeshes, `.bgi` baked GI, `.btex` imported textures, `.bmodel` imported models, `.bpak` asset packs, `.btileset` tilesets, `.bspriteframes` sprite frames, `.btimeline` timelines, `.bterrain` terrains). It mutates valid files from a fixed seed, so a run is the same everywhere, and writes
 each input to `TestOutput/Fuzz/<target>/` before loading it, so a crash leaves its file there. A
 loader that reads a new kind of file gets a fuzz test there too. CI runs a few hundred inputs per
 loader; before a release, or after changing a loader, run longer and under AddressSanitizer, which
@@ -93,8 +93,8 @@ cmake --build build/asan -j3 --target BellowsTests   # More jobs can run out of 
 cd build/asan/bin && ASAN_OPTIONS=detect_leaks=0 BELLOWS_FUZZ_MINUTES=3 ./BellowsTests -tc="Fuzz:*"
 ```
 
-A long run is capped at one hour (Ron, Dec 2 2026): `BELLOWS_FUZZ_MINUTES=3` gives each of the 17 fuzz
-tests three minutes (51 in all; four would go past the hour), and one test run alone (`-tc="Fuzz: damaged ForgeScript*"`, say) gets
+A long run is capped at one hour (Ron, Dec 2 2026): `BELLOWS_FUZZ_MINUTES=3` gives each of the 18 fuzz
+tests three minutes (54 in all; four would go past the hour), and one test run alone (`-tc="Fuzz: damaged ForgeScript*"`, say) gets
 `BELLOWS_FUZZ_MINUTES=60`. Each timed test says how many inputs it tried; post that count with the
 result. `BELLOWS_FUZZ_ITERATIONS=<number>` runs a set number of inputs instead, and
 `BELLOWS_FUZZ_SEED=<number>` tries different mutations. `BellowsTests/Data/CFFTest.otf`, the CFF font
@@ -296,6 +296,15 @@ namespace Bellows {
   load pictures as they are. Shaders read only a normal map's x and y and work out z. Bump
   `TextureImport::c_Version` when what an import makes changes. Binary files are written and read with
   `Serialization/BinaryStream.h`, whose reader checks every length against the data and a limit.
+* Exported games keep their assets in one pack, `Assets.bpak` (`Asset/AssetPack.h`), which
+  `Project::SetActive` mounts over the asset folder (`FileSystem::MountPack`): `FileSystem`'s reads,
+  `Exists`, `IsDirectory` and `GetFileSize` of a path inside it answer from the pack, and from disk only
+  for a path the pack lacks (a file the game saved there later). So code that
+  reads an asset goes through `FileSystem` (never `std::ifstream`, `fopen` or `std::filesystem` on an
+  asset path), or through a reader built on it: miniaudio's (`Audio/AudioFiles.h`), cgltf's file
+  callbacks, Python's finder (`Python/bellows/_packed_assets.py`). The exporter adds each model's and
+  material texture's import under `ImportCache::c_PackFolder`, named by `ImportCache::GetPackedPath`; in
+  a packed game the import cache is read-only. A lookup that misses the exact path finds it in other case.
 * Entities are identified by `UUID` (persistent) and drawn with render ID = `entt` handle + 1
   (0 = nothing, used by picking). Scripts (Python and ForgeScript) hold `(sceneID, UUID)` handles,
   never pointers.
