@@ -156,9 +156,11 @@ namespace Bellows {
 		void DrawGradientKeys(const CurveEditorText& text, std::vector<ParticleColorKey>& gradient, const std::vector<GradientPreset>& presets);
 
 		// A size-like curve, multiplying 'start': its mode (a straight line to 'end', or the curve), and
-		// the curve's presets, plot and keys. 'endLabel' names the line's end value when there's no curve.
+		// the curve's presets, plot and keys. 'endLabel' names the line's end value when there's no curve,
+		// shown with 'endFormat' (meters, or a scale).
 		void DrawCurveEditor(const CurveEditorText& text, std::vector<ParticleCurveKey>& curve, float start, float& end,
-			const char* endLabel, const char* endTooltip, const char* valueTooltip, const std::vector<CurvePreset>& presets)
+			const char* endLabel, const char* endTooltip, const char* valueTooltip, const std::vector<CurvePreset>& presets,
+			const char* endFormat = "%.2f m")
 		{
 			using Limits = ParticleEmitterComponent;
 			int mode = curve.empty() ? 0 : 1;
@@ -173,7 +175,7 @@ namespace Bellows {
 						curve.clear();
 				}
 				if (curve.empty())
-					UI::Property(endLabel, end, 0.01f, 0.0f, Limits::MaxSize, "%.2f m", endTooltip);
+					UI::Property(endLabel, end, 0.01f, 0.0f, Limits::MaxSize, endFormat, endTooltip);
 				UI::EndPropertyGrid();
 			}
 			if (!curve.empty())
@@ -358,6 +360,99 @@ namespace Bellows {
 			}
 			ImGui::EndDisabled();
 			ImGui::PopID();
+		}
+
+		// A mesh emitter's models, inside its Look grid: one slot per model (clearing one removes it) and an
+		// empty slot to add another; with Model's Parts, the one model whose parts fly apart.
+		void DrawDebrisModels(ParticleEmitterComponent& c)
+		{
+			UI::Property("Model's Parts", c.MeshParts,
+				"The model's parts fly apart, one particle each, from where each part is (break a crate into its boards); "
+				"off, each particle is one of the models, picked at random");
+			if (c.MeshParts)
+			{
+				std::string model = c.Meshes.empty() ? std::string() : c.Meshes.front();
+				if (UI::PropertyAsset("Model", model, AssetType::Mesh, "The model whose parts fly apart. Set Burst to its number of parts", true))
+				{
+					if (c.Meshes.empty())
+						c.Meshes.push_back(model);
+					else
+						c.Meshes.front() = model;
+				}
+			}
+			else
+			{
+				for (size_t i = 0; i < c.Meshes.size(); i++)
+				{
+					ImGui::PushID(static_cast<int>(i));
+					std::string model = c.Meshes[i];
+					const std::string label = "Model " + std::to_string(i + 1);
+					if (UI::PropertyAsset(label.c_str(), model, AssetType::Mesh, "One of the models a particle may be; clear it to remove it", true))
+					{
+						if (model.empty())
+						{
+							c.Meshes.erase(c.Meshes.begin() + static_cast<std::ptrdiff_t>(i));
+							ImGui::PopID();
+							break;
+						}
+						c.Meshes[i] = model;
+					}
+					ImGui::PopID();
+				}
+				if (c.Meshes.size() < ParticleEmitterComponent::MaxMeshes)
+				{
+					std::string added;
+					if (UI::PropertyAsset("Add Model", added, AssetType::Mesh, "Another model a particle may be (up to 16)", true) && !added.empty())
+						c.Meshes.push_back(added);
+				}
+			}
+			UI::PropertyAsset("Material", c.MeshMaterialPath, AssetType::Material, "One material for every model; empty keeps the models' own");
+		}
+
+		// A mesh emitter's collisions and landing effects, as their own sections.
+		void DrawDebrisCollision(ParticleEmitterComponent& c)
+		{
+			using Limits = ParticleEmitterComponent;
+			UI::SectionHeader("Collision");
+			if (UI::BeginPropertyGrid("ParticleEmitterCollision"))
+			{
+				static const char* const s_Collisions[] = { "None", "Light", "Full" };
+				int collision = static_cast<int>(c.Collision);
+				if (UI::PropertyCombo("Collision", collision, s_Collisions, 3,
+					"While the game plays. None: chunks pass through everything. Light: they bounce off colliders and come to rest, "
+					"pushing nothing (hundreds at once). Full: each is a rigid body that piles up and pushes things (up to 200)"))
+				{
+					c.Collision = static_cast<ParticleCollision>(collision);
+					c.Clamp();
+				}
+				if (c.Collision != ParticleCollision::None)
+				{
+					UI::PropertySlider("Bounce", c.Bounce, 0.0f, 1.0f, "%.2f", "How much speed a chunk keeps bouncing off something");
+					UI::PropertySlider("Friction", c.Friction, 0.0f, 1.0f, "%.2f", "How much a chunk slows sliding along something");
+				}
+				UI::EndPropertyGrid();
+			}
+			if (c.Collision == ParticleCollision::None)
+				return;
+			UI::SectionHeader("Landing");
+			if (UI::BeginPropertyGrid("ParticleEmitterLanding"))
+			{
+				UI::Property("Min Impact Speed", c.MinImpactSpeed, 0.05f, 0.0f, Limits::MaxImpactSpeed, "%.2f m/s",
+					"A chunk's first hit at least this hard is its landing: dust, a sound and the \"debris landed\" event for scripts");
+				UI::Property("Dust", c.Dust, "A puff of dust where each chunk lands");
+				if (c.Dust)
+				{
+					UI::PropertyColor("Dust Color", c.DustColor, false, "The dust's color; its alpha is how thick the dust is");
+					UI::Property("Dust Size", c.DustSize, 0.01f, 0.0f, Limits::MaxSize, "%.2f m", "Meters across a puff grows to");
+				}
+				UI::PropertyAsset("Landing Sound", c.LandingSound, AssetType::Audio, "Played where each chunk lands, on the Effects bus; empty for none");
+				if (!c.LandingSound.empty())
+				{
+					UI::PropertySlider("Volume", c.LandingVolume, 0.0f, 4.0f, "%.2f", "1 is as recorded");
+					UI::PropertySlider("Pitch Variation", c.LandingPitchVariation, 0.0f, 1.0f, "%.2f", "How much each landing's pitch varies either way, so many don't sound alike");
+				}
+				UI::EndPropertyGrid();
+			}
 		}
 
 		const std::vector<CurvePreset>& SizePresets()
@@ -1676,11 +1771,13 @@ namespace Bellows {
 				UI::Property("Play On Start", c.PlayOnStart, "Starts by itself when the game starts (and in the editor)");
 				UI::Property("Looping", c.Looping, "Starts a new cycle when one ends; otherwise it stops after one");
 				UI::Property("Duration", c.Duration, 0.05f, Limits::MinDuration, Limits::MaxDuration, "%.2f s", "Seconds one cycle lasts");
-				UI::Property("Simulate on GPU", c.SimulateOnGpu,
-					"The GPU moves and draws them: up to a million at once. Scripts can't see the particles themselves");
+				if (c.Look == ParticleLook::Sprite)
+					UI::Property("Simulate on GPU", c.SimulateOnGpu,
+						"The GPU moves and draws them: up to a million at once. Scripts can't see the particles themselves");
 				UI::Property("Rate", c.Rate, 0.5f, 0.0f, c.GetRateLimit(), "%.1f / s", "Particles per second while playing");
 				UI::Property("Burst", c.Burst, 0u, c.SimulateOnGpu ? Limits::MaxGpuParticles : Limits::MaxBurst, "Particles sent at once when each cycle starts");
-				UI::Property("Max Particles", c.MaxParticles, 0u, c.GetParticleLimit(), "The most alive at once");
+				UI::Property("Max Particles", c.MaxParticles, 0u, c.GetParticleLimit(),
+					c.Collision == ParticleCollision::Full && c.Look == ParticleLook::Mesh ? "The most alive at once: up to 200 rigid bodies" : "The most alive at once");
 				UI::EndPropertyGrid();
 			}
 			UI::SectionHeader("Particles");
@@ -1711,11 +1808,29 @@ namespace Bellows {
 					UI::Property("Noise Frequency", c.NoiseFrequency, 0.01f, 0.0f, Limits::MaxNoiseFrequency, "%.2f / m", "How tight the swirls are");
 					UI::Property("Noise Speed", c.NoiseSpeed, 0.01f, 0.0f, Limits::MaxNoiseSpeed, "%.2f", "How fast the swirls change");
 				}
-				UI::Property("World Space", c.WorldSpace, "Born particles stay where they are when the entity moves; off, they move with it");
+				if (c.Look == ParticleLook::Mesh && c.Collision != ParticleCollision::None)
+				{
+					bool worldSpace = true;
+					ImGui::BeginDisabled();
+					UI::Property("World Space", worldSpace, "Colliding chunks always stay where they are when the entity moves");
+					ImGui::EndDisabled();
+				}
+				else
+				{
+					UI::Property("World Space", c.WorldSpace, "Born particles stay where they are when the entity moves; off, they move with it");
+				}
 				UI::EndPropertyGrid();
 			}
 			UI::SectionHeader("Rotation");
-			if (UI::BeginPropertyGrid("ParticleEmitterRotation"))
+			if (c.Look == ParticleLook::Mesh && UI::BeginPropertyGrid("ParticleEmitterTumble"))
+			{
+				UI::Property("Tumble", c.SpinSpeed, 1.0f, -Limits::MaxSpin, Limits::MaxSpin, "%.0f deg/s",
+					c.MeshParts ? "Degrees per second each part turns as it flies, about a random axis"
+						: "Degrees per second each chunk turns as it flies, about a random axis (each starts turned any way)");
+				UI::Property("Tumble Variation", c.SpinVariation, 1.0f, 0.0f, Limits::MaxSpin, "%.0f deg/s", "How much the tumble varies either way");
+				UI::EndPropertyGrid();
+			}
+			if (c.Look == ParticleLook::Sprite && UI::BeginPropertyGrid("ParticleEmitterRotation"))
 			{
 				static const char* const s_Facings[] = { "Camera", "Stretched", "Flat" };
 				int facing = static_cast<int>(c.Facing);
@@ -1736,37 +1851,58 @@ namespace Bellows {
 				UI::EndPropertyGrid();
 			}
 			UI::SectionHeader("Look");
+			const bool meshLook = c.Look == ParticleLook::Mesh;
 			if (UI::BeginPropertyGrid("ParticleEmitterLook"))
 			{
-				UI::Property("Start Size", c.StartSize, 0.01f, 0.0f, Limits::MaxSize, "%.2f m", "Meters across when born (a size curve multiplies it)");
+				static const char* const s_Looks[] = { "Sprite", "Mesh" };
+				int look = static_cast<int>(c.Look);
+				if (UI::PropertyCombo("Draw As", look, s_Looks, 2,
+					"Sprite draws flat pictures (fire, smoke, sparks); Mesh draws 3D models that tumble (rock chunks, splinters, shell casings)"))
+				{
+					c.Look = static_cast<ParticleLook>(look);
+					c.Clamp();
+				}
+				if (meshLook)
+					DrawDebrisModels(c);
+				if (meshLook)
+					UI::Property("Start Size", c.StartSize, 0.01f, 0.0f, Limits::MaxSize, "%.2f x", "The model's scale when born: 1 is its own size (a size curve multiplies it)");
+				else
+					UI::Property("Start Size", c.StartSize, 0.01f, 0.0f, Limits::MaxSize, "%.2f m", "Meters across when born (a size curve multiplies it)");
 				UI::EndPropertyGrid();
 			}
 			DrawCurveEditor({ "ParticleSize", "Size Over Life", "A straight line from Start Size to End Size, or a curve of your own",
-				"When, from 0 (born) to 1 (dies)" }, c.SizeCurve, c.StartSize, c.EndSize, "End Size", "Meters across when it dies",
-				"The size then, times Start Size", SizePresets());
-			DrawGradientEditor({ "ParticleColor", "Color Over Life", "A straight blend from Start Color to End Color, or a gradient of your own",
-				"When, from 0 (born) to 1 (dies)" }, c.ColorGradient, c.StartColor, c.EndColor, ColorPresets());
-			if (UI::BeginPropertyGrid("ParticleEmitterLookMore"))
+				"When, from 0 (born) to 1 (dies)" }, c.SizeCurve, c.StartSize, c.EndSize, "End Size", meshLook ? "The model's scale when it dies" : "Meters across when it dies",
+				"The size then, times Start Size", SizePresets(), meshLook ? "%.2f x" : "%.2f m");
+			if (meshLook)
 			{
-				UI::Property("Intensity", c.Intensity, 0.05f, 0.0f, Limits::MaxIntensity, "%.2f", "Brightness; above 1 they glow");
-				static const char* const s_Blends[] = { "Additive", "Alpha" };
-				int blend = static_cast<int>(c.Blend);
-				if (UI::PropertyCombo("Blend", blend, s_Blends, 2, "Additive adds light (fire, sparks); Alpha covers what's behind (smoke, dust)"))
-					c.Blend = static_cast<ParticleBlend>(blend);
-				UI::PropertyAsset("Texture", c.TexturePath, AssetType::Texture, "The image each particle shows; empty draws a soft round dot");
-				if (!c.TexturePath.empty())
-				{
-					UI::Property("Flipbook Columns", c.FlipbookColumns, 1u, Limits::MaxFlipbookFrames, "An animated sheet's columns of frames (left to right, then top to bottom)");
-					UI::Property("Flipbook Rows", c.FlipbookRows, 1u, Limits::MaxFlipbookFrames, "An animated sheet's rows of frames");
-					if (c.FlipbookColumns * c.FlipbookRows > 1)
-					{
-						UI::Property("Flipbook FPS", c.FlipbookFps, 0.5f, 0.0f, Limits::MaxFlipbookFps, "%.1f", "Frames per second; 0 plays the sheet once over each particle's life");
-						UI::Property("Random Start Frame", c.FlipbookRandomStart, "Each particle starts on a random frame");
-					}
-				}
-				c.Clamp();
-				UI::EndPropertyGrid();
+				DrawDebrisCollision(c);
 			}
+			else
+			{
+				DrawGradientEditor({ "ParticleColor", "Color Over Life", "A straight blend from Start Color to End Color, or a gradient of your own",
+					"When, from 0 (born) to 1 (dies)" }, c.ColorGradient, c.StartColor, c.EndColor, ColorPresets());
+				if (UI::BeginPropertyGrid("ParticleEmitterLookMore"))
+				{
+					UI::Property("Intensity", c.Intensity, 0.05f, 0.0f, Limits::MaxIntensity, "%.2f", "Brightness; above 1 they glow");
+					static const char* const s_Blends[] = { "Additive", "Alpha" };
+					int blend = static_cast<int>(c.Blend);
+					if (UI::PropertyCombo("Blend", blend, s_Blends, 2, "Additive adds light (fire, sparks); Alpha covers what's behind (smoke, dust)"))
+						c.Blend = static_cast<ParticleBlend>(blend);
+					UI::PropertyAsset("Texture", c.TexturePath, AssetType::Texture, "The image each particle shows; empty draws a soft round dot");
+					if (!c.TexturePath.empty())
+					{
+						UI::Property("Flipbook Columns", c.FlipbookColumns, 1u, Limits::MaxFlipbookFrames, "An animated sheet's columns of frames (left to right, then top to bottom)");
+						UI::Property("Flipbook Rows", c.FlipbookRows, 1u, Limits::MaxFlipbookFrames, "An animated sheet's rows of frames");
+						if (c.FlipbookColumns * c.FlipbookRows > 1)
+						{
+							UI::Property("Flipbook FPS", c.FlipbookFps, 0.5f, 0.0f, Limits::MaxFlipbookFps, "%.1f", "Frames per second; 0 plays the sheet once over each particle's life");
+							UI::Property("Random Start Frame", c.FlipbookRandomStart, "Each particle starts on a random frame");
+						}
+					}
+					UI::EndPropertyGrid();
+				}
+			}
+			c.Clamp();
 			// The preview runs in the editor too; Restart replays it from the start.
 			if (ImGui::Button(ICON_REFRESH_CW "  Restart"))
 				ParticleSystem::Reset(c, entity.GetUUID());

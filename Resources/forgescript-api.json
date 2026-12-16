@@ -4488,7 +4488,7 @@
 		},
 		{
 			"name": "ParticleEmitter",
-			"doc": "Sends out camera-facing particles (fire, sparks, smoke, dust) in a cone around the entity's local +Y. It plays in the editor too, so the effect shows while you edit",
+			"doc": "Sends out particles (fire, sparks, smoke, dust) in a cone around the entity's local +Y: camera-facing pictures, or 3D models that tumble, collide and land (look 'mesh': rock chunks, splinters; scripts hear 'debris landed'). It plays in the editor too, so the effect shows while you edit",
 			"members": [
 				{
 					"name": "play_on_start",
@@ -4729,6 +4729,90 @@
 					"kind": "property",
 					"type": "bool",
 					"doc": "Born particles stay where they are when the entity moves; off, they move with it"
+				},
+				{
+					"name": "look",
+					"kind": "property",
+					"type": "str",
+					"doc": "'sprite' draws flat pictures (fire, smoke, sparks); 'mesh' draws 3D models that tumble (rock chunks, splinters, shell casings), on the CPU, with size scaling each model (1 is its own size)"
+				},
+				{
+					"name": "meshes",
+					"kind": "property",
+					"type": "list[str]",
+					"doc": "For look 'mesh': the models (asset paths) each particle is one of, picked at random"
+				},
+				{
+					"name": "mesh_parts",
+					"kind": "property",
+					"type": "bool",
+					"doc": "For look 'mesh': the first model's parts fly apart instead, one particle each, starting where each part is in the model (break a crate into its boards: burst = its number of parts)"
+				},
+				{
+					"name": "mesh_material",
+					"kind": "property",
+					"type": "str",
+					"doc": "A material (.bmat) for every model; empty for the models' own"
+				},
+				{
+					"name": "collision",
+					"kind": "property",
+					"type": "str",
+					"doc": "For look 'mesh', while the game plays: 'none' passes through everything; 'light' bounces chunks off colliders and lets them come to rest, pushing nothing (hundreds at once); 'full' makes each a rigid body that piles up and pushes things (up to 200). Colliding chunks stay in world space"
+				},
+				{
+					"name": "bounce",
+					"kind": "property",
+					"type": "float",
+					"doc": "How much speed a chunk keeps bouncing off something, from 0 to 1"
+				},
+				{
+					"name": "friction",
+					"kind": "property",
+					"type": "float",
+					"doc": "How much a chunk slows sliding along something, from 0 to 1"
+				},
+				{
+					"name": "min_impact_speed",
+					"kind": "property",
+					"type": "float",
+					"doc": "Meters per second: a chunk's first hit at least this hard is its landing, with dust, a sound and the 'debris landed' event"
+				},
+				{
+					"name": "dust",
+					"kind": "property",
+					"type": "bool",
+					"doc": "A puff of dust where each chunk lands"
+				},
+				{
+					"name": "dust_color",
+					"kind": "property",
+					"type": "Vec4 | list[float]",
+					"doc": "The dust's color and alpha (each 0 to 1)"
+				},
+				{
+					"name": "dust_size",
+					"kind": "property",
+					"type": "float",
+					"doc": "Meters across a puff of dust grows to"
+				},
+				{
+					"name": "landing_sound",
+					"kind": "property",
+					"type": "str",
+					"doc": "A sound (asset path) played where each chunk lands, on the Effects bus; empty for none"
+				},
+				{
+					"name": "landing_volume",
+					"kind": "property",
+					"type": "float",
+					"doc": "The landing sound's volume, from 0 to 4 (1 as recorded)"
+				},
+				{
+					"name": "landing_pitch_variation",
+					"kind": "property",
+					"type": "float",
+					"doc": "How much each landing's pitch varies either way, from 0 to 1 (0.15: up to 15 percent higher or lower)"
 				},
 				{
 					"name": "play",

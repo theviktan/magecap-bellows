@@ -2940,8 +2940,9 @@ namespace Bellows::Scripting {
 		// --- UI -----------------------------------------------------------------
 		using Limits = ParticleEmitterComponent;
 		auto particles = api.template Class<ParticleEmitterRef>("ParticleEmitter",
-			"Sends out camera-facing particles (fire, sparks, smoke, dust) in a cone around the entity's local +Y. It plays in the "
-			"editor too, so the effect shows while you edit");
+			"Sends out particles (fire, sparks, smoke, dust) in a cone around the entity's local +Y: camera-facing pictures, or "
+			"3D models that tumble, collide and land (look 'mesh': rock chunks, splinters; scripts hear 'debris landed'). It plays in "
+			"the editor too, so the effect shows while you edit");
 		particles.Property("play_on_start", [](const ParticleEmitterRef& r) { return r.Get().PlayOnStart; },
 			[](const ParticleEmitterRef& r, bool v) { r.Get().PlayOnStart = v; }, "Starts playing by itself when the game starts");
 		particles.Property("looping", [](const ParticleEmitterRef& r) { return r.Get().Looping; },
@@ -2965,6 +2966,8 @@ namespace Bellows::Scripting {
 		particles.Property("simulate_on_gpu", [](const ParticleEmitterRef& r) { return r.Get().SimulateOnGpu; },
 			[](const ParticleEmitterRef& r, bool v)
 			{
+				if (v && r.Get().Look == ParticleLook::Mesh)
+					throw ScriptValueError("A ParticleEmitter with look 'mesh' runs on the CPU, where its chunks can collide; set look to 'sprite' first");
 				// Back on the CPU, counts above its limits come down to them.
 				r.Get().SimulateOnGpu = v;
 				r.Get().Clamp();
@@ -3072,8 +3075,75 @@ namespace Bellows::Scripting {
 			[](const ParticleEmitterRef& r, float v) { r.Get().SpinVariation = Detail::ParticleValue("spin_variation", v, 0.0f, Limits::MaxSpin, "0 to 7200"); },
 			"Degrees per second the spin varies either way");
 		particles.Property("world_space", [](const ParticleEmitterRef& r) { return r.Get().WorldSpace; },
-			[](const ParticleEmitterRef& r, bool v) { r.Get().WorldSpace = v; },
+			[](const ParticleEmitterRef& r, bool v)
+			{
+				const ParticleEmitterComponent& c = r.Get();
+				if (!v && c.Look == ParticleLook::Mesh && c.Collision != ParticleCollision::None)
+					throw ScriptValueError("A ParticleEmitter whose chunks collide keeps them in world space; set collision to 'none' first");
+				r.Get().WorldSpace = v;
+			},
 			"Born particles stay where they are when the entity moves; off, they move with it");
+		particles.Property("look", [](const ParticleEmitterRef& r) { return std::string(ParticleLookToString(r.Get().Look)); },
+			[](const ParticleEmitterRef& r, const std::string& v)
+			{
+				const std::optional<ParticleLook> look = ParticleLookFromString(v);
+				if (!look)
+					throw ScriptValueError("Unknown particle look '" + v + "'. Looks: sprite, mesh");
+				r.Get().Look = *look;
+				r.Get().Clamp();
+			}, "'sprite' draws flat pictures (fire, smoke, sparks); 'mesh' draws 3D models that tumble (rock chunks, splinters, "
+			"shell casings), on the CPU, with size scaling each model (1 is its own size)");
+		particles.Property("meshes", [](const ParticleEmitterRef& r) { return r.Get().Meshes; },
+			[](const ParticleEmitterRef& r, const std::vector<std::string>& v)
+			{
+				if (v.size() > Limits::MaxMeshes)
+					throw ScriptValueError("A ParticleEmitter has at most 16 meshes");
+				r.Get().Meshes = v;
+			}, "For look 'mesh': the models (asset paths) each particle is one of, picked at random");
+		particles.Property("mesh_parts", [](const ParticleEmitterRef& r) { return r.Get().MeshParts; },
+			[](const ParticleEmitterRef& r, bool v) { r.Get().MeshParts = v; },
+			"For look 'mesh': the first model's parts fly apart instead, one particle each, starting where each part is in the "
+			"model (break a crate into its boards: burst = its number of parts)");
+		particles.Property("mesh_material", [](const ParticleEmitterRef& r) { return r.Get().MeshMaterialPath; },
+			[](const ParticleEmitterRef& r, const std::string& v) { r.Get().MeshMaterialPath = v; },
+			"A material (.bmat) for every model; empty for the models' own");
+		particles.Property("collision", [](const ParticleEmitterRef& r) { return std::string(ParticleCollisionToString(r.Get().Collision)); },
+			[](const ParticleEmitterRef& r, const std::string& v)
+			{
+				const std::optional<ParticleCollision> collision = ParticleCollisionFromString(v);
+				if (!collision)
+					throw ScriptValueError("Unknown particle collision '" + v + "'. Collisions: none, light, full");
+				r.Get().Collision = *collision;
+				r.Get().Clamp();
+			}, "For look 'mesh', while the game plays: 'none' passes through everything; 'light' bounces chunks off colliders "
+			"and lets them come to rest, pushing nothing (hundreds at once); 'full' makes each a rigid body that piles up and "
+			"pushes things (up to 200). Colliding chunks stay in world space");
+		particles.Property("bounce", [](const ParticleEmitterRef& r) { return r.Get().Bounce; },
+			[](const ParticleEmitterRef& r, float v) { r.Get().Bounce = Detail::ParticleValue("bounce", v, 0.0f, 1.0f, "0 to 1"); },
+			"How much speed a chunk keeps bouncing off something, from 0 to 1");
+		particles.Property("friction", [](const ParticleEmitterRef& r) { return r.Get().Friction; },
+			[](const ParticleEmitterRef& r, float v) { r.Get().Friction = Detail::ParticleValue("friction", v, 0.0f, 1.0f, "0 to 1"); },
+			"How much a chunk slows sliding along something, from 0 to 1");
+		particles.Property("min_impact_speed", [](const ParticleEmitterRef& r) { return r.Get().MinImpactSpeed; },
+			[](const ParticleEmitterRef& r, float v) { r.Get().MinImpactSpeed = Detail::ParticleValue("min_impact_speed", v, 0.0f, Limits::MaxImpactSpeed, "0 to 1000"); },
+			"Meters per second: a chunk's first hit at least this hard is its landing, with dust, a sound and the 'debris landed' event");
+		particles.Property("dust", [](const ParticleEmitterRef& r) { return r.Get().Dust; },
+			[](const ParticleEmitterRef& r, bool v) { r.Get().Dust = v; }, "A puff of dust where each chunk lands");
+		particles.Property("dust_color", [](const ParticleEmitterRef& r) { return ColorValue { r.Get().DustColor }; },
+			[](const ParticleEmitterRef& r, const ColorValue& v) { r.Get().DustColor = Detail::ParticleColor("dust_color", v); },
+			"The dust's color and alpha (each 0 to 1)");
+		particles.Property("dust_size", [](const ParticleEmitterRef& r) { return r.Get().DustSize; },
+			[](const ParticleEmitterRef& r, float v) { r.Get().DustSize = Detail::ParticleValue("dust_size", v, 0.0f, Limits::MaxSize, "0 to 1000"); },
+			"Meters across a puff of dust grows to");
+		particles.Property("landing_sound", [](const ParticleEmitterRef& r) { return r.Get().LandingSound; },
+			[](const ParticleEmitterRef& r, const std::string& v) { r.Get().LandingSound = v; },
+			"A sound (asset path) played where each chunk lands, on the Effects bus; empty for none");
+		particles.Property("landing_volume", [](const ParticleEmitterRef& r) { return r.Get().LandingVolume; },
+			[](const ParticleEmitterRef& r, float v) { r.Get().LandingVolume = Detail::ParticleValue("landing_volume", v, 0.0f, 4.0f, "0 to 4"); },
+			"The landing sound's volume, from 0 to 4 (1 as recorded)");
+		particles.Property("landing_pitch_variation", [](const ParticleEmitterRef& r) { return r.Get().LandingPitchVariation; },
+			[](const ParticleEmitterRef& r, float v) { r.Get().LandingPitchVariation = Detail::ParticleValue("landing_pitch_variation", v, 0.0f, 1.0f, "0 to 1"); },
+			"How much each landing's pitch varies either way, from 0 to 1 (0.15: up to 15 percent higher or lower)");
 		particles.Method("play", [](const ParticleEmitterRef& r) { ParticleSystem::Play(r.Get()); },
 			"Starts a cycle (sending its burst), whether or not it was playing");
 		particles.Method("stop", [](const ParticleEmitterRef& r, bool clear) { ParticleSystem::Stop(r.Get(), clear); },

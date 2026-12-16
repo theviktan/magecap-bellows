@@ -19,6 +19,11 @@ namespace Bellows {
 	std::optional<ParticleBlend> ParticleBlendFromString(std::string_view text);
 	const char* ParticleFacingToString(ParticleFacing facing);
 	std::optional<ParticleFacing> ParticleFacingFromString(std::string_view text);
+	// "sprite", "mesh"; "none", "light", "full".
+	const char* ParticleLookToString(ParticleLook look);
+	std::optional<ParticleLook> ParticleLookFromString(std::string_view text);
+	const char* ParticleCollisionToString(ParticleCollision collision);
+	std::optional<ParticleCollision> ParticleCollisionFromString(std::string_view text);
 
 	// Particle emitters on the CPU: the scene calls Update once a frame for each emitter; scripts call
 	// Play, Stop and Emit. Each emitter keeps its own random state, so a run is the same every time.

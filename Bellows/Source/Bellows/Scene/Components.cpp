@@ -69,7 +69,19 @@ namespace Bellows {
 	void ParticleEmitterComponent::Clamp()
 	{
 		const ParticleEmitterComponent defaults;
+		if (static_cast<uint8_t>(Look) > static_cast<uint8_t>(ParticleLook::Mesh))
+			Look = defaults.Look;
+		if (static_cast<uint8_t>(Collision) > static_cast<uint8_t>(ParticleCollision::Full))
+			Collision = defaults.Collision;
+		// Mesh particles are moved on the CPU, where they can collide; collisions are worked out in the
+		// world, so those particles stay where they were born when the entity moves.
+		if (Look == ParticleLook::Mesh)
+			SimulateOnGpu = false;
+		if (Look == ParticleLook::Mesh && Collision != ParticleCollision::None)
+			WorldSpace = true;
 		MaxParticles = std::min(MaxParticles, GetParticleLimit());
+		if (Look == ParticleLook::Mesh && Collision == ParticleCollision::Full)
+			MaxParticles = std::min(MaxParticles, MaxRigidChunks);
 		Burst = std::min(Burst, SimulateOnGpu ? MaxGpuParticles : MaxBurst);
 		Duration = ClampOrDefault(Duration, MinDuration, MaxDuration, defaults.Duration);
 		Rate = ClampOrDefault(Rate, 0.0f, GetRateLimit(), defaults.Rate);
@@ -110,6 +122,17 @@ namespace Bellows {
 
 		ClampCurve(SizeCurve, MaxSize);
 		ClampGradient(ColorGradient);
+
+		if (Meshes.size() > MaxMeshes)
+			Meshes.resize(MaxMeshes);
+		Bounce = ClampOrDefault(Bounce, 0.0f, 1.0f, defaults.Bounce);
+		Friction = ClampOrDefault(Friction, 0.0f, 1.0f, defaults.Friction);
+		MinImpactSpeed = ClampOrDefault(MinImpactSpeed, 0.0f, MaxImpactSpeed, defaults.MinImpactSpeed);
+		for (int channel = 0; channel < 4; channel++)
+			DustColor[channel] = ClampOrDefault(DustColor[channel], 0.0f, 1.0f, defaults.DustColor[channel]);
+		DustSize = ClampOrDefault(DustSize, 0.0f, MaxSize, defaults.DustSize);
+		LandingVolume = ClampOrDefault(LandingVolume, 0.0f, 4.0f, defaults.LandingVolume);
+		LandingPitchVariation = ClampOrDefault(LandingPitchVariation, 0.0f, 1.0f, defaults.LandingPitchVariation);
 	}
 
 	void PathSpawnerSettings::Clamp()

@@ -712,6 +712,40 @@ when path ended with who, path
 	if who.valid and who.name is "Forge Cart" and path.name is "Forge Track" then add "Forge Cart reached the end" to events end
 end
 
+# Rock chunks, 200 m away on the other side, falling on a floor of their own.
+function test_debris()
+	set ground to create_entity("Forge Debris Floor")
+	set ground.position to vector(-200, -0.5, 0)
+	set ground.add_component("RigidBody").type to "Static"
+	set ground.add_component("BoxCollider").half_extents to vector(10, 0.5, 10)
+	set rocks to create_entity("Forge Rocks")
+	set rocks.position to vector(-200, 2, 0)
+	set spray to rocks.add_component("ParticleEmitter")
+	set spray.play_on_start to false
+	set spray.looping to false
+	set spray.rate to 0
+	set spray.burst to 3
+	set spray.look to "mesh"
+	set spray.meshes to ["Builtin/Cube", "Builtin/Sphere"]
+	set spray.collision to "light"
+	set spray.start_size to 0.2
+	set spray.end_size to 0.2
+	set spray.lifetime to 20
+	set spray.gravity_scale to 1
+	check(spray.look is "mesh" and length(spray.meshes) is 2 and spray.collision is "light", "a ParticleEmitter's meshes are a list of model paths")
+	check(fails(function() set spray.collision to "sticky" end), "an unknown collision fails")
+	spray.play()
+	wait_for(function() return events.count("Forge Rocks landed") >= 3 end, 4)
+	set landings to events.count("Forge Rocks landed")
+	check(landings is 3, "when debris landed with who, where, speed ({landings} landings)")
+	rocks.destroy()
+	ground.destroy()
+end
+
+when debris landed with who, where, speed
+	if who.valid and who.name is "Forge Rocks" and near(where.y, 0, 0.02) and speed > 4 then add "Forge Rocks landed" to events end
+end
+
 # 'label' is an Inspector field ("authored" in the scene): changing it tells every script.
 function test_field_changed()
 	set label to "changed"
@@ -881,6 +915,7 @@ function run_tests()
 		test_timeline()
 		test_navigation()
 		test_paths()
+		test_debris()
 		test_field_changed()
 	catch problem
 		add "unexpected error: {problem}" to failures

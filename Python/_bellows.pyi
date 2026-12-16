@@ -1769,7 +1769,7 @@ class NavLink:
 
 
 class ParticleEmitter:
-    """Sends out camera-facing particles (fire, sparks, smoke, dust) in a cone around the entity's local +Y. It plays in the editor too, so the effect shows while you edit"""
+    """Sends out particles (fire, sparks, smoke, dust) in a cone around the entity's local +Y: camera-facing pictures, or 3D models that tumble, collide and land (look 'mesh': rock chunks, splinters; scripts hear 'debris landed'). It plays in the editor too, so the effect shows while you edit"""
     @property
     def play_on_start(self) -> bool:
         """Starts playing by itself when the game starts"""
@@ -1970,6 +1970,76 @@ class ParticleEmitter:
         """Born particles stay where they are when the entity moves; off, they move with it"""
     @world_space.setter
     def world_space(self, value: bool) -> None: ...
+    @property
+    def look(self) -> str:
+        """'sprite' draws flat pictures (fire, smoke, sparks); 'mesh' draws 3D models that tumble (rock chunks, splinters, shell casings), on the CPU, with size scaling each model (1 is its own size)"""
+    @look.setter
+    def look(self, value: str) -> None: ...
+    @property
+    def meshes(self) -> list[str]:
+        """For look 'mesh': the models (asset paths) each particle is one of, picked at random"""
+    @meshes.setter
+    def meshes(self, value: typing.Sequence[str]) -> None: ...
+    @property
+    def mesh_parts(self) -> bool:
+        """For look 'mesh': the first model's parts fly apart instead, one particle each, starting where each part is in the model (break a crate into its boards: burst = its number of parts)"""
+    @mesh_parts.setter
+    def mesh_parts(self, value: bool) -> None: ...
+    @property
+    def mesh_material(self) -> str:
+        """A material (.bmat) for every model; empty for the models' own"""
+    @mesh_material.setter
+    def mesh_material(self, value: str) -> None: ...
+    @property
+    def collision(self) -> str:
+        """For look 'mesh', while the game plays: 'none' passes through everything; 'light' bounces chunks off colliders and lets them come to rest, pushing nothing (hundreds at once); 'full' makes each a rigid body that piles up and pushes things (up to 200). Colliding chunks stay in world space"""
+    @collision.setter
+    def collision(self, value: str) -> None: ...
+    @property
+    def bounce(self) -> float:
+        """How much speed a chunk keeps bouncing off something, from 0 to 1"""
+    @bounce.setter
+    def bounce(self, value: float) -> None: ...
+    @property
+    def friction(self) -> float:
+        """How much a chunk slows sliding along something, from 0 to 1"""
+    @friction.setter
+    def friction(self, value: float) -> None: ...
+    @property
+    def min_impact_speed(self) -> float:
+        """Meters per second: a chunk's first hit at least this hard is its landing, with dust, a sound and the 'debris landed' event"""
+    @min_impact_speed.setter
+    def min_impact_speed(self, value: float) -> None: ...
+    @property
+    def dust(self) -> bool:
+        """A puff of dust where each chunk lands"""
+    @dust.setter
+    def dust(self, value: bool) -> None: ...
+    @property
+    def dust_color(self) -> Vec4 | typing.Sequence[float]:
+        """The dust's color and alpha (each 0 to 1)"""
+    @dust_color.setter
+    def dust_color(self, value: Vec4 | typing.Sequence[float]) -> None: ...
+    @property
+    def dust_size(self) -> float:
+        """Meters across a puff of dust grows to"""
+    @dust_size.setter
+    def dust_size(self, value: float) -> None: ...
+    @property
+    def landing_sound(self) -> str:
+        """A sound (asset path) played where each chunk lands, on the Effects bus; empty for none"""
+    @landing_sound.setter
+    def landing_sound(self, value: str) -> None: ...
+    @property
+    def landing_volume(self) -> float:
+        """The landing sound's volume, from 0 to 4 (1 as recorded)"""
+    @landing_volume.setter
+    def landing_volume(self, value: float) -> None: ...
+    @property
+    def landing_pitch_variation(self) -> float:
+        """How much each landing's pitch varies either way, from 0 to 1 (0.15: up to 15 percent higher or lower)"""
+    @landing_pitch_variation.setter
+    def landing_pitch_variation(self, value: float) -> None: ...
     def play(self) -> None:
         """Starts a cycle (sending its burst), whether or not it was playing"""
     def stop(self, clear: bool = False) -> None:

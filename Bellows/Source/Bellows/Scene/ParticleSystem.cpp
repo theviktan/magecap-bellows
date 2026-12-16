@@ -2,6 +2,7 @@
 #include "Bellows/Scene/ParticleSystem.h"
 
 #include <glm/gtc/constants.hpp>
+#include <glm/gtc/quaternion.hpp>
 
 namespace Bellows {
 
@@ -64,6 +65,42 @@ namespace Bellows {
 		return std::nullopt;
 	}
 
+	const char* ParticleLookToString(ParticleLook look)
+	{
+		switch (look)
+		{
+			case ParticleLook::Sprite:	return "sprite";
+			case ParticleLook::Mesh:	return "mesh";
+		}
+		return "sprite";
+	}
+
+	std::optional<ParticleLook> ParticleLookFromString(std::string_view text)
+	{
+		if (text == "sprite") return ParticleLook::Sprite;
+		if (text == "mesh") return ParticleLook::Mesh;
+		return std::nullopt;
+	}
+
+	const char* ParticleCollisionToString(ParticleCollision collision)
+	{
+		switch (collision)
+		{
+			case ParticleCollision::None:	return "none";
+			case ParticleCollision::Light:	return "light";
+			case ParticleCollision::Full:	return "full";
+		}
+		return "none";
+	}
+
+	std::optional<ParticleCollision> ParticleCollisionFromString(std::string_view text)
+	{
+		if (text == "none") return ParticleCollision::None;
+		if (text == "light") return ParticleCollision::Light;
+		if (text == "full") return ParticleCollision::Full;
+		return std::nullopt;
+	}
+
 }
 
 namespace Bellows::ParticleSystem {
@@ -104,6 +141,30 @@ namespace Bellows::ParticleSystem {
 			const float angle = Random01(state) * glm::two_pi<float>();
 			const float r = std::sqrt(std::max(0.0f, 1.0f - z * z));
 			return glm::vec3(r * std::cos(angle), r * std::sin(angle), z);
+		}
+
+		// A rotation picked evenly from every possible one (Shoemake's method).
+		glm::quat RandomOrientation(uint32_t& state)
+		{
+			const float u = Random01(state);
+			const float a = Random01(state) * glm::two_pi<float>();
+			const float b = Random01(state) * glm::two_pi<float>();
+			const float s = std::sqrt(1.0f - u);
+			const float t = std::sqrt(u);
+			return glm::normalize(glm::quat(t * std::cos(b), s * std::sin(a), s * std::cos(a), t * std::sin(b)));
+		}
+
+		// 'rotation' without its scale (each column made one long); an axis with no length becomes the plain one.
+		glm::mat3 TurnOnly(const glm::mat3& rotation)
+		{
+			glm::mat3 turn(1.0f);
+			for (int axis = 0; axis < 3; axis++)
+			{
+				const float length = glm::length(rotation[axis]);
+				if (length > 1e-6f)
+					turn[axis] = rotation[axis] / length;
+			}
+			return turn;
 		}
 
 		glm::vec3 SpawnPosition(const ParticleEmitterComponent& emitter, uint32_t& state)
@@ -176,11 +237,27 @@ namespace Bellows::ParticleSystem {
 			const size_t room = emitter.MaxParticles > emitter.RuntimeParticles.size() ? emitter.MaxParticles - emitter.RuntimeParticles.size() : 0;
 			count = static_cast<uint32_t>(std::min<size_t>(count, room));
 			const glm::mat3 rotation(transform);
+			const bool meshLook = emitter.Look == ParticleLook::Mesh;
+			const bool parts = meshLook && emitter.MeshParts;
+			// A model's parts: each particle is the next part, starting where that part is in the model.
+			if (parts && emitter.RuntimeChunkCenters.empty())
+				count = 0;
+			const glm::quat entityTurn = glm::quat_cast(TurnOnly(rotation));
 			for (uint32_t i = 0; i < count; i++)
 			{
 				uint32_t& state = emitter.RuntimeRandom;
 				Particle particle;
-				const glm::vec3 position = SpawnPosition(emitter, state);
+				glm::vec3 position;
+				if (parts)
+				{
+					particle.Mesh = static_cast<uint16_t>(emitter.RuntimeNextPart % emitter.RuntimeChunkCenters.size());
+					emitter.RuntimeNextPart = (emitter.RuntimeNextPart + 1) % static_cast<uint32_t>(emitter.RuntimeChunkCenters.size());
+					position = emitter.RuntimeChunkCenters[particle.Mesh];
+				}
+				else
+				{
+					position = SpawnPosition(emitter, state);
+				}
 				glm::vec3 direction = SpawnDirection(emitter, state);
 				if (emitter.Outward)
 					direction = TurnFromUp(direction, OutwardAxis(emitter, position, state));
@@ -203,6 +280,23 @@ namespace Bellows::ParticleSystem {
 				particle.Rotation = glm::radians(emitter.StartRotation + emitter.RotationVariation * RandomSigned(state));
 				particle.Spin = glm::radians(emitter.SpinSpeed + emitter.SpinVariation * RandomSigned(state));
 				particle.Random = Random01(state);
+				if (meshLook)
+				{
+					if (parts)
+					{
+						// Each part starts turned as the model is, so the model looks whole at first.
+						particle.Orientation = emitter.WorldSpace ? entityTurn : glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
+					}
+					else
+					{
+						if (!emitter.Meshes.empty())
+							particle.Mesh = static_cast<uint16_t>(NextRandom(state) % emitter.Meshes.size());
+						particle.Orientation = RandomOrientation(state);
+					}
+					// Tumbling about a random axis, SpinSpeed (± SpinVariation) degrees per second.
+					particle.AngularVelocity = RandomUnitVector(state) * glm::radians(emitter.SpinSpeed + emitter.SpinVariation * RandomSigned(state));
+				}
+				particle.PreviousPosition = particle.Position;
 				emitter.RuntimeParticles.push_back(particle);
 			}
 		}
@@ -224,6 +318,8 @@ namespace Bellows::ParticleSystem {
 		emitter.RuntimeEmitCarry = 0.0f;
 		emitter.RuntimePending = 0;
 		emitter.RuntimeClock = 0.0f;
+		emitter.RuntimeNextPart = 0;
+		emitter.RuntimeDust.clear();
 		Seed(emitter, seed);
 	}
 
@@ -291,17 +387,30 @@ namespace Bellows::ParticleSystem {
 		const bool swirl = emitter.NoiseStrength > 0.0f;
 		// Each emitter's swirls are its own, from its seed.
 		const float phase = static_cast<float>(emitter.RuntimeSeed % 1000u) * 0.37f;
+		const bool meshLook = emitter.Look == ParticleLook::Mesh;
 		std::erase_if(emitter.RuntimeParticles, [&](Particle& particle)
 		{
 			particle.Age += seconds;
 			if (particle.Age >= particle.Lifetime)
 				return true;
+			particle.PreviousPosition = particle.Position;
+			// A chunk at rest stays put; a rigid body's chunk is moved by the physics world.
+			if (particle.Resting || particle.Body != 0)
+				return false;
 			glm::vec3 push = pull;
 			if (swirl)
 				push += Swirl(particle.Position * emitter.NoiseFrequency, emitter.RuntimeClock, phase) * emitter.NoiseStrength;
 			particle.Velocity = (particle.Velocity + push * seconds) * keep;
 			particle.Position += particle.Velocity * seconds;
 			particle.Rotation = std::fmod(particle.Rotation + particle.Spin * seconds, glm::two_pi<float>());
+			if (meshLook)
+			{
+				particle.AngularVelocity *= keep;
+				const glm::vec3 turn = particle.AngularVelocity * seconds;
+				const float angle = glm::length(turn);
+				if (angle > 1e-7f)
+					particle.Orientation = glm::normalize(glm::angleAxis(angle, turn / angle) * particle.Orientation);
+			}
 			return false;
 		});
 

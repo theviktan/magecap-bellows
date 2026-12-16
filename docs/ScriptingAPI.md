@@ -88,6 +88,7 @@ in both languages (Python's `on_event`, ForgeScript's `when <name> with ...`):
 | `link reached` | `entity`, `link` | A [`NavAgent`](#navagent) sets off over a [`NavLink`](#navlink) on its path: the agent and the link's entity (to play a jump or climb animation). |
 | `link crossed` | `entity`, `link` | A [`NavAgent`](#navagent) has crossed a [`NavLink`](#navlink) and walks on. |
 | `path ended` | `entity`, `path` | A [`PathFollower`](#pathfollower) reached an end of its path: the follower and the path's entity. With `end_mode` `"loop"` it comes each lap, with `"ping_pong"` at each turn, and with `"stop"` once, as it stops. |
+| `debris landed` | `entity`, `position`, `speed` | A chunk of a [`ParticleEmitter`](#particleemitter) with `look` `"mesh"` and a collision hit something at least `min_impact_speed` hard for the first time: the emitter, where it hit (`Vec3`) and how fast it came in (m/s). Each chunk sends it once. |
 | `game quitting` | none | Once, just before a normal quit: the window closing, `quit()`, the end of a `--frames` run, and the editor's Stop. Never when `load_scene` changes the scene (`on_destroy` runs then too for what isn't kept, so it can't tell the two apart; `scene loaded` follows the change). Everything waits for the handlers to finish, so they can still save or use the network. A crash, or stopping a game window from the editor (which ends its program at once), sends nothing. |
 
 ```python
@@ -1115,11 +1116,29 @@ while you edit; play starts each one afresh.
   1000000 alive; `rate`, `burst`, `max_particles` and `emit` then go up to 1000000. Everything above
   works the same, but scripts can't see the particles themselves, and `particle_count` is what the
   GPU reported a few frames ago. Turning it off brings counts above the CPU's limits down to them.
+* Debris: `look` (`"sprite"`, flat pictures, or `"mesh"`, 3D models that tumble: rock chunks,
+  splinters, shell casings) and `meshes` (a list of up to 16 model paths; each particle is one of
+  them, picked at random). Mesh particles start turned any way and tumble `spin_speed` (±
+  `spin_variation`) degrees per second about a random axis; `start_size` and `end_size` scale the
+  model (1 is its own size); `mesh_material` (a `.bmat`) replaces every model's materials. With
+  `mesh_parts`, the first model's parts fly apart instead, one particle each, starting where each
+  part is in the model (set `burst` to its number of parts to break it all at once). A mesh emitter
+  runs on the CPU (`simulate_on_gpu` can't be set). Colors, `blend`, `texture` and the flipbook are
+  for sprites.
+* Debris collisions, while the game plays: `collision` (`"none"` passes through everything;
+  `"light"` bounces chunks off colliders and lets them come to rest, pushing nothing, for hundreds
+  at once; `"full"` makes each chunk a rigid body that piles up and pushes things, and holds
+  `max_particles` to 200). `bounce` and `friction` (0 to 1). Colliding chunks stay in world space
+  (`world_space` can't be turned off). A chunk's first hit at least `min_impact_speed` m/s hard is
+  its landing: a puff of `dust` (`dust_color`, `dust_size` meters across), the `landing_sound`
+  played where it hit (`landing_volume`, and `landing_pitch_variation` so many don't sound alike),
+  and the event `debris landed` with the emitter, where it hit (`Vec3`) and how hard (m/s).
 * `play()` starts a cycle and its burst, `stop(clear=False)` stops new ones (`clear=True` also
   removes the live ones), `emit(count)` sends `count` at once; read-only `is_playing` and
   `particle_count`.
 
-Values out of range, NaN, an unknown shape, blend or facing, or a malformed curve key raise `ValueError`.
+Values out of range, NaN, an unknown shape, blend, facing, look or collision, or a malformed curve
+key raise `ValueError`.
 
 ```python
 sparks = entity.add_component("ParticleEmitter")
@@ -1140,6 +1159,23 @@ wave.color_gradient = [[0.0, 1.0, 1.0, 1.0, 1.0], [0.3, 0.4, 0.6, 1.0, 0.8], [1.
 ```forge
 set wave.size_curve to [[0, 0.3], [0.2, 1], [1, 1.6]]
 set wave.facing to "flat"
+```
+
+```python
+# A boulder shatters into rock chunks that bounce, settle and puff dust
+rocks = boulder.add_component("ParticleEmitter")
+rocks.play_on_start, rocks.looping, rocks.rate, rocks.burst = False, False, 0.0, 30
+rocks.look, rocks.meshes = "mesh", ["Models/RockChunkA.glb", "Models/RockChunkB.glb"]
+rocks.speed, rocks.spread_angle, rocks.spin_speed, rocks.lifetime = 5.0, 70.0, 360.0, 8.0
+rocks.gravity_scale = 1.0   # Emitters start with none (fire and smoke rise)
+rocks.collision, rocks.dust, rocks.landing_sound = "light", True, "Audio/RockHit.wav"
+rocks.play()
+```
+
+```forge
+when debris landed with emitter, where, speed
+	if speed > 8 then shake the camera by 0.2 over 0.3 seconds end
+end
 ```
 
 In ForgeScript the same can be written with the particle phrases ([engine

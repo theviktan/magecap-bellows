@@ -1302,6 +1302,24 @@ namespace Bellows {
 				JsonRead(*it, "SpinVariation", component.SpinVariation);
 				ReadCurve(*it, "SizeCurve", component.SizeCurve);
 				ReadGradient(*it, "ColorGradient", component.ColorGradient);
+				std::string look = ParticleLookToString(component.Look);
+				JsonRead(*it, "Look", look);
+				component.Look = ParticleLookFromString(look).value_or(component.Look);
+				JsonRead(*it, "Meshes", component.Meshes);
+				JsonRead(*it, "MeshParts", component.MeshParts);
+				JsonRead(*it, "MeshMaterial", component.MeshMaterialPath);
+				std::string collision = ParticleCollisionToString(component.Collision);
+				JsonRead(*it, "Collision", collision);
+				component.Collision = ParticleCollisionFromString(collision).value_or(component.Collision);
+				JsonRead(*it, "Bounce", component.Bounce);
+				JsonRead(*it, "Friction", component.Friction);
+				JsonRead(*it, "MinImpactSpeed", component.MinImpactSpeed);
+				JsonRead(*it, "Dust", component.Dust);
+				JsonRead(*it, "DustColor", component.DustColor);
+				JsonRead(*it, "DustSize", component.DustSize);
+				JsonRead(*it, "LandingSound", component.LandingSound);
+				JsonRead(*it, "LandingVolume", component.LandingVolume);
+				JsonRead(*it, "LandingPitchVariation", component.LandingPitchVariation);
 				component.Clamp();
 			}
 
@@ -2236,6 +2254,24 @@ namespace Bellows {
 			j["SpinVariation"] = c->SpinVariation;
 			WriteCurve(j, "SizeCurve", c->SizeCurve);
 			WriteGradient(j, "ColorGradient", c->ColorGradient);
+			// Debris settings are written only for mesh emitters, keeping sprite emitters' entries as they were.
+			if (c->Look == ParticleLook::Mesh)
+			{
+				j["Look"] = ParticleLookToString(c->Look);
+				j["Meshes"] = c->Meshes;
+				j["MeshParts"] = c->MeshParts;
+				j["MeshMaterial"] = c->MeshMaterialPath;
+				j["Collision"] = ParticleCollisionToString(c->Collision);
+				j["Bounce"] = c->Bounce;
+				j["Friction"] = c->Friction;
+				j["MinImpactSpeed"] = c->MinImpactSpeed;
+				j["Dust"] = c->Dust;
+				j["DustColor"] = c->DustColor;
+				j["DustSize"] = c->DustSize;
+				j["LandingSound"] = c->LandingSound;
+				j["LandingVolume"] = c->LandingVolume;
+				j["LandingPitchVariation"] = c->LandingPitchVariation;
+			}
 		}
 
 		if (const auto* c = entity.TryGetComponent<BeamComponent>())

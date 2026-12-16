@@ -32,6 +32,8 @@ namespace Bellows {
 	class Mesh;
 	class TerrainData;
 	struct AnimatorComponent;
+	struct DebrisImpact;
+	namespace DebrisSystem { struct Landing; }
 	struct ParticleEmitterComponent;
 	struct RagdollComponent;
 	struct InactiveComponent;
@@ -379,6 +381,25 @@ namespace Bellows {
 		void UpdateCameras2D(float seconds);
 		// Moves every particle emitter on by 'seconds' (in the editor too, so effects show while editing).
 		void UpdateParticles(float seconds);
+		// A mesh emitter's models and material, loaded again when their paths change.
+		void LoadDebrisMeshes(ParticleEmitterComponent& emitter);
+		void SubmitDebris(SceneRenderer& renderer, const ParticleEmitterComponent& emitter, const glm::mat4& entityToWorld, uint32_t renderID) const;
+		// A chunk's landing, for the 'debris landed' event sent once every emitter has moved.
+		struct DebrisLanded
+		{
+			UUID Emitter = 0;
+			glm::vec3 Position { 0.0f };
+			float Speed = 0.0f;
+		};
+		// Light collisions of a mesh emitter's chunks, with their landing dust, sounds and events.
+		void CollideDebris(Entity entity, ParticleEmitterComponent& emitter, float seconds, std::vector<DebrisLanded>& outLanded);
+		// A frame's landings of one emitter's chunks: dust, the hardest few's sounds, and events to send.
+		void AddDebrisLandings(ParticleEmitterComponent& emitter, UUID owner, std::vector<DebrisSystem::Landing>& landings,
+			std::vector<DebrisLanded>& outLanded);
+		// Full collisions: makes a rigid body for each new chunk, moves each chunk where its body is, notes
+		// landings from the bodies' touches ('impacts', by body) and removes the bodies of chunks that died.
+		void SyncDebrisBodies(Entity entity, ParticleEmitterComponent& emitter, const std::unordered_map<uint64_t, DebrisImpact>& impacts,
+			std::vector<DebrisLanded>& outLanded);
 		// An emitter that SimulateOnGpu: its GPU step, made after Update decided what it sends.
 		void StepGpuParticles(ParticleEmitterComponent& emitter, const glm::mat4& transform);
 		// Builds each Path Mesh again when its path or settings changed since it was last built (and loads

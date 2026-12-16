@@ -1011,6 +1011,33 @@ namespace Bellows {
 		float Rotation = 0.0f;			// Radians, around the way the quad faces
 		float Spin = 0.0f;				// Radians per second
 		float Random = 0.0f;			// 0-1, its own: picks its flipbook start frame
+		// Mesh particles (debris)
+		glm::vec3 PreviousPosition { 0.0f };	// Where it was before the last step: collisions sweep from there
+		glm::quat Orientation { 1.0f, 0.0f, 0.0f, 0.0f };
+		glm::vec3 AngularVelocity { 0.0f };		// Radians per second about each world axis
+		uint16_t Mesh = 0;				// Which of the emitter's Meshes, or which part of a model's parts
+		bool Resting = false;			// Came to rest on something: stays put until it dies
+		bool Landed = false;			// Has hit something hard enough for its landing effects (once)
+		// Light collisions: where a resting chunk touches, and how it turns to lie on its flattest side.
+		glm::vec3 RestPoint { 0.0f };
+		glm::vec3 RestNormal { 0.0f, 1.0f, 0.0f };
+		glm::quat RestOrientation { 1.0f, 0.0f, 0.0f, 0.0f };
+		uint64_t Body = 0;				// Full collision: its rigid body (0: none yet)
+	};
+
+	// How an emitter's particles look.
+	enum class ParticleLook : uint8_t
+	{
+		Sprite = 0,	// Flat pictures (Facing, Texture): fire, smoke, sparks
+		Mesh,		// 3D models that tumble (Meshes): rock chunks, splinters, shell casings
+	};
+
+	// How mesh particles meet the scene's colliders (while the game plays).
+	enum class ParticleCollision : uint8_t
+	{
+		None = 0,	// They pass through everything
+		Light,		// They bounce off colliders and come to rest, but push nothing (hundreds at once)
+		Full,		// Each is a rigid body: they pile up and push light bodies (up to MaxRigidChunks)
 	};
 
 	// Sends out particles from the entity (see ParticleSystem). New particles leave in a cone around
@@ -1068,6 +1095,28 @@ namespace Bellows {
 		// themselves, and their count is a few frames late.
 		bool SimulateOnGpu = false;
 
+		// Debris: 3D models as particles. Size (StartSize, EndSize, SizeCurve) scales the model: 1 is its own size.
+		ParticleLook Look = ParticleLook::Sprite;
+		std::vector<std::string> Meshes;		// Each particle one of these models, picked at random
+		bool MeshParts = false;					// Instead: the first model's parts fly apart, one particle each, from where they are
+		std::string MeshMaterialPath;			// Optional .bmat for every model; empty: their own materials
+		ParticleCollision Collision = ParticleCollision::None;
+		float Bounce = 0.3f;					// 0-1: how much speed a chunk keeps bouncing off something
+		float Friction = 0.5f;					// 0-1: how much a chunk slows sliding along something
+		float MinImpactSpeed = 1.0f;			// m/s: a first hit at least this hard is a landing (dust, sound, event)
+		bool Dust = false;						// A puff of dust where a chunk lands
+		glm::vec4 DustColor { 0.62f, 0.57f, 0.5f, 0.6f };
+		float DustSize = 0.6f;					// Meters across a dust puff grows to
+		std::string LandingSound;				// Played where a chunk lands; empty: none
+		float LandingVolume = 1.0f;
+		float LandingPitchVariation = 0.15f;	// 0-1: each landing's pitch varies this share either way
+
+		static constexpr size_t MaxMeshes = 16;
+		static constexpr uint32_t MaxRigidChunks = 200;	// Full collision: MaxParticles is held to this many bodies at once
+		static constexpr float MaxImpactSpeed = 1000.0f;
+		static constexpr uint32_t DustPerLanding = 5;
+		static constexpr float DustLifetime = 0.9f;
+
 		static constexpr uint32_t MaxMaxParticles = 10000;
 		static constexpr uint32_t MaxBurst = 10000;
 		static constexpr float MaxRate = 10000.0f;
@@ -1112,6 +1161,17 @@ namespace Bellows {
 		float RuntimeGpuStep = 0.0f;		// SimulateOnGpu: seconds the next GPU step moves them
 		Ref<Texture2D> RuntimeTexture;
 		std::string LoadedTexturePath;
+		std::vector<Ref<Mesh>> RuntimeMeshes;		// Mesh look: Meshes loaded (null where one isn't)
+		std::vector<std::string> LoadedMeshes;
+		bool LoadedMeshParts = false;
+		Ref<Material> RuntimeMeshMaterial;
+		std::string LoadedMeshMaterialPath;
+		// Each chunk's shape in its model's space: the models', or with MeshParts the first model's parts'.
+		std::vector<glm::vec3> RuntimeChunkCenters;
+		std::vector<glm::vec3> RuntimeChunkHalfSizes;
+		std::vector<std::vector<uint8_t>> RuntimePartHidden;	// MeshParts: per part, the submeshes left out to draw it
+		uint32_t RuntimeNextPart = 0;				// MeshParts: the part the next particle is
+		std::vector<Particle> RuntimeDust;			// Dust puffs where chunks landed, in world space
 	};
 
 	// How a trail's texture lies along it.

@@ -361,6 +361,12 @@ namespace Bellows {
   the same emitter on the CPU: a change to either path keeps the CPU-versus-GPU pictures in
   `GpuParticleTests.cpp` identical. Its particles never come back to the CPU; `particle_count` is read
   a few frames late.
+* Mesh debris (`ParticleLook::Mesh`, `Scene/DebrisSystem.h`) runs on the CPU. A chunk's shape (its model's or
+  part's middle and half size) comes from `DebrisSystem::SetShapes`; light collisions are sphere sweeps
+  (`DebrisSystem::Collide`, tested against a stand-in sweep without physics), full collisions are box bodies
+  `PhysicsWorld` keeps per emitter (`AddDebrisBody`, `KeepDebrisBodies`), with landings from their first
+  touches (`TakeDebrisImpacts`). Scripts hear `debris landed` after every emitter has moved
+  (`Scene::UpdateParticles`), so one that adds or removes an emitter can't disturb the walk.
 * The CPU profiler (`Core/Profiler.h`, shown in **View → Profiler**) times the main thread's frame.
   A new part of the frame gets a `BW_PROFILE_SCOPE("Name")`; a name built at run time (a script's
   file) goes through `Profiler::Intern` once and is kept. Scopes on other threads are ignored.

@@ -114,6 +114,7 @@ class FeatureTest(bellows.Script):
         yield from self.test_navigation()
         yield from self.test_nav_agents()
         yield from self.test_paths()
+        yield from self.test_debris()
         yield from self.test_field_changed()
         yield from self.test_destruction()
         yield from self.test_prefabs()
@@ -701,6 +702,38 @@ class FeatureTest(bellows.Script):
         emitter.simulate_on_gpu = False
         self.check(not emitter.simulate_on_gpu and emitter.max_particles == 10000 and close(emitter.rate, 10000.0) and emitter.burst == 10000,
                    "a ParticleEmitter back on the CPU brings its counts down to the CPU's limits")
+        self.check(emitter.look == "sprite" and emitter.meshes == [] and not emitter.mesh_parts and emitter.mesh_material == ""
+                   and emitter.collision == "none" and close(emitter.bounce, 0.3) and close(emitter.friction, 0.5)
+                   and close(emitter.min_impact_speed, 1.0) and not emitter.dust and close(emitter.dust_size, 0.6)
+                   and emitter.landing_sound == "" and close(emitter.landing_volume, 1.0) and close(emitter.landing_pitch_variation, 0.15),
+                   "ParticleEmitter debris defaults")
+        emitter.simulate_on_gpu = True
+        emitter.look = "mesh"
+        self.check(emitter.look == "mesh" and not emitter.simulate_on_gpu, "the mesh look moves its particles on the CPU")
+        emitter.meshes = ["Builtin/Cube", "Builtin/Sphere"]
+        emitter.mesh_parts, emitter.mesh_material = True, "Materials/Brick.bmat"
+        emitter.world_space = False
+        emitter.collision = "light"
+        emitter.bounce, emitter.friction, emitter.min_impact_speed = 0.6, 0.2, 2.5
+        emitter.dust, emitter.dust_color, emitter.dust_size = True, Vec4(0.5, 0.4, 0.3, 0.8), 1.2
+        emitter.landing_sound, emitter.landing_volume, emitter.landing_pitch_variation = "Audio/Beep.wav", 0.5, 0.25
+        self.check(emitter.meshes == ["Builtin/Cube", "Builtin/Sphere"] and emitter.mesh_parts and emitter.mesh_material == "Materials/Brick.bmat"
+                   and emitter.collision == "light" and emitter.world_space and close(emitter.bounce, 0.6) and close(emitter.friction, 0.2)
+                   and close(emitter.min_impact_speed, 2.5) and emitter.dust and close(emitter.dust_color, (0.5, 0.4, 0.3, 0.8))
+                   and close(emitter.dust_size, 1.2) and emitter.landing_sound == "Audio/Beep.wav" and close(emitter.landing_volume, 0.5)
+                   and close(emitter.landing_pitch_variation, 0.25),
+                   "ParticleEmitter debris properties (colliding chunks stay in world space)")
+        emitter.collision = "full"
+        self.check(emitter.max_particles == 200, f"full collision holds max_particles to 200 rigid bodies ({emitter.max_particles})")
+        self.check(raises(lambda: setattr(emitter, "look", "voxel"), ValueError) and raises(lambda: setattr(emitter, "collision", "sticky"), ValueError)
+                   and raises(lambda: setattr(emitter, "simulate_on_gpu", True), ValueError)
+                   and raises(lambda: setattr(emitter, "world_space", False), ValueError)
+                   and raises(lambda: setattr(emitter, "meshes", ["Builtin/Cube"] * 17), ValueError)
+                   and raises(lambda: setattr(emitter, "bounce", 1.5), ValueError) and raises(lambda: setattr(emitter, "friction", -0.1), ValueError)
+                   and raises(lambda: setattr(emitter, "dust_size", float("nan")), ValueError)
+                   and raises(lambda: setattr(emitter, "landing_pitch_variation", 2.0), ValueError),
+                   "ParticleEmitter debris limits")
+        emitter.collision, emitter.look = "none", "sprite"
         trail = entity.add_component(bellows.Trail)
         self.check(trail.emitting and close(trail.lifetime, 0.5) and close(trail.min_distance, 0.05) and trail.max_points == 256
                    and close(trail.start_width, 0.2) and close(trail.end_width, 0.0) and trail.width_curve == [] and trail.color_gradient == []
@@ -2079,6 +2112,33 @@ class FeatureTest(bellows.Script):
         yield from self.wait_frames(60)
         self.check(agent.velocity.length() < 0.05 and not any(name == "destination reached" for name, _ in self.events),
                    "stopped, it comes to rest and sends no 'destination reached'")
+
+    def test_debris(self):
+        """Mesh debris made here, 200 m away from the rest of the scene: chunks land on a floor and say so."""
+        floor = bellows.create_entity("Debris Floor")
+        floor.position = Vec3(200.0, -0.5, 0.0)
+        floor.add_component(bellows.RigidBody).type = "Static"
+        floor.add_component(bellows.BoxCollider).half_extents = Vec3(10.0, 0.5, 10.0)
+        rubble = bellows.create_entity("Debris Rubble")
+        rubble.position = Vec3(200.0, 3.0, 0.0)
+        emitter = rubble.add_component(bellows.ParticleEmitter)
+        emitter.play_on_start, emitter.looping, emitter.rate, emitter.burst = False, False, 0.0, 4
+        emitter.look, emitter.meshes, emitter.collision = "mesh", ["Builtin/Cube"], "light"
+        emitter.lifetime, emitter.speed, emitter.spread_angle, emitter.gravity_scale = 20.0, 1.0, 30.0, 1.0
+        emitter.start_size, emitter.end_size, emitter.min_impact_speed, emitter.dust = 0.25, 0.25, 1.0, True
+        self.events.clear()
+        emitter.play()
+        yield from self.wait_until(lambda: len([1 for name, _ in self.events if name == "debris landed"]) >= 4, 4.0)
+        landed = [values for name, values in self.events if name == "debris landed"]
+        self.check(len(landed) == 4, f"each of the 4 chunks sends 'debris landed' once ({len(landed)})")
+        self.check(all(values[0] == rubble and close(values[1].y, 0.0, 0.02) and abs(values[1].x - 200.0) < 5.0 and values[2] > 6.0
+                       for values in landed),
+                   f"'debris landed' gives the emitter, where it hit the floor and how hard ({landed[:1]})")
+        yield from self.wait_frames(30)
+        self.check(len([1 for name, _ in self.events if name == "debris landed"]) == 4 and emitter.particle_count == 4,
+                   "bouncing again isn't another landing, and the chunks stay")
+        bellows.destroy(rubble)
+        bellows.destroy(floor)
 
     def test_paths(self):
         """A Path made here, 100 m away from the rest of the scene, and a cart that follows it."""

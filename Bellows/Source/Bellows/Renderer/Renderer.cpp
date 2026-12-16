@@ -578,6 +578,10 @@ namespace Bellows {
 
 	Ref<Mesh> Renderer::GetPrimitiveMesh(PrimitiveMesh primitive)
 	{
+		// Without a GPU (a dedicated server, unit tests) a built-in mesh is still made, for its shape, but
+		// not kept: there's no renderer to keep it in.
+		if (!s_Data)
+			return MeshFactory::CreatePrimitive(primitive);
 		auto it = s_Data->Primitives.find(primitive);
 		if (it != s_Data->Primitives.end())
 			return it->second;

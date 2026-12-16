@@ -56,6 +56,10 @@ can drive end to end.
   particles that face the camera, stretch along their motion or lie flat; rotation and spin;
   flipbook textures; additive or alpha blending. Bright ones bloom, and they play in the editor
   while you tune them. **Simulate on GPU** moves and draws them on the GPU, up to a million per emitter.
+  **Mesh debris**: particles can be 3D models that tumble (rock chunks, splinters, shell casings), or a
+  model's own parts flying apart, bouncing off colliders and settling (light collisions, hundreds at
+  once) or piling up as rigid bodies that push things (full collisions), with a puff of dust, a sound
+  and a script event where each lands.
 * **Trails**: a **Trail** leaves a glowing or textured ribbon behind a moving entity (sword slashes,
   comet tails, spell streaks, tire marks), with width and color along it, turned to the camera, spread
   along the entity (a sword's swipe) or flat on the ground (tire tracks).

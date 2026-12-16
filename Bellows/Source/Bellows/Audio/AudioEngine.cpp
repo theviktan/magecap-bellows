@@ -431,25 +431,60 @@ namespace Bellows {
 		return s_Audio.LastOneShot;
 	}
 
+	namespace {
+
+		// A one-shot sound loaded on a bus and ready to start; null (with the reason logged) when it can't be.
+		ma_sound* LoadOneShot(const std::string& path, const std::string& bus, bool spatial)
+		{
+			if (!AudioEngine::IsBus(bus))
+			{
+				BW_CORE_ERROR("Audio: unknown bus '{}'", bus);
+				return nullptr;
+			}
+			const std::filesystem::path absolutePath = ResolveAudioPath(path);
+			auto* sound = new ma_sound();
+			const ma_uint32 flags = MA_SOUND_FLAG_DECODE | (spatial ? 0 : MA_SOUND_FLAG_NO_SPATIALIZATION);
+			if (ma_sound_init_from_file(&s_Audio.Engine, absolutePath.string().c_str(), flags, AudioEngine::GetBusGroup(bus), nullptr, sound) != MA_SUCCESS)
+			{
+				delete sound;
+				BW_CORE_ERROR("Audio: could not load '{}'", path);
+				return nullptr;
+			}
+			return sound;
+		}
+
+	}
+
+	bool AudioEngine::PlayOneShotAt(const std::string& path, const glm::vec3& position, float volume, float pitch,
+		float minDistance, float maxDistance, const std::string& bus)
+	{
+		if (!s_Audio.Initialized)
+			return false;
+		ma_sound* sound = LoadOneShot(path, bus, true);
+		if (!sound)
+			return false;
+		ma_sound_set_position(sound, position.x, position.y, position.z);
+		ma_sound_set_attenuation_model(sound, ma_attenuation_model_inverse);
+		minDistance = std::isfinite(minDistance) ? std::max(minDistance, 0.01f) : 1.0f;
+		ma_sound_set_min_distance(sound, minDistance);
+		ma_sound_set_max_distance(sound, std::isfinite(maxDistance) ? std::max(maxDistance, minDistance) : 50.0f);
+		ma_sound_set_volume(sound, std::isfinite(volume) ? std::max(volume, 0.0f) : 1.0f);
+		ma_sound_set_pitch(sound, std::isfinite(pitch) ? std::clamp(pitch, 0.1f, 4.0f) : 1.0f);
+		ma_sound_start(sound);
+		s_Audio.OneShotCount++;
+		s_Audio.LastOneShot = path;
+		ReleaseOneShots(false);
+		s_Audio.OneShots.push_back(sound);
+		return true;
+	}
+
 	bool AudioEngine::PlayOneShot(const std::string& path, float volume, const std::string& bus)
 	{
 		if (!s_Audio.Initialized)
 			return false;
-		if (!IsBus(bus))
-		{
-			BW_CORE_ERROR("Audio: unknown bus '{}'", bus);
+		ma_sound* sound = LoadOneShot(path, bus, false);
+		if (!sound)
 			return false;
-		}
-
-		const std::filesystem::path absolutePath = ResolveAudioPath(path);
-		auto* sound = new ma_sound();
-		if (ma_sound_init_from_file(&s_Audio.Engine, absolutePath.string().c_str(), MA_SOUND_FLAG_DECODE | MA_SOUND_FLAG_NO_SPATIALIZATION,
-			GetBusGroup(bus), nullptr, sound) != MA_SUCCESS)
-		{
-			delete sound;
-			BW_CORE_ERROR("Audio: could not load '{}'", path);
-			return false;
-		}
 
 		ma_sound_set_volume(sound, volume);
 		ma_sound_start(sound);

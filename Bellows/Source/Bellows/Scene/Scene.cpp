@@ -16,6 +16,7 @@
 #include "Bellows/Scene/AnimatorSystem.h"
 #include "Bellows/Scene/Entity.h"
 #include "Bellows/Scene/SceneLightProbes.h"
+#include "Bellows/Scene/DebrisSystem.h"
 #include "Bellows/Scene/ParticleSystem.h"
 #include "Bellows/Scene/BeamSystem.h"
 #include "Bellows/Scene/EffectShapeSystem.h"
@@ -1710,6 +1711,13 @@ namespace Bellows {
 	void Scene::UpdateParticles(float seconds)
 	{
 		BW_PROFILE_SCOPE("Particles");
+		std::vector<DebrisLanded> landed;
+		// Full-collision chunks' touches in the physics steps since the last frame, by body.
+		std::unordered_map<uint64_t, DebrisImpact> impacts;
+		if (m_PhysicsWorld)
+			for (const DebrisImpact& impact : m_PhysicsWorld->TakeDebrisImpacts())
+				impacts[impact.Body] = impact;
+		std::unordered_set<UUID> rigidOwners;
 		auto emitters = m_Registry.view<ParticleEmitterComponent>(entt::exclude<InactiveComponent>);
 		for (entt::entity handle : emitters)
 		{
@@ -1725,10 +1733,185 @@ namespace Bellows {
 					emitter.RuntimeGpu = nullptr;
 				ParticleSystem::Seed(emitter, id);
 			}
+			if (emitter.Look == ParticleLook::Mesh)
+				LoadDebrisMeshes(emitter);
 			const glm::mat4 transform = GetWorldTransform(entity);
 			ParticleSystem::Update(emitter, transform, m_Settings.Gravity, seconds);
 			StepGpuParticles(emitter, transform);
+			if (emitter.Look == ParticleLook::Mesh)
+			{
+				CollideDebris(entity, emitter, seconds, landed);
+				if (m_PhysicsWorld && emitter.Collision == ParticleCollision::Full)
+				{
+					SyncDebrisBodies(entity, emitter, impacts, landed);
+					rigidOwners.insert(entity.GetUUID());
+				}
+			}
+			DebrisSystem::UpdateDust(emitter, seconds);
 		}
+		// Bodies of chunks whose emitter went (removed, turned off, or no longer Full) go with it.
+		if (m_PhysicsWorld)
+		{
+			for (UUID owner : m_PhysicsWorld->GetDebrisOwners())
+				if (!rigidOwners.contains(owner))
+					m_PhysicsWorld->KeepDebrisBodies(owner, {});
+		}
+
+		// Scripts hear of landings once every emitter has moved, so one that adds or removes an
+		// emitter can't disturb the walk above.
+		for (const DebrisLanded& landing : landed)
+		{
+			Scripting::ScriptEntity source;
+			source.SceneID = m_SceneID;
+			source.ID = landing.Emitter;
+			Scripting::EmitScriptEventAbout(source, "debris landed", { source, landing.Position, static_cast<double>(landing.Speed) });
+		}
+	}
+
+	void Scene::SubmitDebris(SceneRenderer& renderer, const ParticleEmitterComponent& emitter, const glm::mat4& entityToWorld, uint32_t renderID) const
+	{
+		if (emitter.MeshParts)
+		{
+			const Ref<Mesh> model = emitter.RuntimeMeshes.empty() ? nullptr : emitter.RuntimeMeshes.front();
+			if (!model)
+				return;
+			for (const Particle& particle : emitter.RuntimeParticles)
+			{
+				if (particle.Mesh >= emitter.RuntimePartHidden.size())
+					continue;
+				renderer.SubmitMesh(model, DebrisSystem::GetChunkTransform(emitter, particle, entityToWorld), renderID,
+					emitter.RuntimeMeshMaterial, true, nullptr, nullptr, &emitter.RuntimePartHidden[particle.Mesh]);
+			}
+			return;
+		}
+		// Each model's chunks as one instanced batch.
+		std::vector<glm::mat4> transforms;
+		for (size_t index = 0; index < emitter.RuntimeMeshes.size(); index++)
+		{
+			const Ref<Mesh>& model = emitter.RuntimeMeshes[index];
+			if (!model)
+				continue;
+			transforms.clear();
+			for (const Particle& particle : emitter.RuntimeParticles)
+				if (particle.Mesh == index && ParticleSystem::GetSize(emitter, particle) > 0.0f)
+					transforms.push_back(DebrisSystem::GetChunkTransform(emitter, particle, entityToWorld));
+			if (!transforms.empty())
+				renderer.SubmitMeshInstances(model, transforms, renderID, emitter.RuntimeMeshMaterial);
+		}
+	}
+
+	void Scene::SyncDebrisBodies(Entity entity, ParticleEmitterComponent& emitter, const std::unordered_map<uint64_t, DebrisImpact>& impacts,
+		std::vector<DebrisLanded>& outLanded)
+	{
+		const UUID owner = entity.GetUUID();
+		std::vector<uint64_t> live;
+		live.reserve(emitter.RuntimeParticles.size());
+		std::vector<DebrisSystem::Landing> landings;
+		for (Particle& particle : emitter.RuntimeParticles)
+		{
+			DebrisState state;
+			if (particle.Body != 0 && !m_PhysicsWorld->GetDebrisBody(particle.Body, state))
+				particle.Body = 0;	// Its body went (the emitter was turned off a while): make it again
+			if (particle.Body == 0)
+			{
+				// A new chunk (or one back from light collisions) becomes a body where it is, as it moves.
+				DebrisChunk chunk;
+				chunk.HalfExtents = DebrisSystem::GetChunkHalfSize(emitter, particle) * ParticleSystem::GetSize(emitter, particle);
+				chunk.Position = particle.Position;
+				chunk.Rotation = particle.Orientation;
+				chunk.Velocity = particle.Velocity;
+				chunk.AngularVelocity = particle.AngularVelocity;
+				chunk.Friction = emitter.Friction;
+				chunk.Bounce = emitter.Bounce;
+				particle.Body = m_PhysicsWorld->AddDebrisBody(owner, chunk);
+				particle.Resting = false;
+				if (particle.Body != 0)
+					live.push_back(particle.Body);
+				continue;
+			}
+			live.push_back(particle.Body);
+			particle.PreviousPosition = particle.Position;
+			particle.Position = state.Position;
+			particle.Orientation = state.Rotation;
+			particle.Velocity = state.Velocity;
+			particle.AngularVelocity = state.AngularVelocity;
+			particle.Resting = state.Asleep;
+			auto impact = impacts.find(particle.Body);
+			if (impact != impacts.end() && !particle.Landed && impact->second.Speed >= emitter.MinImpactSpeed)
+			{
+				particle.Landed = true;
+				landings.push_back({ impact->second.Point, impact->second.Normal, impact->second.Speed });
+			}
+		}
+		// Chunks that died since the last frame take their bodies with them.
+		m_PhysicsWorld->KeepDebrisBodies(owner, live);
+		AddDebrisLandings(emitter, owner, landings, outLanded);
+	}
+
+	void Scene::AddDebrisLandings(ParticleEmitterComponent& emitter, UUID owner, std::vector<DebrisSystem::Landing>& landings,
+		std::vector<DebrisLanded>& outLanded)
+	{
+		if (landings.empty())
+			return;
+		std::stable_sort(landings.begin(), landings.end(), [](const DebrisSystem::Landing& a, const DebrisSystem::Landing& b) { return a.Speed > b.Speed; });
+		size_t sounds = 0;
+		for (const DebrisSystem::Landing& landing : landings)
+		{
+			DebrisSystem::AddDust(emitter, landing);
+			if (!emitter.LandingSound.empty() && AudioEngine::IsInitialized() && sounds < DebrisSystem::c_MaxLandingSounds)
+			{
+				AudioEngine::PlayOneShotAt(emitter.LandingSound, landing.Position, emitter.LandingVolume, DebrisSystem::NextLandingPitch(emitter));
+				sounds++;
+			}
+			outLanded.push_back({ owner, landing.Position, landing.Speed });
+		}
+	}
+
+	void Scene::LoadDebrisMeshes(ParticleEmitterComponent& emitter)
+	{
+		if (emitter.LoadedMeshMaterialPath != emitter.MeshMaterialPath)
+		{
+			emitter.RuntimeMeshMaterial = emitter.MeshMaterialPath.empty() ? nullptr : AssetManager::GetMaterial(emitter.MeshMaterialPath);
+			emitter.LoadedMeshMaterialPath = emitter.MeshMaterialPath;
+		}
+		if (emitter.LoadedMeshes == emitter.Meshes && emitter.LoadedMeshParts == emitter.MeshParts)
+			return;
+		emitter.RuntimeMeshes.clear();
+		for (const std::string& path : emitter.Meshes)
+			emitter.RuntimeMeshes.push_back(path.empty() ? nullptr : AssetManager::GetMesh(path));
+		emitter.LoadedMeshes = emitter.Meshes;
+		emitter.LoadedMeshParts = emitter.MeshParts;
+		DebrisSystem::SetShapes(emitter, emitter.RuntimeMeshes);
+		emitter.RuntimeNextPart = 0;
+	}
+
+	void Scene::CollideDebris(Entity entity, ParticleEmitterComponent& emitter, float seconds, std::vector<DebrisLanded>& outLanded)
+	{
+		// Colliders are there only while the game plays.
+		if (!m_PhysicsWorld || emitter.Collision != ParticleCollision::Light)
+			return;
+		const UUID self = entity.GetUUID();
+		const PhysicsWorld& physics = *m_PhysicsWorld;
+		const DebrisSystem::SweepFunction sweep = [&physics, self](const glm::vec3& origin, const glm::vec3& direction, float distance,
+			float radius, glm::vec3& outPoint, glm::vec3& outNormal, float& outDistance)
+		{
+			QueryShape ball;
+			ball.Type = QueryShape::Kind::Sphere;
+			ball.Radius = radius;
+			RaycastHit hit;
+			if (!physics.ShapeCast(ball, origin, direction, distance, hit, self))
+				return false;
+			outPoint = hit.Point;
+			outNormal = hit.Normal;
+			outDistance = hit.Distance;
+			return true;
+		};
+		std::vector<DebrisSystem::Landing> landings;
+		DebrisSystem::Collide(emitter, sweep, seconds, landings);
+		if (landings.empty())
+			return;
+
+		AddDebrisLandings(emitter, self, landings, outLanded);
 	}
 
 	void Scene::StepGpuParticles(ParticleEmitterComponent& emitter, const glm::mat4& transform)
@@ -3335,10 +3518,29 @@ namespace Bellows {
 				renderer.SubmitGpuParticles(emitter.RuntimeGpu, emitter.Blend == ParticleBlend::Additive, emitter.RuntimeTexture, center);
 				continue;
 			}
+			if (!emitter.RuntimeDust.empty())
+			{
+				quads.clear();
+				for (const Particle& dust : emitter.RuntimeDust)
+				{
+					ParticleQuad quad;
+					quad.Position = dust.Position;
+					quad.Size = DebrisSystem::GetDustSize(emitter, dust);
+					quad.Color = DebrisSystem::GetDustColor(emitter, dust);
+					quad.Rotation = dust.Rotation;
+					quads.push_back(quad);
+				}
+				renderer.SubmitParticles(quads.data(), quads.size(), false);
+			}
 			if (emitter.RuntimeParticles.empty())
 				continue;
 
 			const glm::mat4 entityToWorld = GetWorldTransform(Entity(handle, this));
+			if (emitter.Look == ParticleLook::Mesh)
+			{
+				SubmitDebris(renderer, emitter, entityToWorld, Entity(handle, this).GetRenderID());
+				continue;
+			}
 			const glm::mat4 toWorld = emitter.WorldSpace ? glm::mat4(1.0f) : entityToWorld;
 			const glm::mat3 turnToWorld(toWorld);
 			// Flat particles lie across the emitter's +Y, wherever their own space is.
