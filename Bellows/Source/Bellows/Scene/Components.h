@@ -1201,6 +1201,73 @@ namespace Bellows {
 		bool RuntimeBuilt = false;
 	};
 
+	// How a Path Mesh makes its shape.
+	enum class PathMeshMode : uint8_t
+	{
+		Extrude = 0,	// A cross-section swept along the path: roads, rivers, pipes, curbs
+		Bend,			// A model repeated end to end and bent along the path: road pieces, rails, fences
+	};
+
+	// The cross-section an extruded Path Mesh sweeps.
+	enum class PathMeshShape : uint8_t
+	{
+		Strip = 0,		// A flat ribbon Width across, facing up: roads, paths, river surfaces
+		Tube,			// A round pipe of Radius with Sides sides: pipes, cables, vines
+		Channel,		// A floor Width across with sides Depth high, facing in: river beds, gutters, half-pipes
+		Custom,			// CustomShape's points, joined left to right, each piece facing its left side's normal
+	};
+
+	// What a Path Mesh is built from; the mesh is built again when any of it (or the path) changes.
+	struct PathMeshSettings
+	{
+		PathMeshMode Mode = PathMeshMode::Extrude;
+		PathMeshShape Shape = PathMeshShape::Strip;
+		float Width = 2.0f;					// Strip and Channel: meters across
+		float Depth = 0.5f;					// Channel: meters its sides rise
+		float Radius = 0.25f;				// Tube
+		uint32_t Sides = 12;				// Tube
+		// Custom: points across (x, + to the path's right) and up (y), in meters, joined in order. Going
+		// left to right, each piece faces up; going right to left, down.
+		std::vector<glm::vec2> CustomShape { { -1.0f, 0.0f }, { -0.8f, 0.15f }, { 0.8f, 0.15f }, { 1.0f, 0.0f } };
+		glm::vec2 Offset { 0.0f, 0.02f };	// The cross-section moved across and up from the path, so a road clears snapped ground
+		float Spacing = 0.25f;				// Extrude: the most meters between cross-sections along the path
+		std::string MeshPath;				// Bend: the model, its forward (-Z) along the path, X across, Y up
+		std::string MaterialPath;			// Optional .bmat; empty = the default material (Extrude) or the model's own (Bend)
+		float TileLength = 2.0f;			// Meters along the path one copy of the texture covers (Extrude)
+		bool CastShadows = true;
+		bool Visible = true;
+		bool Collider = true;				// A static collider of its triangles, without a Rigid Body
+
+		static constexpr float MinSize = 0.001f, MaxSize = 10000.0f;
+		static constexpr uint32_t MinSides = 3, MaxSides = 128;
+		static constexpr size_t MaxCustomPoints = 256;
+		static constexpr float MinSpacing = 0.01f, MaxSpacing = 1000.0f;
+		static constexpr float MinTileLength = 0.01f, MaxTileLength = 10000.0f;
+		static constexpr size_t MaxVertices = 4000000;	// Past this the mesh isn't built, and the log says why
+
+		void Clamp();
+		bool operator==(const PathMeshSettings&) const = default;
+	};
+
+	// A mesh made from the Path on the same entity: a cross-section swept along it, or a model bent
+	// along it. Drawn like a Mesh Renderer, and with Collider on it collides as a static body.
+	struct PathMeshComponent : PathMeshSettings
+	{
+		// Runtime cache (not serialized)
+		Ref<Mesh> RuntimeMesh;					// Null until built, or when there's nothing to build
+		Ref<Mesh> RuntimeSourceMesh;			// Bend: the model
+		std::string LoadedMeshPath;
+		Ref<Material> RuntimeMaterial;
+		std::string LoadedMaterialPath;
+		PathMeshSettings RuntimeBuiltSettings;	// What RuntimeMesh was built from
+		std::vector<PathPoint> RuntimeBuiltPoints;
+		bool RuntimeBuiltClosed = false;
+		const Mesh* RuntimeBuiltSource = nullptr;
+		bool RuntimeBuilt = false;
+		uint64_t RuntimeVersion = 0;			// Counts the builds, so physics knows when to rebuild the collider
+		std::string RuntimeError;				// Why the last build made nothing, for the Inspector
+	};
+
 	// What a follower does when it reaches an end of its path.
 	enum class PathEndMode : uint8_t
 	{
@@ -1589,7 +1656,7 @@ namespace Bellows {
 		SpriteRendererComponent, SpriteAnimatorComponent, TimelineComponent, TileMapComponent, DirectionalLightComponent, PointLightComponent, SpotLightComponent, AreaLightComponent, GIVolumeComponent, ReflectionProbeComponent, SkyLightComponent,
 		RigidBodyComponent, BoxColliderComponent, SphereColliderComponent, CapsuleColliderComponent, MeshColliderComponent, JointComponent, RagdollComponent, CharacterControllerComponent,
 		RigidBody2DComponent, BoxCollider2DComponent, CircleCollider2DComponent, CapsuleCollider2DComponent,
-		ScriptComponent, AudioSourceComponent, AudioListenerComponent, TextComponent, ParticleEmitterComponent, TrailComponent, BeamComponent, PathComponent, PathFollowerComponent, EffectShapeComponent, DecalComponent,
+		ScriptComponent, AudioSourceComponent, AudioListenerComponent, TextComponent, ParticleEmitterComponent, TrailComponent, BeamComponent, PathComponent, PathFollowerComponent, PathMeshComponent, EffectShapeComponent, DecalComponent,
 		UICanvasComponent, UIRectComponent, UIImageComponent, UILayoutComponent, UIScrollComponent,
 		UIButtonComponent, UIToggleComponent, UISliderComponent, UIDropdownComponent, UITextInputComponent, PrefabComponent>;
 

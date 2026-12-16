@@ -1012,7 +1012,10 @@ TEST_CASE("Fuzz: damaged scenes and prefabs are loaded or refused, never crash")
 	// A path, with smooth and Bezier points, and a follower on it, which the sample scene has none of.
 	scene["Entities"].push_back(Json::parse(R"({ "ID": 4343434343, "Name": "Track", "Parent": 0, "Path": { "Closed": true, "Points": [
 		{ "Position": [0, 0, 0], "Mode": "smooth" }, { "Position": [4, 0, 2], "Mode": "bezier", "In": [-1, 0, 0], "Out": [1, 0, 0.5] },
-		{ "Position": [8, 1, 0] } ] } })"));
+		{ "Position": [8, 1, 0] } ] },
+		"PathMesh": { "Mode": "extrude", "Shape": "custom", "Width": 3.0, "Depth": 0.5, "Radius": 0.3, "Sides": 10,
+			"CustomShape": [[-1, 0], [-1, 0.2], [1, 0.2], [1, 0]], "Offset": [0, 0.02], "Spacing": 0.5, "Mesh": "", "Material": "",
+			"TileLength": 2.0, "CastShadows": true, "Visible": true, "Collider": true } })"));
 	scene["Entities"].push_back(Json::parse(R"({ "ID": 4343434344, "Name": "Cart", "Parent": 0, "PathFollower": { "Path": 4343434343,
 		"Speed": -1.5, "EndMode": "ping_pong", "Facing": "forward_2d", "StartDistance": 2.0, "Playing": true } })"));
 	const Json prefab = ReadJsonFile(project / "Prefabs" / "Ball.bprefab");

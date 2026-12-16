@@ -47,7 +47,9 @@ can drive end to end.
 * **Paths**: a **Path** is a smooth curve through points, and a **Path Follower** moves an entity
   along it while the game plays (moving platforms, patrols, carts, camera tracks), looping, turning
   back or stopping at the end, facing the way it goes in 3D or 2D. Paths are drawn and edited right
-  in the Scene and 2D views; scripts can edit them too and ask where any distance along them is.
+  in the Scene and 2D views; scripts can edit them too and ask where any distance along them is. A
+  **Path Mesh** sweeps a road, river, pipe or curb along a path, or bends a model along it, and
+  collides on its own.
 * **Particles**: a **Particle Emitter** sends particles (fire, sparks, smoke, dust, magic, streaks,
   shockwaves) at a rate or in bursts, from a point, sphere, box, ring or line, up or outward, with
   gravity, drag and swirling noise; size curves and color gradients over each particle's life;

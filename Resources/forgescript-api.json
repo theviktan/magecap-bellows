@@ -5038,6 +5038,109 @@
 			]
 		},
 		{
+			"name": "PathMesh",
+			"doc": "A mesh made from the Path on the same entity: a cross-section swept along it (roads, rivers, pipes, curbs) or a model bent along it (road pieces, rails, fences). It's built again whenever the path or these settings change, and with collider on it collides as a static body",
+			"members": [
+				{
+					"name": "mode",
+					"kind": "property",
+					"type": "str",
+					"doc": "'extrude' sweeps shape along the path; 'bend' repeats mesh along it"
+				},
+				{
+					"name": "shape",
+					"kind": "property",
+					"type": "str",
+					"doc": "For 'extrude': 'strip' (flat, width across), 'tube' (radius, sides), 'channel' (width, sides depth high) or 'custom' (custom_shape)"
+				},
+				{
+					"name": "width",
+					"kind": "property",
+					"type": "float",
+					"doc": "Strip and channel: meters across"
+				},
+				{
+					"name": "depth",
+					"kind": "property",
+					"type": "float",
+					"doc": "Channel: meters its sides rise"
+				},
+				{
+					"name": "radius",
+					"kind": "property",
+					"type": "float",
+					"doc": "Tube: meters from its middle to its surface"
+				},
+				{
+					"name": "sides",
+					"kind": "property",
+					"type": "int",
+					"doc": "Tube: how many flat sides go round it, from 3 to 128"
+				},
+				{
+					"name": "custom_shape",
+					"kind": "property",
+					"type": "list[Vec3]",
+					"doc": "For 'custom': points across (x, + to the right of the path) and up (y), joined in order; z is ignored. Going left to right, each piece faces up"
+				},
+				{
+					"name": "offset",
+					"kind": "property",
+					"type": "Vec3",
+					"doc": "The cross-section moved across (x) and up (y) from the path, in meters; z is ignored"
+				},
+				{
+					"name": "spacing",
+					"kind": "property",
+					"type": "float",
+					"doc": "For 'extrude': the most meters between cross-sections; smaller is smoother"
+				},
+				{
+					"name": "mesh",
+					"kind": "property",
+					"type": "str",
+					"doc": "For 'bend': the model (an asset path), its forward (-Z) along the path"
+				},
+				{
+					"name": "material",
+					"kind": "property",
+					"type": "str",
+					"doc": "A material (an asset path); empty uses the default, or the model's own"
+				},
+				{
+					"name": "tile_length",
+					"kind": "property",
+					"type": "float",
+					"doc": "For 'extrude': meters along the path one copy of the texture covers"
+				},
+				{
+					"name": "cast_shadows",
+					"kind": "property",
+					"type": "bool",
+					"doc": ""
+				},
+				{
+					"name": "visible",
+					"kind": "property",
+					"type": "bool",
+					"doc": ""
+				},
+				{
+					"name": "collider",
+					"kind": "property",
+					"type": "bool",
+					"doc": "True: it collides as a static body, without a RigidBody"
+				},
+				{
+					"name": "vertex_count",
+					"kind": "property",
+					"type": "int",
+					"readonly": true,
+					"doc": "How many vertices its mesh has now (0 when there's nothing to build); a change shows after the next frame"
+				}
+			]
+		},
+		{
 			"name": "PathFollower",
 			"doc": "Moves its entity along a Path during play: moving platforms, patrols, rails, camera tracks. Scripts hear 'path ended' when it reaches an end",
 			"members": [

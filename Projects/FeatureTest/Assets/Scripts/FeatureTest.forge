@@ -681,6 +681,13 @@ function test_paths()
 	check(near(cart.forward, vector(1, 0, 0), 0.001), "'forward_3d' faces along the path")
 	set rider.distance to 2
 	check(near(cart.position, vector(-98, 0, 0), 0.001), "setting distance moves it at once")
+	set curb to track.add_component("PathMesh")
+	set curb.shape to "custom"
+	set curb.custom_shape to [vector(-1, 0, 0), vector(-1, 0.2, 0), vector(1, 0.2, 0), vector(1, 0, 0)]
+	check(length(curb.custom_shape) is 4 and near(curb.custom_shape[2], vector(-1, 0.2, 0), 0.001), "a PathMesh's custom_shape is a list of vectors")
+	wait 2 frames
+	check(curb.vertex_count > 0, "a PathMesh builds its mesh ({curb.vertex_count} vertices)")
+	check(fails(function() set curb.shape to "star" end), "an unknown shape fails")
 	cart.destroy()
 	track.destroy()
 end

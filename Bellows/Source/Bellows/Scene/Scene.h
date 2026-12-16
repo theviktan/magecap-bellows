@@ -379,6 +379,10 @@ namespace Bellows {
 		void UpdateParticles(float seconds);
 		// An emitter that SimulateOnGpu: its GPU step, made after Update decided what it sends.
 		void StepGpuParticles(ParticleEmitterComponent& emitter, const glm::mat4& transform);
+		// Builds each Path Mesh again when its path or settings changed since it was last built (and loads
+		// its model and material when there's a GPU). Without a GPU an extruded mesh is still built, for
+		// its collider.
+		void UpdatePathMeshes();
 		// Moves Path Followers along their paths, after scripts and agents, before physics.
 		void UpdatePathFollowers(float seconds);
 		void UpdateTrails(float seconds);

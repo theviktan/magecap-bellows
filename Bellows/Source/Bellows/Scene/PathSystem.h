@@ -11,7 +11,13 @@
 
 namespace Bellows {
 
-	// "loop", "ping_pong", "stop" (how scenes and scripts name them). Unknown text: none.
+	// "extrude", "bend" (how scenes and scripts name them). Unknown text: none.
+	const char* PathMeshModeToString(PathMeshMode mode);
+	std::optional<PathMeshMode> PathMeshModeFromString(std::string_view text);
+	// "strip", "tube", "channel", "custom".
+	const char* PathMeshShapeToString(PathMeshShape shape);
+	std::optional<PathMeshShape> PathMeshShapeFromString(std::string_view text);
+	// "loop", "ping_pong", "stop". Unknown text: none.
 	const char* PathEndModeToString(PathEndMode mode);
 	std::optional<PathEndMode> PathEndModeFromString(std::string_view text);
 	// "none", "forward_3d", "forward_2d".

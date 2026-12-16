@@ -355,6 +355,14 @@ namespace Bellows {
 			float Size = 0.0f;
 		};
 		std::unordered_map<UUID, TerrainBody> TerrainBodies;
+		// Path meshes' bodies, with the build and transform each was made from.
+		struct PathMeshBody
+		{
+			JPH::BodyID Body;
+			uint64_t Version = 0;
+			glm::mat4 Transform { 1.0f };
+		};
+		std::unordered_map<UUID, PathMeshBody> PathMeshBodies;
 		std::unordered_map<UUID, glm::mat4> LastStaticTransforms;
 		// A dynamic body's world pose before its last step and after it. While they differ it moved in the
 		// last step, and InterpolatePoses shows it between them.
@@ -484,6 +492,12 @@ namespace Bellows {
 			bodies.DestroyBody(terrain.Body);
 		}
 		m_Jolt->TerrainBodies.clear();
+		for (const auto& [owner, pathMesh] : m_Jolt->PathMeshBodies)
+		{
+			bodies.RemoveBody(pathMesh.Body);
+			bodies.DestroyBody(pathMesh.Body);
+		}
+		m_Jolt->PathMeshBodies.clear();
 		m_Jolt.reset();
 		ShutdownGlobals();
 	}
@@ -547,6 +561,99 @@ namespace Bellows {
 			CreateCharacter(entity);
 
 		SyncTerrains();
+		SyncPathMeshes();
+	}
+
+	void PhysicsWorld::SyncPathMeshes()
+	{
+		std::vector<UUID> stale;
+		for (const auto& [owner, record] : m_Jolt->PathMeshBodies)
+		{
+			Entity entity = m_Scene.TryGetEntityByUUID(owner);
+			const PathMeshComponent* pathMesh = entity ? entity.TryGetComponent<PathMeshComponent>() : nullptr;
+			if (!pathMesh || !pathMesh->Collider || !pathMesh->RuntimeMesh || !m_Scene.IsActiveInHierarchy(entity) || m_Scene.IsPendingDestroy(entity))
+				stale.push_back(owner);
+		}
+		for (UUID owner : stale)
+			DestroyPathMeshBody(owner);
+
+		std::vector<Entity> owners;
+		for (entt::entity handle : m_Scene.GetAllEntitiesWith<PathMeshComponent>())
+			owners.emplace_back(handle, &m_Scene);
+		bool added = false;
+		for (Entity entity : owners)
+		{
+			const PathMeshComponent& pathMesh = entity.GetComponent<PathMeshComponent>();
+			if (!pathMesh.Collider || !pathMesh.RuntimeMesh || !m_Scene.IsActiveInHierarchy(entity) || m_Scene.IsPendingDestroy(entity))
+				continue;
+			const glm::mat4 world = m_Scene.GetWorldTransform(entity);
+			if (auto existing = m_Jolt->PathMeshBodies.find(entity.GetUUID()); existing != m_Jolt->PathMeshBodies.end())
+			{
+				if (existing->second.Version == pathMesh.RuntimeVersion && existing->second.Transform == world)
+					continue;
+				DestroyPathMeshBody(entity.GetUUID());
+			}
+
+			glm::vec3 translation(0.0f), scale(1.0f);
+			glm::quat rotation(1.0f, 0.0f, 0.0f, 0.0f);
+			if (!Math::DecomposeTransform(world, translation, rotation, scale))
+			{
+				BW_CORE_ERROR("Physics: path mesh '{}' has a degenerate transform; it has no collision", entity.GetName());
+				continue;
+			}
+			const Mesh& mesh = *pathMesh.RuntimeMesh;
+			JPH::VertexList vertices;
+			JPH::IndexedTriangleList triangles;
+			for (const Submesh& submesh : mesh.GetSubmeshes())
+			{
+				const JPH::uint32 baseVertex = static_cast<JPH::uint32>(vertices.size());
+				for (uint32_t i = 0; i < submesh.VertexCount; i++)
+				{
+					const glm::vec3 position = mesh.GetVertices()[submesh.BaseVertex + i].Position * glm::abs(scale);
+					vertices.push_back(JPH::Float3(position.x, position.y, position.z));
+				}
+				for (uint32_t i = 0; i + 2 < submesh.IndexCount; i += 3)
+				{
+					const auto& indices = mesh.GetIndices();
+					triangles.push_back(JPH::IndexedTriangle(baseVertex + indices[submesh.BaseIndex + i],
+						baseVertex + indices[submesh.BaseIndex + i + 1], baseVertex + indices[submesh.BaseIndex + i + 2]));
+				}
+			}
+			if (triangles.empty())
+				continue;
+			JPH::ShapeSettings::ShapeResult result = JPH::MeshShapeSettings(std::move(vertices), std::move(triangles)).Create();
+			if (result.HasError())
+			{
+				BW_CORE_ERROR("Physics: path mesh '{}': {}", entity.GetName(), result.GetError().c_str());
+				continue;
+			}
+			JPH::BodyCreationSettings settings(result.Get(), JPH::RVec3(translation.x, translation.y, translation.z), ToJolt(rotation),
+				JPH::EMotionType::Static, Layers::NonMoving);
+			settings.mUserData = static_cast<uint64_t>(entity.GetUUID());
+			settings.mFriction = 0.8f;
+			const JPH::BodyID body = m_Jolt->System.GetBodyInterface().CreateAndAddBody(settings, JPH::EActivation::DontActivate);
+			if (body.IsInvalid())
+			{
+				BW_CORE_ERROR("Physics: body limit reached; path mesh '{}' has no collision", entity.GetName());
+				continue;
+			}
+			m_Jolt->PathMeshBodies[entity.GetUUID()] = { body, pathMesh.RuntimeVersion, world };
+			added = true;
+		}
+		if (added)
+			m_Jolt->System.OptimizeBroadPhase();
+	}
+
+	void PhysicsWorld::DestroyPathMeshBody(UUID owner)
+	{
+		auto it = m_Jolt->PathMeshBodies.find(owner);
+		if (it == m_Jolt->PathMeshBodies.end())
+			return;
+		JPH::BodyInterface& bodies = m_Jolt->System.GetBodyInterface();
+		m_Jolt->Contacts.ForgetBody(it->second.Body);
+		bodies.RemoveBody(it->second.Body);
+		bodies.DestroyBody(it->second.Body);
+		m_Jolt->PathMeshBodies.erase(it);
 	}
 
 	void PhysicsWorld::SyncTerrains()

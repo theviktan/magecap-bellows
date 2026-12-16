@@ -112,6 +112,30 @@ namespace Bellows {
 		ClampGradient(ColorGradient);
 	}
 
+	void PathMeshSettings::Clamp()
+	{
+		const PathMeshSettings defaults;
+		Width = ClampOrDefault(Width, MinSize, MaxSize, defaults.Width);
+		Depth = ClampOrDefault(Depth, 0.0f, MaxSize, defaults.Depth);
+		Radius = ClampOrDefault(Radius, MinSize, MaxSize, defaults.Radius);
+		Sides = std::clamp(Sides, MinSides, MaxSides);
+		if (CustomShape.size() > MaxCustomPoints)
+			CustomShape.resize(MaxCustomPoints);
+		for (glm::vec2& point : CustomShape)
+		{
+			point.x = ClampOrDefault(point.x, -MaxSize, MaxSize, 0.0f);
+			point.y = ClampOrDefault(point.y, -MaxSize, MaxSize, 0.0f);
+		}
+		Offset.x = ClampOrDefault(Offset.x, -MaxSize, MaxSize, defaults.Offset.x);
+		Offset.y = ClampOrDefault(Offset.y, -MaxSize, MaxSize, defaults.Offset.y);
+		Spacing = ClampOrDefault(Spacing, MinSpacing, MaxSpacing, defaults.Spacing);
+		TileLength = ClampOrDefault(TileLength, MinTileLength, MaxTileLength, defaults.TileLength);
+		if (static_cast<uint8_t>(Mode) > static_cast<uint8_t>(PathMeshMode::Bend))
+			Mode = defaults.Mode;
+		if (static_cast<uint8_t>(Shape) > static_cast<uint8_t>(PathMeshShape::Custom))
+			Shape = defaults.Shape;
+	}
+
 	void PathFollowerComponent::Clamp()
 	{
 		const PathFollowerComponent defaults;

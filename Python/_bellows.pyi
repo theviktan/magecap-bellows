@@ -1074,6 +1074,8 @@ class Entity:
     @typing.overload
     def get_component(self, component: typing.Literal['PathFollower']) -> PathFollower | None: ...
     @typing.overload
+    def get_component(self, component: typing.Literal['PathMesh']) -> PathMesh | None: ...
+    @typing.overload
     def get_component(self, component: typing.Literal['EffectShape']) -> EffectShape | None: ...
     @typing.overload
     def get_component(self, component: typing.Literal['Decal']) -> Decal | None: ...
@@ -1187,6 +1189,8 @@ class Entity:
     def add_component(self, component: typing.Literal['Path']) -> Path: ...
     @typing.overload
     def add_component(self, component: typing.Literal['PathFollower']) -> PathFollower: ...
+    @typing.overload
+    def add_component(self, component: typing.Literal['PathMesh']) -> PathMesh: ...
     @typing.overload
     def add_component(self, component: typing.Literal['EffectShape']) -> EffectShape: ...
     @typing.overload
@@ -2046,6 +2050,86 @@ class PathFollower:
         """The entity with the Path it follows, or nothing"""
     @path.setter
     def path(self, value: Entity | None) -> None: ...
+
+
+class PathMesh:
+    """A mesh made from the Path on the same entity: a cross-section swept along it (roads, rivers, pipes, curbs) or a model bent along it (road pieces, rails, fences). It's built again whenever the path or these settings change, and with collider on it collides as a static body"""
+    @property
+    def mode(self) -> str:
+        """'extrude' sweeps shape along the path; 'bend' repeats mesh along it"""
+    @mode.setter
+    def mode(self, value: str) -> None: ...
+    @property
+    def shape(self) -> str:
+        """For 'extrude': 'strip' (flat, width across), 'tube' (radius, sides), 'channel' (width, sides depth high) or 'custom' (custom_shape)"""
+    @shape.setter
+    def shape(self, value: str) -> None: ...
+    @property
+    def width(self) -> float:
+        """Strip and channel: meters across"""
+    @width.setter
+    def width(self, value: float) -> None: ...
+    @property
+    def depth(self) -> float:
+        """Channel: meters its sides rise"""
+    @depth.setter
+    def depth(self, value: float) -> None: ...
+    @property
+    def radius(self) -> float:
+        """Tube: meters from its middle to its surface"""
+    @radius.setter
+    def radius(self, value: float) -> None: ...
+    @property
+    def sides(self) -> int:
+        """Tube: how many flat sides go round it, from 3 to 128"""
+    @sides.setter
+    def sides(self, value: int) -> None: ...
+    @property
+    def custom_shape(self) -> list[Vec3]:
+        """For 'custom': points across (x, + to the right of the path) and up (y), joined in order; z is ignored. Going left to right, each piece faces up"""
+    @custom_shape.setter
+    def custom_shape(self, value: typing.Sequence[Vec3]) -> None: ...
+    @property
+    def offset(self) -> Vec3:
+        """The cross-section moved across (x) and up (y) from the path, in meters; z is ignored"""
+    @offset.setter
+    def offset(self, value: Vec3 | typing.Sequence[float]) -> None: ...
+    @property
+    def spacing(self) -> float:
+        """For 'extrude': the most meters between cross-sections; smaller is smoother"""
+    @spacing.setter
+    def spacing(self, value: float) -> None: ...
+    @property
+    def mesh(self) -> str:
+        """For 'bend': the model (an asset path), its forward (-Z) along the path"""
+    @mesh.setter
+    def mesh(self, value: str) -> None: ...
+    @property
+    def material(self) -> str:
+        """A material (an asset path); empty uses the default, or the model's own"""
+    @material.setter
+    def material(self, value: str) -> None: ...
+    @property
+    def tile_length(self) -> float:
+        """For 'extrude': meters along the path one copy of the texture covers"""
+    @tile_length.setter
+    def tile_length(self, value: float) -> None: ...
+    @property
+    def cast_shadows(self) -> bool: ...
+    @cast_shadows.setter
+    def cast_shadows(self, value: bool) -> None: ...
+    @property
+    def visible(self) -> bool: ...
+    @visible.setter
+    def visible(self, value: bool) -> None: ...
+    @property
+    def collider(self) -> bool:
+        """True: it collides as a static body, without a RigidBody"""
+    @collider.setter
+    def collider(self, value: bool) -> None: ...
+    @property
+    def vertex_count(self) -> int:
+        """How many vertices its mesh has now (0 when there's nothing to build); a change shows after the next frame"""
 
 
 class PointLight:

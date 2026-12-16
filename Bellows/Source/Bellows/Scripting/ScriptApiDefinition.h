@@ -3243,6 +3243,87 @@ namespace Bellows::Scripting {
 				return curve.GetNearestDistance(Detail::PathToLocal(r, position)) * Detail::PathScale(r);
 			}, "How far along it the point of the path nearest a position is, in meters", Arg("position"));
 
+		using MeshLimits = PathMeshSettings;
+		auto pathMesh = api.template Class<PathMeshRef>("PathMesh",
+			"A mesh made from the Path on the same entity: a cross-section swept along it (roads, rivers, pipes, curbs) or a model "
+			"bent along it (road pieces, rails, fences). It's built again whenever the path or these settings change, and with "
+			"collider on it collides as a static body");
+		pathMesh.Property("mode", [](const PathMeshRef& r) { return std::string(PathMeshModeToString(r.Get().Mode)); },
+			[](const PathMeshRef& r, const std::string& v)
+			{
+				const std::optional<PathMeshMode> mode = PathMeshModeFromString(v);
+				if (!mode)
+					throw ScriptValueError("Unknown path mesh mode '" + v + "'. Modes: extrude, bend");
+				r.Get().Mode = *mode;
+			}, "'extrude' sweeps shape along the path; 'bend' repeats mesh along it");
+		pathMesh.Property("shape", [](const PathMeshRef& r) { return std::string(PathMeshShapeToString(r.Get().Shape)); },
+			[](const PathMeshRef& r, const std::string& v)
+			{
+				const std::optional<PathMeshShape> shape = PathMeshShapeFromString(v);
+				if (!shape)
+					throw ScriptValueError("Unknown path mesh shape '" + v + "'. Shapes: strip, tube, channel, custom");
+				r.Get().Shape = *shape;
+			}, "For 'extrude': 'strip' (flat, width across), 'tube' (radius, sides), 'channel' (width, sides depth high) or 'custom' (custom_shape)");
+		pathMesh.Property("width", [](const PathMeshRef& r) { return r.Get().Width; },
+			[](const PathMeshRef& r, float v) { r.Get().Width = Detail::RangeValue("A PathMesh's width", v, MeshLimits::MinSize, MeshLimits::MaxSize, "0.001 to 10000"); },
+			"Strip and channel: meters across");
+		pathMesh.Property("depth", [](const PathMeshRef& r) { return r.Get().Depth; },
+			[](const PathMeshRef& r, float v) { r.Get().Depth = Detail::RangeValue("A PathMesh's depth", v, 0.0f, MeshLimits::MaxSize, "0 to 10000"); },
+			"Channel: meters its sides rise");
+		pathMesh.Property("radius", [](const PathMeshRef& r) { return r.Get().Radius; },
+			[](const PathMeshRef& r, float v) { r.Get().Radius = Detail::RangeValue("A PathMesh's radius", v, MeshLimits::MinSize, MeshLimits::MaxSize, "0.001 to 10000"); },
+			"Tube: meters from its middle to its surface");
+		pathMesh.Property("sides", [](const PathMeshRef& r) { return static_cast<int>(r.Get().Sides); },
+			[](const PathMeshRef& r, int v)
+			{
+				if (v < static_cast<int>(MeshLimits::MinSides) || v > static_cast<int>(MeshLimits::MaxSides))
+					throw ScriptValueError("A PathMesh's sides must be from 3 to 128");
+				r.Get().Sides = static_cast<uint32_t>(v);
+			}, "Tube: how many flat sides go round it, from 3 to 128");
+		pathMesh.Property("custom_shape",
+			[](const PathMeshRef& r)
+			{
+				std::vector<glm::vec3> points;
+				for (const glm::vec2& point : r.Get().CustomShape)
+					points.push_back(Detail::ToScriptVector(point));
+				return points;
+			},
+			[](const PathMeshRef& r, const std::vector<glm::vec3>& v)
+			{
+				if (v.size() > MeshLimits::MaxCustomPoints)
+					throw ScriptValueError("A PathMesh's custom_shape has at most 256 points");
+				std::vector<glm::vec2> points;
+				for (const glm::vec3& point : v)
+				{
+					if (!HasOnlyFiniteNumbers(point) || std::abs(point.x) > MeshLimits::MaxSize || std::abs(point.y) > MeshLimits::MaxSize)
+						throw ScriptValueError("A PathMesh's custom_shape points need ordinary numbers from -10000 to 10000");
+					points.emplace_back(point.x, point.y);
+				}
+				r.Get().CustomShape = std::move(points);
+			}, "For 'custom': points across (x, + to the right of the path) and up (y), joined in order; z is ignored. Going left to right, each piece faces up");
+		pathMesh.Property("offset", [](const PathMeshRef& r) { return Detail::ToScriptVector(r.Get().Offset); },
+			[](const PathMeshRef& r, const glm::vec3& v)
+			{
+				r.Get().Offset = { Detail::RangeValue("A PathMesh's offset", v.x, -MeshLimits::MaxSize, MeshLimits::MaxSize, "-10000 to 10000"),
+					Detail::RangeValue("A PathMesh's offset", v.y, -MeshLimits::MaxSize, MeshLimits::MaxSize, "-10000 to 10000") };
+			}, "The cross-section moved across (x) and up (y) from the path, in meters; z is ignored");
+		pathMesh.Property("spacing", [](const PathMeshRef& r) { return r.Get().Spacing; },
+			[](const PathMeshRef& r, float v) { r.Get().Spacing = Detail::RangeValue("A PathMesh's spacing", v, MeshLimits::MinSpacing, MeshLimits::MaxSpacing, "0.01 to 1000"); },
+			"For 'extrude': the most meters between cross-sections; smaller is smoother");
+		pathMesh.Property("mesh", [](const PathMeshRef& r) { return r.Get().MeshPath; },
+			[](const PathMeshRef& r, const std::string& v) { r.Get().MeshPath = v; }, "For 'bend': the model (an asset path), its forward (-Z) along the path");
+		pathMesh.Property("material", [](const PathMeshRef& r) { return r.Get().MaterialPath; },
+			[](const PathMeshRef& r, const std::string& v) { r.Get().MaterialPath = v; }, "A material (an asset path); empty uses the default, or the model's own");
+		pathMesh.Property("tile_length", [](const PathMeshRef& r) { return r.Get().TileLength; },
+			[](const PathMeshRef& r, float v) { r.Get().TileLength = Detail::RangeValue("A PathMesh's tile_length", v, MeshLimits::MinTileLength, MeshLimits::MaxTileLength, "0.01 to 10000"); },
+			"For 'extrude': meters along the path one copy of the texture covers");
+		pathMesh.Property("cast_shadows", [](const PathMeshRef& r) { return r.Get().CastShadows; }, [](const PathMeshRef& r, bool v) { r.Get().CastShadows = v; }, "");
+		pathMesh.Property("visible", [](const PathMeshRef& r) { return r.Get().Visible; }, [](const PathMeshRef& r, bool v) { r.Get().Visible = v; }, "");
+		pathMesh.Property("collider", [](const PathMeshRef& r) { return r.Get().Collider; }, [](const PathMeshRef& r, bool v) { r.Get().Collider = v; },
+			"True: it collides as a static body, without a RigidBody");
+		pathMesh.ReadOnly("vertex_count", [](const PathMeshRef& r) { return r.Get().RuntimeMesh ? static_cast<int>(r.Get().RuntimeMesh->GetVertices().size()) : 0; },
+			"How many vertices its mesh has now (0 when there's nothing to build); a change shows after the next frame");
+
 		using FollowerLimits = PathFollowerComponent;
 		auto pathFollower = api.template Class<PathFollowerRef>("PathFollower",
 			"Moves its entity along a Path during play: moving platforms, patrols, rails, camera tracks. Scripts hear 'path ended' when it "

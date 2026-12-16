@@ -10,6 +10,7 @@
 #include "Panels/TilePalettePanel.h"
 #include "PathEditing.h"
 #include "ScriptDocument.h"
+#include "TerrainSculpting.h"
 #include "TileGrid.h"
 #include "UITemplates.h"
 
@@ -1904,6 +1905,137 @@ namespace Bellows {
 			ImGui::SetItemTooltip("Removes this point; a path keeps at least two");
 			ImGui::EndDisabled();
 			ImGui::EndDisabled();
+
+			// Every point dropped straight onto the highest terrain under it.
+			Scene& scene = *entity.GetScene();
+			bool hasTerrain = false;
+			for (entt::entity handle : scene.GetAllEntitiesWith<TerrainComponent>())
+				hasTerrain = hasTerrain || scene.GetTerrainData(Entity(handle, &scene)) != nullptr;
+			ImGui::BeginDisabled(!editable || !hasTerrain);
+			if (ImGui::Button(ICON_MAP "  Snap Points to Terrain", ImVec2(-FLT_MIN, 0.0f)))
+			{
+				const auto groundHeight = [&scene](float x, float z) -> std::optional<float>
+				{
+					std::optional<float> highest;
+					for (entt::entity handle : scene.GetAllEntitiesWith<TerrainComponent>())
+					{
+						Entity terrainEntity(handle, &scene);
+						const TerrainData* data = scene.GetTerrainData(terrainEntity);
+						if (!data || !scene.IsActiveInHierarchy(terrainEntity))
+							continue;
+						const glm::mat4 terrainWorld = scene.GetWorldTransform(terrainEntity);
+						const float top = terrainWorld[3].y + 100000.0f;
+						const std::optional<glm::vec3> hit = TerrainSculpting::RayToTerrain(*data, terrainEntity.GetComponent<TerrainComponent>().Size,
+							terrainWorld, glm::vec3(x, top, z), glm::vec3(0.0f, -1.0f, 0.0f));
+						if (hit && (!highest || hit->y > *highest))
+							highest = hit->y;
+					}
+					return highest;
+				};
+				if (PathEditing::SnapPointsToGround(c, scene.GetWorldTransform(entity), groundHeight) > 0)
+					m_Editor.CommitChange("Snap path to terrain");
+			}
+			ImGui::SetItemTooltip(hasTerrain ? "Drops every point straight onto the terrain under it" : "The scene has no terrain to snap to");
+			ImGui::EndDisabled();
+		});
+
+		DrawComponent<PathMeshComponent>(m_Editor, entity, ICON_ROUTE, "Path Mesh", [&](PathMeshComponent& c)
+		{
+			using Limits = PathMeshSettings;
+			if (UI::BeginPropertyGrid("PathMesh"))
+			{
+				static const char* const s_Modes[] = { "Extrude", "Bend" };
+				int mode = static_cast<int>(c.Mode);
+				if (UI::PropertyCombo("Mode", mode, s_Modes, 2,
+					"Extrude: a cross-section swept along the path (roads, rivers, pipes). Bend: a model repeated end to end and bent along it (road pieces, rails, fences)"))
+					c.Mode = static_cast<PathMeshMode>(mode);
+				if (c.Mode == PathMeshMode::Extrude)
+				{
+					static const char* const s_Shapes[] = { "Strip", "Tube", "Channel", "Custom" };
+					int shape = static_cast<int>(c.Shape);
+					if (UI::PropertyCombo("Shape", shape, s_Shapes, 4,
+						"Strip: flat, facing up. Tube: a round pipe. Channel: a floor with sides, facing in. Custom: your own points"))
+						c.Shape = static_cast<PathMeshShape>(shape);
+					if (c.Shape == PathMeshShape::Strip || c.Shape == PathMeshShape::Channel)
+						UI::Property("Width", c.Width, 0.05f, Limits::MinSize, Limits::MaxSize, "%.2f m", "Meters across");
+					if (c.Shape == PathMeshShape::Channel)
+						UI::Property("Depth", c.Depth, 0.05f, 0.0f, Limits::MaxSize, "%.2f m", "Meters its sides rise");
+					if (c.Shape == PathMeshShape::Tube)
+					{
+						UI::Property("Radius", c.Radius, 0.01f, Limits::MinSize, Limits::MaxSize, "%.2f m", "Meters from its middle to its surface");
+						int sides = static_cast<int>(c.Sides);
+						if (UI::Property("Sides", sides, static_cast<int>(Limits::MinSides), static_cast<int>(Limits::MaxSides), "Flat sides round it; more is rounder"))
+							c.Sides = static_cast<uint32_t>(sides);
+					}
+					UI::Property("Spacing", c.Spacing, 0.01f, Limits::MinSpacing, Limits::MaxSpacing, "%.2f m",
+						"The most meters between cross-sections along the path; smaller follows curves more smoothly");
+					UI::Property("Tile Length", c.TileLength, 0.05f, Limits::MinTileLength, Limits::MaxTileLength, "%.2f m",
+						"Meters along the path one copy of the material's texture covers");
+				}
+				else
+					UI::PropertyAsset("Mesh", c.MeshPath, AssetType::Mesh,
+						"The model repeated along the path: its forward (-Z) runs along it, X across and Y up", true);
+				UI::PropertyVec2("Offset", c.Offset, 0.01f, "Meters the shape moves across (X) and up (Y) from the path; a little up keeps a road off the ground");
+				UI::PropertyAsset("Material", c.MaterialPath, AssetType::Material,
+					c.Mode == PathMeshMode::Bend ? "Empty uses the model's own materials" : "Empty uses the default material");
+				UI::Property("Cast Shadows", c.CastShadows);
+				UI::Property("Visible", c.Visible);
+				UI::Property("Collider", c.Collider, "Collides as a static body, without a Rigid Body");
+				UI::EndPropertyGrid();
+			}
+
+			if (c.Mode == PathMeshMode::Extrude && c.Shape == PathMeshShape::Custom)
+			{
+				UI::SectionHeader("Custom Shape");
+				ImGui::TextWrapped("Points across (X, + to the path's right) and up (Y), joined in order. Going left to right, each piece faces up.");
+				if (UI::BeginPropertyGrid("PathMeshCustom"))
+				{
+					std::optional<size_t> removed;
+					for (size_t i = 0; i < c.CustomShape.size(); i++)
+					{
+						ImGui::PushID(static_cast<int>(i));
+						const std::string label = "Point " + std::to_string(i + 1);
+						UI::PropertyVec2(label.c_str(), c.CustomShape[i], 0.01f);
+						ImGui::SameLine();
+						if (ImGui::SmallButton(ICON_X))
+							removed = i;
+						ImGui::SetItemTooltip("Remove this point");
+						ImGui::PopID();
+					}
+					UI::EndPropertyGrid();
+					if (removed)
+					{
+						c.CustomShape.erase(c.CustomShape.begin() + static_cast<std::ptrdiff_t>(*removed));
+						m_Editor.CommitChange("Remove shape point");
+					}
+				}
+				ImGui::BeginDisabled(c.CustomShape.size() >= Limits::MaxCustomPoints);
+				if (ImGui::Button(ICON_PLUS "  Add Point", ImVec2(-FLT_MIN, 0.0f)))
+				{
+					c.CustomShape.push_back(c.CustomShape.empty() ? glm::vec2(0.0f) : c.CustomShape.back() + glm::vec2(0.5f, 0.0f));
+					m_Editor.CommitChange("Add shape point");
+				}
+				ImGui::EndDisabled();
+			}
+			c.Clamp();
+
+			const char* warning = nullptr;
+			if (!entity.HasComponent<PathComponent>())
+				warning = "It's made from a Path on this entity: add a Path.";
+			else if (!c.RuntimeError.empty())
+				warning = c.RuntimeError.c_str();
+			if (warning)
+			{
+				ImGui::PushStyleColor(ImGuiCol_Text, Theme::ToVec4(Theme::Warning));
+				ImGui::TextWrapped(ICON_TRIANGLE_ALERT "  %s", warning);
+				ImGui::PopStyleColor();
+			}
+			else if (c.RuntimeMesh)
+			{
+				const size_t vertices = c.RuntimeMesh->GetVertices().size();
+				const size_t triangles = c.RuntimeMesh->GetIndices().size() / 3;
+				ImGui::TextDisabled("%zu vertices, %zu triangles", vertices, triangles);
+			}
 		});
 
 		DrawComponent<PathFollowerComponent>(m_Editor, entity, ICON_MOVE, "Path Follower", [&](PathFollowerComponent& c)
@@ -4564,6 +4696,12 @@ namespace Bellows {
 					if (!entity.HasComponent<SpriteRendererComponent>())
 						entity.AddComponent<SpriteRendererComponent>().Filter = TextureFilter::Nearest;
 				}
+				if constexpr (std::is_same_v<T, PathMeshComponent>)
+				{
+					// It's made from a path on the same entity.
+					if (!entity.HasComponent<PathComponent>())
+						entity.AddComponent<PathComponent>();
+				}
 				if constexpr (std::is_same_v<T, PathFollowerComponent>)
 				{
 					// In the 2D view, it turns like a sprite.
@@ -4630,6 +4768,7 @@ namespace Bellows {
 		entry.operator()<NavLinkComponent>(ICON_LINK, "Nav Link", "Behavior");
 		entry.operator()<PathComponent>(ICON_ROUTE, "Path", "Behavior");
 		entry.operator()<PathFollowerComponent>(ICON_MOVE, "Path Follower", "Behavior");
+		entry.operator()<PathMeshComponent>(ICON_ROUTE, "Path Mesh", "Rendering");
 		entry.operator()<BoneAttachmentComponent>(ICON_PAPERCLIP, "Bone Attachment", "Behavior");
 		entry.operator()<AudioSourceComponent>(ICON_VOLUME_2, "Audio Source", "Audio");
 		entry.operator()<AudioListenerComponent>(ICON_MUSIC, "Audio Listener", "Audio");

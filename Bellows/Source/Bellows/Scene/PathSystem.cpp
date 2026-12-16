@@ -6,6 +6,39 @@
 
 namespace Bellows {
 
+	const char* PathMeshModeToString(PathMeshMode mode)
+	{
+		return mode == PathMeshMode::Bend ? "bend" : "extrude";
+	}
+
+	std::optional<PathMeshMode> PathMeshModeFromString(std::string_view text)
+	{
+		if (text == "extrude") return PathMeshMode::Extrude;
+		if (text == "bend") return PathMeshMode::Bend;
+		return std::nullopt;
+	}
+
+	const char* PathMeshShapeToString(PathMeshShape shape)
+	{
+		switch (shape)
+		{
+			case PathMeshShape::Strip: return "strip";
+			case PathMeshShape::Tube: return "tube";
+			case PathMeshShape::Channel: return "channel";
+			case PathMeshShape::Custom: return "custom";
+		}
+		return "strip";
+	}
+
+	std::optional<PathMeshShape> PathMeshShapeFromString(std::string_view text)
+	{
+		if (text == "strip") return PathMeshShape::Strip;
+		if (text == "tube") return PathMeshShape::Tube;
+		if (text == "channel") return PathMeshShape::Channel;
+		if (text == "custom") return PathMeshShape::Custom;
+		return std::nullopt;
+	}
+
 	const char* PathEndModeToString(PathEndMode mode)
 	{
 		switch (mode)

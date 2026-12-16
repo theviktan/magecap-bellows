@@ -6,6 +6,7 @@
 #include <glm/glm.hpp>
 
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <vector>
 
@@ -47,6 +48,11 @@ namespace Bellows::PathEditing {
 	// Switches a point to Smooth or Bezier. To Bezier, the point's handles start where the smooth curve
 	// had them, so the shape doesn't jump.
 	void SetPointMode(PathComponent& path, size_t index, PathPointMode mode);
+
+	// Drops each point straight down or up (along the world's Y) onto the ground at its x and z, keeping
+	// a Bezier point's handles as they were. 'groundHeight' gives the ground's world height at a world x
+	// and z, or nothing where there's no ground; points over no ground stay. Returns how many moved.
+	size_t SnapPointsToGround(PathComponent& path, const glm::mat4& pathWorld, const std::function<std::optional<float>(float, float)>& groundHeight);
 
 	// The curve as a line of points in the path's own space, for drawing: 'samples' per segment.
 	std::vector<glm::vec3> CurvePolyline(const PathCurve& curve, uint32_t samples);

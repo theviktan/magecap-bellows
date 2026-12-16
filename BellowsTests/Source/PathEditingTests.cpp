@@ -116,3 +116,18 @@ TEST_CASE("PathEditing: switching a point to Bezier keeps the shape")
 	CHECK(Near(line.back(), { 9, 1, 1 }));
 	CHECK(PathEditing::CurvePolyline(PathCurve(), 8).empty());
 }
+
+TEST_CASE("PathEditing: snapping points onto the ground")
+{
+	PathComponent path;
+	path.Points = { PathPoint { { 0, 5, 0 } }, PathPoint { { 10, -3, 0 }, PathPointMode::Bezier, { -1, 2, 0 }, { 1, 0, 0 } }, PathPoint { { 50, 0, 0 } } };
+	// The path entity sits 2 m up; the ground is a slope, height = x / 10, and stops at x = 20.
+	const glm::mat4 world = glm::translate(glm::mat4(1.0f), glm::vec3(0, 2, 0));
+	const auto ground = [](float x, float) -> std::optional<float> { return x <= 20.0f ? std::optional<float>(x / 10.0f) : std::nullopt; };
+	CHECK(PathEditing::SnapPointsToGround(path, world, ground) == 2);
+	CHECK(Near(path.Points[0].Position, { 0, -2, 0 }));		// World height 0, in the path's space 2 m lower
+	CHECK(Near(path.Points[1].Position, { 10, -1, 0 }));
+	CHECK(Near(path.Points[1].InHandle, { -1, 2, 0 }));		// Handles keep their shape
+	CHECK(Near(path.Points[2].Position, { 50, 0, 0 }));		// No ground there: it stays
+	CHECK(PathEditing::SnapPointsToGround(path, world, ground) == 0);	// Already on the ground
+}

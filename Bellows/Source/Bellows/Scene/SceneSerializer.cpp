@@ -1359,6 +1359,41 @@ namespace Bellows {
 				JsonRead(*it, "Closed", component.Closed);
 			}
 
+			if (auto it = json.find("PathMesh"); it != json.end())
+			{
+				auto& component = entity.AddOrReplaceComponent<PathMeshComponent>();
+				std::string mode = PathMeshModeToString(component.Mode);
+				JsonRead(*it, "Mode", mode);
+				component.Mode = PathMeshModeFromString(mode).value_or(component.Mode);
+				std::string shape = PathMeshShapeToString(component.Shape);
+				JsonRead(*it, "Shape", shape);
+				component.Shape = PathMeshShapeFromString(shape).value_or(component.Shape);
+				JsonRead(*it, "Width", component.Width);
+				JsonRead(*it, "Depth", component.Depth);
+				JsonRead(*it, "Radius", component.Radius);
+				JsonRead(*it, "Sides", component.Sides);
+				if (auto custom = it->find("CustomShape"); custom != it->end() && custom->is_array())
+				{
+					component.CustomShape.clear();
+					for (const Json& point : *custom)
+					{
+						if (component.CustomShape.size() >= PathMeshSettings::MaxCustomPoints)
+							break;
+						if (point.is_array() && point.size() == 2 && point[0].is_number() && point[1].is_number())
+							component.CustomShape.emplace_back(point[0].get<float>(), point[1].get<float>());
+					}
+				}
+				JsonRead(*it, "Offset", component.Offset);
+				JsonRead(*it, "Spacing", component.Spacing);
+				JsonRead(*it, "Mesh", component.MeshPath);
+				JsonRead(*it, "Material", component.MaterialPath);
+				JsonRead(*it, "TileLength", component.TileLength);
+				JsonRead(*it, "CastShadows", component.CastShadows);
+				JsonRead(*it, "Visible", component.Visible);
+				JsonRead(*it, "Collider", component.Collider);
+				component.Clamp();
+			}
+
 			if (auto it = json.find("PathFollower"); it != json.end())
 			{
 				auto& component = entity.AddOrReplaceComponent<PathFollowerComponent>();
@@ -2219,6 +2254,29 @@ namespace Bellows {
 			}
 			j["Points"] = std::move(points);
 			j["Closed"] = c->Closed;
+		}
+
+		if (const auto* c = entity.TryGetComponent<PathMeshComponent>())
+		{
+			Json& j = json["PathMesh"];
+			j["Mode"] = PathMeshModeToString(c->Mode);
+			j["Shape"] = PathMeshShapeToString(c->Shape);
+			j["Width"] = c->Width;
+			j["Depth"] = c->Depth;
+			j["Radius"] = c->Radius;
+			j["Sides"] = c->Sides;
+			Json custom = Json::array();
+			for (const glm::vec2& point : c->CustomShape)
+				custom.push_back({ point.x, point.y });
+			j["CustomShape"] = std::move(custom);
+			j["Offset"] = c->Offset;
+			j["Spacing"] = c->Spacing;
+			j["Mesh"] = c->MeshPath;
+			j["Material"] = c->MaterialPath;
+			j["TileLength"] = c->TileLength;
+			j["CastShadows"] = c->CastShadows;
+			j["Visible"] = c->Visible;
+			j["Collider"] = c->Collider;
 		}
 
 		if (const auto* c = entity.TryGetComponent<PathFollowerComponent>())

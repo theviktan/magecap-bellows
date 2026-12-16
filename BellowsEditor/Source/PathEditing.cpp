@@ -110,6 +110,26 @@ namespace Bellows::PathEditing {
 		path.Points[index].Mode = mode;
 	}
 
+	size_t SnapPointsToGround(PathComponent& path, const glm::mat4& pathWorld, const std::function<std::optional<float>(float, float)>& groundHeight)
+	{
+		const glm::mat4 toLocal = glm::inverse(pathWorld);
+		size_t moved = 0;
+		for (PathPoint& point : path.Points)
+		{
+			glm::vec3 world = glm::vec3(pathWorld * glm::vec4(point.Position, 1.0f));
+			const std::optional<float> height = groundHeight(world.x, world.z);
+			if (!height || !std::isfinite(*height) || std::abs(*height - world.y) < 1e-6f)
+				continue;
+			world.y = *height;
+			const glm::vec3 local = glm::vec3(toLocal * glm::vec4(world, 1.0f));
+			if (!std::isfinite(local.x) || !std::isfinite(local.y) || !std::isfinite(local.z))
+				continue;
+			point.Position = local;
+			moved++;
+		}
+		return moved;
+	}
+
 	std::vector<glm::vec3> CurvePolyline(const PathCurve& curve, uint32_t samples)
 	{
 		samples = std::max(samples, 1u);

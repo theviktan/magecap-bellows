@@ -309,7 +309,10 @@ namespace Bellows {
   curve is pure math (`PathCurve`, cubic Bezier segments measured into an arc-length table), built again
   when the points change (`PathSystem::GetCurve`). Everything a script or a follower sees is in world space
   and world meters (`PathSystem::GetWorldScale`), so scaling a path's entity lengthens it without changing
-  a follower's speed. Path Followers move after scripts and agents, before physics.
+  a follower's speed. Path Followers move after scripts and agents, before physics. A Path Mesh's geometry is
+  pure math too (`Scene/PathMeshBuilder.h`, tested without a GPU); `Scene::UpdatePathMeshes` builds it again
+  when the points or `PathMeshSettings` change (even without a GPU, for the collider), and `PhysicsWorld`
+  keeps a static body of its triangles, like a terrain's.
 * A placed prefab is a linked copy (`Scene/PrefabInstances.h`): `SceneSerializer::SerializeEntityTree`
   saves it as one `"Instance"` entry (its prefab, and the overrides, added entities and removed parts that
   differ, found by comparing the copy with the prefab it was expanded from, `PrefabComponent::RuntimeBase`),

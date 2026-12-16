@@ -1222,6 +1222,29 @@ moves the whole path; every position and distance here is in **world space** and
 A point index out of range, a non-finite position or distance, or more than 4096 points raise
 `ValueError`.
 
+### `PathMesh`
+A mesh made from the [`Path`](#path) on the same entity, built again whenever the path or these
+settings change, in the editor and while the game plays. With `collider` on it also collides as a
+static body, without a `RigidBody`.
+* `mode`: `"extrude"` sweeps a cross-section along the path (roads, rivers, pipes, curbs); `"bend"`
+  repeats `mesh` end to end along it, a whole number of times, stretched a little to fit (road
+  pieces, rails, fences). The model's forward (-Z) runs along the path, X across and Y up.
+* `shape` (extrude): `"strip"` is flat and faces up, `width` meters across; `"tube"` is a pipe of
+  `radius` with `sides` (3 to 128) flat sides; `"channel"` is a floor `width` across with sides
+  `depth` high, facing in; `"custom"` joins `custom_shape`'s points in order (a list of `Vec3`: x
+  across, + to the path's right, and y up; z is ignored). Going left to right, each piece faces up.
+* `offset`: the shape moved across (x) and up (y) from the path, in meters (a little up keeps a
+  road off the ground it was snapped to).
+* `spacing` (extrude): the most meters between cross-sections; smaller follows curves more smoothly.
+  `tile_length`: meters along the path one copy of the texture covers.
+* `mesh` (bend), `material` (empty: the default material, or the model's own), `cast_shadows`,
+  `visible`, `collider`.
+* `vertex_count` (read-only): how many vertices it has now, 0 when there's nothing to build (no
+  length, no model, a shape with no pieces, or more than 4,000,000 vertices; the log says which).
+  A change shows after the next frame.
+
+Values out of range, NaN and unknown modes or shapes raise `ValueError`.
+
 ### `PathFollower`
 Moves its entity along a [`Path`](#path) during play: moving platforms, patrols, carts, camera
 tracks. Each frame it sets the entity's world position (and turn) after scripts and agents, before

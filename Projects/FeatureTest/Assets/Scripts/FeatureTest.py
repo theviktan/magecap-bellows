@@ -2135,6 +2135,36 @@ class FeatureTest(bellows.Script):
         yield from self.wait_frames(3)
         self.check(not follower.playing and close(cart.position, held), "stop holds it where it is")
 
+        # A road swept along the track: drawn, and a static collider without a RigidBody.
+        road = track.add_component(bellows.PathMesh)
+        self.check(road.mode == "extrude" and road.shape == "strip" and close(road.width, 2.0) and road.collider, "PathMesh defaults")
+        road.width = 4.0
+        road.offset = Vec3(0.0, 0.25, 0.0)
+        yield from self.wait_frames(2)
+        self.check(road.vertex_count > 0, f"a PathMesh builds its mesh ({road.vertex_count} vertices)")
+        hit = bellows.raycast(Vec3(105.0, 10.0, 1.5), Vec3(0.0, -1.0, 0.0), 50.0)
+        self.check(hit is not None and hit.entity == track and close(hit.point.y, 0.25, 1e-3), f"a ray lands on the road ({hit})")
+        road.collider = False
+        yield from self.wait_frames(2)
+        self.check(bellows.raycast(Vec3(105.0, 10.0, 1.5), Vec3(0.0, -1.0, 0.0), 50.0) is None, "collider off: the ray falls through")
+        flat = road.vertex_count
+        road.shape = "tube"
+        road.radius = 0.5
+        road.sides = 6
+        yield from self.wait_frames(2)
+        self.check(road.vertex_count > flat, f"a tube has more vertices than a strip ({road.vertex_count})")
+        road.shape = "custom"
+        road.custom_shape = [Vec3(-1.0, 0.0, 0.0), Vec3(-1.0, 0.2, 0.0), Vec3(1.0, 0.2, 0.0)]
+        self.check(close(road.custom_shape[1], (-1.0, 0.2, 0.0)), "custom_shape reads back as points (x, y, 0)")
+        for bad, description in ((lambda: setattr(road, "mode", "melt"), "an unknown mode"), (lambda: setattr(road, "shape", "star"), "an unknown shape"),
+                                 (lambda: setattr(road, "sides", 2), "2 sides"), (lambda: setattr(road, "width", 0.0), "width 0"),
+                                 (lambda: setattr(road, "custom_shape", [Vec3(float("nan"), 0.0, 0.0)]), "a NaN shape point")):
+            self.check(raises(bad, ValueError), f"{description} raises ValueError")
+        road.mode = "bend"
+        road.mesh = ""
+        yield from self.wait_frames(2)
+        self.check(road.vertex_count == 0, "bend with no model builds nothing")
+
         track.destroy()
         yield from self.wait_frames(1)
         held = cart.position

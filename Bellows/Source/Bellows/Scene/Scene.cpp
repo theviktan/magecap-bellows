@@ -19,6 +19,7 @@
 #include "Bellows/Scene/ParticleSystem.h"
 #include "Bellows/Scene/BeamSystem.h"
 #include "Bellows/Scene/EffectShapeSystem.h"
+#include "Bellows/Scene/PathMeshBuilder.h"
 #include "Bellows/Scene/PathSystem.h"
 #include "Bellows/Scene/TrailSystem.h"
 #include "Bellows/Scene/SceneSerializer.h"
@@ -1134,6 +1135,11 @@ namespace Bellows {
 			BW_PROFILE_SCOPE("Path Followers");
 			UpdatePathFollowers(deltaTime);
 		}
+		// Path meshes whose points scripts moved this frame, so physics steps with their new colliders.
+		{
+			BW_PROFILE_SCOPE("Path Meshes");
+			UpdatePathMeshes();
+		}
 
 		// Fixed-step physics. At most a few steps per frame (more when the game runs faster) so a slow
 		// frame cannot spiral: past that, game time falls behind instead. The game's pause holds it (and
@@ -1467,6 +1473,59 @@ namespace Bellows {
 					break;
 				}
 			}
+		}
+	}
+
+	void Scene::UpdatePathMeshes()
+	{
+		auto view = m_Registry.view<PathMeshComponent, PathComponent>();
+		for (const entt::entity handle : view)
+		{
+			PathMeshComponent& pathMesh = view.get<PathMeshComponent>(handle);
+			PathComponent& path = view.get<PathComponent>(handle);
+			pathMesh.Clamp();
+			if (Renderer::IsInitialized())
+			{
+				if (pathMesh.Mode == PathMeshMode::Bend && pathMesh.LoadedMeshPath != pathMesh.MeshPath)
+				{
+					pathMesh.RuntimeSourceMesh = pathMesh.MeshPath.empty() ? nullptr : AssetManager::GetMesh(pathMesh.MeshPath);
+					pathMesh.LoadedMeshPath = pathMesh.MeshPath;
+				}
+				if (pathMesh.LoadedMaterialPath != pathMesh.MaterialPath)
+				{
+					pathMesh.RuntimeMaterial = pathMesh.MaterialPath.empty() ? nullptr : AssetManager::GetMaterial(pathMesh.MaterialPath);
+					pathMesh.LoadedMaterialPath = pathMesh.MaterialPath;
+				}
+			}
+			const Mesh* source = pathMesh.Mode == PathMeshMode::Bend ? pathMesh.RuntimeSourceMesh.get() : nullptr;
+			const PathMeshSettings& settings = pathMesh;
+			if (pathMesh.RuntimeBuilt && pathMesh.RuntimeBuiltSettings == settings && pathMesh.RuntimeBuiltClosed == path.Closed
+				&& pathMesh.RuntimeBuiltSource == source && pathMesh.RuntimeBuiltPoints == path.Points)
+				continue;
+
+			PathMeshData data = PathMeshBuilder::Build(PathSystem::GetCurve(path), settings, source);
+			if (!data.Error.empty())
+			{
+				// Said once per change, not every frame: it's built again only when something changes.
+				BW_CORE_WARN("Path Mesh on '{}': {}", Entity(handle, this).GetName(), data.Error);
+				pathMesh.RuntimeMesh = nullptr;
+				pathMesh.RuntimeError = std::move(data.Error);
+			}
+			else
+			{
+				pathMesh.RuntimeError.clear();
+				std::vector<Ref<Material>> materials;
+				if (source)
+					materials = source->GetMaterials();
+				pathMesh.RuntimeMesh = CreateRef<Mesh>("Path Mesh", std::move(data.Vertices), std::move(data.Indices),
+					std::move(data.Submeshes), std::move(materials));
+			}
+			pathMesh.RuntimeBuiltSettings = settings;
+			pathMesh.RuntimeBuiltPoints = path.Points;
+			pathMesh.RuntimeBuiltClosed = path.Closed;
+			pathMesh.RuntimeBuiltSource = source;
+			pathMesh.RuntimeBuilt = true;
+			pathMesh.RuntimeVersion++;
 		}
 	}
 
@@ -2619,6 +2678,8 @@ namespace Bellows {
 
 	void Scene::UpdateRuntimeCaches()
 	{
+		// Path meshes first: an extruded one needs no GPU, and its collider is wanted on a server too.
+		UpdatePathMeshes();
 		// Without a GPU (dedicated servers, unit tests) there is nothing to load.
 		if (!Renderer::IsInitialized())
 			return;
@@ -2992,6 +3053,17 @@ namespace Bellows {
 				meshRenderer.CastShadows, posed ? &animator->RuntimeSkinMatrices : nullptr,
 				meshRenderer.RuntimeMeshMaterials.Materials.empty() ? nullptr : &meshRenderer.RuntimeMeshMaterials.Materials,
 				meshRenderer.RuntimeHiddenSubmeshes.empty() ? nullptr : &meshRenderer.RuntimeHiddenSubmeshes);
+		}
+
+		// Path meshes, drawn like Mesh Renderers.
+		auto pathMeshes = m_Registry.view<PathMeshComponent>();
+		for (entt::entity handle : pathMeshes)
+		{
+			const PathMeshComponent& pathMesh = pathMeshes.get<PathMeshComponent>(handle);
+			if (!pathMesh.Visible || !pathMesh.RuntimeMesh || skip(handle))
+				continue;
+			Entity entity(handle, this);
+			renderer.SubmitMesh(pathMesh.RuntimeMesh, GetWorldTransform(entity), entity.GetRenderID(), pathMesh.RuntimeMaterial, pathMesh.CastShadows);
 		}
 
 		// Terrains, brought up to date with what changed in their data since the last frame.
