@@ -2548,6 +2548,9 @@ namespace Bellows {
 
 		const uint32_t id = m_ViewportRenderer->ReadEntityID(static_cast<uint32_t>(scaled.x), static_cast<uint32_t>(scaled.y));
 		Entity entity = scene->GetEntityByRenderID(id);
+		// A Path Spawner's copy picks its spawner: the copies aren't edited one by one.
+		if (Entity owner = entity ? scene->GetPathSpawnOwner(entity) : Entity())
+			entity = owner;
 		// A locked group's entities can't be picked here (they can still be selected in the Hierarchy).
 		if (entity && m_SceneState == SceneState::Edit && scene->IsLockedInEditor(entity))
 			entity = {};

@@ -1076,6 +1076,8 @@ class Entity:
     @typing.overload
     def get_component(self, component: typing.Literal['PathMesh']) -> PathMesh | None: ...
     @typing.overload
+    def get_component(self, component: typing.Literal['PathSpawner']) -> PathSpawner | None: ...
+    @typing.overload
     def get_component(self, component: typing.Literal['EffectShape']) -> EffectShape | None: ...
     @typing.overload
     def get_component(self, component: typing.Literal['Decal']) -> Decal | None: ...
@@ -1191,6 +1193,8 @@ class Entity:
     def add_component(self, component: typing.Literal['PathFollower']) -> PathFollower: ...
     @typing.overload
     def add_component(self, component: typing.Literal['PathMesh']) -> PathMesh: ...
+    @typing.overload
+    def add_component(self, component: typing.Literal['PathSpawner']) -> PathSpawner: ...
     @typing.overload
     def add_component(self, component: typing.Literal['EffectShape']) -> EffectShape: ...
     @typing.overload
@@ -2130,6 +2134,91 @@ class PathMesh:
     @property
     def vertex_count(self) -> int:
         """How many vertices its mesh has now (0 when there's nothing to build); a change shows after the next frame"""
+
+
+class PathSpawner:
+    """Places copies of a model or prefab along the Path on the same entity, every spacing meters, kept in step with the path: fence posts, trees, lamps, crates. The copies are made again whenever the path or these settings change; they aren't saved"""
+    @property
+    def item(self) -> str:
+        """'model' draws mesh at every place (fast, nothing else); 'prefab' places a copy of prefab there, with its colliders, lights and scripts"""
+    @item.setter
+    def item(self, value: str) -> None: ...
+    @property
+    def mesh(self) -> str:
+        """For 'model': the model (an asset path or a built-in shape)"""
+    @mesh.setter
+    def mesh(self, value: str) -> None: ...
+    @property
+    def material(self) -> str:
+        """For 'model': a material; empty uses the model's own"""
+    @material.setter
+    def material(self, value: str) -> None: ...
+    @property
+    def prefab(self) -> str:
+        """For 'prefab': the prefab (an asset path)"""
+    @prefab.setter
+    def prefab(self, value: str) -> None: ...
+    @property
+    def spacing(self) -> float:
+        """Meters along the path between copies"""
+    @spacing.setter
+    def spacing(self, value: float) -> None: ...
+    @property
+    def start_offset(self) -> float:
+        """Meters along the path to the first copy"""
+    @start_offset.setter
+    def start_offset(self, value: float) -> None: ...
+    @property
+    def side(self) -> str:
+        """'center' on the path, 'left' or 'right' side_distance off it, 'both' a copy on each side"""
+    @side.setter
+    def side(self, value: str) -> None: ...
+    @property
+    def side_distance(self) -> float:
+        """Meters across the path for 'left', 'right' and 'both'"""
+    @side_distance.setter
+    def side_distance(self, value: float) -> None: ...
+    @property
+    def face_path(self) -> bool:
+        """True: each copy's forward (-Z) points along the path; false: they keep the path entity's turn"""
+    @face_path.setter
+    def face_path(self, value: bool) -> None: ...
+    @property
+    def rotation_jitter(self) -> float:
+        """Degrees each copy may turn either way about its up, at random"""
+    @rotation_jitter.setter
+    def rotation_jitter(self, value: float) -> None: ...
+    @property
+    def scale_jitter(self) -> float:
+        """How much bigger or smaller each copy may be at random, as a fraction (0.2: from 0.8 to 1.2 times)"""
+    @scale_jitter.setter
+    def scale_jitter(self, value: float) -> None: ...
+    @property
+    def position_jitter(self) -> float:
+        """Meters each copy may move either way across the path, at random"""
+    @position_jitter.setter
+    def position_jitter(self, value: float) -> None: ...
+    @property
+    def seed(self) -> int:
+        """The jitter's seed: the same seed always places the same way"""
+    @seed.setter
+    def seed(self, value: int) -> None: ...
+    @property
+    def cast_shadows(self) -> bool:
+        """For 'model'"""
+    @cast_shadows.setter
+    def cast_shadows(self, value: bool) -> None: ...
+    @property
+    def visible(self) -> bool:
+        """For 'model'"""
+    @visible.setter
+    def visible(self, value: bool) -> None: ...
+    @property
+    def count(self) -> int:
+        """How many copies it has placed now; a change shows after the next frame"""
+    @property
+    def copies(self) -> list[Entity]:
+        """For 'prefab': the entities it placed, in order along the path (they're replaced when the path or settings change)"""
 
 
 class PointLight:

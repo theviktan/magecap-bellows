@@ -20,6 +20,7 @@
 #include "Bellows/Scene/BeamSystem.h"
 #include "Bellows/Scene/EffectShapeSystem.h"
 #include "Bellows/Scene/PathMeshBuilder.h"
+#include "Bellows/Scene/PathSpawner.h"
 #include "Bellows/Scene/PathSystem.h"
 #include "Bellows/Scene/TrailSystem.h"
 #include "Bellows/Scene/SceneSerializer.h"
@@ -351,12 +352,21 @@ namespace Bellows {
 			Entity copy = CreateEntity(source.GetName());
 			copy.GetComponent<TagComponent>() = source.GetComponent<TagComponent>();
 			CopyEntityComponents(AllComponents {}, copy, source);
+			// A spawner's copies are its own: the duplicate places its own.
+			if (PathSpawnerComponent* spawner = copy.TryGetComponent<PathSpawnerComponent>())
+			{
+				spawner->RuntimeSpawned.clear();
+				spawner->RuntimeBuilt = false;
+			}
 			copies[source.GetUUID()] = copy.GetUUID();
 			created.push_back(copy);
 			if (parent)
 				SetParent(copy, parent, false);
 			for (Entity child : source.GetChildren())
-				duplicate(child, copy);
+			{
+				if (!child.HasComponent<PathSpawnedComponent>())
+					duplicate(child, copy);
+			}
 			return copy;
 		};
 
@@ -1135,10 +1145,12 @@ namespace Bellows {
 			BW_PROFILE_SCOPE("Path Followers");
 			UpdatePathFollowers(deltaTime);
 		}
-		// Path meshes whose points scripts moved this frame, so physics steps with their new colliders.
+		// Path meshes and spawners whose points scripts moved this frame, so physics steps with their new
+		// colliders.
 		{
 			BW_PROFILE_SCOPE("Path Meshes");
 			UpdatePathMeshes();
+			UpdatePathSpawners();
 		}
 
 		// Fixed-step physics. At most a few steps per frame (more when the game runs faster) so a slow
@@ -1526,6 +1538,100 @@ namespace Bellows {
 			pathMesh.RuntimeBuiltSource = source;
 			pathMesh.RuntimeBuilt = true;
 			pathMesh.RuntimeVersion++;
+		}
+	}
+
+	Entity Scene::GetPathSpawnOwner(Entity entity)
+	{
+		for (Entity at = entity; at; at = at.GetParent())
+		{
+			if (const PathSpawnedComponent* spawned = at.TryGetComponent<PathSpawnedComponent>())
+				return TryGetEntityByUUID(spawned->Spawner);
+		}
+		return {};
+	}
+
+	void Scene::UpdatePathSpawners()
+	{
+		// Collected first: placing prefabs adds entities, which mustn't happen while walking the view.
+		std::vector<Entity> spawners;
+		for (const entt::entity handle : m_Registry.view<PathSpawnerComponent, PathComponent>())
+			spawners.emplace_back(handle, this);
+
+		for (Entity entity : spawners)
+		{
+			PathSpawnerComponent& spawner = entity.GetComponent<PathSpawnerComponent>();
+			const PathComponent& path = entity.GetComponent<PathComponent>();
+			spawner.Clamp();
+			if (Renderer::IsInitialized() && spawner.Item == PathSpawnItem::Model)
+			{
+				if (spawner.LoadedMeshPath != spawner.MeshPath)
+				{
+					spawner.RuntimeMesh = spawner.MeshPath.empty() ? nullptr : AssetManager::GetMesh(spawner.MeshPath);
+					spawner.LoadedMeshPath = spawner.MeshPath;
+				}
+				if (spawner.LoadedMaterialPath != spawner.MaterialPath)
+				{
+					spawner.RuntimeMaterial = spawner.MaterialPath.empty() ? nullptr : AssetManager::GetMaterial(spawner.MaterialPath);
+					spawner.LoadedMaterialPath = spawner.MaterialPath;
+				}
+			}
+			const PathSpawnerSettings& settings = spawner;
+			if (spawner.RuntimeBuilt && spawner.RuntimeBuiltSettings == settings && spawner.RuntimeBuiltClosed == path.Closed
+				&& spawner.RuntimeBuiltPoints == path.Points)
+				continue;
+
+			// The copies made last time go, whatever is made now.
+			for (UUID spawned : spawner.RuntimeSpawned)
+			{
+				if (Entity old = TryGetEntityByUUID(spawned))
+					DestroyEntity(old);
+			}
+			spawner.RuntimeSpawned.clear();
+			spawner.RuntimePlacements.clear();
+			spawner.RuntimeError.clear();
+			spawner.RuntimeBuiltSettings = settings;
+			spawner.RuntimeBuiltPoints = path.Points;
+			spawner.RuntimeBuiltClosed = path.Closed;
+			spawner.RuntimeBuilt = true;
+
+			bool truncated = false;
+			std::vector<glm::mat4> placements = PathSpawner::Placements(PathSystem::GetCurve(entity.GetComponent<PathComponent>()), settings, &truncated);
+			if (truncated)
+				BW_CORE_WARN("Path Spawner on '{}': only the first {} copies are placed; make Spacing larger", entity.GetName(), PathSpawnerSettings::MaxCopies);
+			if (spawner.Item == PathSpawnItem::Model)
+			{
+				spawner.RuntimePlacements = std::move(placements);
+				continue;
+			}
+
+			if (spawner.PrefabPath.empty())
+			{
+				spawner.RuntimeError = "Choose a prefab to place";
+				continue;
+			}
+			// A spawner inside a copy another spawner made doesn't place prefabs, so a prefab that places
+			// itself can't multiply without end.
+			if (GetPathSpawnOwner(entity))
+			{
+				spawner.RuntimeError = "A spawner inside a copy another spawner placed doesn't place prefabs";
+				continue;
+			}
+			for (const glm::mat4& placement : placements)
+			{
+				Entity copy = SceneSerializer::InstantiatePrefab(*this, spawner.PrefabPath, entity);
+				if (!copy)
+				{
+					spawner.RuntimeError = "The prefab '" + spawner.PrefabPath + "' couldn't be placed";
+					BW_CORE_WARN("Path Spawner on '{}': {}", entity.GetName(), spawner.RuntimeError);
+					break;
+				}
+				// The prefab's own placing of its root (raised, turned, scaled) is kept, on top of the path's.
+				TransformComponent& transform = copy.GetTransform();
+				transform.SetTransform(placement * transform.GetTransform());
+				copy.AddOrReplaceComponent<PathSpawnedComponent>().Spawner = entity.GetUUID();
+				spawner.RuntimeSpawned.push_back(copy.GetUUID());
+			}
 		}
 	}
 
@@ -2678,8 +2784,10 @@ namespace Bellows {
 
 	void Scene::UpdateRuntimeCaches()
 	{
-		// Path meshes first: an extruded one needs no GPU, and its collider is wanted on a server too.
+		// Path meshes and spawners first: an extruded mesh and a prefab's copies need no GPU, and their
+		// colliders are wanted on a server too.
 		UpdatePathMeshes();
+		UpdatePathSpawners();
 		// Without a GPU (dedicated servers, unit tests) there is nothing to load.
 		if (!Renderer::IsInitialized())
 			return;
@@ -3053,6 +3161,22 @@ namespace Bellows {
 				meshRenderer.CastShadows, posed ? &animator->RuntimeSkinMatrices : nullptr,
 				meshRenderer.RuntimeMeshMaterials.Materials.empty() ? nullptr : &meshRenderer.RuntimeMeshMaterials.Materials,
 				meshRenderer.RuntimeHiddenSubmeshes.empty() ? nullptr : &meshRenderer.RuntimeHiddenSubmeshes);
+		}
+
+		// Path spawners' models, drawn in instanced batches under their path's transform.
+		auto spawners = m_Registry.view<PathSpawnerComponent>();
+		std::vector<glm::mat4> spawnTransforms;
+		for (entt::entity handle : spawners)
+		{
+			const PathSpawnerComponent& spawner = spawners.get<PathSpawnerComponent>(handle);
+			if (spawner.Item != PathSpawnItem::Model || !spawner.Visible || !spawner.RuntimeMesh || spawner.RuntimePlacements.empty() || skip(handle))
+				continue;
+			Entity entity(handle, this);
+			const glm::mat4 world = GetWorldTransform(entity);
+			spawnTransforms.resize(spawner.RuntimePlacements.size());
+			for (size_t i = 0; i < spawner.RuntimePlacements.size(); i++)
+				spawnTransforms[i] = world * spawner.RuntimePlacements[i];
+			renderer.SubmitMeshInstances(spawner.RuntimeMesh, spawnTransforms, entity.GetRenderID(), spawner.RuntimeMaterial, spawner.CastShadows);
 		}
 
 		// Path meshes, drawn like Mesh Renderers.

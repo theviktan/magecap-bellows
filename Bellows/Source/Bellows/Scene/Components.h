@@ -1268,6 +1268,76 @@ namespace Bellows {
 		std::string RuntimeError;				// Why the last build made nothing, for the Inspector
 	};
 
+	// What a Path Spawner places along its path.
+	enum class PathSpawnItem : uint8_t
+	{
+		Model = 0,	// A model drawn at every place, in instanced batches: fence posts, trees, lamps with no light
+		Prefab,		// A prefab copied as a child entity at every place, with its colliders, lights and scripts
+	};
+
+	// Where across the path a Path Spawner places copies.
+	enum class PathSpawnSide : uint8_t
+	{
+		Center = 0,
+		Left,		// SideDistance to the path's left
+		Right,		// SideDistance to its right
+		Both,		// A copy on each side at every place
+	};
+
+	// What a Path Spawner's copies are made from; they're made again when any of it (or the path) changes.
+	struct PathSpawnerSettings
+	{
+		PathSpawnItem Item = PathSpawnItem::Model;
+		std::string MeshPath = "Builtin/Cube";	// Model
+		std::string MaterialPath;				// Model: optional .bmat; empty = the model's own materials
+		std::string PrefabPath;					// Prefab
+		float Spacing = 2.0f;					// Meters along the path between copies
+		float StartOffset = 0.0f;				// Meters along the path to the first copy
+		PathSpawnSide Side = PathSpawnSide::Center;
+		float SideDistance = 1.0f;				// Meters across the path for Left, Right and Both
+		bool FacePath = true;					// Each copy's forward (-Z) along the path; off, they keep the path's turn
+		float RotationJitter = 0.0f;			// Degrees, up to this much either way, turned about the copy's up
+		float ScaleJitter = 0.0f;				// Up to this fraction bigger or smaller (0 to 0.9)
+		float PositionJitter = 0.0f;			// Meters, up to this much either way across the path
+		uint32_t Seed = 1;						// The same seed always places the same way
+		bool CastShadows = true;				// Model
+		bool Visible = true;					// Model
+
+		static constexpr float MinSpacing = 0.05f, MaxSpacing = 10000.0f;
+		static constexpr float MaxDistance = 10000.0f;
+		static constexpr float MaxRotationJitter = 180.0f, MaxScaleJitter = 0.9f;
+		static constexpr size_t MaxCopies = 10000;		// Past this the rest aren't placed, and the log says so
+
+		void Clamp();
+		bool operator==(const PathSpawnerSettings&) const = default;
+	};
+
+	// Places copies of a model or prefab along the Path on the same entity, every Spacing meters, kept in
+	// step with the path. The copies are generated: never saved, and not edited one by one (a prefab's
+	// copies are child entities hidden from the Hierarchy).
+	struct PathSpawnerComponent : PathSpawnerSettings
+	{
+		// Runtime state (not serialized)
+		std::vector<glm::mat4> RuntimePlacements;	// Model: each copy's transform in the path's space
+		Ref<Mesh> RuntimeMesh;
+		std::string LoadedMeshPath;
+		Ref<Material> RuntimeMaterial;
+		std::string LoadedMaterialPath;
+		std::vector<UUID> RuntimeSpawned;			// Prefab: the child entities made
+		PathSpawnerSettings RuntimeBuiltSettings;
+		std::vector<PathPoint> RuntimeBuiltPoints;
+		bool RuntimeBuiltClosed = false;
+		bool RuntimeBuilt = false;
+		std::string RuntimeError;					// Why the last build placed nothing, for the Inspector
+	};
+
+	// Marks an entity a Path Spawner made (the root of a prefab's copy). Never saved: the spawner makes
+	// it again from its path.
+	struct PathSpawnedComponent
+	{
+		UUID Spawner = 0;
+	};
+
 	// What a follower does when it reaches an end of its path.
 	enum class PathEndMode : uint8_t
 	{
@@ -1656,7 +1726,7 @@ namespace Bellows {
 		SpriteRendererComponent, SpriteAnimatorComponent, TimelineComponent, TileMapComponent, DirectionalLightComponent, PointLightComponent, SpotLightComponent, AreaLightComponent, GIVolumeComponent, ReflectionProbeComponent, SkyLightComponent,
 		RigidBodyComponent, BoxColliderComponent, SphereColliderComponent, CapsuleColliderComponent, MeshColliderComponent, JointComponent, RagdollComponent, CharacterControllerComponent,
 		RigidBody2DComponent, BoxCollider2DComponent, CircleCollider2DComponent, CapsuleCollider2DComponent,
-		ScriptComponent, AudioSourceComponent, AudioListenerComponent, TextComponent, ParticleEmitterComponent, TrailComponent, BeamComponent, PathComponent, PathFollowerComponent, PathMeshComponent, EffectShapeComponent, DecalComponent,
+		ScriptComponent, AudioSourceComponent, AudioListenerComponent, TextComponent, ParticleEmitterComponent, TrailComponent, BeamComponent, PathComponent, PathFollowerComponent, PathMeshComponent, PathSpawnerComponent, PathSpawnedComponent, EffectShapeComponent, DecalComponent,
 		UICanvasComponent, UIRectComponent, UIImageComponent, UILayoutComponent, UIScrollComponent,
 		UIButtonComponent, UIToggleComponent, UISliderComponent, UIDropdownComponent, UITextInputComponent, PrefabComponent>;
 

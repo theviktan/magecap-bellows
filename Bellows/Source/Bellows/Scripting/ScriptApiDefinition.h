@@ -31,6 +31,7 @@
 #include "Bellows/Scene/BeamSystem.h"
 #include "Bellows/Scene/EffectShapeSystem.h"
 #include "Bellows/Scene/ParticleSystem.h"
+#include "Bellows/Scene/PathSpawner.h"
 #include "Bellows/Scene/PathSystem.h"
 #include "Bellows/Scene/SpriteSystem.h"
 #include "Bellows/Scene/TileMapSystem.h"
@@ -3324,6 +3325,67 @@ namespace Bellows::Scripting {
 		pathMesh.ReadOnly("vertex_count", [](const PathMeshRef& r) { return r.Get().RuntimeMesh ? static_cast<int>(r.Get().RuntimeMesh->GetVertices().size()) : 0; },
 			"How many vertices its mesh has now (0 when there's nothing to build); a change shows after the next frame");
 
+		using SpawnLimits = PathSpawnerSettings;
+		auto pathSpawner = api.template Class<PathSpawnerRef>("PathSpawner",
+			"Places copies of a model or prefab along the Path on the same entity, every spacing meters, kept in step with the path: "
+			"fence posts, trees, lamps, crates. The copies are made again whenever the path or these settings change; they aren't saved");
+		pathSpawner.Property("item", [](const PathSpawnerRef& r) { return std::string(PathSpawnItemToString(r.Get().Item)); },
+			[](const PathSpawnerRef& r, const std::string& v)
+			{
+				const std::optional<PathSpawnItem> item = PathSpawnItemFromString(v);
+				if (!item)
+					throw ScriptValueError("Unknown path spawner item '" + v + "'. Items: model, prefab");
+				r.Get().Item = *item;
+			}, "'model' draws mesh at every place (fast, nothing else); 'prefab' places a copy of prefab there, with its colliders, lights and scripts");
+		pathSpawner.Property("mesh", [](const PathSpawnerRef& r) { return r.Get().MeshPath; },
+			[](const PathSpawnerRef& r, const std::string& v) { r.Get().MeshPath = v; }, "For 'model': the model (an asset path or a built-in shape)");
+		pathSpawner.Property("material", [](const PathSpawnerRef& r) { return r.Get().MaterialPath; },
+			[](const PathSpawnerRef& r, const std::string& v) { r.Get().MaterialPath = v; }, "For 'model': a material; empty uses the model's own");
+		pathSpawner.Property("prefab", [](const PathSpawnerRef& r) { return r.Get().PrefabPath; },
+			[](const PathSpawnerRef& r, const std::string& v) { r.Get().PrefabPath = v; }, "For 'prefab': the prefab (an asset path)");
+		pathSpawner.Property("spacing", [](const PathSpawnerRef& r) { return r.Get().Spacing; },
+			[](const PathSpawnerRef& r, float v) { r.Get().Spacing = Detail::RangeValue("A PathSpawner's spacing", v, SpawnLimits::MinSpacing, SpawnLimits::MaxSpacing, "0.05 to 10000"); },
+			"Meters along the path between copies");
+		pathSpawner.Property("start_offset", [](const PathSpawnerRef& r) { return r.Get().StartOffset; },
+			[](const PathSpawnerRef& r, float v) { r.Get().StartOffset = Detail::RangeValue("A PathSpawner's start_offset", v, 0.0f, SpawnLimits::MaxDistance, "0 to 10000"); },
+			"Meters along the path to the first copy");
+		pathSpawner.Property("side", [](const PathSpawnerRef& r) { return std::string(PathSpawnSideToString(r.Get().Side)); },
+			[](const PathSpawnerRef& r, const std::string& v)
+			{
+				const std::optional<PathSpawnSide> side = PathSpawnSideFromString(v);
+				if (!side)
+					throw ScriptValueError("Unknown path spawner side '" + v + "'. Sides: center, left, right, both");
+				r.Get().Side = *side;
+			}, "'center' on the path, 'left' or 'right' side_distance off it, 'both' a copy on each side");
+		pathSpawner.Property("side_distance", [](const PathSpawnerRef& r) { return r.Get().SideDistance; },
+			[](const PathSpawnerRef& r, float v) { r.Get().SideDistance = Detail::RangeValue("A PathSpawner's side_distance", v, -SpawnLimits::MaxDistance, SpawnLimits::MaxDistance, "-10000 to 10000"); },
+			"Meters across the path for 'left', 'right' and 'both'");
+		pathSpawner.Property("face_path", [](const PathSpawnerRef& r) { return r.Get().FacePath; }, [](const PathSpawnerRef& r, bool v) { r.Get().FacePath = v; },
+			"True: each copy's forward (-Z) points along the path; false: they keep the path entity's turn");
+		pathSpawner.Property("rotation_jitter", [](const PathSpawnerRef& r) { return r.Get().RotationJitter; },
+			[](const PathSpawnerRef& r, float v) { r.Get().RotationJitter = Detail::RangeValue("A PathSpawner's rotation_jitter", v, 0.0f, SpawnLimits::MaxRotationJitter, "0 to 180"); },
+			"Degrees each copy may turn either way about its up, at random");
+		pathSpawner.Property("scale_jitter", [](const PathSpawnerRef& r) { return r.Get().ScaleJitter; },
+			[](const PathSpawnerRef& r, float v) { r.Get().ScaleJitter = Detail::RangeValue("A PathSpawner's scale_jitter", v, 0.0f, SpawnLimits::MaxScaleJitter, "0 to 0.9"); },
+			"How much bigger or smaller each copy may be at random, as a fraction (0.2: from 0.8 to 1.2 times)");
+		pathSpawner.Property("position_jitter", [](const PathSpawnerRef& r) { return r.Get().PositionJitter; },
+			[](const PathSpawnerRef& r, float v) { r.Get().PositionJitter = Detail::RangeValue("A PathSpawner's position_jitter", v, 0.0f, SpawnLimits::MaxDistance, "0 to 10000"); },
+			"Meters each copy may move either way across the path, at random");
+		pathSpawner.Property("seed", [](const PathSpawnerRef& r) { return static_cast<int>(r.Get().Seed); },
+			[](const PathSpawnerRef& r, int v)
+			{
+				if (v < 0)
+					throw ScriptValueError("A PathSpawner's seed must be 0 or more");
+				r.Get().Seed = static_cast<uint32_t>(v);
+			}, "The jitter's seed: the same seed always places the same way");
+		pathSpawner.Property("cast_shadows", [](const PathSpawnerRef& r) { return r.Get().CastShadows; }, [](const PathSpawnerRef& r, bool v) { r.Get().CastShadows = v; }, "For 'model'");
+		pathSpawner.Property("visible", [](const PathSpawnerRef& r) { return r.Get().Visible; }, [](const PathSpawnerRef& r, bool v) { r.Get().Visible = v; }, "For 'model'");
+		pathSpawner.ReadOnly("count", [](const PathSpawnerRef& r)
+			{
+				const PathSpawnerComponent& c = r.Get();
+				return static_cast<int>(c.Item == PathSpawnItem::Model ? c.RuntimePlacements.size() : c.RuntimeSpawned.size());
+			}, "How many copies it has placed now; a change shows after the next frame");
+
 		using FollowerLimits = PathFollowerComponent;
 		auto pathFollower = api.template Class<PathFollowerRef>("PathFollower",
 			"Moves its entity along a Path during play: moving platforms, patrols, rails, camera tracks. Scripts hear 'path ended' when it "
@@ -4052,6 +4114,17 @@ namespace Bellows::Scripting {
 				c.Target = target.GetUUID();
 			},
 			"For 'entity': the entity it reaches, or nothing");
+		pathSpawner.ReadOnly("copies", [](const PathSpawnerRef& r)
+			{
+				std::vector<ScriptEntity> copies;
+				Scene& scene = *r.GetEntity().GetScene();
+				for (UUID id : r.Get().RuntimeSpawned)
+				{
+					if (Entity copy = scene.TryGetEntityByUUID(id))
+						copies.emplace_back(copy);
+				}
+				return copies;
+			}, "For 'prefab': the entities it placed, in order along the path (they're replaced when the path or settings change)");
 		pathFollower.Property("path",
 			[](const PathFollowerRef& r) -> std::optional<ScriptEntity>
 			{

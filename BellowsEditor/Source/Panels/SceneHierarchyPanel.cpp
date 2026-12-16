@@ -86,6 +86,7 @@ namespace Bellows {
 			add(entity.HasComponent<NavLinkComponent>(), ICON_LINK, "Navigation link");
 			add(entity.HasComponent<PathComponent>() && !entity.HasComponent<PathMeshComponent>(), ICON_ROUTE, "Path");
 			add(entity.HasComponent<PathMeshComponent>(), ICON_ROUTE, "Path mesh");
+			add(entity.HasComponent<PathSpawnerComponent>(), ICON_BOXES, "Places copies along its path");
 			add(entity.HasComponent<PathFollowerComponent>(), ICON_MOVE, "Follows a path");
 			add(entity.HasComponent<BoneAttachmentComponent>(), ICON_PAPERCLIP, "On a bone");
 			add(entity.HasComponent<ParticleEmitterComponent>(), ICON_FLAME, "Particles");
@@ -596,9 +597,22 @@ namespace Bellows {
 		}
 	}
 
+	namespace {
+
+		// An entity's children as the Hierarchy lists them: a Path Spawner's copies are generated and
+		// not edited one by one, so they're left out.
+		std::vector<Entity> ListedChildren(Entity entity)
+		{
+			std::vector<Entity> children = entity.GetChildren();
+			std::erase_if(children, [](Entity child) { return child && child.HasComponent<PathSpawnedComponent>(); });
+			return children;
+		}
+
+	}
+
 	void SceneHierarchyPanel::CollectRows(Entity entity, int depth, UUID group)
 	{
-		const std::vector<Entity> children = entity.GetChildren();
+		const std::vector<Entity> children = ListedChildren(entity);
 		m_Rows.push_back({ RowKind::Entity, entity, group, depth, !children.empty() });
 		// The tree node keeps whether it is open in the window's storage, under its ID.
 		if (children.empty() || ImGui::GetStateStorage()->GetInt(GetNodeID(entity.GetUUID()), 0) == 0)
@@ -610,7 +624,7 @@ namespace Bellows {
 	{
 		// An entity shows when it matches or something under it does, with every row open.
 		const size_t index = m_Rows.size();
-		const std::vector<Entity> children = entity.GetChildren();
+		const std::vector<Entity> children = ListedChildren(entity);
 		m_Rows.push_back({ RowKind::Entity, entity, group, depth, !children.empty() });
 		bool matched = HierarchyLogic::Matches(*entity.GetScene(), entity, filter);
 		for (Entity child : children)

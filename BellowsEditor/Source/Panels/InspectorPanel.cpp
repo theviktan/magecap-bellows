@@ -35,6 +35,7 @@
 #include <imgui_stdlib.h>
 
 #include <fstream>
+#include <limits>
 #include <optional>
 #include <vector>
 
@@ -2035,6 +2036,70 @@ namespace Bellows {
 				const size_t vertices = c.RuntimeMesh->GetVertices().size();
 				const size_t triangles = c.RuntimeMesh->GetIndices().size() / 3;
 				ImGui::TextDisabled("%zu vertices, %zu triangles", vertices, triangles);
+			}
+		});
+
+		DrawComponent<PathSpawnerComponent>(m_Editor, entity, ICON_BOXES, "Path Spawner", [&](PathSpawnerComponent& c)
+		{
+			using Limits = PathSpawnerSettings;
+			if (UI::BeginPropertyGrid("PathSpawner"))
+			{
+				static const char* const s_Items[] = { "Model", "Prefab" };
+				int item = static_cast<int>(c.Item);
+				if (UI::PropertyCombo("Places", item, s_Items, 2,
+					"Model: drawn at every place in fast batches, nothing else. Prefab: a copy with its colliders, lights and scripts at every place"))
+					c.Item = static_cast<PathSpawnItem>(item);
+				if (c.Item == PathSpawnItem::Model)
+				{
+					UI::PropertyAsset("Mesh", c.MeshPath, AssetType::Mesh, "The model placed along the path", true);
+					UI::PropertyAsset("Material", c.MaterialPath, AssetType::Material, "Empty uses the model's own materials");
+				}
+				else
+					UI::PropertyAsset("Prefab", c.PrefabPath, AssetType::Prefab, "The prefab copied along the path");
+				UI::Property("Spacing", c.Spacing, 0.05f, Limits::MinSpacing, Limits::MaxSpacing, "%.2f m", "Meters along the path between copies");
+				UI::Property("Start Offset", c.StartOffset, 0.05f, 0.0f, Limits::MaxDistance, "%.2f m", "Meters along the path to the first copy");
+				static const char* const s_Sides[] = { "Center", "Left", "Right", "Both" };
+				int side = static_cast<int>(c.Side);
+				if (UI::PropertyCombo("Side", side, s_Sides, 4, "On the path, to one side of it, or a copy on each side"))
+					c.Side = static_cast<PathSpawnSide>(side);
+				if (c.Side != PathSpawnSide::Center)
+					UI::Property("Side Distance", c.SideDistance, 0.05f, -Limits::MaxDistance, Limits::MaxDistance, "%.2f m", "Meters across the path");
+				UI::Property("Face Path", c.FacePath, "Each copy's forward (-Z) points along the path; off, they keep this entity's turn");
+				if (c.Item == PathSpawnItem::Model)
+				{
+					UI::Property("Cast Shadows", c.CastShadows);
+					UI::Property("Visible", c.Visible);
+				}
+				UI::EndPropertyGrid();
+			}
+			UI::SectionHeader("Random");
+			if (UI::BeginPropertyGrid("PathSpawnerRandom"))
+			{
+				UI::Property("Turn", c.RotationJitter, 0.5f, 0.0f, Limits::MaxRotationJitter, "%.0f°", "Degrees each copy may turn either way about its up");
+				UI::Property("Scale", c.ScaleJitter, 0.01f, 0.0f, Limits::MaxScaleJitter, "%.2f", "How much bigger or smaller each copy may be: 0.2 is 0.8 to 1.2 times");
+				UI::Property("Shift", c.PositionJitter, 0.01f, 0.0f, Limits::MaxDistance, "%.2f m", "Meters each copy may move either way across the path");
+				int seed = static_cast<int>(std::min<uint32_t>(c.Seed, static_cast<uint32_t>(std::numeric_limits<int>::max())));
+				if (UI::Property("Seed", seed, 0, std::numeric_limits<int>::max(), "The same seed always places the same way; change it for another arrangement"))
+					c.Seed = static_cast<uint32_t>(std::max(seed, 0));
+				UI::EndPropertyGrid();
+			}
+			c.Clamp();
+
+			const char* warning = nullptr;
+			if (!entity.HasComponent<PathComponent>())
+				warning = "It places copies along a Path on this entity: add a Path.";
+			else if (!c.RuntimeError.empty())
+				warning = c.RuntimeError.c_str();
+			if (warning)
+			{
+				ImGui::PushStyleColor(ImGuiCol_Text, Theme::ToVec4(Theme::Warning));
+				ImGui::TextWrapped(ICON_TRIANGLE_ALERT "  %s", warning);
+				ImGui::PopStyleColor();
+			}
+			else
+			{
+				const size_t count = c.Item == PathSpawnItem::Model ? c.RuntimePlacements.size() : c.RuntimeSpawned.size();
+				ImGui::TextDisabled("%zu %s", count, count == 1 ? "copy" : "copies");
 			}
 		});
 
@@ -4696,6 +4761,12 @@ namespace Bellows {
 					if (!entity.HasComponent<SpriteRendererComponent>())
 						entity.AddComponent<SpriteRendererComponent>().Filter = TextureFilter::Nearest;
 				}
+				if constexpr (std::is_same_v<T, PathSpawnerComponent>)
+				{
+					// It places copies along a path on the same entity.
+					if (!entity.HasComponent<PathComponent>())
+						entity.AddComponent<PathComponent>();
+				}
 				if constexpr (std::is_same_v<T, PathMeshComponent>)
 				{
 					// It's made from a path on the same entity.
@@ -4769,6 +4840,7 @@ namespace Bellows {
 		entry.operator()<PathComponent>(ICON_ROUTE, "Path", "Behavior");
 		entry.operator()<PathFollowerComponent>(ICON_MOVE, "Path Follower", "Behavior");
 		entry.operator()<PathMeshComponent>(ICON_ROUTE, "Path Mesh", "Rendering");
+		entry.operator()<PathSpawnerComponent>(ICON_BOXES, "Path Spawner", "Rendering");
 		entry.operator()<BoneAttachmentComponent>(ICON_PAPERCLIP, "Bone Attachment", "Behavior");
 		entry.operator()<AudioSourceComponent>(ICON_VOLUME_2, "Audio Source", "Audio");
 		entry.operator()<AudioListenerComponent>(ICON_MUSIC, "Audio Listener", "Audio");

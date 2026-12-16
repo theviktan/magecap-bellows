@@ -688,6 +688,11 @@ function test_paths()
 	wait 2 frames
 	check(curb.vertex_count > 0, "a PathMesh builds its mesh ({curb.vertex_count} vertices)")
 	check(fails(function() set curb.shape to "star" end), "an unknown shape fails")
+	set lamps to track.add_component("PathSpawner")
+	set lamps.spacing to 5
+	set lamps.side to "both"
+	wait 2 frames
+	check(lamps.count is 6 and length(lamps.copies) is 0, "a PathSpawner places models on both sides ({lamps.count})")
 	cart.destroy()
 	track.destroy()
 end

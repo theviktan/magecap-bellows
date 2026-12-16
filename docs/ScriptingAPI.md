@@ -1245,6 +1245,31 @@ static body, without a `RigidBody`.
 
 Values out of range, NaN and unknown modes or shapes raise `ValueError`.
 
+### `PathSpawner`
+Places copies of a model or a prefab along the [`Path`](#path) on the same entity, every `spacing`
+meters, kept in step with the path: fence posts, trees, lamps, crates. The copies are made again
+whenever the path or these settings change, in the editor and while the game plays; they're never
+saved, and the editor's Hierarchy doesn't list them (clicking one selects the spawner).
+* `item`: `"model"` draws `mesh` (with `material`, or its own) at every place in instanced batches,
+  with nothing else; `"prefab"` places a copy of `prefab` there as a child entity, with its
+  colliders, lights and scripts.
+* `spacing` (meters, 0.05 to 10000) and `start_offset` (meters to the first copy). A closed path
+  stops before coming back round to its first copy.
+* `side`: `"center"`, `"left"`, `"right"` (`side_distance` meters across the path) or `"both"` (a
+  copy on each side).
+* `face_path`: each copy's forward (-Z) along the path; off, they keep the path entity's turn.
+* Random: `rotation_jitter` (degrees either way about the copy's up, 0 to 180), `scale_jitter`
+  (0 to 0.9: 0.2 makes copies 0.8 to 1.2 times as big), `position_jitter` (meters either way across
+  the path) and `seed`. The same seed always places the same way, and a copy keeps its jitter when
+  the path gets longer.
+* `cast_shadows`, `visible` (models).
+* Read-only: `count`, how many copies there are now, and `copies`, a prefab's copies as entities in
+  order along the path. They're replaced when the path or settings change, and a change shows after
+  the next frame. A spawner inside a copy another spawner placed doesn't place prefabs, so a prefab
+  that places itself can't multiply. At most 10,000 copies are placed.
+
+Values out of range, NaN, unknown items or sides, and a negative seed raise `ValueError`.
+
 ### `PathFollower`
 Moves its entity along a [`Path`](#path) during play: moving platforms, patrols, carts, camera
 tracks. Each frame it sets the entity's world position (and turn) after scripts and agents, before

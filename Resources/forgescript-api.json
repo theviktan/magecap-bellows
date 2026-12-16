@@ -5141,6 +5141,116 @@
 			]
 		},
 		{
+			"name": "PathSpawner",
+			"doc": "Places copies of a model or prefab along the Path on the same entity, every spacing meters, kept in step with the path: fence posts, trees, lamps, crates. The copies are made again whenever the path or these settings change; they aren't saved",
+			"members": [
+				{
+					"name": "item",
+					"kind": "property",
+					"type": "str",
+					"doc": "'model' draws mesh at every place (fast, nothing else); 'prefab' places a copy of prefab there, with its colliders, lights and scripts"
+				},
+				{
+					"name": "mesh",
+					"kind": "property",
+					"type": "str",
+					"doc": "For 'model': the model (an asset path or a built-in shape)"
+				},
+				{
+					"name": "material",
+					"kind": "property",
+					"type": "str",
+					"doc": "For 'model': a material; empty uses the model's own"
+				},
+				{
+					"name": "prefab",
+					"kind": "property",
+					"type": "str",
+					"doc": "For 'prefab': the prefab (an asset path)"
+				},
+				{
+					"name": "spacing",
+					"kind": "property",
+					"type": "float",
+					"doc": "Meters along the path between copies"
+				},
+				{
+					"name": "start_offset",
+					"kind": "property",
+					"type": "float",
+					"doc": "Meters along the path to the first copy"
+				},
+				{
+					"name": "side",
+					"kind": "property",
+					"type": "str",
+					"doc": "'center' on the path, 'left' or 'right' side_distance off it, 'both' a copy on each side"
+				},
+				{
+					"name": "side_distance",
+					"kind": "property",
+					"type": "float",
+					"doc": "Meters across the path for 'left', 'right' and 'both'"
+				},
+				{
+					"name": "face_path",
+					"kind": "property",
+					"type": "bool",
+					"doc": "True: each copy's forward (-Z) points along the path; false: they keep the path entity's turn"
+				},
+				{
+					"name": "rotation_jitter",
+					"kind": "property",
+					"type": "float",
+					"doc": "Degrees each copy may turn either way about its up, at random"
+				},
+				{
+					"name": "scale_jitter",
+					"kind": "property",
+					"type": "float",
+					"doc": "How much bigger or smaller each copy may be at random, as a fraction (0.2: from 0.8 to 1.2 times)"
+				},
+				{
+					"name": "position_jitter",
+					"kind": "property",
+					"type": "float",
+					"doc": "Meters each copy may move either way across the path, at random"
+				},
+				{
+					"name": "seed",
+					"kind": "property",
+					"type": "int",
+					"doc": "The jitter's seed: the same seed always places the same way"
+				},
+				{
+					"name": "cast_shadows",
+					"kind": "property",
+					"type": "bool",
+					"doc": "For 'model'"
+				},
+				{
+					"name": "visible",
+					"kind": "property",
+					"type": "bool",
+					"doc": "For 'model'"
+				},
+				{
+					"name": "count",
+					"kind": "property",
+					"type": "int",
+					"readonly": true,
+					"doc": "How many copies it has placed now; a change shows after the next frame"
+				},
+				{
+					"name": "copies",
+					"kind": "property",
+					"type": "list[Entity]",
+					"readonly": true,
+					"doc": "For 'prefab': the entities it placed, in order along the path (they're replaced when the path or settings change)"
+				}
+			]
+		},
+		{
 			"name": "PathFollower",
 			"doc": "Moves its entity along a Path during play: moving platforms, patrols, rails, camera tracks. Scripts hear 'path ended' when it reaches an end",
 			"members": [

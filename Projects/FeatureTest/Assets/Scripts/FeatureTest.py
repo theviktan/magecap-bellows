@@ -2165,6 +2165,35 @@ class FeatureTest(bellows.Script):
         yield from self.wait_frames(2)
         self.check(road.vertex_count == 0, "bend with no model builds nothing")
 
+        # Copies along the track (10 m long): models first, then a prefab's copies as child entities.
+        posts = track.add_component(bellows.PathSpawner)
+        self.check(posts.item == "model" and close(posts.spacing, 2.0) and posts.side == "center" and posts.face_path, "PathSpawner defaults")
+        posts.spacing = 2.5
+        posts.side = "both"
+        yield from self.wait_frames(2)
+        self.check(posts.count == 10 and posts.copies == [], f"models every 2.5 m on both sides ({posts.count})")
+        posts.item = "prefab"
+        posts.prefab = "Prefabs/Ball.bprefab"
+        posts.side = "center"
+        posts.spacing = 5.0
+        yield from self.wait_frames(2)
+        copies = posts.copies
+        self.check(posts.count == 3 and len(copies) == 3 and all(c.parent == track for c in copies),
+                   f"a prefab's copies are child entities ({posts.count}, {[c.name for c in copies]})")
+        # The ball may fall a little in two frames: only where it is along and across the track counts.
+        self.check(abs(copies[1].position.x - 105.0) < 0.05 and abs(copies[1].position.z) < 0.05,
+                   f"the middle copy is placed 5 m along ({copies[1].position})")
+        posts.spacing = 10.0
+        yield from self.wait_frames(2)
+        self.check(posts.count == 2 and not copies[2].valid, "changed settings replace the copies")
+        for bad, description in ((lambda: setattr(posts, "item", "goat"), "an unknown item"), (lambda: setattr(posts, "side", "up"), "an unknown side"),
+                                 (lambda: setattr(posts, "spacing", 0.0), "spacing 0"), (lambda: setattr(posts, "scale_jitter", 2.0), "scale_jitter 2"),
+                                 (lambda: setattr(posts, "seed", -1), "a negative seed")):
+            self.check(raises(bad, ValueError), f"{description} raises ValueError")
+        posts.item = "model"
+        yield from self.wait_frames(2)
+        self.check(posts.copies == [] and posts.count == 2, "back to models, the prefab's copies go")
+
         track.destroy()
         yield from self.wait_frames(1)
         held = cart.position

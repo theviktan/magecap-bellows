@@ -1015,7 +1015,10 @@ TEST_CASE("Fuzz: damaged scenes and prefabs are loaded or refused, never crash")
 		{ "Position": [8, 1, 0] } ] },
 		"PathMesh": { "Mode": "extrude", "Shape": "custom", "Width": 3.0, "Depth": 0.5, "Radius": 0.3, "Sides": 10,
 			"CustomShape": [[-1, 0], [-1, 0.2], [1, 0.2], [1, 0]], "Offset": [0, 0.02], "Spacing": 0.5, "Mesh": "", "Material": "",
-			"TileLength": 2.0, "CastShadows": true, "Visible": true, "Collider": true } })"));
+			"TileLength": 2.0, "CastShadows": true, "Visible": true, "Collider": true },
+		"PathSpawner": { "Item": "prefab", "Mesh": "Builtin/Cube", "Material": "", "Prefab": "Wheel.bprefab", "Spacing": 2.0,
+			"StartOffset": 0.5, "Side": "both", "SideDistance": 1.5, "FacePath": true, "RotationJitter": 20.0, "ScaleJitter": 0.1,
+			"PositionJitter": 0.2, "Seed": 5, "CastShadows": true, "Visible": true } })"));
 	scene["Entities"].push_back(Json::parse(R"({ "ID": 4343434344, "Name": "Cart", "Parent": 0, "PathFollower": { "Path": 4343434343,
 		"Speed": -1.5, "EndMode": "ping_pong", "Facing": "forward_2d", "StartDistance": 2.0, "Playing": true } })"));
 	const Json prefab = ReadJsonFile(project / "Prefabs" / "Ball.bprefab");

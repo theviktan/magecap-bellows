@@ -13,6 +13,7 @@
 #include "Bellows/Scene/PrefabInstances.h"
 #include "Bellows/Scene/SpriteSystem.h"
 #include "Bellows/Scene/TileMapSystem.h"
+#include "Bellows/Scene/PathSpawner.h"
 #include "Bellows/Scene/PathSystem.h"
 #include "Bellows/Scene/TrailSystem.h"
 
@@ -1394,6 +1395,31 @@ namespace Bellows {
 				component.Clamp();
 			}
 
+			if (auto it = json.find("PathSpawner"); it != json.end())
+			{
+				auto& component = entity.AddOrReplaceComponent<PathSpawnerComponent>();
+				std::string item = PathSpawnItemToString(component.Item);
+				JsonRead(*it, "Item", item);
+				component.Item = PathSpawnItemFromString(item).value_or(component.Item);
+				JsonRead(*it, "Mesh", component.MeshPath);
+				JsonRead(*it, "Material", component.MaterialPath);
+				JsonRead(*it, "Prefab", component.PrefabPath);
+				JsonRead(*it, "Spacing", component.Spacing);
+				JsonRead(*it, "StartOffset", component.StartOffset);
+				std::string side = PathSpawnSideToString(component.Side);
+				JsonRead(*it, "Side", side);
+				component.Side = PathSpawnSideFromString(side).value_or(component.Side);
+				JsonRead(*it, "SideDistance", component.SideDistance);
+				JsonRead(*it, "FacePath", component.FacePath);
+				JsonRead(*it, "RotationJitter", component.RotationJitter);
+				JsonRead(*it, "ScaleJitter", component.ScaleJitter);
+				JsonRead(*it, "PositionJitter", component.PositionJitter);
+				JsonRead(*it, "Seed", component.Seed);
+				JsonRead(*it, "CastShadows", component.CastShadows);
+				JsonRead(*it, "Visible", component.Visible);
+				component.Clamp();
+			}
+
 			if (auto it = json.find("PathFollower"); it != json.end())
 			{
 				auto& component = entity.AddOrReplaceComponent<PathFollowerComponent>();
@@ -2279,6 +2305,26 @@ namespace Bellows {
 			j["Collider"] = c->Collider;
 		}
 
+		if (const auto* c = entity.TryGetComponent<PathSpawnerComponent>())
+		{
+			Json& j = json["PathSpawner"];
+			j["Item"] = PathSpawnItemToString(c->Item);
+			j["Mesh"] = c->MeshPath;
+			j["Material"] = c->MaterialPath;
+			j["Prefab"] = c->PrefabPath;
+			j["Spacing"] = c->Spacing;
+			j["StartOffset"] = c->StartOffset;
+			j["Side"] = PathSpawnSideToString(c->Side);
+			j["SideDistance"] = c->SideDistance;
+			j["FacePath"] = c->FacePath;
+			j["RotationJitter"] = c->RotationJitter;
+			j["ScaleJitter"] = c->ScaleJitter;
+			j["PositionJitter"] = c->PositionJitter;
+			j["Seed"] = c->Seed;
+			j["CastShadows"] = c->CastShadows;
+			j["Visible"] = c->Visible;
+		}
+
 		if (const auto* c = entity.TryGetComponent<PathFollowerComponent>())
 		{
 			Json& j = json["PathFollower"];
@@ -2491,6 +2537,9 @@ namespace Bellows {
 		Json entities = Json::array();
 		std::function<void(Entity)> visit = [&](Entity entity)
 		{
+			// A Path Spawner's copies are made again from its path, never saved.
+			if (entity.HasComponent<PathSpawnedComponent>())
+				return;
 			if (PrefabInstances::IsLinkedRoot(entity))
 			{
 				if (std::optional<Json> entry = PrefabInstances::Collapse(entity))

@@ -112,6 +112,21 @@ namespace Bellows {
 		ClampGradient(ColorGradient);
 	}
 
+	void PathSpawnerSettings::Clamp()
+	{
+		const PathSpawnerSettings defaults;
+		Spacing = ClampOrDefault(Spacing, MinSpacing, MaxSpacing, defaults.Spacing);
+		StartOffset = ClampOrDefault(StartOffset, 0.0f, MaxDistance, defaults.StartOffset);
+		SideDistance = ClampOrDefault(SideDistance, -MaxDistance, MaxDistance, defaults.SideDistance);
+		RotationJitter = ClampOrDefault(RotationJitter, 0.0f, MaxRotationJitter, defaults.RotationJitter);
+		ScaleJitter = ClampOrDefault(ScaleJitter, 0.0f, MaxScaleJitter, defaults.ScaleJitter);
+		PositionJitter = ClampOrDefault(PositionJitter, 0.0f, MaxDistance, defaults.PositionJitter);
+		if (static_cast<uint8_t>(Item) > static_cast<uint8_t>(PathSpawnItem::Prefab))
+			Item = defaults.Item;
+		if (static_cast<uint8_t>(Side) > static_cast<uint8_t>(PathSpawnSide::Both))
+			Side = defaults.Side;
+	}
+
 	void PathMeshSettings::Clamp()
 	{
 		const PathMeshSettings defaults;

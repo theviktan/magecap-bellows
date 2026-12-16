@@ -312,7 +312,11 @@ namespace Bellows {
   a follower's speed. Path Followers move after scripts and agents, before physics. A Path Mesh's geometry is
   pure math too (`Scene/PathMeshBuilder.h`, tested without a GPU); `Scene::UpdatePathMeshes` builds it again
   when the points or `PathMeshSettings` change (even without a GPU, for the collider), and `PhysicsWorld`
-  keeps a static body of its triangles, like a terrain's.
+  keeps a static body of its triangles, like a terrain's. A Path Spawner's places are pure math too
+  (`Scene/PathSpawner.h`); `Scene::UpdatePathSpawners` makes its copies again when they change: models as
+  instanced transforms, prefabs as child entities marked `PathSpawnedComponent`, which saving
+  (`SerializeEntityTree`, a prefab copy's added entities), duplicating and the editor's Hierarchy and
+  picking all pass over.
 * A placed prefab is a linked copy (`Scene/PrefabInstances.h`): `SceneSerializer::SerializeEntityTree`
   saves it as one `"Instance"` entry (its prefab, and the overrides, added entities and removed parts that
   differ, found by comparing the copy with the prefab it was expanded from, `PrefabComponent::RuntimeBase`),

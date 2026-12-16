@@ -759,6 +759,9 @@ namespace Bellows::PrefabInstances {
 			std::function<void(Entity)> visitPart;
 			std::function<void(Entity)> visitAdded = [&](Entity entity)
 			{
+				// A Path Spawner's copies are made again from its path, never saved.
+				if (entity.HasComponent<PathSpawnedComponent>())
+					return;
 				if (IsLinkedRoot(entity))
 				{
 					if (std::optional<Json> entry = Collapse(entity))
