@@ -317,6 +317,12 @@ namespace Bellows {
   instanced transforms, prefabs as child entities marked `PathSpawnedComponent`, which saving
   (`SerializeEntityTree`, a prefab copy's added entities), duplicating and the editor's Hierarchy and
   picking all pass over.
+* The audio mixer (`Audio/AudioMixer.h`, saved in the `.bproject`'s `"Audio"`) is a miniaudio node graph:
+  each bus is a sound group whose output runs through its effect nodes into the bus it feeds (Master into
+  the speakers). The effects' DSP is plain C++ in `Audio/AudioEffects.h`, tested sample by sample without
+  miniaudio; a new effect gets its settings table there and a test. The audio thread picks up a changed
+  setting at its next block (`AudioEngine::SetBusEffectValue`), so it never waits on the main thread;
+  changing a chain or the buses builds the bus's nodes again (`ma_node_uninit` waits for the audio thread).
 * A placed prefab is a linked copy (`Scene/PrefabInstances.h`): `SceneSerializer::SerializeEntityTree`
   saves it as one `"Instance"` entry (its prefab, and the overrides, added entities and removed parts that
   differ, found by comparing the copy with the prefab it was expanded from, `PrefabComponent::RuntimeBase`),

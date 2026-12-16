@@ -3690,14 +3690,20 @@ class Vec4:
 def action_names() -> list[str]:
     """The project's input actions, sorted by name"""
 
+def add_bus_effect(bus: str, effect: str) -> int:
+    """Adds an effect (low_pass, high_pass, reverb, delay, compressor or limiter) at the end of a bus's chain, with its default settings; returns its number in the chain"""
+
 def bake_navigation(area_min: Vec3 | typing.Sequence[float] | None = None, area_max: Vec3 | typing.Sequence[float] | None = None) -> None:
     """Bakes the scene's navmesh again from its static colliders, terrains and NavLinks, for worlds built while the game runs. With no area it bakes the whole scene now (a big world takes a moment) and raises an error saying why when there's nothing to walk on. With an area (two opposite corners; only the sides count, not the heights) it bakes just the navmesh's 32 m squares the area touches, in the background while the game goes on: the new navmesh takes over a frame or more later and agents walk on, finding new paths. Areas asked for while one bakes are baked together after it. Ground beyond what the navmesh covers needs a whole bake"""
 
 def box_cast(origin: Vec3 | typing.Sequence[float], half_extents: Vec3 | typing.Sequence[float], direction: Vec3 | typing.Sequence[float], max_distance: float = 1000.0, rotation: Vec3 | typing.Sequence[float] = Vec3(0, 0, 0), ignore: Entity | None = None, triggers: bool = False) -> RaycastHit | None:
     """Sweeps a box (half its size each way, turned by 'rotation' in degrees) from 'origin' along 'direction' and finds the first physics collider it meets; returns RaycastHit (its point where the shape touched, its distance how far the shape went: 0 when it starts touching) or None. Play mode only. 'ignore' is an entity it passes through, usually the caster; triggers are passed through unless 'triggers' is True"""
 
+def bus_effects(bus: str) -> list[str]:
+    """The effects a bus's sound runs through, in order: low_pass, high_pass, reverb, delay, compressor, limiter"""
+
 def bus_names() -> list[str]:
-    """The audio buses: Master, Music, Effects"""
+    """The audio buses: Master, Music, Effects and the ones the project adds in Project Settings"""
 
 def capsule_cast(origin: Vec3 | typing.Sequence[float], radius: float, height: float, direction: Vec3 | typing.Sequence[float], max_distance: float = 1000.0, ignore: Entity | None = None, triggers: bool = False) -> RaycastHit | None:
     """Sweeps an upright capsule ('height' tall, its middle at 'origin', like a character's) along 'direction' and finds the first physics collider it meets; returns RaycastHit (its point where the shape touched, its distance how far the shape went: 0 when it starts touching) or None. Play mode only. 'ignore' is an entity it passes through, usually the caster; triggers are passed through unless 'triggers' is True"""
@@ -3734,6 +3740,9 @@ def frame() -> int:
 
 def gamepad_connected() -> bool:
     """True while a gamepad is connected"""
+
+def get_bus_effect(bus: str, index: int, setting: str) -> float:
+    """One setting of a bus's effect"""
 
 def get_bus_volume(bus: str) -> float: ...
 
@@ -3778,6 +3787,8 @@ def is_action_pressed(action: str) -> bool:
 
 def is_action_released(action: str) -> bool:
     """True on the frame the action ended"""
+
+def is_bus_effect_enabled(bus: str, index: int) -> bool: ...
 
 def is_bus_muted(bus: str) -> bool: ...
 
@@ -3887,6 +3898,9 @@ def raycast_2d(origin: Vec3 | typing.Sequence[float], direction: Vec3 | typing.S
 def real_time() -> float:
     """Real-world seconds since January 1, 1970 (UTC); keeps counting while the game is closed, unlike time()"""
 
+def remove_bus_effect(bus: str, index: int) -> None:
+    """Removes the effect at that number in a bus's chain (the first is 0); the ones after it move up"""
+
 def save_data(name: str, value: typing.Any) -> bool:
     """Saves a value (nothing, true/false, numbers, text, vectors, lists and maps) as user_folder()/Saves/<name>.json; false when it can't be written"""
 
@@ -3900,6 +3914,12 @@ def screen_to_world_ray(screen_position: Vec2 | typing.Sequence[float]) -> tuple
 
 def scroll_delta() -> Vec2:
     """Scroll wheel movement this frame"""
+
+def set_bus_effect(bus: str, index: int, setting: str, value: float) -> None:
+    """Changes one setting of a bus's effect (kept in its range), as the sound plays: a low_pass's cutoff and resonance; a reverb's room_size, damping, width, wet and dry; a delay's time, feedback, wet and dry; a compressor's threshold, ratio, attack, release and makeup; a limiter's ceiling and release"""
+
+def set_bus_effect_enabled(bus: str, index: int, enabled: bool = True) -> None:
+    """Turns a bus's effect on or off, keeping it and its settings in the chain"""
 
 def set_bus_muted(bus: str, muted: bool = True) -> None:
     """Mutes or unmutes a bus; its volume is kept"""

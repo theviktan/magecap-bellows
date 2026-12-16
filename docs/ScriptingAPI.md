@@ -1739,17 +1739,40 @@ entity field), `instance` (the running object or `None`).
 * `AudioListener`: `active`. Without an active listener the primary camera hears the scene.
 * `AudioSource.bus`: the bus the source plays on (default `"Effects"`).
 
-Audio buses group sounds like a mixer: `"Master"` (everything), `"Music"` and `"Effects"` (both feed
-Master). Each play starts from the volumes in Project Settings → Audio buses. Unknown bus names
-raise `ValueError`.
+Audio buses group sounds like a mixer: `"Master"` (everything), `"Music"` and `"Effects"`, and the buses
+the project adds in Project Settings → Audio, each feeding Master or another bus. A bus's sound runs
+through its chain of effects on the way. Each play starts from the project's mixer (volumes and
+effects). Unknown bus names raise `ValueError`.
 
 | Function | Description |
 |----------|-------------|
 | `play_sound(path, volume=1.0, bus="Effects")` | Plays a one-shot 2D sound; `False` if the clip can't be loaded. |
 | `set_master_volume(volume)` / `get_master_volume()` | The Master bus volume (1 = normal, 0 = silent). |
-| `bus_names()` | The audio buses: `["Master", "Music", "Effects"]`. |
-| `set_bus_volume(bus, volume)` / `get_bus_volume(bus)` | A bus's volume (1 = normal, 0 = silent). |
+| `bus_names()` | The audio buses: `["Master", "Music", "Effects"]` and the project's own. |
+| `set_bus_volume(bus, volume)` / `get_bus_volume(bus)` | A bus's volume (1 = normal, 0 = silent, up to 4). |
 | `set_bus_muted(bus, muted=True)` / `is_bus_muted(bus)` | Mutes or unmutes a bus; its volume is kept for unmuting. |
+| `bus_effects(bus)` | The effects a bus's sound runs through, in order (`["low_pass", "reverb"]`). |
+| `add_bus_effect(bus, effect)` | Adds an effect at the end of the chain, with its default settings; returns its number (the first is 0). A bus holds up to 8. |
+| `remove_bus_effect(bus, index)` | Removes one; the ones after it move up. |
+| `set_bus_effect(bus, index, setting, value)` / `get_bus_effect(bus, index, setting)` | One setting of an effect, kept in its range. A reverb or delay keeps ringing through the change. |
+| `set_bus_effect_enabled(bus, index, enabled=True)` / `is_bus_effect_enabled(bus, index)` | Turns an effect off and on, keeping it and its settings. |
+
+The effects and their settings:
+
+| Effect | Settings |
+|--------|----------|
+| `low_pass` | `cutoff` (20 to 20000 Hz, 1000): sounds above it are turned down, as through a wall or underwater; `resonance` (0.1 to 10, 0.707 is flat). |
+| `high_pass` | `cutoff` (20 to 20000 Hz, 200): sounds below it are turned down, as on a radio or phone; `resonance`. |
+| `reverb` | `room_size` (0 to 1, 0.5), `damping` (0 to 1, 0.5), `width` (0 to 1, 1), `wet` (0 to 1, 0.3), `dry` (0 to 1, 1). |
+| `delay` | `time` (0.01 to 2 s, 0.35), `feedback` (0 to 0.95, 0.35), `wet` (0 to 1, 0.4), `dry` (0 to 1, 1). |
+| `compressor` | `threshold` (-60 to 0 dB, -18), `ratio` (1 to 20, 4), `attack` (0.1 to 200 ms, 10), `release` (5 to 2000 ms, 120), `makeup` (0 to 24 dB, 0). |
+| `limiter` | `ceiling` (-24 to 0 dB, -1): nothing gets louder than it; `release` (1 to 1000 ms, 50). |
+
+```forge
+# Muffled while the player is underwater.
+set muffle to add_bus_effect("Effects", "low_pass")
+set_bus_effect("Effects", muffle, "cutoff", 600)
+```
 
 ## Tweens
 

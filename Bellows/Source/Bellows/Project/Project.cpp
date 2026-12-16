@@ -217,10 +217,7 @@ namespace Bellows {
 			config.HDRUIBrightness = HDR::ClampUINits(config.HDRUIBrightness, config.HDRPeakBrightness);
 		}
 		if (auto it = json.find("Audio"); it != json.end())
-		{
-			for (const std::string& bus : AudioEngine::GetBusNames())
-				JsonRead(*it, bus.c_str(), config.BusVolumes[bus]);
-		}
+			config.Mixer = AudioMixerConfig::FromJson(*it);
 		if (auto input = json.find("Input"); input != json.end())
 		{
 			if (auto actions = input->find("Actions"); actions != input->end() && actions->is_object())
@@ -260,12 +257,7 @@ namespace Bellows {
 
 	void Project::ApplyAudioSettings() const
 	{
-		for (const std::string& bus : AudioEngine::GetBusNames())
-		{
-			auto it = m_Config.BusVolumes.find(bus);
-			AudioEngine::SetBusVolume(bus, it != m_Config.BusVolumes.end() ? it->second : 1.0f);
-			AudioEngine::SetBusMuted(bus, false);
-		}
+		AudioEngine::ApplyMixer(m_Config.Mixer);
 	}
 
 	void Project::ApplyDisplaySettings() const
@@ -308,9 +300,7 @@ namespace Bellows {
 		runtime["HDR"] = m_Config.HDR;
 		runtime["HDRPeakBrightness"] = m_Config.HDRPeakBrightness;
 		runtime["HDRUIBrightness"] = m_Config.HDRUIBrightness;
-		Json& audio = json["Audio"];
-		for (const auto& [bus, volume] : m_Config.BusVolumes)
-			audio[bus] = volume;
+		json["Audio"] = m_Config.Mixer.ToJson();
 		json["Import"]["ModelFrontFaces"] = ModelFrontToString(m_Config.ModelFrontFaces);
 		Json& actions = json["Input"]["Actions"];
 		actions = Json::object();

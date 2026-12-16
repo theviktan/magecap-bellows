@@ -343,21 +343,8 @@ namespace Bellows {
 					"Use HDR in Windows: Settings > System > Display.");
 			ImGui::PopTextWrapPos();
 		}
-		UI::SectionHeader("Audio buses");
-		if (UI::BeginPropertyGrid("ProjectAudio"))
-		{
-			for (const std::string& bus : AudioEngine::GetBusNames())
-			{
-				float& volume = config.BusVolumes[bus];
-				if (UI::PropertySlider(bus.c_str(), volume, 0.0f, 1.0f, "%.2f", "Starting volume of this bus in the game"))
-				{
-					changed = true;
-					// Heard right away in the editor, too.
-					AudioEngine::SetBusVolume(bus, volume);
-				}
-			}
-			UI::EndPropertyGrid();
-		}
+		UI::SectionHeader("Audio mixer");
+		changed |= DrawAudioMixer(config.Mixer);
 		UI::SectionHeader("Input actions");
 		if (DrawInputActions(config.InputActions))
 		{
@@ -368,6 +355,192 @@ namespace Bellows {
 		m_ProjectDirty |= changed;
 		ImGui::Spacing();
 		UI::TextMuted(project->GetProjectFilePath().string().c_str());
+	}
+
+	bool SettingsPanel::DrawAudioMixer(AudioMixerConfig& mixer)
+	{
+		UI::TextMutedWrapped("Each bus's sound runs through its effects, top to bottom, into the bus it feeds. "
+			"Every play starts from this mixer; scripts can change it while the game plays.");
+		ImGui::Spacing();
+
+		// Changes are heard at once: a moved slider goes to the live effect (a reverb keeps ringing), and a
+		// change to the chain or the buses builds the mixer again.
+		bool changed = false;
+		bool rebuild = false;
+		std::optional<size_t> removeBus;
+		for (size_t busIndex = 0; busIndex < mixer.Buses.size(); busIndex++)
+		{
+			AudioBusConfig& bus = mixer.Buses[busIndex];
+			ImGui::PushID(static_cast<int>(busIndex));
+			UI::BeginComponentCard();
+			ImGui::Spacing();
+			ImGui::AlignTextToFramePadding();
+			ImGui::Text(ICON_VOLUME_2 "  %s", bus.Name.c_str());
+			if (!AudioMixerConfig::IsBuiltIn(bus.Name))
+			{
+				ImGui::SameLine(std::max(ImGui::GetCursorPosX(), ImGui::GetContentRegionAvail().x + ImGui::GetCursorPosX() - ImGui::GetFrameHeight()));
+				if (UI::IconButton(ICON_TRASH_2, "Remove this bus. Audio Sources and scripts that play on it play on Effects instead."))
+					removeBus = busIndex;
+			}
+
+			if (UI::BeginPropertyGrid("Bus"))
+			{
+				if (UI::PropertySlider("Volume", bus.Volume, 0.0f, 1.0f, "%.2f", "This bus's volume when the game starts"))
+				{
+					changed = true;
+					AudioEngine::SetBusVolume(bus.Name, bus.Volume);
+				}
+				if (bus.Name != "Master")
+				{
+					// Any bus the sound wouldn't come back round from.
+					std::vector<std::string> outputs;
+					for (const AudioBusConfig& other : mixer.Buses)
+					{
+						if (other.Name != bus.Name && !mixer.WouldLoop(bus.Name, other.Name))
+							outputs.push_back(other.Name);
+					}
+					std::vector<const char*> labels;
+					int selected = 0;
+					for (size_t i = 0; i < outputs.size(); i++)
+					{
+						labels.push_back(outputs[i].c_str());
+						if (outputs[i] == bus.Output)
+							selected = static_cast<int>(i);
+					}
+					if (UI::PropertyCombo("Output", selected, labels.data(), static_cast<int>(labels.size()), "The bus this one's sound goes into"))
+					{
+						bus.Output = outputs[static_cast<size_t>(selected)];
+						changed = rebuild = true;
+					}
+				}
+				UI::EndPropertyGrid();
+			}
+
+			std::optional<size_t> removeEffect;
+			std::optional<std::pair<size_t, size_t>> swap;
+			for (size_t effectIndex = 0; effectIndex < bus.Effects.size(); effectIndex++)
+			{
+				AudioEffectConfig& effect = bus.Effects[effectIndex];
+				ImGui::PushID(static_cast<int>(effectIndex));
+				ImGui::Separator();
+				if (UI::ToggleSwitch("##On", effect.Enabled, "Turns this effect off and on, keeping its settings"))
+				{
+					changed = true;
+					AudioEngine::SetBusEffectEnabled(bus.Name, effectIndex, effect.Enabled);
+				}
+				ImGui::SameLine();
+				ImGui::AlignTextToFramePadding();
+				if (effect.Enabled)
+					ImGui::TextUnformatted(AudioEffects::GetLabel(effect.Type));
+				else
+					UI::TextMuted(AudioEffects::GetLabel(effect.Type));
+				const float buttons = ImGui::GetFrameHeight() * 3.0f + ImGui::GetStyle().ItemSpacing.x * 2.0f;
+				ImGui::SameLine(std::max(ImGui::GetCursorPosX(), ImGui::GetContentRegionAvail().x + ImGui::GetCursorPosX() - buttons));
+				ImGui::BeginDisabled(effectIndex == 0);
+				if (UI::IconButton(ICON_ARROW_UP, "Move up: run before the effect above"))
+					swap = std::make_pair(effectIndex - 1, effectIndex);
+				ImGui::EndDisabled();
+				ImGui::SameLine();
+				ImGui::BeginDisabled(effectIndex + 1 == bus.Effects.size());
+				if (UI::IconButton(ICON_ARROW_DOWN, "Move down: run after the effect below"))
+					swap = std::make_pair(effectIndex, effectIndex + 1);
+				ImGui::EndDisabled();
+				ImGui::SameLine();
+				if (UI::IconButton(ICON_TRASH_2, "Remove this effect"))
+					removeEffect = effectIndex;
+
+				if (UI::BeginPropertyGrid("Effect"))
+				{
+					const std::vector<AudioEffectSetting>& settings = AudioEffects::GetSettings(effect.Type);
+					for (size_t i = 0; i < settings.size(); i++)
+					{
+						const AudioEffectSetting& setting = settings[i];
+						const std::string unit = setting.Unit;
+						const std::string format = unit == "Hz" || unit == "ms" ? "%.0f " + unit
+							: unit == "dB" ? "%.1f dB" : unit == "s" ? "%.2f s" : unit == ":1" ? "%.1f:1" : "%.2f";
+						float& value = effect.Values[i];
+						if (UI::PropertySlider(setting.Label, value, setting.Min, setting.Max, format.c_str(), setting.Description))
+						{
+							effect.Set(setting.Name, value);
+							changed = true;
+							AudioEngine::SetBusEffectValue(bus.Name, effectIndex, setting.Name, value);
+						}
+					}
+					UI::EndPropertyGrid();
+				}
+				ImGui::PopID();
+			}
+			if (removeEffect)
+			{
+				bus.Effects.erase(bus.Effects.begin() + static_cast<std::ptrdiff_t>(*removeEffect));
+				changed = rebuild = true;
+			}
+			if (swap)
+			{
+				std::swap(bus.Effects[swap->first], bus.Effects[swap->second]);
+				changed = rebuild = true;
+			}
+
+			ImGui::Spacing();
+			const bool full = bus.Effects.size() >= AudioMixerConfig::MaxEffects;
+			ImGui::BeginDisabled(full);
+			if (ImGui::Button(ICON_PLUS "  Add effect"))
+				ImGui::OpenPopup("AddEffect");
+			ImGui::EndDisabled();
+			if (full)
+				UI::Tooltip("A bus holds up to 8 effects.");
+			if (ImGui::BeginPopup("AddEffect"))
+			{
+				for (AudioEffectType type : AudioEffects::GetTypes())
+				{
+					if (ImGui::MenuItem(AudioEffects::GetLabel(type)))
+					{
+						bus.Effects.push_back(AudioEffectConfig::Make(type));
+						changed = rebuild = true;
+					}
+				}
+				ImGui::EndPopup();
+			}
+			ImGui::Spacing();
+			UI::EndComponentCard();
+			ImGui::Spacing();
+			ImGui::PopID();
+		}
+		if (removeBus)
+		{
+			mixer.Buses.erase(mixer.Buses.begin() + static_cast<std::ptrdiff_t>(*removeBus));
+			changed = rebuild = true;
+		}
+
+		// A new bus, by name.
+		const std::optional<std::string> problem = m_NewBusName.empty() ? std::nullopt : mixer.CheckNewName(m_NewBusName);
+		ImGui::SetNextItemWidth(std::max(ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize(ICON_PLUS "  Add bus").x - ImGui::GetStyle().FramePadding.x * 2.0f
+			- ImGui::GetStyle().ItemSpacing.x, 80.0f));
+		const bool entered = ImGui::InputTextWithHint("##NewBus", "New bus name (Voice, Ambience...)", &m_NewBusName, ImGuiInputTextFlags_EnterReturnsTrue);
+		ImGui::SameLine();
+		ImGui::BeginDisabled(m_NewBusName.empty() || problem.has_value());
+		if ((ImGui::Button(ICON_PLUS "  Add bus") || entered) && !m_NewBusName.empty() && !problem)
+		{
+			AudioBusConfig bus;
+			bus.Name = m_NewBusName;
+			mixer.Buses.push_back(std::move(bus));
+			m_NewBusName.clear();
+			changed = rebuild = true;
+		}
+		ImGui::EndDisabled();
+		if (problem)
+		{
+			ImGui::PushStyleColor(ImGuiCol_Text, Theme::ToVec4(Theme::Warning));
+			ImGui::TextWrapped("%s", problem->c_str());
+			ImGui::PopStyleColor();
+		}
+
+		if (rebuild)
+		{
+			mixer.Normalize();
+			AudioEngine::ApplyMixer(mixer);
+		}
+		return changed;
 	}
 
 	bool SettingsPanel::DrawInputActions(InputActionMap& actions)

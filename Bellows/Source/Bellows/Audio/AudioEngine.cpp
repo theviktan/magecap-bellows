@@ -3,23 +3,69 @@
 
 #include "Bellows/Asset/AssetManager.h"
 #include "Bellows/Audio/AudioFiles.h"
+#include "Bellows/Audio/AudioEffects.h"
 #include "Bellows/Core/FileSystem.h"
 #include "Bellows/Scene/Entity.h"
 #include "Bellows/Scene/Scene.h"
 
 #include <miniaudio.h>
 
+#include <algorithm>
+#include <atomic>
+#include <cmath>
+#include <mutex>
+
 namespace Bellows {
 
 	namespace {
 
+		// One effect in a bus's chain: a miniaudio node running an AudioEffectProcessor. Settings changed
+		// from the main thread wait in Pending until the audio thread's next block picks them up.
+		struct EffectNode
+		{
+			ma_node_base Base {};		// First, so the node's address is this one's
+			std::unique_ptr<AudioEffectProcessor> Processor;
+			uint32_t Channels = 2;
+			bool Enabled = true;
+			std::mutex PendingLock;
+			AudioEffectConfig Pending;
+			std::atomic<bool> Changed { false };
+			bool Ready = false;
+		};
+
+		void ProcessEffect(ma_node* node, const float** framesIn, ma_uint32* frameCountIn, float** framesOut, ma_uint32* frameCountOut)
+		{
+			EffectNode& effect = *reinterpret_cast<EffectNode*>(node);
+			const ma_uint32 frames = frameCountIn && framesIn && framesIn[0] ? std::min(*frameCountIn, *frameCountOut) : *frameCountOut;
+			*frameCountOut = frames;
+			float* out = framesOut[0];
+			if (framesIn && framesIn[0])
+				std::copy_n(framesIn[0], static_cast<size_t>(frames) * effect.Channels, out);
+			else
+				std::fill_n(out, static_cast<size_t>(frames) * effect.Channels, 0.0f);
+			// A change waits a block rather than holding up the audio thread.
+			if (effect.Changed.load(std::memory_order_acquire) && effect.PendingLock.try_lock())
+			{
+				effect.Processor->Configure(effect.Pending);
+				effect.Enabled = effect.Pending.Enabled;
+				effect.Changed.store(false, std::memory_order_release);
+				effect.PendingLock.unlock();
+			}
+			if (effect.Enabled)
+				effect.Processor->Process(out, frames);
+		}
+
+		// Processed even while nothing plays into it, so a reverb's or delay's tail rings out.
+		ma_node_vtable s_EffectVTable = { ProcessEffect, nullptr, 1, 1, MA_NODE_FLAG_CONTINUOUS_PROCESSING | MA_NODE_FLAG_ALLOW_NULL_INPUT };
+
 		struct Bus
 		{
 			std::string Name;
-			ma_sound_group Group {};		// Unused for Master, which is the engine itself
-			bool GroupReady = false;		// False if the group failed to start: its sounds go straight to Master
+			ma_sound_group Group {};
+			bool GroupReady = false;		// False if the group failed to start: its sounds go straight to the speakers
 			float Volume = 1.0f;
 			bool Muted = false;
+			std::vector<std::unique_ptr<EffectNode>> Effects;
 		};
 
 		struct AudioState
@@ -31,7 +77,11 @@ namespace Bellows {
 			std::vector<ma_sound*> OneShots;	// Fire-and-forget sounds, released once finished
 			uint64_t OneShotCount = 0;
 			std::string LastOneShot;
-			Bus Buses[3] = { { "Master" }, { "Music" }, { "Effects" } };
+			// The mixer as set (by the project and by scripts), and its buses' miniaudio nodes. A bus keeps its
+			// address while it exists: sounds hold its group.
+			AudioMixerConfig Mixer;
+			std::vector<std::string> BusNames = Mixer.GetNames();
+			std::vector<std::unique_ptr<Bus>> Buses;
 		};
 
 
@@ -56,42 +106,132 @@ namespace Bellows {
 
 		Bus* FindBus(const std::string& name)
 		{
-			for (Bus& bus : s_Audio.Buses)
+			for (const std::unique_ptr<Bus>& bus : s_Audio.Buses)
 			{
-				if (bus.Name == name)
-					return &bus;
+				if (bus->Name == name)
+					return bus.get();
 			}
 			return nullptr;
 		}
 
-		bool IsMaster(const Bus& bus)
+		void ApplyBusVolume(Bus& bus)
 		{
-			return &bus == &s_Audio.Buses[0];
+			if (s_Audio.Initialized && bus.GroupReady)
+				ma_sound_group_set_volume(&bus.Group, bus.Muted ? 0.0f : bus.Volume);
 		}
 
-		void ApplyBusVolume(Bus& bus)
+		void ReleaseEffects(Bus& bus)
+		{
+			// Uninitializing a node detaches it and waits for the audio thread to be done with it.
+			for (const std::unique_ptr<EffectNode>& effect : bus.Effects)
+			{
+				if (effect->Ready)
+					ma_node_uninit(&effect->Base, nullptr);
+			}
+			bus.Effects.clear();
+		}
+
+		void ReleaseBus(Bus& bus)
+		{
+			ReleaseEffects(bus);
+			if (bus.GroupReady)
+				ma_sound_group_uninit(&bus.Group);
+			bus.GroupReady = false;
+		}
+
+		// The bus's group, through its effects, into the bus it feeds (Master: the speakers).
+		void WireBus(Bus& bus, const AudioBusConfig& config)
+		{
+			if (!bus.GroupReady)
+				return;
+			ReleaseEffects(bus);
+			const uint32_t channels = ma_engine_get_channels(&s_Audio.Engine);
+			const uint32_t sampleRate = ma_engine_get_sample_rate(&s_Audio.Engine);
+			ma_node_graph* graph = ma_engine_get_node_graph(&s_Audio.Engine);
+			for (const AudioEffectConfig& settings : config.Effects)
+			{
+				auto effect = std::make_unique<EffectNode>();
+				effect->Channels = channels;
+				effect->Processor = AudioEffectProcessor::Create(settings.Type, channels, sampleRate);
+				effect->Processor->Configure(settings);
+				effect->Enabled = settings.Enabled;
+				ma_node_config nodeConfig = ma_node_config_init();
+				nodeConfig.vtable = &s_EffectVTable;
+				nodeConfig.pInputChannels = &channels;
+				nodeConfig.pOutputChannels = &channels;
+				effect->Ready = ma_node_init(graph, &nodeConfig, nullptr, &effect->Base) == MA_SUCCESS;
+				if (!effect->Ready)
+				{
+					BW_CORE_ERROR("Audio: could not start the '{}' bus's {}; it's left out", bus.Name, AudioEffects::GetLabel(settings.Type));
+					continue;
+				}
+				bus.Effects.push_back(std::move(effect));
+			}
+
+			Bus* output = config.Output.empty() ? nullptr : FindBus(config.Output);
+			ma_node* target = output && output->GroupReady ? static_cast<ma_node*>(&output->Group) : ma_engine_get_endpoint(&s_Audio.Engine);
+			ma_node* from = &bus.Group;
+			for (const std::unique_ptr<EffectNode>& effect : bus.Effects)
+			{
+				ma_node_attach_output_bus(from, 0, &effect->Base, 0);
+				from = &effect->Base;
+			}
+			ma_node_attach_output_bus(from, 0, target, 0);
+		}
+
+		// The buses' nodes made to match the mixer: groups for new buses, none for removed ones, and every
+		// bus's chain made again.
+		void BuildMixer()
 		{
 			if (!s_Audio.Initialized)
 				return;
-			const float volume = bus.Muted ? 0.0f : bus.Volume;
-			if (IsMaster(bus))
-				ma_engine_set_volume(&s_Audio.Engine, volume);
-			else if (bus.GroupReady)
-				ma_sound_group_set_volume(&bus.Group, volume);
+			std::erase_if(s_Audio.Buses, [](std::unique_ptr<Bus>& bus)
+			{
+				if (s_Audio.Mixer.Find(bus->Name))
+					return false;
+				ReleaseBus(*bus);
+				return true;
+			});
+			for (const AudioBusConfig& config : s_Audio.Mixer.Buses)
+			{
+				if (FindBus(config.Name))
+					continue;
+				auto bus = std::make_unique<Bus>();
+				bus->Name = config.Name;
+				bus->GroupReady = ma_sound_group_init(&s_Audio.Engine, 0, nullptr, &bus->Group) == MA_SUCCESS;
+				if (!bus->GroupReady)
+					BW_CORE_ERROR("Audio: could not create the '{}' bus; its sounds play straight to the speakers", config.Name);
+				s_Audio.Buses.push_back(std::move(bus));
+			}
+			for (const AudioBusConfig& config : s_Audio.Mixer.Buses)
+			{
+				Bus& bus = *FindBus(config.Name);
+				bus.Volume = config.Volume;
+				bus.Muted = false;
+				ApplyBusVolume(bus);
+				WireBus(bus, config);
+			}
 		}
 
-		void InitBuses()
+		// The live effect at 'index' of a bus, after its settings in the mixer changed.
+		void UpdateEffect(const std::string& busName, size_t index)
 		{
-			for (Bus& bus : s_Audio.Buses)
-			{
-				bus.Volume = 1.0f;
-				bus.Muted = false;
-				if (IsMaster(bus))
-					continue;
-				bus.GroupReady = ma_sound_group_init(&s_Audio.Engine, 0, nullptr, &bus.Group) == MA_SUCCESS;
-				if (!bus.GroupReady)
-					BW_CORE_ERROR("Audio: could not create the '{}' bus; its sounds play on Master", bus.Name);
-			}
+			Bus* bus = FindBus(busName);
+			const AudioBusConfig* config = s_Audio.Mixer.Find(busName);
+			if (!bus || !config || index >= bus->Effects.size() || index >= config->Effects.size())
+				return;
+			EffectNode& effect = *bus->Effects[index];
+			std::lock_guard lock(effect.PendingLock);
+			effect.Pending = config->Effects[index];
+			effect.Changed.store(true, std::memory_order_release);
+		}
+
+		void RewireBus(const std::string& busName)
+		{
+			Bus* bus = FindBus(busName);
+			const AudioBusConfig* config = s_Audio.Mixer.Find(busName);
+			if (s_Audio.Initialized && bus && config)
+				WireBus(*bus, *config);
 		}
 
 	}
@@ -114,7 +254,7 @@ namespace Bellows {
 		{
 			s_Audio.Initialized = true;
 			s_Audio.NullDevice = false;
-			InitBuses();
+			BuildMixer();
 			BW_CORE_INFO("Audio engine ready ({} Hz)", ma_engine_get_sample_rate(&s_Audio.Engine));
 			return true;
 		}
@@ -132,7 +272,7 @@ namespace Bellows {
 		}
 		s_Audio.Initialized = true;
 		s_Audio.NullDevice = true;
-		InitBuses();
+		BuildMixer();
 		BW_CORE_INFO("Audio engine ready (no output device, sound is silent)");
 		return true;
 	}
@@ -142,12 +282,9 @@ namespace Bellows {
 		if (!s_Audio.Initialized)
 			return;
 		ReleaseOneShots(true);
-		for (Bus& bus : s_Audio.Buses)
-		{
-			if (bus.GroupReady)
-				ma_sound_group_uninit(&bus.Group);
-			bus.GroupReady = false;
-		}
+		for (const std::unique_ptr<Bus>& bus : s_Audio.Buses)
+			ReleaseBus(*bus);
+		s_Audio.Buses.clear();
 		ma_engine_uninit(&s_Audio.Engine);
 		s_Audio.Initialized = false;
 	}
@@ -172,6 +309,7 @@ namespace Bellows {
 		SetBusVolume("Master", volume);
 	}
 
+
 	float AudioEngine::GetMasterVolume()
 	{
 		return s_Audio.Initialized ? GetBusVolume("Master") : 0.0f;
@@ -179,36 +317,41 @@ namespace Bellows {
 
 	const std::vector<std::string>& AudioEngine::GetBusNames()
 	{
-		static const std::vector<std::string> s_Names = { "Master", "Music", "Effects" };
-		return s_Names;
+		return s_Audio.BusNames;
 	}
 
 	bool AudioEngine::IsBus(const std::string& bus)
 	{
-		return FindBus(bus) != nullptr;
+		return s_Audio.Mixer.Find(bus) != nullptr;
 	}
 
 	bool AudioEngine::SetBusVolume(const std::string& name, float volume)
 	{
-		Bus* bus = FindBus(name);
-		if (!bus)
+		AudioBusConfig* config = s_Audio.Mixer.Find(name);
+		if (!config)
 			return false;
-		bus->Volume = std::max(volume, 0.0f);
-		ApplyBusVolume(*bus);
+		config->Volume = std::isfinite(volume) ? std::clamp(volume, 0.0f, 4.0f) : 1.0f;
+		if (Bus* bus = FindBus(name))
+		{
+			bus->Volume = config->Volume;
+			ApplyBusVolume(*bus);
+		}
 		return true;
 	}
 
 	float AudioEngine::GetBusVolume(const std::string& name)
 	{
-		const Bus* bus = FindBus(name);
-		return bus ? bus->Volume : 0.0f;
+		const AudioBusConfig* config = s_Audio.Mixer.Find(name);
+		return config ? config->Volume : 0.0f;
 	}
 
 	bool AudioEngine::SetBusMuted(const std::string& name, bool muted)
 	{
+		if (!IsBus(name))
+			return false;
 		Bus* bus = FindBus(name);
 		if (!bus)
-			return false;
+			return true;
 		bus->Muted = muted;
 		ApplyBusVolume(*bus);
 		return true;
@@ -224,6 +367,58 @@ namespace Bellows {
 	{
 		Bus* bus = FindBus(name);
 		return s_Audio.Initialized && bus && bus->GroupReady ? &bus->Group : nullptr;
+	}
+
+	void AudioEngine::ApplyMixer(const AudioMixerConfig& mixer)
+	{
+		s_Audio.Mixer = mixer;
+		s_Audio.Mixer.Normalize();
+		s_Audio.BusNames = s_Audio.Mixer.GetNames();
+		BuildMixer();
+	}
+
+	const AudioMixerConfig& AudioEngine::GetMixer()
+	{
+		return s_Audio.Mixer;
+	}
+
+	std::optional<size_t> AudioEngine::AddBusEffect(const std::string& busName, AudioEffectType type)
+	{
+		AudioBusConfig* bus = s_Audio.Mixer.Find(busName);
+		if (!bus || bus->Effects.size() >= AudioMixerConfig::MaxEffects)
+			return std::nullopt;
+		bus->Effects.push_back(AudioEffectConfig::Make(type));
+		RewireBus(busName);
+		return bus->Effects.size() - 1;
+	}
+
+	bool AudioEngine::RemoveBusEffect(const std::string& busName, size_t index)
+	{
+		AudioBusConfig* bus = s_Audio.Mixer.Find(busName);
+		if (!bus || index >= bus->Effects.size())
+			return false;
+		bus->Effects.erase(bus->Effects.begin() + static_cast<std::ptrdiff_t>(index));
+		RewireBus(busName);
+		return true;
+	}
+
+	bool AudioEngine::SetBusEffectValue(const std::string& busName, size_t index, const std::string& setting, float value)
+	{
+		AudioBusConfig* bus = s_Audio.Mixer.Find(busName);
+		if (!bus || index >= bus->Effects.size() || !bus->Effects[index].Set(setting, value))
+			return false;
+		UpdateEffect(busName, index);
+		return true;
+	}
+
+	bool AudioEngine::SetBusEffectEnabled(const std::string& busName, size_t index, bool enabled)
+	{
+		AudioBusConfig* bus = s_Audio.Mixer.Find(busName);
+		if (!bus || index >= bus->Effects.size())
+			return false;
+		bus->Effects[index].Enabled = enabled;
+		UpdateEffect(busName, index);
+		return true;
 	}
 
 	uint64_t AudioEngine::GetOneShotCount()

@@ -80,8 +80,44 @@ namespace Bellows::Scripting {
 		// Script calls that name an audio bus raise ValueError for unknown names.
 		inline void RequireBus(const std::string& bus)
 		{
-			if (!AudioEngine::IsBus(bus))
-				throw ScriptValueError("Unknown audio bus '" + bus + "'. Buses: Master, Music, Effects");
+			if (AudioEngine::IsBus(bus))
+				return;
+			std::string names;
+			for (const std::string& name : AudioEngine::GetBusNames())
+				names += (names.empty() ? "" : ", ") + name;
+			throw ScriptValueError("Unknown audio bus '" + bus + "'. Buses: " + names);
+		}
+
+		// A bus's effect by its place in the chain; ValueError past the end.
+		inline const AudioEffectConfig& RequireBusEffect(const std::string& bus, int index)
+		{
+			RequireBus(bus);
+			const std::vector<AudioEffectConfig>& effects = AudioEngine::GetMixer().Find(bus)->Effects;
+			if (index < 0 || static_cast<size_t>(index) >= effects.size())
+				throw ScriptValueError("The '" + bus + "' bus has " + std::to_string(effects.size()) + " effects; there's no number "
+					+ std::to_string(index) + " (the first is 0)");
+			return effects[static_cast<size_t>(index)];
+		}
+
+		inline AudioEffectType RequireEffectName(const std::string& name)
+		{
+			if (std::optional<AudioEffectType> type = AudioEffects::FromName(name))
+				return *type;
+			std::string names;
+			for (AudioEffectType type : AudioEffects::GetTypes())
+				names += (names.empty() ? "" : ", ") + std::string(AudioEffects::GetName(type));
+			throw ScriptValueError("Unknown audio effect '" + name + "'. Effects: " + names);
+		}
+
+		inline const AudioEffectSetting& RequireEffectSetting(const AudioEffectConfig& effect, const std::string& setting)
+		{
+			const std::vector<AudioEffectSetting>& settings = AudioEffects::GetSettings(effect.Type);
+			if (std::optional<size_t> index = AudioEffects::FindSetting(effect.Type, setting))
+				return settings[*index];
+			std::string names;
+			for (const AudioEffectSetting& known : settings)
+				names += (names.empty() ? "" : ", ") + std::string(known.Name);
+			throw ScriptValueError("A " + std::string(AudioEffects::GetName(effect.Type)) + " has no setting '" + setting + "'. Its settings: " + names);
 		}
 
 		// Text settings named in scripts raise ValueError for unknown names.
@@ -4861,7 +4897,8 @@ namespace Bellows::Scripting {
 			}, "Plays a one-shot 2D sound", Arg("path"), Arg("volume", 1.0f), Arg("bus", std::string("Effects")));
 		api.Function("set_master_volume", [](float volume) { AudioEngine::SetMasterVolume(volume); }, "", Arg("volume"));
 		api.Function("get_master_volume", []() { return AudioEngine::GetMasterVolume(); }, "");
-		api.Function("bus_names", []() { return AudioEngine::GetBusNames(); }, "The audio buses: Master, Music, Effects");
+		api.Function("bus_names", []() { return AudioEngine::GetBusNames(); },
+			"The audio buses: Master, Music, Effects and the ones the project adds in Project Settings");
 		api.Function("set_bus_volume", [](const std::string& bus, float volume)
 			{
 				Detail::RequireBus(bus);
@@ -4882,6 +4919,53 @@ namespace Bellows::Scripting {
 				Detail::RequireBus(bus);
 				return AudioEngine::IsBusMuted(bus);
 			}, "", Arg("bus"));
+		api.Function("bus_effects", [](const std::string& bus)
+			{
+				Detail::RequireBus(bus);
+				std::vector<std::string> names;
+				for (const AudioEffectConfig& effect : AudioEngine::GetMixer().Find(bus)->Effects)
+					names.push_back(AudioEffects::GetName(effect.Type));
+				return names;
+			}, "The effects a bus's sound runs through, in order: low_pass, high_pass, reverb, delay, compressor, limiter", Arg("bus"));
+		api.Function("add_bus_effect", [](const std::string& bus, const std::string& effect)
+			{
+				Detail::RequireBus(bus);
+				const AudioEffectType type = Detail::RequireEffectName(effect);
+				const std::optional<size_t> index = AudioEngine::AddBusEffect(bus, type);
+				if (!index)
+					throw ScriptValueError("The '" + bus + "' bus has " + std::to_string(AudioMixerConfig::MaxEffects) + " effects, the most a bus can have");
+				return static_cast<int>(*index);
+			}, "Adds an effect (low_pass, high_pass, reverb, delay, compressor or limiter) at the end of a bus's chain, with its "
+			"default settings; returns its number in the chain", Arg("bus"), Arg("effect"));
+		api.Function("remove_bus_effect", [](const std::string& bus, int index)
+			{
+				Detail::RequireBusEffect(bus, index);
+				AudioEngine::RemoveBusEffect(bus, static_cast<size_t>(index));
+			}, "Removes the effect at that number in a bus's chain (the first is 0); the ones after it move up", Arg("bus"), Arg("index"));
+		api.Function("set_bus_effect", [](const std::string& bus, int index, const std::string& setting, float value)
+			{
+				const AudioEffectSetting& range = Detail::RequireEffectSetting(Detail::RequireBusEffect(bus, index), setting);
+				if (!std::isfinite(value))
+					throw ScriptValueError("A " + std::string(range.Name) + " needs an ordinary number");
+				AudioEngine::SetBusEffectValue(bus, static_cast<size_t>(index), setting, value);
+			}, "Changes one setting of a bus's effect (kept in its range), as the sound plays: a low_pass's cutoff and resonance; "
+			"a reverb's room_size, damping, width, wet and dry; a delay's time, feedback, wet and dry; a compressor's threshold, ratio, "
+			"attack, release and makeup; a limiter's ceiling and release", Arg("bus"), Arg("index"), Arg("setting"), Arg("value"));
+		api.Function("get_bus_effect", [](const std::string& bus, int index, const std::string& setting)
+			{
+				const AudioEffectConfig& effect = Detail::RequireBusEffect(bus, index);
+				Detail::RequireEffectSetting(effect, setting);
+				return effect.Get(setting);
+			}, "One setting of a bus's effect", Arg("bus"), Arg("index"), Arg("setting"));
+		api.Function("set_bus_effect_enabled", [](const std::string& bus, int index, bool enabled)
+			{
+				Detail::RequireBusEffect(bus, index);
+				AudioEngine::SetBusEffectEnabled(bus, static_cast<size_t>(index), enabled);
+			}, "Turns a bus's effect on or off, keeping it and its settings in the chain", Arg("bus"), Arg("index"), Arg("enabled", true));
+		api.Function("is_bus_effect_enabled", [](const std::string& bus, int index)
+			{
+				return Detail::RequireBusEffect(bus, index).Enabled;
+			}, "", Arg("bus"), Arg("index"));
 	}
 
 }

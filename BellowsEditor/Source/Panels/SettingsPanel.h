@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Bellows/Audio/AudioMixer.h"
 #include "Bellows/Core/InputMap.h"
 
 #include <string>
@@ -26,6 +27,9 @@ namespace Bellows {
 		void DrawEditorSettings();
 		// Returns true when an action or binding was added or removed.
 		bool DrawInputActions(InputActionMap& actions);
+		// The project's audio mixer: buses, where each goes, and the chain of effects on each. Heard as it's
+		// changed. True when it changed.
+		bool DrawAudioMixer(AudioMixerConfig& mixer);
 	private:
 		EditorLayer& m_Editor;
 		// Files are written when the user finishes an edit, not on every frame of a drag.
@@ -38,6 +42,7 @@ namespace Bellows {
 		bool m_NavigationUpToDate = true;
 		// "Add action" and "Add input" fields
 		std::string m_NewActionName;
+		std::string m_NewBusName;
 		int m_NewBindingDevice = 0;
 		int m_NewBindingIndex = 0;
 	};
