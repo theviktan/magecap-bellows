@@ -13,6 +13,7 @@
 #include "Bellows/Renderer/Environment.h"
 #include "Bellows/Renderer/Material.h"
 #include "Bellows/Renderer/Mesh.h"
+#include "Bellows/Scene/PathCurve.h"
 #include "Bellows/Scene/ScriptField.h"
 #include "Bellows/Scene/SpriteFrames.h"
 #include "Bellows/Scene/TerrainData.h"
@@ -1183,6 +1184,62 @@ namespace Bellows {
 		Raycast,	// Along the entity's forward (-Z) until it hits something, at most Length (a laser)
 	};
 
+	// A curve through points that entities follow and meshes are laid along: a patrol route, a rail,
+	// a road, a camera track. Its points are in the entity's own space, so moving, turning or scaling
+	// the entity moves the whole path. In a 2D scene it is edited flat, in the 2D view.
+	struct PathComponent
+	{
+		std::vector<PathPoint> Points { PathPoint { { -2.0f, 0.0f, 0.0f } }, PathPoint { { 2.0f, 0.0f, 0.0f } } };
+		bool Closed = false;			// The last point joins back to the first: a loop
+
+		static constexpr size_t MaxPoints = PathCurve::c_MaxPoints;
+
+		// Runtime cache (not serialized): the curve, built again when the points change.
+		PathCurve RuntimeCurve;
+		std::vector<PathPoint> RuntimeBuiltPoints;
+		bool RuntimeBuiltClosed = false;
+		bool RuntimeBuilt = false;
+	};
+
+	// What a follower does when it reaches an end of its path.
+	enum class PathEndMode : uint8_t
+	{
+		Loop = 0,	// Starts again from the other end (round and round a closed path)
+		PingPong,	// Turns around and goes back
+		Stop,		// Stays at the end and stops playing
+	};
+
+	// How a follower turns as it moves.
+	enum class PathFacing : uint8_t
+	{
+		None = 0,	// Keeps its own rotation
+		Forward3D,	// Its forward (-Z) points along the path, its up toward the world's up
+		Forward2D,	// Turns around Z so its right (+X) points along the path: sprites in a 2D scene
+	};
+
+	// Moves its entity along a Path entity's curve, during play: moving platforms, patrols, rails,
+	// camera tracks. The entity's world position is set to the path's point each frame, so it is
+	// best on an entity without a dynamic body (a kinematic body is moved with it).
+	struct PathFollowerComponent
+	{
+		UUID Path = 0;					// Entity: the Path it follows; 0 or gone, it stays where it is
+		float Speed = 2.0f;				// Meters a second along the path; negative goes backward
+		PathEndMode EndMode = PathEndMode::Loop;
+		PathFacing Facing = PathFacing::Forward3D;
+		float StartDistance = 0.0f;		// Meters along the path where it starts
+		bool Playing = true;			// Off, it stays where it is on the path
+
+		static constexpr float MaxSpeed = 100000.0f;
+		static constexpr float MaxDistance = 1.0e7f;
+
+		void Clamp();
+
+		// Runtime state (not serialized)
+		float RuntimeDistance = 0.0f;	// Meters along the path now
+		bool RuntimeStarted = false;	// RuntimeDistance has been set from StartDistance
+		bool RuntimeBackward = false;	// Ping-pong: on its way back
+	};
+
 	// A glowing strip from the entity to an end point, another entity or whatever it hits: lasers,
 	// lightning, tethers, tractor beams. It faces the camera along its length, can scroll its texture
 	// and wobble, and is drawn with the particles (see BeamSystem).
@@ -1532,7 +1589,7 @@ namespace Bellows {
 		SpriteRendererComponent, SpriteAnimatorComponent, TimelineComponent, TileMapComponent, DirectionalLightComponent, PointLightComponent, SpotLightComponent, AreaLightComponent, GIVolumeComponent, ReflectionProbeComponent, SkyLightComponent,
 		RigidBodyComponent, BoxColliderComponent, SphereColliderComponent, CapsuleColliderComponent, MeshColliderComponent, JointComponent, RagdollComponent, CharacterControllerComponent,
 		RigidBody2DComponent, BoxCollider2DComponent, CircleCollider2DComponent, CapsuleCollider2DComponent,
-		ScriptComponent, AudioSourceComponent, AudioListenerComponent, TextComponent, ParticleEmitterComponent, TrailComponent, BeamComponent, EffectShapeComponent, DecalComponent,
+		ScriptComponent, AudioSourceComponent, AudioListenerComponent, TextComponent, ParticleEmitterComponent, TrailComponent, BeamComponent, PathComponent, PathFollowerComponent, EffectShapeComponent, DecalComponent,
 		UICanvasComponent, UIRectComponent, UIImageComponent, UILayoutComponent, UIScrollComponent,
 		UIButtonComponent, UIToggleComponent, UISliderComponent, UIDropdownComponent, UITextInputComponent, PrefabComponent>;
 

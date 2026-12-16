@@ -113,6 +113,7 @@ class FeatureTest(bellows.Script):
         self.test_ui_focus()
         yield from self.test_navigation()
         yield from self.test_nav_agents()
+        yield from self.test_paths()
         yield from self.test_field_changed()
         yield from self.test_destruction()
         yield from self.test_prefabs()
@@ -2059,6 +2060,88 @@ class FeatureTest(bellows.Script):
         yield from self.wait_frames(60)
         self.check(agent.velocity.length() < 0.05 and not any(name == "destination reached" for name, _ in self.events),
                    "stopped, it comes to rest and sends no 'destination reached'")
+
+    def test_paths(self):
+        """A Path made here, 100 m away from the rest of the scene, and a cart that follows it."""
+        track = bellows.create_entity("Test Track")
+        track.position = Vec3(100.0, 0.0, 0.0)
+        path = track.add_component(bellows.Path)
+        self.check(path.point_count == 2 and not path.closed, f"a new Path has two points ({path.point_count})")
+        self.check(close(path.point(0), (98.0, 0.0, 0.0)) and close(path.point(1), (102.0, 0.0, 0.0)),
+                   f"points are given in world space ({path.point(0)}, {path.point(1)})")
+        path.set_point(0, Vec3(100.0, 0.0, 0.0))
+        path.set_point(1, Vec3(110.0, 0.0, 0.0))
+        self.check(close(path.length, 10.0, 1e-3), f"length of a straight path ({path.length})")
+        self.check(path.add_point(Vec3(105.0, 0.0, 0.0), 1) == 1 and path.point_count == 3 and close(path.point(1), (105.0, 0.0, 0.0)),
+                   "add_point before an index")
+        self.check(path.add_point(Vec3(110.0, 0.0, 10.0)) == 3 and path.point_count == 4, "add_point at the end")
+        path.remove_point(3)
+        self.check(path.point_count == 3 and close(path.length, 10.0, 1e-3), "remove_point")
+        self.check(close(path.point_at(4.0), (104.0, 0.0, 0.0), 1e-3) and close(path.direction_at(4.0), (1.0, 0.0, 0.0), 1e-3),
+                   f"point_at and direction_at ({path.point_at(4.0)}, {path.direction_at(4.0)})")
+        self.check(close(path.point_at(50.0), (110.0, 0.0, 0.0), 1e-3), "an open path stops at its end")
+        self.check(close(path.nearest_distance(Vec3(107.0, 3.0, 0.0)), 7.0, 1e-3), "nearest_distance")
+        path.closed = True
+        self.check(path.closed and path.length > 19.9, f"closed, it comes back to its first point ({path.length})")
+        path.closed = False
+        track.scale = Vec3(2.0, 2.0, 2.0)
+        self.check(close(path.length, 20.0, 1e-3) and close(path.point(2), (120.0, 0.0, 0.0), 1e-3),
+                   f"scaling the entity scales the path in the world ({path.length})")
+        track.scale = Vec3(1.0, 1.0, 1.0)
+        for bad, description in ((lambda: path.point(3), "point past the last"), (lambda: path.set_point(-1, Vec3(0.0, 0.0, 0.0)), "set_point -1"),
+                                 (lambda: path.add_point(Vec3(0.0, 0.0, 0.0), 9), "add_point past the end"),
+                                 (lambda: path.remove_point(5), "remove_point past the last"),
+                                 (lambda: path.point_at(float("nan")), "point_at NaN"),
+                                 (lambda: path.set_point(0, Vec3(float("inf"), 0.0, 0.0)), "set_point infinity")):
+            self.check(raises(bad, ValueError), f"{description} raises ValueError")
+
+        cart = bellows.create_entity("Test Cart")
+        follower = cart.add_component(bellows.PathFollower)
+        self.check(follower.path is None and close(follower.speed, 2.0) and follower.end_mode == "loop"
+                   and follower.facing == "forward_3d" and follower.playing and close(follower.start_distance, 0.0),
+                   "PathFollower defaults")
+        self.check(raises(lambda: setattr(follower, "path", cart), ValueError), "a follower can't follow a path on its own entity")
+        self.check(raises(lambda: setattr(follower, "path", bellows.find_entity("Guard")), ValueError), "path must have a Path")
+        self.check(raises(lambda: setattr(follower, "end_mode", "bounce"), ValueError), "an unknown end_mode raises ValueError")
+        self.check(raises(lambda: setattr(follower, "facing", "up"), ValueError), "an unknown facing raises ValueError")
+        self.check(raises(lambda: setattr(follower, "speed", float("nan")), ValueError), "speed refuses NaN")
+        follower.path = track
+        follower.speed = 5.0
+        follower.end_mode = "stop"
+        follower.facing = "forward_3d"
+        follower.start_distance = 2.0
+        self.check(follower.path == track and follower.end_mode == "stop" and close(follower.start_distance, 2.0), "PathFollower properties")
+
+        self.events.clear()
+        yield from self.wait_frames(2)
+        self.check(cart.position.x > 102.0 and abs(cart.position.y) < 1e-3, f"it moves along the path ({cart.position})")
+        self.check(close(cart.forward, (1.0, 0.0, 0.0), 1e-3), f"'forward_3d' turns its forward along the path ({cart.forward})")
+        yield from self.wait_until(lambda: not follower.playing, 4.0)
+        self.check(not follower.playing and close(cart.position, (110.0, 0.0, 0.0), 1e-3) and close(follower.distance, 10.0, 1e-3),
+                   f"'stop' stays at the end and stops playing ({cart.position})")
+        ends = [values for name, values in self.events if name == "path ended"]
+        self.check(ends == [(cart, track)], f"'path ended' once, with the follower and the path ({ends})")
+
+        follower.distance = 4.0
+        self.check(close(cart.position, (104.0, 0.0, 0.0), 1e-3), f"setting distance moves it there at once ({cart.position})")
+        follower.end_mode = "ping_pong"
+        follower.speed = -20.0
+        follower.play()
+        self.events.clear()
+        yield from self.wait_until(lambda: any(name == "path ended" for name, _ in self.events), 2.0)
+        self.check(any(name == "path ended" for name, _ in self.events), "'ping_pong' sends 'path ended' at each turn")
+        follower.stop()
+        held = cart.position
+        yield from self.wait_frames(3)
+        self.check(not follower.playing and close(cart.position, held), "stop holds it where it is")
+
+        track.destroy()
+        yield from self.wait_frames(1)
+        held = cart.position
+        follower.play()
+        yield from self.wait_frames(2)
+        self.check(follower.path is None and close(cart.position, held), "with its path gone it stays where it is")
+        cart.destroy()
 
     def test_navigation(self):
         """The scene's navmesh is baked from its static colliders; the pedestals (0.6 m, above a 0.4 m step) block the

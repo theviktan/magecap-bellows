@@ -84,6 +84,8 @@ namespace Bellows {
 			add(entity.HasComponent<AnimatorComponent>(), ICON_PERSON_STANDING, "Animation");
 			add(entity.HasComponent<NavAgentComponent>(), ICON_FOOTPRINTS, "Walks the navmesh");
 			add(entity.HasComponent<NavLinkComponent>(), ICON_LINK, "Navigation link");
+			add(entity.HasComponent<PathComponent>(), ICON_ROUTE, "Path");
+			add(entity.HasComponent<PathFollowerComponent>(), ICON_MOVE, "Follows a path");
 			add(entity.HasComponent<BoneAttachmentComponent>(), ICON_PAPERCLIP, "On a bone");
 			add(entity.HasComponent<ParticleEmitterComponent>(), ICON_FLAME, "Particles");
 			add(entity.HasComponent<TrailComponent>(), ICON_SPLINE, "Trail");
@@ -1721,6 +1723,18 @@ namespace Bellows {
 			if (ImGui::MenuItem(ICON_CIRCLE "  Dynamic Capsule")) createPhysics("Builtin/Capsule", "Capsule", 2, RigidBodyType::Dynamic);
 			if (ImGui::MenuItem(ICON_SQUARE "  Static Box")) createPhysics("Builtin/Cube", "Wall", 0, RigidBodyType::Static);
 			ImGui::EndMenu();
+		}
+
+		if (ImGui::MenuItem(ICON_ROUTE "  Path"))
+		{
+			// A gentle curve of four points at the view's focus: on the ground in 3D, flat in the 2D view.
+			Entity entity = create("Path");
+			PathComponent& path = entity.AddComponent<PathComponent>();
+			if (m_Editor.GetCamera().Is2D())
+				path.Points = { PathPoint { { -3.0f, -1.0f, 0.0f } }, PathPoint { { -1.0f, 1.0f, 0.0f } }, PathPoint { { 1.0f, -1.0f, 0.0f } }, PathPoint { { 3.0f, 1.0f, 0.0f } } };
+			else
+				path.Points = { PathPoint { { -3.0f, 0.0f, 1.0f } }, PathPoint { { -1.0f, 0.0f, -1.0f } }, PathPoint { { 1.0f, 0.0f, 1.0f } }, PathPoint { { 3.0f, 0.0f, -1.0f } } };
+			m_Editor.CommitChange("Create path");
 		}
 
 		if (ImGui::MenuItem(ICON_FLAME "  Particles"))

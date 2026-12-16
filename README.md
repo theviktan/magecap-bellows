@@ -44,6 +44,10 @@ can drive end to end.
   and climb ladders, and scripts hear when they do. While the game runs, `bake_navigation` rebakes
   just the area a new building changed, on worker threads. Scripts can also find paths (`find_path`)
   and check where agents can stand.
+* **Paths**: a **Path** is a smooth curve through points, and a **Path Follower** moves an entity
+  along it while the game plays (moving platforms, patrols, carts, camera tracks), looping, turning
+  back or stopping at the end, facing the way it goes in 3D or 2D. Paths are drawn and edited right
+  in the Scene and 2D views; scripts can edit them too and ask where any distance along them is.
 * **Particles**: a **Particle Emitter** sends particles (fire, sparks, smoke, dust, magic, streaks,
   shockwaves) at a rate or in bursts, from a point, sphere, box, ring or line, up or outward, with
   gravity, drag and swirling noise; size curves and color gradients over each particle's life;

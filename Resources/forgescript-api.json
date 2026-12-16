@@ -4919,6 +4919,187 @@
 			]
 		},
 		{
+			"name": "Path",
+			"doc": "A curve through points that entities follow and meshes are laid along: patrol routes, rails, roads, camera tracks. Positions given and returned here are in world space; the points stay with the entity when it moves",
+			"members": [
+				{
+					"name": "point_count",
+					"kind": "property",
+					"type": "int",
+					"readonly": true,
+					"doc": "How many points it has"
+				},
+				{
+					"name": "closed",
+					"kind": "property",
+					"type": "bool",
+					"doc": "True when the last point joins back to the first, making a loop"
+				},
+				{
+					"name": "length",
+					"kind": "property",
+					"type": "float",
+					"readonly": true,
+					"doc": "Meters along the whole curve, in the world"
+				},
+				{
+					"name": "point",
+					"kind": "method",
+					"params": [
+						{
+							"name": "index",
+							"type": "int"
+						}
+					],
+					"returns": "Vec3",
+					"doc": "Where point 'index' is (0 is the first)"
+				},
+				{
+					"name": "set_point",
+					"kind": "method",
+					"params": [
+						{
+							"name": "index",
+							"type": "int"
+						},
+						{
+							"name": "position",
+							"type": "Vec3"
+						}
+					],
+					"returns": "None",
+					"doc": "Moves point 'index' to a position"
+				},
+				{
+					"name": "add_point",
+					"kind": "method",
+					"params": [
+						{
+							"name": "position",
+							"type": "Vec3"
+						},
+						{
+							"name": "index",
+							"type": "int",
+							"default": -1
+						}
+					],
+					"returns": "int",
+					"doc": "Adds a point at a position, at the end or before point 'index', and returns its index"
+				},
+				{
+					"name": "remove_point",
+					"kind": "method",
+					"params": [
+						{
+							"name": "index",
+							"type": "int"
+						}
+					],
+					"returns": "None",
+					"doc": "Removes point 'index'"
+				},
+				{
+					"name": "point_at",
+					"kind": "method",
+					"params": [
+						{
+							"name": "distance",
+							"type": "float"
+						}
+					],
+					"returns": "Vec3",
+					"doc": "The position 'distance' meters along it from the first point (a closed path wraps round; an open one stops at its ends)"
+				},
+				{
+					"name": "direction_at",
+					"kind": "method",
+					"params": [
+						{
+							"name": "distance",
+							"type": "float"
+						}
+					],
+					"returns": "Vec3",
+					"doc": "The way it runs 'distance' meters along it, a direction of length 1"
+				},
+				{
+					"name": "nearest_distance",
+					"kind": "method",
+					"params": [
+						{
+							"name": "position",
+							"type": "Vec3"
+						}
+					],
+					"returns": "float",
+					"doc": "How far along it the point of the path nearest a position is, in meters"
+				}
+			]
+		},
+		{
+			"name": "PathFollower",
+			"doc": "Moves its entity along a Path during play: moving platforms, patrols, rails, camera tracks. Scripts hear 'path ended' when it reaches an end",
+			"members": [
+				{
+					"name": "speed",
+					"kind": "property",
+					"type": "float",
+					"doc": "Meters a second along the path; below 0 it goes backward"
+				},
+				{
+					"name": "end_mode",
+					"kind": "property",
+					"type": "str",
+					"doc": "At an end: 'loop' starts again from the other end, 'ping_pong' turns back, 'stop' stays there and stops playing"
+				},
+				{
+					"name": "facing",
+					"kind": "property",
+					"type": "str",
+					"doc": "'forward_3d' points its forward (-Z) along the path; 'forward_2d' turns it around Z so its right (+X) does; 'none' leaves it turned as it is"
+				},
+				{
+					"name": "start_distance",
+					"kind": "property",
+					"type": "float",
+					"doc": "Meters along the path where it starts"
+				},
+				{
+					"name": "playing",
+					"kind": "property",
+					"type": "bool",
+					"doc": "False while it stays where it is"
+				},
+				{
+					"name": "distance",
+					"kind": "property",
+					"type": "float",
+					"doc": "Meters along the path it is now; setting it moves the entity there at once"
+				},
+				{
+					"name": "play",
+					"kind": "method",
+					"params": [],
+					"returns": "None",
+					"doc": "Starts it moving (again, after it stopped at an end)"
+				},
+				{
+					"name": "stop",
+					"kind": "method",
+					"params": [],
+					"returns": "None",
+					"doc": "Stops it where it is"
+				},
+				{
+					"name": "path",
+					"kind": "property",
+					"type": "Entity | None",
+					"doc": "The entity with the Path it follows, or nothing"
+				}
+			]
+		},
+		{
 			"name": "EffectShape",
 			"doc": "A glowing or textured surface for effects: shockwave rings, magic circles, shields, light pillars, portals. It plays a cycle that changes its size, color and dissolve, and can spin, scroll its texture, fade at its edges and rim, and dissolve away",
 			"members": [

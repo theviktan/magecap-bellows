@@ -13,6 +13,7 @@
 #include "Bellows/Scene/PrefabInstances.h"
 #include "Bellows/Scene/SpriteSystem.h"
 #include "Bellows/Scene/TileMapSystem.h"
+#include "Bellows/Scene/PathSystem.h"
 #include "Bellows/Scene/TrailSystem.h"
 
 namespace Bellows {
@@ -1333,6 +1334,49 @@ namespace Bellows {
 				component.Clamp();
 			}
 
+			if (auto it = json.find("Path"); it != json.end())
+			{
+				auto& component = entity.AddOrReplaceComponent<PathComponent>();
+				if (auto points = it->find("Points"); points != it->end() && points->is_array())
+				{
+					component.Points.clear();
+					for (const Json& p : *points)
+					{
+						if (component.Points.size() >= PathComponent::MaxPoints)
+							break;
+						if (!p.is_object())
+							continue;
+						PathPoint point;
+						JsonRead(p, "Position", point.Position);
+						std::string mode = "smooth";
+						JsonRead(p, "Mode", mode);
+						point.Mode = mode == "bezier" ? PathPointMode::Bezier : PathPointMode::Smooth;
+						JsonRead(p, "In", point.InHandle);
+						JsonRead(p, "Out", point.OutHandle);
+						component.Points.push_back(point);
+					}
+				}
+				JsonRead(*it, "Closed", component.Closed);
+			}
+
+			if (auto it = json.find("PathFollower"); it != json.end())
+			{
+				auto& component = entity.AddOrReplaceComponent<PathFollowerComponent>();
+				uint64_t path = 0;
+				JsonRead(*it, "Path", path);
+				component.Path = UUID(path);
+				JsonRead(*it, "Speed", component.Speed);
+				std::string endMode = PathEndModeToString(component.EndMode);
+				JsonRead(*it, "EndMode", endMode);
+				component.EndMode = PathEndModeFromString(endMode).value_or(component.EndMode);
+				std::string facing = PathFacingToString(component.Facing);
+				JsonRead(*it, "Facing", facing);
+				component.Facing = PathFacingFromString(facing).value_or(component.Facing);
+				JsonRead(*it, "StartDistance", component.StartDistance);
+				JsonRead(*it, "Playing", component.Playing);
+				component.Clamp();
+			}
+
 			if (auto it = json.find("Trail"); it != json.end())
 			{
 				auto& component = entity.AddOrReplaceComponent<TrailComponent>();
@@ -2156,6 +2200,38 @@ namespace Bellows {
 			j["NoiseSpeed"] = c->NoiseSpeed;
 		}
 
+		if (const auto* c = entity.TryGetComponent<PathComponent>())
+		{
+			Json& j = json["Path"];
+			Json points = Json::array();
+			for (const PathPoint& point : c->Points)
+			{
+				Json p;
+				p["Position"] = point.Position;
+				p["Mode"] = point.Mode == PathPointMode::Bezier ? "bezier" : "smooth";
+				// A smooth point's handles come from its neighbors, so only a Bezier point keeps its own.
+				if (point.Mode == PathPointMode::Bezier)
+				{
+					p["In"] = point.InHandle;
+					p["Out"] = point.OutHandle;
+				}
+				points.push_back(std::move(p));
+			}
+			j["Points"] = std::move(points);
+			j["Closed"] = c->Closed;
+		}
+
+		if (const auto* c = entity.TryGetComponent<PathFollowerComponent>())
+		{
+			Json& j = json["PathFollower"];
+			j["Path"] = static_cast<uint64_t>(c->Path);
+			j["Speed"] = c->Speed;
+			j["EndMode"] = PathEndModeToString(c->EndMode);
+			j["Facing"] = PathFacingToString(c->Facing);
+			j["StartDistance"] = c->StartDistance;
+			j["Playing"] = c->Playing;
+		}
+
 		if (const auto* c = entity.TryGetComponent<EffectShapeComponent>())
 		{
 			Json& j = json["EffectShape"];
@@ -2398,6 +2474,8 @@ namespace Bellows {
 		{
 			if (BeamComponent* beam = entity.TryGetComponent<BeamComponent>())
 				remap(beam->Target);
+			if (PathFollowerComponent* follower = entity.TryGetComponent<PathFollowerComponent>())
+				remap(follower->Path);
 			if (Camera2DComponent* camera = entity.TryGetComponent<Camera2DComponent>())
 				remap(camera->Follow);
 			if (AnimatorComponent* animator = entity.TryGetComponent<AnimatorComponent>())

@@ -1009,6 +1009,12 @@ TEST_CASE("Fuzz: damaged scenes and prefabs are loaded or refused, never crash")
 		"BlendSpaces": [ { "Name": "Locomotion", "TwoD": true, "ParameterX": "speed", "ParameterY": "direction",
 			"Points": [ { "Clip": "Idle", "X": 0.0, "Y": 0.0 }, { "Clip": "Run", "X": 4.0, "Y": 1.0 } ] } ] })");
 	scene["Entities"].push_back(animated);
+	// A path, with smooth and Bezier points, and a follower on it, which the sample scene has none of.
+	scene["Entities"].push_back(Json::parse(R"({ "ID": 4343434343, "Name": "Track", "Parent": 0, "Path": { "Closed": true, "Points": [
+		{ "Position": [0, 0, 0], "Mode": "smooth" }, { "Position": [4, 0, 2], "Mode": "bezier", "In": [-1, 0, 0], "Out": [1, 0, 0.5] },
+		{ "Position": [8, 1, 0] } ] } })"));
+	scene["Entities"].push_back(Json::parse(R"({ "ID": 4343434344, "Name": "Cart", "Parent": 0, "PathFollower": { "Path": 4343434343,
+		"Speed": -1.5, "EndMode": "ping_pong", "Facing": "forward_2d", "StartDistance": 2.0, "Playing": true } })"));
 	const Json prefab = ReadJsonFile(project / "Prefabs" / "Ball.bprefab");
 	// An asset folder of its own, so references in a damaged scene find nothing to load.
 	const std::filesystem::path assets = GetFuzzDirectory("Scenes");

@@ -370,6 +370,20 @@ namespace Bellows {
 		void ApplyTerrainPatches(const std::vector<TerrainSculpting::TerrainPatch>& patches);
 		// Ends a stroke in progress as its undo step (before undo, play or another scene).
 		void FinishTerrainStroke();
+		// The selected Path's curve, and a Path Follower's path and start, drawn over the viewport.
+		void DrawPathOverlays();
+		// Editing a Path's points in the viewport, while the Inspector's Edit Points is on: a click on a
+		// point chooses it (the gizmo then moves it), Shift+click adds a point at the end, and a Bezier
+		// point's handles drag. Returns true while it's on, so the viewport doesn't pick other entities.
+		bool UpdatePathEditing();
+		// True when Edit Points is on for the selected entity's Path, in Edit mode.
+		bool IsEditingPath() const;
+		// Turns Edit Points on or off for a Path entity (0: off), choosing its last point.
+		void SetEditingPath(UUID entity);
+		// Moves the chosen point with the gizmo, in place of the entity, while Edit Points is on.
+		void DrawPathPointGizmo();
+		// Removes the chosen point (the Delete key while Edit Points is on); false when it can't.
+		bool RemoveChosenPathPoint();
 		bool SaveTerrains();
 		void DrawDialogs();
 		// Notices when an update check finishes and opens the dialog when it should.
@@ -530,6 +544,11 @@ namespace Bellows {
 		TerrainSculpting::BrushSettings m_TerrainBrush;
 		TerrainSculpting::TerrainStroke m_TerrainStroke;
 		std::set<std::string> m_UnsavedTerrains;
+		UUID m_PathEditEntity = 0;		// The Path entity Edit Points is on for; 0 when it's off
+		size_t m_PathPoint = 0;			// The chosen point
+		int m_PathHandleDrag = 0;		// A Bezier handle being dragged: 1 its in handle, 2 its out handle
+		bool m_PathHandleMoved = false;
+		bool m_PathGizmoWasUsing = false;
 		// The floating toolbar, chips and gizmo over the viewport, as drawn last frame (min xy, max xy):
 		// a click on them isn't a click on the scene.
 		std::vector<glm::vec4> m_ViewportOverlays;

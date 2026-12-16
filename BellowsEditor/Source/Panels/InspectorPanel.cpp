@@ -8,6 +8,7 @@
 #include "Panels/SceneHierarchyPanel.h"
 #include "Panels/ScriptEditorPanel.h"
 #include "Panels/TilePalettePanel.h"
+#include "PathEditing.h"
 #include "ScriptDocument.h"
 #include "TileGrid.h"
 #include "UITemplates.h"
@@ -20,6 +21,7 @@
 #include "Bellows/Scene/EffectShapeSystem.h"
 #include "Bellows/Scene/EntityTags.h"
 #include "Bellows/Scene/ParticleSystem.h"
+#include "Bellows/Scene/PathSystem.h"
 #include "Bellows/Scene/TileMapSystem.h"
 #include "Bellows/Scene/TrailSystem.h"
 #include "Bellows/Scripting/ForgeScriptRuntime.h"
@@ -1823,6 +1825,121 @@ namespace Bellows {
 			ImGui::PushTextWrapPos(0.0f);
 			UI::TextMuted((std::to_string(c.RuntimePoints.size()) + " points. Move the entity to see it.").c_str());
 			ImGui::PopTextWrapPos();
+		});
+
+		DrawComponent<PathComponent>(m_Editor, entity, ICON_ROUTE, "Path", [&](PathComponent& c)
+		{
+			const bool editable = m_Editor.GetSceneState() == SceneState::Edit;
+			const bool editing = m_Editor.IsEditingPath() && m_Editor.m_PathEditEntity == entity.GetUUID();
+			ImGui::BeginDisabled(!editable);
+			if (editing)
+				ImGui::PushStyleColor(ImGuiCol_Button, Theme::SelectionStrong);
+			if (ImGui::Button(editing ? ICON_ROUTE "  Done Editing Points" : ICON_ROUTE "  Edit Points", ImVec2(-FLT_MIN, 0.0f)))
+				m_Editor.SetEditingPath(editing ? UUID(0) : entity.GetUUID());
+			if (editing)
+				ImGui::PopStyleColor();
+			ImGui::EndDisabled();
+			ImGui::SetItemTooltip("In the viewport: click a point to choose it and move it with the gizmo, Shift+click to add a point at the end, "
+				"drag a Bezier point's handles, Delete to remove the chosen point, Escape to stop");
+
+			if (UI::BeginPropertyGrid("Path"))
+			{
+				UI::Property("Closed", c.Closed, "The last point joins back to the first, making a loop");
+				const float length = PathSystem::GetCurve(c).GetLength() * PathSystem::GetWorldScale(entity.GetScene()->GetWorldTransform(entity));
+				char lengthText[32];
+				std::snprintf(lengthText, sizeof(lengthText), "%.2f m", length);
+				UI::PropertyText("Length", lengthText);
+				const std::string count = std::to_string(c.Points.size());
+				UI::PropertyText("Points", count.c_str());
+				UI::EndPropertyGrid();
+			}
+
+			// The chosen point (while editing; otherwise the last), with its own settings.
+			if (c.Points.empty())
+				return;
+			size_t& chosen = m_Editor.m_PathPoint;
+			if (!editing || chosen >= c.Points.size())
+				chosen = std::min(chosen, c.Points.size() - 1);
+			UI::SectionHeader("Point");
+			if (UI::BeginPropertyGrid("PathPoint"))
+			{
+				int index = static_cast<int>(chosen) + 1;
+				if (UI::Property("Point", index, 1, static_cast<int>(c.Points.size()), "Which point the settings below are for (1 is the first)"))
+					chosen = static_cast<size_t>(std::clamp(index, 1, static_cast<int>(c.Points.size())) - 1);
+				PathPoint& point = c.Points[chosen];
+				UI::PropertyVec3("Position", point.Position, 0.0f, 0.05f, "Where it is, in the entity's own space");
+				static const char* const s_Modes[] = { "Smooth", "Bezier" };
+				int mode = static_cast<int>(point.Mode);
+				if (UI::PropertyCombo("Mode", mode, s_Modes, 2,
+					"Smooth: the curve runs smoothly through it, shaped by its neighbors. Bezier: shaped by its own handles, for exact curves and sharp corners"))
+					PathEditing::SetPointMode(c, chosen, static_cast<PathPointMode>(mode));
+				if (point.Mode == PathPointMode::Bezier)
+				{
+					UI::PropertyVec3("In Handle", point.InHandle, 0.0f, 0.05f, "Toward the previous point, from this point; at zero the curve comes in straight");
+					UI::PropertyVec3("Out Handle", point.OutHandle, 0.0f, 0.05f, "Toward the next point, from this point; at zero the curve leaves straight");
+				}
+				UI::EndPropertyGrid();
+			}
+			ImGui::BeginDisabled(!editable);
+			const float half = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f;
+			ImGui::BeginDisabled(c.Points.size() >= PathComponent::MaxPoints);
+			if (ImGui::Button(ICON_PLUS "  Insert After", ImVec2(half, 0.0f)))
+			{
+				if (const std::optional<size_t> added = PathEditing::InsertPointAfter(c, chosen))
+				{
+					chosen = *added;
+					m_Editor.CommitChange("Insert path point");
+				}
+			}
+			ImGui::SetItemTooltip("Adds a point after this one: halfway to the next, or past the last");
+			ImGui::EndDisabled();
+			ImGui::SameLine();
+			ImGui::BeginDisabled(c.Points.size() <= PathEditing::c_MinEditorPoints);
+			if (ImGui::Button(ICON_TRASH_2 "  Remove", ImVec2(-FLT_MIN, 0.0f)))
+			{
+				PathEditing::RemovePoint(c, chosen);
+				chosen = std::min(chosen, c.Points.size() - 1);
+				m_Editor.CommitChange("Remove path point");
+			}
+			ImGui::SetItemTooltip("Removes this point; a path keeps at least two");
+			ImGui::EndDisabled();
+			ImGui::EndDisabled();
+		});
+
+		DrawComponent<PathFollowerComponent>(m_Editor, entity, ICON_MOVE, "Path Follower", [&](PathFollowerComponent& c)
+		{
+			using Limits = PathFollowerComponent;
+			if (UI::BeginPropertyGrid("PathFollower"))
+			{
+				UI::PropertyEntity("Path", c.Path, *entity.GetScene(), entity, "The entity with the Path it follows while the game plays");
+				UI::Property("Speed", c.Speed, 0.05f, -Limits::MaxSpeed, Limits::MaxSpeed, "%.2f m/s", "Meters a second along the path; below 0 it goes backward");
+				static const char* const s_Ends[] = { "Loop", "Ping-Pong", "Stop" };
+				int endMode = static_cast<int>(c.EndMode);
+				if (UI::PropertyCombo("At the End", endMode, s_Ends, 3,
+					"Loop: starts again from the other end. Ping-Pong: turns back. Stop: stays at the end and stops"))
+					c.EndMode = static_cast<PathEndMode>(endMode);
+				static const char* const s_Facings[] = { "None", "Along Path (3D)", "Along Path (2D)" };
+				int facing = static_cast<int>(c.Facing);
+				if (UI::PropertyCombo("Facing", facing, s_Facings, 3,
+					"None: keeps its own turn. 3D: its forward (-Z) points along the path. 2D: turns around Z so its right (+X) points along the path"))
+					c.Facing = static_cast<PathFacing>(facing);
+				UI::Property("Start Distance", c.StartDistance, 0.05f, 0.0f, Limits::MaxDistance, "%.2f m", "Meters along the path where it starts (the ring on the path)");
+				UI::Property("Playing", c.Playing, "Off, it waits where it starts until a script plays it");
+				c.Clamp();
+				UI::EndPropertyGrid();
+			}
+			Entity pathEntity = c.Path != 0 ? entity.GetScene()->TryGetEntityByUUID(c.Path) : Entity();
+			const char* warning = nullptr;
+			if (c.Path != 0 && (!pathEntity || !pathEntity.HasComponent<PathComponent>()))
+				warning = "The chosen entity has no Path, so this stays where it is.";
+			else if (pathEntity && (pathEntity == entity || pathEntity.IsDescendantOf(entity)))
+				warning = "A path on this entity or under it would move with it, so this stays where it is. Choose a path elsewhere.";
+			if (warning)
+			{
+				ImGui::PushStyleColor(ImGuiCol_Text, Theme::ToVec4(Theme::Warning));
+				ImGui::TextWrapped(ICON_TRIANGLE_ALERT "  %s", warning);
+				ImGui::PopStyleColor();
+			}
 		});
 
 		DrawComponent<BeamComponent>(m_Editor, entity, ICON_ZAP, "Beam", [&](BeamComponent& c)
@@ -4447,6 +4564,12 @@ namespace Bellows {
 					if (!entity.HasComponent<SpriteRendererComponent>())
 						entity.AddComponent<SpriteRendererComponent>().Filter = TextureFilter::Nearest;
 				}
+				if constexpr (std::is_same_v<T, PathFollowerComponent>)
+				{
+					// In the 2D view, it turns like a sprite.
+					if (m_Editor.GetCamera().Is2D())
+						component.Facing = PathFacing::Forward2D;
+				}
 				if constexpr (std::is_same_v<T, TextComponent>)
 				{
 					// Screen text is sized in reference pixels, not meters.
@@ -4505,6 +4628,8 @@ namespace Bellows {
 		entry.operator()<ScriptComponent>(ICON_FILE_CODE, "Script", "Behavior");
 		entry.operator()<NavAgentComponent>(ICON_FOOTPRINTS, "Nav Agent", "Behavior");
 		entry.operator()<NavLinkComponent>(ICON_LINK, "Nav Link", "Behavior");
+		entry.operator()<PathComponent>(ICON_ROUTE, "Path", "Behavior");
+		entry.operator()<PathFollowerComponent>(ICON_MOVE, "Path Follower", "Behavior");
 		entry.operator()<BoneAttachmentComponent>(ICON_PAPERCLIP, "Bone Attachment", "Behavior");
 		entry.operator()<AudioSourceComponent>(ICON_VOLUME_2, "Audio Source", "Audio");
 		entry.operator()<AudioListenerComponent>(ICON_MUSIC, "Audio Listener", "Audio");

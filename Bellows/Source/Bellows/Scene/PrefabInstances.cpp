@@ -140,7 +140,7 @@ namespace Bellows::PrefabInstances {
 		// SceneSerializer::RemapEntityReferences changes.
 		bool HoldsReferences(const Json& entity)
 		{
-			for (const char* key : { "Beam", "Camera2D", "Animator", "Joint", "Script" })
+			for (const char* key : { "Beam", "Camera2D", "Animator", "Joint", "PathFollower", "Script" })
 			{
 				if (entity.contains(key))
 					return true;

@@ -15,6 +15,7 @@
 #include "Panels/StateMachinePanel.h"
 #include "Panels/TimelinePanel.h"
 #include "Panels/TilePalettePanel.h"
+#include "PathEditing.h"
 #include "ProjectManager.h"
 #include "View2D.h"
 
@@ -37,6 +38,7 @@
 #include "Bellows/Renderer/RenderDevice.h"
 #include "Bellows/Renderer/Renderer.h"
 #include "Bellows/Scene/AnimatorSystem.h"
+#include "Bellows/Scene/PathSystem.h"
 #include "Bellows/Scene/SceneSerializer.h"
 #include "Bellows/Scene/TileMapSystem.h"
 #include "Bellows/Scene/SpriteSystem.h"
@@ -2924,7 +2926,11 @@ namespace Bellows {
 
 		if (ctrl && ImGui::IsKeyPressed(ImGuiKey_D, false))
 			DuplicateSelection();
-		if (ImGui::IsKeyPressed(ImGuiKey_Delete, false))
+		// While Edit Points is on, Delete removes the chosen point (never the entity) and Escape stops
+		// editing points.
+		if (IsEditingPath() && ImGui::IsKeyPressed(ImGuiKey_Escape, false))
+			SetEditingPath(0);
+		if (ImGui::IsKeyPressed(ImGuiKey_Delete, false) && !RemoveChosenPathPoint() && !IsEditingPath())
 			DeleteSelection();
 		if (ImGui::IsKeyPressed(ImGuiKey_F, false) && !ctrl)
 			FocusSelection();
@@ -4140,6 +4146,7 @@ namespace Bellows {
 			m_ViewportGuides.DrawGuides(frame, GetActiveScene()->GetGuides(), m_SnappedVerticalGuide, m_SnappedHorizontalGuide);
 		}
 
+		DrawPathOverlays();
 		ImGuizmo::Enable(!m_GuidesHaveMouse);
 		DrawGizmo();
 		ImGuizmo::Enable(true);
@@ -4161,7 +4168,9 @@ namespace Bellows {
 
 		const bool tilePainting = UpdateTilePainting();
 		const bool terrainSculpting = UpdateTerrainSculpting();
-		const bool canPick = (m_SceneState == SceneState::Edit || !IsUsingGameCamera()) && !tilePainting && !terrainSculpting && !m_GuidesHaveMouse;
+		const bool pathEditing = UpdatePathEditing();
+		const bool canPick = (m_SceneState == SceneState::Edit || !IsUsingGameCamera()) && !tilePainting && !terrainSculpting && !pathEditing
+			&& !m_GuidesHaveMouse;
 		const ImVec2 pointer = ImGui::GetMousePos();
 		const bool overOverlay = std::any_of(m_ViewportOverlays.begin(), m_ViewportOverlays.end(), [&](const glm::vec4& rect)
 		{
@@ -4625,6 +4634,12 @@ namespace Bellows {
 			return;
 		}
 
+		// While Edit Points is on, the gizmo moves the chosen point instead of the entity.
+		if (IsEditingPath())
+		{
+			DrawPathPointGizmo();
+			return;
+		}
 		const Ref<Scene>& scene = GetActiveScene();
 		ImGuizmo::SetOrthographic(m_Camera.Is2D());
 		ImGuizmo::SetDrawlist();
@@ -4693,6 +4708,286 @@ namespace Bellows {
 			m_SnappedVerticalGuide.reset();
 			m_SnappedHorizontalGuide.reset();
 			CommitChange("Transform");
+		}
+	}
+
+	bool EditorLayer::IsEditingPath() const
+	{
+		const Ref<Scene>& scene = GetActiveScene();
+		Entity entity = GetPrimarySelection();
+		return scene && m_SceneState == SceneState::Edit && !IsUsingGameCamera() && !IsInUIView() && entity && m_PathEditEntity != 0
+			&& entity.GetUUID() == m_PathEditEntity && entity.HasComponent<PathComponent>();
+	}
+
+	void EditorLayer::SetEditingPath(UUID entity)
+	{
+		m_PathEditEntity = entity;
+		m_PathHandleDrag = 0;
+		m_PathHandleMoved = false;
+		const Ref<Scene>& scene = GetActiveScene();
+		Entity found = entity != 0 && scene ? scene->TryGetEntityByUUID(entity) : Entity();
+		const auto* path = found ? found.TryGetComponent<PathComponent>() : nullptr;
+		m_PathPoint = path && !path->Points.empty() ? path->Points.size() - 1 : 0;
+	}
+
+	bool EditorLayer::RemoveChosenPathPoint()
+	{
+		if (!IsEditingPath())
+			return false;
+		PathComponent& path = GetPrimarySelection().GetComponent<PathComponent>();
+		if (!PathEditing::RemovePoint(path, m_PathPoint))
+			return false;
+		m_PathPoint = std::min(m_PathPoint, path.Points.size() - 1);
+		CommitChange("Remove path point");
+		return true;
+	}
+
+	void EditorLayer::DrawPathOverlays()
+	{
+		const Ref<Scene>& scene = GetActiveScene();
+		Entity selected = GetPrimarySelection();
+		if (!scene || !selected || IsUsingGameCamera() || IsInUIView())
+			return;
+		// A Path Follower shows the path it follows, and where on it it starts.
+		Entity pathEntity = selected;
+		const PathFollowerComponent* follower = selected.TryGetComponent<PathFollowerComponent>();
+		if (!selected.HasComponent<PathComponent>() && follower)
+			pathEntity = follower->Path != 0 ? scene->TryGetEntityByUUID(follower->Path) : Entity();
+		if (!pathEntity || !pathEntity.HasComponent<PathComponent>())
+			return;
+
+		PathComponent& path = pathEntity.GetComponent<PathComponent>();
+		const PathCurve& curve = PathSystem::GetCurve(path);
+		const glm::mat4 world = scene->GetWorldTransform(pathEntity);
+		const glm::mat4 viewProjection = m_Camera.GetProjectionMatrix() * m_Camera.GetViewMatrix();
+		const auto toScreen = [&](const glm::vec3& local) -> std::optional<glm::vec2>
+		{
+			return PathEditing::WorldToScreen(glm::vec3(world * glm::vec4(local, 1.0f)), viewProjection, m_ViewportPosition, m_ViewportSize);
+		};
+
+		ImDrawList* drawList = ImGui::GetWindowDrawList();
+		const float scale = Theme::GetScale();
+		drawList->PushClipRect(ImVec2(m_ViewportPosition.x, m_ViewportPosition.y),
+			ImVec2(m_ViewportPosition.x + m_ViewportSize.x, m_ViewportPosition.y + m_ViewportSize.y), true);
+
+		// The curve, as a line broken where it passes behind the camera, over a dark edge so it shows on
+		// light ground and dark sky alike.
+		std::vector<ImVec2> run;
+		const auto flush = [&]
+		{
+			if (run.size() >= 2)
+			{
+				drawList->AddPolyline(run.data(), static_cast<int>(run.size()), Theme::Background, 4.5f * scale, ImDrawFlags_None);
+				drawList->AddPolyline(run.data(), static_cast<int>(run.size()), Theme::NeutralBright, 2.0f * scale, ImDrawFlags_None);
+			}
+			run.clear();
+		};
+		for (const glm::vec3& local : PathEditing::CurvePolyline(curve, 24))
+		{
+			if (const std::optional<glm::vec2> screen = toScreen(local))
+				run.push_back(ImVec2(screen->x, screen->y));
+			else
+				flush();
+		}
+		flush();
+
+		const bool editing = IsEditingPath() && pathEntity == selected;
+		if (editing && m_PathPoint < path.Points.size() && path.Points[m_PathPoint].Mode == PathPointMode::Bezier)
+		{
+			// The chosen Bezier point's handles: a line to each, and a square to drag.
+			const PathPoint& point = path.Points[m_PathPoint];
+			const std::optional<glm::vec2> center = toScreen(point.Position);
+			for (const glm::vec3& handle : { point.InHandle, point.OutHandle })
+			{
+				const std::optional<glm::vec2> end = toScreen(point.Position + handle);
+				if (!center || !end)
+					continue;
+				drawList->AddLine(ImVec2(center->x, center->y), ImVec2(end->x, end->y), Theme::Neutral, 1.5f * scale);
+				const float half = 4.0f * scale;
+				drawList->AddRectFilled(ImVec2(end->x - half, end->y - half), ImVec2(end->x + half, end->y + half), Theme::Text);
+				drawList->AddRect(ImVec2(end->x - half, end->y - half), ImVec2(end->x + half, end->y + half), Theme::Background, 0.0f, 1.0f * scale);
+			}
+		}
+
+		// The points: filled while editing, outlined otherwise; the chosen one in the selection color.
+		for (size_t i = 0; i < path.Points.size(); i++)
+		{
+			const std::optional<glm::vec2> screen = toScreen(path.Points[i].Position);
+			if (!screen)
+				continue;
+			const ImVec2 at(screen->x, screen->y);
+			const bool chosen = editing && i == m_PathPoint;
+			const float radius = (chosen ? 6.0f : 4.5f) * scale;
+			if (editing)
+			{
+				drawList->AddCircleFilled(at, radius + 1.5f * scale, Theme::Background);
+				drawList->AddCircleFilled(at, radius, chosen ? Theme::Accent : Theme::Text);
+			}
+			else
+			{
+				drawList->AddCircle(at, radius, Theme::Background, 0, 3.5f * scale);
+				drawList->AddCircle(at, radius, Theme::NeutralBright, 0, 1.5f * scale);
+			}
+		}
+
+		// A follower's start: a ring on the path where it begins.
+		if (follower && pathEntity != selected)
+		{
+			const float pathScale = PathSystem::GetWorldScale(world);
+			const float start = std::clamp(follower->StartDistance / pathScale, 0.0f, curve.GetLength());
+			if (const std::optional<glm::vec2> screen = toScreen(curve.SampleAtDistance(start).Position))
+			{
+				drawList->AddCircle(ImVec2(screen->x, screen->y), 7.0f * scale, Theme::Background, 0, 4.5f * scale);
+				drawList->AddCircle(ImVec2(screen->x, screen->y), 7.0f * scale, Theme::Text, 0, 2.0f * scale);
+			}
+		}
+		drawList->PopClipRect();
+	}
+
+	bool EditorLayer::UpdatePathEditing()
+	{
+		const Ref<Scene>& scene = GetActiveScene();
+		if (!IsEditingPath())
+		{
+			// Edit Points ends when its path stops being the one shown (another selection, play, the
+			// component removed).
+			Entity selected = GetPrimarySelection();
+			if (m_PathEditEntity != 0 && (!selected || selected.GetUUID() != m_PathEditEntity || !selected.HasComponent<PathComponent>()))
+				SetEditingPath(0);
+			return false;
+		}
+
+		Entity entity = GetPrimarySelection();
+		PathComponent& path = entity.GetComponent<PathComponent>();
+		if (!path.Points.empty())
+			m_PathPoint = std::min(m_PathPoint, path.Points.size() - 1);
+		const glm::mat4 world = scene->GetWorldTransform(entity);
+		const glm::mat4 viewProjection = m_Camera.GetProjectionMatrix() * m_Camera.GetViewMatrix();
+		const ImVec2 mouse = ImGui::GetMousePos();
+		const glm::vec2 mousePoint(mouse.x, mouse.y);
+		const glm::vec2 viewportPoint = (mousePoint - m_ViewportPosition) / glm::max(m_ViewportSize, glm::vec2(1.0f));
+		const auto [rayOrigin, rayDirection] = TilePainting::ViewportRay(viewProjection, viewportPoint);
+		const auto toScreen = [&](const glm::vec3& local)
+		{
+			return PathEditing::WorldToScreen(glm::vec3(world * glm::vec4(local, 1.0f)), viewProjection, m_ViewportPosition, m_ViewportSize);
+		};
+		// New points go on the ground's plane in 3D, and on the 2D view's plane in 2D.
+		const glm::vec3 planeNormal = m_Camera.Is2D() ? glm::vec3(0.0f, 0.0f, 1.0f) : glm::vec3(0.0f, 1.0f, 0.0f);
+
+		// A Bezier handle being dragged moves on the plane through its point facing the camera, so it
+		// stays under the mouse.
+		if (m_PathHandleDrag != 0)
+		{
+			if (m_PathPoint < path.Points.size() && ImGui::IsMouseDown(ImGuiMouseButton_Left))
+			{
+				PathPoint& point = path.Points[m_PathPoint];
+				const glm::vec3 center = glm::vec3(world * glm::vec4(point.Position, 1.0f));
+				const glm::vec3 facing = m_Camera.Is2D() ? planeNormal : glm::normalize(m_Camera.GetPosition() - center);
+				if (const std::optional<glm::vec3> hit = PathEditing::RayToPlane(rayOrigin, rayDirection, center, facing))
+				{
+					const glm::vec3 handle = glm::vec3(glm::inverse(world) * glm::vec4(*hit, 1.0f)) - point.Position;
+					if (std::isfinite(handle.x) && std::isfinite(handle.y) && std::isfinite(handle.z))
+					{
+						(m_PathHandleDrag == 1 ? point.InHandle : point.OutHandle) = handle;
+						m_PathHandleMoved = true;
+					}
+				}
+			}
+			else
+			{
+				if (m_PathHandleMoved)
+					CommitChange("Move path handle");
+				m_PathHandleDrag = 0;
+				m_PathHandleMoved = false;
+			}
+			return true;
+		}
+
+		const bool overOverlay = std::any_of(m_ViewportOverlays.begin(), m_ViewportOverlays.end(), [&](const glm::vec4& rect)
+		{
+			return mouse.x >= rect.x && mouse.y >= rect.y && mouse.x <= rect.z && mouse.y <= rect.w;
+		});
+		const bool canPress = m_ViewportHovered && !overOverlay && !m_GuidesHaveMouse && !m_CameraControlActive && !ImGui::GetIO().KeyAlt
+			&& !ImGuizmo::IsOver() && !ImGuizmo::IsUsing();
+		if (!canPress || !ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+			return true;
+
+		const float pickRadius = 9.0f * Theme::GetScale();
+		// The chosen Bezier point's handles first: they sit on top of the points.
+		if (m_PathPoint < path.Points.size() && path.Points[m_PathPoint].Mode == PathPointMode::Bezier)
+		{
+			const PathPoint& point = path.Points[m_PathPoint];
+			const std::vector<std::optional<glm::vec2>> handles { toScreen(point.Position + point.InHandle), toScreen(point.Position + point.OutHandle) };
+			if (const std::optional<size_t> handle = PathEditing::PickPoint(handles, mousePoint, pickRadius))
+			{
+				m_PathHandleDrag = static_cast<int>(*handle) + 1;
+				m_PathHandleMoved = false;
+				return true;
+			}
+		}
+
+		if (ImGui::GetIO().KeyShift)
+		{
+			// Shift+click adds a point at the end, where the mouse meets the plane through the last point.
+			if (const std::optional<glm::vec3> hit = PathEditing::NewPointPosition(path, world, rayOrigin, rayDirection, planeNormal))
+			{
+				glm::vec3 local = glm::vec3(glm::inverse(world) * glm::vec4(*hit, 1.0f));
+				if (std::isfinite(local.x) && std::isfinite(local.y) && std::isfinite(local.z))
+				{
+					if (const std::optional<size_t> added = PathEditing::AppendPoint(path, local))
+					{
+						m_PathPoint = *added;
+						CommitChange("Add path point");
+					}
+				}
+			}
+			return true;
+		}
+
+		std::vector<std::optional<glm::vec2>> screenPoints;
+		screenPoints.reserve(path.Points.size());
+		for (const PathPoint& point : path.Points)
+			screenPoints.push_back(toScreen(point.Position));
+		if (const std::optional<size_t> picked = PathEditing::PickPoint(screenPoints, mousePoint, pickRadius))
+			m_PathPoint = *picked;
+		return true;
+	}
+
+	void EditorLayer::DrawPathPointGizmo()
+	{
+		const Ref<Scene>& scene = GetActiveScene();
+		Entity entity = GetPrimarySelection();
+		PathComponent& path = entity.GetComponent<PathComponent>();
+		if (m_PathPoint >= path.Points.size() || m_PathHandleDrag != 0)
+			return;
+
+		ImGuizmo::SetOrthographic(m_Camera.Is2D());
+		ImGuizmo::SetDrawlist();
+		ImGuizmo::SetRect(m_ViewportPosition.x, m_ViewportPosition.y, m_ViewportSize.x, m_ViewportSize.y);
+		const glm::mat4 view = m_Camera.GetViewMatrix();
+		const glm::mat4 projection = m_Camera.GetProjectionMatrix();
+		const glm::mat4 world = scene->GetWorldTransform(entity);
+		// The gizmo moves the point along the world's axes, whatever the path entity's turn.
+		glm::mat4 pointMatrix = glm::translate(glm::mat4(1.0f), glm::vec3(world * glm::vec4(path.Points[m_PathPoint].Position, 1.0f)));
+		const bool flat = m_Camera.Is2D();
+		const bool snap = m_Settings.Snap != ImGui::GetIO().KeyCtrl;
+		const float snapValue = GetMoveSnapStep();
+		const float snapValues[3] = { snapValue, snapValue, snapValue };
+		ImGuizmo::PushID(static_cast<int>(m_PathPoint));
+		ImGuizmo::Manipulate(glm::value_ptr(view), glm::value_ptr(projection), flat ? ImGuizmo::TRANSLATE_X | ImGuizmo::TRANSLATE_Y : ImGuizmo::TRANSLATE,
+			ImGuizmo::WORLD, glm::value_ptr(pointMatrix), nullptr, snap ? snapValues : nullptr);
+		ImGuizmo::PopID();
+		if (ImGuizmo::IsUsing())
+		{
+			const glm::vec3 local = glm::vec3(glm::inverse(world) * glm::vec4(glm::vec3(pointMatrix[3]), 1.0f));
+			if (std::isfinite(local.x) && std::isfinite(local.y) && std::isfinite(local.z))
+				path.Points[m_PathPoint].Position = local;
+			m_PathGizmoWasUsing = true;
+		}
+		else if (m_PathGizmoWasUsing)
+		{
+			m_PathGizmoWasUsing = false;
+			CommitChange("Move path point");
 		}
 	}
 

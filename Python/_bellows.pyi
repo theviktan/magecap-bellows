@@ -1070,6 +1070,10 @@ class Entity:
     @typing.overload
     def get_component(self, component: typing.Literal['Beam']) -> Beam | None: ...
     @typing.overload
+    def get_component(self, component: typing.Literal['Path']) -> Path | None: ...
+    @typing.overload
+    def get_component(self, component: typing.Literal['PathFollower']) -> PathFollower | None: ...
+    @typing.overload
     def get_component(self, component: typing.Literal['EffectShape']) -> EffectShape | None: ...
     @typing.overload
     def get_component(self, component: typing.Literal['Decal']) -> Decal | None: ...
@@ -1179,6 +1183,10 @@ class Entity:
     def add_component(self, component: typing.Literal['Trail']) -> Trail: ...
     @typing.overload
     def add_component(self, component: typing.Literal['Beam']) -> Beam: ...
+    @typing.overload
+    def add_component(self, component: typing.Literal['Path']) -> Path: ...
+    @typing.overload
+    def add_component(self, component: typing.Literal['PathFollower']) -> PathFollower: ...
     @typing.overload
     def add_component(self, component: typing.Literal['EffectShape']) -> EffectShape: ...
     @typing.overload
@@ -1966,6 +1974,78 @@ class ParticleEmitter:
     @property
     def particle_count(self) -> int:
         """How many are alive now (on the GPU, as it reported a few frames ago)"""
+
+
+class Path:
+    """A curve through points that entities follow and meshes are laid along: patrol routes, rails, roads, camera tracks. Positions given and returned here are in world space; the points stay with the entity when it moves"""
+    @property
+    def point_count(self) -> int:
+        """How many points it has"""
+    @property
+    def closed(self) -> bool:
+        """True when the last point joins back to the first, making a loop"""
+    @closed.setter
+    def closed(self, value: bool) -> None: ...
+    @property
+    def length(self) -> float:
+        """Meters along the whole curve, in the world"""
+    def point(self, index: int) -> Vec3:
+        """Where point 'index' is (0 is the first)"""
+    def set_point(self, index: int, position: Vec3 | typing.Sequence[float]) -> None:
+        """Moves point 'index' to a position"""
+    def add_point(self, position: Vec3 | typing.Sequence[float], index: int = -1) -> int:
+        """Adds a point at a position, at the end or before point 'index', and returns its index"""
+    def remove_point(self, index: int) -> None:
+        """Removes point 'index'"""
+    def point_at(self, distance: float) -> Vec3:
+        """The position 'distance' meters along it from the first point (a closed path wraps round; an open one stops at its ends)"""
+    def direction_at(self, distance: float) -> Vec3:
+        """The way it runs 'distance' meters along it, a direction of length 1"""
+    def nearest_distance(self, position: Vec3 | typing.Sequence[float]) -> float:
+        """How far along it the point of the path nearest a position is, in meters"""
+
+
+class PathFollower:
+    """Moves its entity along a Path during play: moving platforms, patrols, rails, camera tracks. Scripts hear 'path ended' when it reaches an end"""
+    @property
+    def speed(self) -> float:
+        """Meters a second along the path; below 0 it goes backward"""
+    @speed.setter
+    def speed(self, value: float) -> None: ...
+    @property
+    def end_mode(self) -> str:
+        """At an end: 'loop' starts again from the other end, 'ping_pong' turns back, 'stop' stays there and stops playing"""
+    @end_mode.setter
+    def end_mode(self, value: str) -> None: ...
+    @property
+    def facing(self) -> str:
+        """'forward_3d' points its forward (-Z) along the path; 'forward_2d' turns it around Z so its right (+X) does; 'none' leaves it turned as it is"""
+    @facing.setter
+    def facing(self, value: str) -> None: ...
+    @property
+    def start_distance(self) -> float:
+        """Meters along the path where it starts"""
+    @start_distance.setter
+    def start_distance(self, value: float) -> None: ...
+    @property
+    def playing(self) -> bool:
+        """False while it stays where it is"""
+    @playing.setter
+    def playing(self, value: bool) -> None: ...
+    @property
+    def distance(self) -> float:
+        """Meters along the path it is now; setting it moves the entity there at once"""
+    @distance.setter
+    def distance(self, value: float) -> None: ...
+    def play(self) -> None:
+        """Starts it moving (again, after it stopped at an end)"""
+    def stop(self) -> None:
+        """Stops it where it is"""
+    @property
+    def path(self) -> Entity | None:
+        """The entity with the Path it follows, or nothing"""
+    @path.setter
+    def path(self, value: Entity | None) -> None: ...
 
 
 class PointLight:

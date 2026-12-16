@@ -112,6 +112,17 @@ namespace Bellows {
 		ClampGradient(ColorGradient);
 	}
 
+	void PathFollowerComponent::Clamp()
+	{
+		const PathFollowerComponent defaults;
+		Speed = ClampOrDefault(Speed, -MaxSpeed, MaxSpeed, defaults.Speed);
+		StartDistance = ClampOrDefault(StartDistance, -MaxDistance, MaxDistance, defaults.StartDistance);
+		if (static_cast<uint8_t>(EndMode) > static_cast<uint8_t>(PathEndMode::Stop))
+			EndMode = defaults.EndMode;
+		if (static_cast<uint8_t>(Facing) > static_cast<uint8_t>(PathFacing::Forward2D))
+			Facing = defaults.Facing;
+	}
+
 	void TrailComponent::Clamp()
 	{
 		const TrailComponent defaults;

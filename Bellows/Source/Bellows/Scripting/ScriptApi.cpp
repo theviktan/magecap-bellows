@@ -362,6 +362,8 @@ namespace Bellows::Scripting {
 			MakeComponentInfo<ParticleEmitterComponent>("ParticleEmitter"),
 			MakeComponentInfo<TrailComponent>("Trail"),
 			MakeComponentInfo<BeamComponent>("Beam"),
+			MakeComponentInfo<PathComponent>("Path"),
+			MakeComponentInfo<PathFollowerComponent>("PathFollower"),
 			MakeComponentInfo<EffectShapeComponent>("EffectShape"),
 			MakeComponentInfo<DecalComponent>("Decal"),
 			MakeComponentInfo<UICanvasComponent>("UICanvas"),
@@ -436,6 +438,8 @@ namespace Bellows::Scripting {
 		if (type == typeid(ParticleEmitterComponent)) return "ParticleEmitter";
 		if (type == typeid(TrailComponent)) return "Trail";
 		if (type == typeid(BeamComponent)) return "Beam";
+		if (type == typeid(PathComponent)) return "Path";
+		if (type == typeid(PathFollowerComponent)) return "Path Follower";
 		if (type == typeid(EffectShapeComponent)) return "EffectShape";
 		if (type == typeid(DecalComponent)) return "Decal";
 		if (type == typeid(UICanvasComponent)) return "UICanvas";

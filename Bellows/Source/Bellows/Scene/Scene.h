@@ -164,6 +164,9 @@ namespace Bellows {
 		// taken out and its IK chains applied. False when nothing poses it (the rest pose shows).
 		bool ComposeAnimatorPose(Entity entity, AnimatorComponent& animator, const Mesh& mesh, const Skeleton& skeleton, std::vector<JointPose>& pose);
 		void SetWorldTransform(Entity entity, const glm::mat4& worldTransform);
+		// Puts a Path Follower where it is on its path now (StartDistance before it has moved), turned
+		// by its Facing. Nothing happens without a path to follow.
+		void PlacePathFollower(Entity entity);
 		glm::vec3 GetWorldPosition(Entity entity);
 		// The space an entity's own Transform is in: its parent's world transform, times the parent's bone
 		// when a BoneAttachmentComponent puts it on one; identity for an entity with no parent.
@@ -376,6 +379,8 @@ namespace Bellows {
 		void UpdateParticles(float seconds);
 		// An emitter that SimulateOnGpu: its GPU step, made after Update decided what it sends.
 		void StepGpuParticles(ParticleEmitterComponent& emitter, const glm::mat4& transform);
+		// Moves Path Followers along their paths, after scripts and agents, before physics.
+		void UpdatePathFollowers(float seconds);
 		void UpdateTrails(float seconds);
 		// Works out each beam's start and end (casting rays for raycast beams while physics runs).
 		void UpdateBeams(float seconds);

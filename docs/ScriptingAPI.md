@@ -87,6 +87,7 @@ in both languages (Python's `on_event`, ForgeScript's `when <name> with ...`):
 | `destination reached` | `entity`, `reached` | A [`NavAgent`](#navagent) stopped at the end of its path: `reached` is true at its destination, false when it can't get there and stopped as close as it could. |
 | `link reached` | `entity`, `link` | A [`NavAgent`](#navagent) sets off over a [`NavLink`](#navlink) on its path: the agent and the link's entity (to play a jump or climb animation). |
 | `link crossed` | `entity`, `link` | A [`NavAgent`](#navagent) has crossed a [`NavLink`](#navlink) and walks on. |
+| `path ended` | `entity`, `path` | A [`PathFollower`](#pathfollower) reached an end of its path: the follower and the path's entity. With `end_mode` `"loop"` it comes each lap, with `"ping_pong"` at each turn, and with `"stop"` once, as it stops. |
 | `game quitting` | none | Once, just before a normal quit: the window closing, `quit()`, the end of a `--frames` run, and the editor's Stop. Never when `load_scene` changes the scene (`on_destroy` runs then too for what isn't kept, so it can't tell the two apart; `scene loaded` follows the change). Everything waits for the handlers to finish, so they can still save or use the network. A crash, or stopping a game window from the editor (which ends its program at once), sends nothing. |
 
 ```python
@@ -1201,6 +1202,56 @@ laser.end_mode, laser.length, laser.start_width = "raycast", 50.0, 0.05
 laser.start_color = laser.end_color = Vec4(1.0, 0.2, 0.1, 1.0)
 if laser.is_hitting and laser.hit_entity is not None:
     laser.hit_entity.name  # what the laser is burning
+```
+
+### `Path`
+A curve through points that entities follow and meshes are laid along: patrol routes, rails, roads,
+camera tracks. The curve runs smoothly through each point (points can also be set to Bezier handles
+in the editor). Points are kept in the entity's own space, so moving, turning or scaling the entity
+moves the whole path; every position and distance here is in **world space** and world meters.
+* `point_count` (read-only) and `closed` (`True` joins the last point back to the first).
+* `point(index)` and `set_point(index, position)`; `add_point(position, index=-1)` adds a point at
+  the end, or before `index`, and returns its index; `remove_point(index)`. A path has at most 4096
+  points.
+* `length` (read-only): meters along the whole curve.
+* `point_at(distance)` and `direction_at(distance)`: the position, and the way it runs (length 1),
+  `distance` meters from the first point. A closed path wraps round; an open one stops at its ends.
+* `nearest_distance(position)`: how far along it the point of the path nearest `position` is, to
+  find where something stands on a track or to start a follower there.
+
+A point index out of range, a non-finite position or distance, or more than 4096 points raise
+`ValueError`.
+
+### `PathFollower`
+Moves its entity along a [`Path`](#path) during play: moving platforms, patrols, carts, camera
+tracks. Each frame it sets the entity's world position (and turn) after scripts and agents, before
+physics, so a kinematic body goes with it; it keeps the entity's scale.
+* `path`: the entity with the Path it follows (in the same scene, not its own), or `None`. With no
+  path, or a path that's gone, it stays where it is.
+* `speed`: meters a second along the path (in the world, so scaling the path doesn't change it);
+  below 0 it goes backward.
+* `end_mode`: `"loop"` starts again from the other end (round and round a closed path),
+  `"ping_pong"` turns back, `"stop"` stays at the end and stops playing.
+* `facing`: `"forward_3d"` turns its forward (-Z) along the path with its up toward the world's up,
+  `"forward_2d"` turns it around Z only so its right (+X) points along the path (sprites in a 2D
+  scene), `"none"` leaves its turn alone.
+* `start_distance`: meters along the path where it starts.
+* `playing`, `play()` and `stop()`; `distance`: meters along the path now (setting it moves the
+  entity there at once).
+
+An unknown end mode or facing, NaN, a path from another scene, an entity without a Path or the
+follower's own entity raise `ValueError`. It sends `path ended` (see [Script lifecycle](#script-lifecycle)) at the path's ends.
+
+```forge
+set cart to find_entity("Cart")
+set rider to cart.get_component("PathFollower")
+set rider.path to find_entity("Mine Track")
+set rider.speed to 6
+set rider.end_mode to "ping_pong"
+
+when path ended with who, track
+	if who is cart then play_sound("Sounds/Bump.wav") end
+end
 ```
 
 ### `EffectShape`

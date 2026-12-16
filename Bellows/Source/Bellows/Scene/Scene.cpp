@@ -19,6 +19,7 @@
 #include "Bellows/Scene/ParticleSystem.h"
 #include "Bellows/Scene/BeamSystem.h"
 #include "Bellows/Scene/EffectShapeSystem.h"
+#include "Bellows/Scene/PathSystem.h"
 #include "Bellows/Scene/TrailSystem.h"
 #include "Bellows/Scene/SceneSerializer.h"
 #include "Bellows/Scene/SpriteSystem.h"
@@ -369,7 +370,7 @@ namespace Bellows {
 			}
 			copy.SetName(NextDuplicateName(entity.GetName(), siblings));
 		}
-		// A beam aimed at (or a 2D camera following, an IK chain reaching for, a joint joined to, or a script
+		// A beam aimed at (or a path follower on, a 2D camera following, an IK chain reaching for, a joint joined to, or a script
 		// field holding) an entity inside the copied tree does so to its copy.
 		for (Entity made : created)
 		{
@@ -377,6 +378,11 @@ namespace Bellows {
 			{
 				if (auto it = copies.find(beam->Target); it != copies.end())
 					beam->Target = it->second;
+			}
+			if (PathFollowerComponent* follower = made.TryGetComponent<PathFollowerComponent>())
+			{
+				if (auto it = copies.find(follower->Path); it != copies.end())
+					follower->Path = it->second;
 			}
 			if (Camera2DComponent* camera = made.TryGetComponent<Camera2DComponent>())
 			{
@@ -1122,6 +1128,13 @@ namespace Bellows {
 			}
 		}
 
+		// Path followers after agents and before physics, so a kinematic body goes where its path went.
+		if (!IsGamePaused())
+		{
+			BW_PROFILE_SCOPE("Path Followers");
+			UpdatePathFollowers(deltaTime);
+		}
+
 		// Fixed-step physics. At most a few steps per frame (more when the game runs faster) so a slow
 		// frame cannot spiral: past that, game time falls behind instead. The game's pause holds it (and
 		// fixed updates) where it is.
@@ -1455,6 +1468,67 @@ namespace Bellows {
 				}
 			}
 		}
+	}
+
+	void Scene::UpdatePathFollowers(float seconds)
+	{
+		struct Reached { UUID Follower; UUID Path; };
+		std::vector<Reached> reached;
+		auto followers = GetActiveEntitiesWith<PathFollowerComponent>();
+		for (const entt::entity handle : followers)
+		{
+			PathFollowerComponent& follower = followers.get<PathFollowerComponent>(handle);
+			Entity pathEntity = follower.Path != 0 ? TryGetEntityByUUID(follower.Path) : Entity();
+			// A path on the follower or under it would move with it, so it would chase its own track.
+			const Entity self(handle, this);
+			if (!pathEntity || !pathEntity.HasComponent<PathComponent>() || pathEntity == self || pathEntity.IsDescendantOf(self))
+				continue;
+
+			// The follower moves in world meters, so scaling the path doesn't change its speed.
+			const PathCurve& curve = PathSystem::GetCurve(pathEntity.GetComponent<PathComponent>());
+			const float pathScale = PathSystem::GetWorldScale(GetWorldTransform(pathEntity));
+			if (PathSystem::Step(follower, curve.GetLength() * pathScale, seconds))
+				reached.push_back({ self.GetUUID(), follower.Path });
+			PlacePathFollower(self);
+		}
+
+		for (const Reached& end : reached)
+		{
+			Scripting::ScriptEntity entity;
+			entity.SceneID = m_SceneID;
+			entity.ID = end.Follower;
+			Scripting::ScriptEntity path;
+			path.SceneID = m_SceneID;
+			path.ID = end.Path;
+			Scripting::EmitScriptEventAbout(entity, "path ended", { entity, path });
+		}
+	}
+
+	void Scene::PlacePathFollower(Entity entity)
+	{
+		if (!entity || !entity.HasComponent<PathFollowerComponent>())
+			return;
+		PathFollowerComponent& follower = entity.GetComponent<PathFollowerComponent>();
+		Entity pathEntity = follower.Path != 0 ? TryGetEntityByUUID(follower.Path) : Entity();
+		if (!pathEntity || !pathEntity.HasComponent<PathComponent>() || pathEntity == entity || pathEntity.IsDescendantOf(entity))
+			return;
+
+		const PathCurve& curve = PathSystem::GetCurve(pathEntity.GetComponent<PathComponent>());
+		const glm::mat4 pathWorld = GetWorldTransform(pathEntity);
+		const float pathScale = PathSystem::GetWorldScale(pathWorld);
+		const float distance = follower.RuntimeStarted ? follower.RuntimeDistance
+			: std::clamp(follower.StartDistance, 0.0f, curve.GetLength() * pathScale);
+		const bool backward = follower.RuntimeBackward != (follower.Speed < 0.0f);
+		const PathSystem::Placement placement = PathSystem::Place(curve.SampleAtDistance(distance / pathScale),
+			pathWorld, follower.Facing, backward);
+
+		glm::vec3 translation, scale;
+		glm::quat rotation;
+		if (!Math::DecomposeTransform(GetWorldTransform(entity), translation, rotation, scale))
+			return;
+		if (placement.Rotation)
+			rotation = *placement.Rotation;
+		SetWorldTransform(entity, glm::translate(glm::mat4(1.0f), placement.Position) * glm::mat4_cast(rotation) * glm::scale(glm::mat4(1.0f), scale));
 	}
 
 	void Scene::UpdateTrails(float seconds)

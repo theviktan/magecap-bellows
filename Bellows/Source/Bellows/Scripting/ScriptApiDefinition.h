@@ -31,6 +31,7 @@
 #include "Bellows/Scene/BeamSystem.h"
 #include "Bellows/Scene/EffectShapeSystem.h"
 #include "Bellows/Scene/ParticleSystem.h"
+#include "Bellows/Scene/PathSystem.h"
 #include "Bellows/Scene/SpriteSystem.h"
 #include "Bellows/Scene/TileMapSystem.h"
 #include "Bellows/Scene/TimelineSystem.h"
@@ -300,6 +301,47 @@ namespace Bellows::Scripting {
 			if (value < minimum || value > maximum)
 				throw ScriptValueError(std::string(what) + " is from " + range);
 			return value;
+		}
+
+		// A Path's point index from a script, checked.
+		template<typename PathRefT>
+		size_t PathIndex(const PathRefT& r, int index)
+		{
+			const size_t count = r.Get().Points.size();
+			if (index < 0 || static_cast<size_t>(index) >= count)
+				throw ScriptValueError(count == 0 ? std::string("The Path has no points")
+					: "A Path's point index must be from 0 to " + std::to_string(count - 1));
+			return static_cast<size_t>(index);
+		}
+
+		template<typename PathRefT>
+		glm::mat4 PathWorld(const PathRefT& r)
+		{
+			Entity entity = r.GetEntity();
+			return entity.GetScene()->GetWorldTransform(entity);
+		}
+
+		template<typename PathRefT>
+		glm::vec3 PathToWorld(const PathRefT& r, const glm::vec3& local) { return glm::vec3(PathWorld(r) * glm::vec4(local, 1.0f)); }
+
+		template<typename PathRefT>
+		glm::vec3 PathToLocal(const PathRefT& r, const glm::vec3& world)
+		{
+			const glm::mat4 transform = PathWorld(r);
+			if (std::abs(glm::determinant(transform)) < 1e-12f)
+				throw ScriptValueError("The Path's entity is scaled to nothing, so a world position can't be placed on it");
+			return glm::vec3(glm::inverse(transform) * glm::vec4(world, 1.0f));
+		}
+
+		template<typename PathRefT>
+		float PathScale(const PathRefT& r) { return PathSystem::GetWorldScale(PathWorld(r)); }
+
+		template<typename PathRefT>
+		float PathDistance(const PathRefT& r, float distance)
+		{
+			if (!std::isfinite(distance))
+				throw ScriptValueError("A distance along a Path needs an ordinary number, not NaN or infinity");
+			return distance / PathScale(r);
 		}
 
 		// A color for 'className.property', each channel held to 0 to 1.
@@ -3154,6 +3196,104 @@ namespace Bellows::Scripting {
 			"For 'raycast': which way the surface it stopped on faces (for sparks and scorch marks)");
 
 		using ShapeLimits = EffectShapeComponent;
+		auto pathClass = api.template Class<PathRef>("Path",
+			"A curve through points that entities follow and meshes are laid along: patrol routes, rails, roads, camera tracks. "
+			"Positions given and returned here are in world space; the points stay with the entity when it moves");
+		pathClass.ReadOnly("point_count", [](const PathRef& r) { return static_cast<int>(r.Get().Points.size()); }, "How many points it has");
+		pathClass.Property("closed", [](const PathRef& r) { return r.Get().Closed; }, [](const PathRef& r, bool v) { r.Get().Closed = v; },
+			"True when the last point joins back to the first, making a loop");
+		pathClass.ReadOnly("length", [](const PathRef& r) { return PathSystem::GetCurve(r.Get()).GetLength() * Detail::PathScale(r); },
+			"Meters along the whole curve, in the world");
+		pathClass.Method("point", [](const PathRef& r, int index) { return Detail::PathToWorld(r, r.Get().Points[Detail::PathIndex(r, index)].Position); },
+			"Where point 'index' is (0 is the first)", Arg("index"));
+		pathClass.Method("set_point", [](const PathRef& r, int index, const glm::vec3& position)
+			{
+				r.Get().Points[Detail::PathIndex(r, index)].Position = Detail::PathToLocal(r, position);
+			}, "Moves point 'index' to a position", Arg("index"), Arg("position"));
+		pathClass.Method("add_point", [](const PathRef& r, const glm::vec3& position, int index)
+			{
+				std::vector<PathPoint>& points = r.Get().Points;
+				if (points.size() >= PathComponent::MaxPoints)
+					throw ScriptValueError("A Path has at most " + std::to_string(PathComponent::MaxPoints) + " points");
+				if (index < -1 || index > static_cast<int>(points.size()))
+					throw ScriptValueError("A Path's add_point index must be from 0 to " + std::to_string(points.size()) + ", or -1 for the end");
+				const size_t at = index < 0 ? points.size() : static_cast<size_t>(index);
+				points.insert(points.begin() + static_cast<std::ptrdiff_t>(at), PathPoint { Detail::PathToLocal(r, position) });
+				return static_cast<int>(at);
+			}, "Adds a point at a position, at the end or before point 'index', and returns its index", Arg("position"), Arg("index", -1));
+		pathClass.Method("remove_point", [](const PathRef& r, int index)
+			{
+				std::vector<PathPoint>& points = r.Get().Points;
+				points.erase(points.begin() + static_cast<std::ptrdiff_t>(Detail::PathIndex(r, index)));
+			}, "Removes point 'index'", Arg("index"));
+		pathClass.Method("point_at", [](const PathRef& r, float distance)
+			{
+				return Detail::PathToWorld(r, PathSystem::GetCurve(r.Get()).SampleAtDistance(Detail::PathDistance(r, distance)).Position);
+			}, "The position 'distance' meters along it from the first point (a closed path wraps round; an open one stops at its ends)", Arg("distance"));
+		pathClass.Method("direction_at", [](const PathRef& r, float distance)
+			{
+				const PathSample sample = PathSystem::GetCurve(r.Get()).SampleAtDistance(Detail::PathDistance(r, distance));
+				const glm::vec3 direction = glm::mat3(Detail::PathWorld(r)) * sample.Direction;
+				const float length = glm::length(direction);
+				return length > 1e-6f ? direction / length : glm::vec3(0.0f, 0.0f, -1.0f);
+			}, "The way it runs 'distance' meters along it, a direction of length 1", Arg("distance"));
+		pathClass.Method("nearest_distance", [](const PathRef& r, const glm::vec3& position)
+			{
+				const PathCurve& curve = PathSystem::GetCurve(r.Get());
+				return curve.GetNearestDistance(Detail::PathToLocal(r, position)) * Detail::PathScale(r);
+			}, "How far along it the point of the path nearest a position is, in meters", Arg("position"));
+
+		using FollowerLimits = PathFollowerComponent;
+		auto pathFollower = api.template Class<PathFollowerRef>("PathFollower",
+			"Moves its entity along a Path during play: moving platforms, patrols, rails, camera tracks. Scripts hear 'path ended' when it "
+			"reaches an end");
+		pathFollower.Property("speed", [](const PathFollowerRef& r) { return r.Get().Speed; },
+			[](const PathFollowerRef& r, float v) { r.Get().Speed = Detail::RangeValue("A PathFollower's speed", v, -FollowerLimits::MaxSpeed, FollowerLimits::MaxSpeed, "-100000 to 100000"); },
+			"Meters a second along the path; below 0 it goes backward");
+		pathFollower.Property("end_mode", [](const PathFollowerRef& r) { return std::string(PathEndModeToString(r.Get().EndMode)); },
+			[](const PathFollowerRef& r, const std::string& v)
+			{
+				const std::optional<PathEndMode> mode = PathEndModeFromString(v);
+				if (!mode)
+					throw ScriptValueError("Unknown path end_mode '" + v + "'. Modes: loop, ping_pong, stop");
+				r.Get().EndMode = *mode;
+			}, "At an end: 'loop' starts again from the other end, 'ping_pong' turns back, 'stop' stays there and stops playing");
+		pathFollower.Property("facing", [](const PathFollowerRef& r) { return std::string(PathFacingToString(r.Get().Facing)); },
+			[](const PathFollowerRef& r, const std::string& v)
+			{
+				const std::optional<PathFacing> facing = PathFacingFromString(v);
+				if (!facing)
+					throw ScriptValueError("Unknown path facing '" + v + "'. Facings: none, forward_3d, forward_2d");
+				r.Get().Facing = *facing;
+			}, "'forward_3d' points its forward (-Z) along the path; 'forward_2d' turns it around Z so its right (+X) does; 'none' leaves it turned as it is");
+		pathFollower.Property("start_distance", [](const PathFollowerRef& r) { return r.Get().StartDistance; },
+			[](const PathFollowerRef& r, float v) { r.Get().StartDistance = Detail::RangeValue("A PathFollower's start_distance", v, -FollowerLimits::MaxDistance, FollowerLimits::MaxDistance, "-10000000 to 10000000"); },
+			"Meters along the path where it starts");
+		pathFollower.Property("playing", [](const PathFollowerRef& r) { return r.Get().Playing; }, [](const PathFollowerRef& r, bool v) { r.Get().Playing = v; },
+			"False while it stays where it is");
+		pathFollower.Property("distance",
+			[](const PathFollowerRef& r)
+			{
+				const PathFollowerComponent& c = r.Get();
+				return c.RuntimeStarted ? c.RuntimeDistance : std::max(0.0f, c.StartDistance);
+			},
+			[](const PathFollowerRef& r, float v)
+			{
+				PathFollowerComponent& c = r.Get();
+				c.RuntimeDistance = Detail::RangeValue("A PathFollower's distance", v, -FollowerLimits::MaxDistance, FollowerLimits::MaxDistance, "-10000000 to 10000000");
+				c.RuntimeStarted = true;
+				Entity entity = r.GetEntity();
+				if (Entity pathEntity = entity.GetScene()->TryGetEntityByUUID(c.Path); pathEntity && pathEntity.HasComponent<PathComponent>())
+				{
+					const float worldLength = PathSystem::GetCurve(pathEntity.GetComponent<PathComponent>()).GetLength()
+						* PathSystem::GetWorldScale(entity.GetScene()->GetWorldTransform(pathEntity));
+					c.RuntimeDistance = std::clamp(c.RuntimeDistance, 0.0f, worldLength);
+				}
+				entity.GetScene()->PlacePathFollower(entity);
+			}, "Meters along the path it is now; setting it moves the entity there at once");
+		pathFollower.Method("play", [](const PathFollowerRef& r) { r.Get().Playing = true; }, "Starts it moving (again, after it stopped at an end)");
+		pathFollower.Method("stop", [](const PathFollowerRef& r) { r.Get().Playing = false; }, "Stops it where it is");
+
 		auto effectShape = api.template Class<EffectShapeRef>("EffectShape",
 			"A glowing or textured surface for effects: shockwave rings, magic circles, shields, light pillars, portals. It plays a "
 			"cycle that changes its size, color and dissolve, and can spin, scroll its texture, fade at its edges and rim, and dissolve away");
@@ -3831,6 +3971,36 @@ namespace Bellows::Scripting {
 				c.Target = target.GetUUID();
 			},
 			"For 'entity': the entity it reaches, or nothing");
+		pathFollower.Property("path",
+			[](const PathFollowerRef& r) -> std::optional<ScriptEntity>
+			{
+				if (Entity pathEntity = r.GetEntity().GetScene()->TryGetEntityByUUID(r.Get().Path))
+					return ScriptEntity(pathEntity);
+				return std::nullopt;
+			},
+			[](const PathFollowerRef& r, const std::optional<ScriptEntity>& v)
+			{
+				PathFollowerComponent& c = r.Get();
+				if (!v)
+				{
+					c.Path = 0;
+					return;
+				}
+				Entity pathEntity = v->Resolve();
+				if (pathEntity.GetScene() != r.GetEntity().GetScene())
+					throw ScriptValueError("A PathFollower's path must be in the same scene as the follower");
+				if (!pathEntity.HasComponent<PathComponent>())
+					throw ScriptValueError("A PathFollower's path must be an entity with a Path component");
+				if (pathEntity == r.GetEntity() || pathEntity.IsDescendantOf(r.GetEntity()))
+					throw ScriptValueError("A PathFollower can't follow a path on its own entity or under it, which would move with it");
+				if (pathEntity.GetUUID() != c.Path)
+				{
+					c.Path = pathEntity.GetUUID();
+					c.RuntimeStarted = false;
+					c.RuntimeBackward = false;
+				}
+			},
+			"The entity with the Path it follows, or nothing");
 		camera2D.Property("follow",
 			[](const Camera2DRef& r) -> std::optional<ScriptEntity>
 			{
