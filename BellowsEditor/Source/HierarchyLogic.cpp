@@ -40,10 +40,16 @@ namespace Bellows::HierarchyLogic {
 			if (kind == "ui")			return entity.HasComponent<UICanvasComponent>() || entity.HasComponent<UIRectComponent>();
 			if (kind == "animation")	return entity.HasComponent<AnimatorComponent>() || entity.HasComponent<SpriteAnimatorComponent>();
 			if (kind == "nav")			return entity.HasComponent<NavAgentComponent>();
+			if (kind == "path")
+			{
+				return entity.HasComponent<PathComponent>() || entity.HasComponent<PathFollowerComponent>()
+					|| entity.HasComponent<PathMeshComponent>() || entity.HasComponent<PathSpawnerComponent>();
+			}
 			if (kind == "particles")	return entity.HasComponent<ParticleEmitterComponent>();
 			if (kind == "trail")		return entity.HasComponent<TrailComponent>();
 			if (kind == "beam")			return entity.HasComponent<BeamComponent>();
 			if (kind == "effectshape")	return entity.HasComponent<EffectShapeComponent>();
+			if (kind == "effect")		return entity.HasComponent<EffectComponent>() || entity.HasComponent<EffectLayerComponent>();
 			if (kind == "decal")		return entity.HasComponent<DecalComponent>();
 			if (kind == "sprite")		return entity.HasComponent<SpriteRendererComponent>();
 			if (kind == "tilemap")		return entity.HasComponent<TileMapComponent>();
@@ -108,7 +114,7 @@ namespace Bellows::HierarchyLogic {
 	const std::vector<std::string_view>& GetHasValues()
 	{
 		static const std::vector<std::string_view> s_Values = {
-			"script", "light", "camera", "physics", "audio", "mesh", "ui", "animation", "nav", "particles", "trail", "beam", "effectshape", "decal", "sprite", "tilemap", "tag"
+			"script", "light", "camera", "physics", "audio", "mesh", "ui", "animation", "nav", "path", "particles", "trail", "beam", "effectshape", "effect", "decal", "sprite", "tilemap", "tag"
 		};
 		return s_Values;
 	}

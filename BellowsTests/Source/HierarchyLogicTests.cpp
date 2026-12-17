@@ -66,6 +66,28 @@ TEST_CASE("Hierarchy search: words, tag:, has: and group:")
 	CHECK(ParseFilter("has:tilemap").Unknown.empty());
 	CHECK(Matches(scene, level, ParseFilter("has:tilemap")));
 	CHECK_FALSE(Matches(scene, hero, ParseFilter("has:tilemap")));
+	// has:path finds every part of paths; has:effect an Effect and an effect's layers.
+	Entity rail = scene.CreateEntity("Rail");
+	rail.AddComponent<PathComponent>();
+	Entity cart = scene.CreateEntity("Cart");
+	cart.AddComponent<PathFollowerComponent>();
+	Entity road = scene.CreateEntity("Road");
+	road.AddComponent<PathMeshComponent>();
+	Entity trees = scene.CreateEntity("Trees");
+	trees.AddComponent<PathSpawnerComponent>();
+	CHECK(ParseFilter("has:path").Unknown.empty());
+	for (Entity part : { rail, cart, road, trees })
+		CHECK(Matches(scene, part, ParseFilter("has:path")));
+	CHECK_FALSE(Matches(scene, level, ParseFilter("has:path")));
+	Entity boom = scene.CreateEntity("Boom");
+	boom.AddComponent<EffectComponent>();
+	Entity sparks = scene.CreateEntity("Sparks");
+	sparks.AddComponent<EffectLayerComponent>();
+	CHECK(ParseFilter("has:effect").Unknown.empty());
+	CHECK(Matches(scene, boom, ParseFilter("has:effect")));
+	CHECK(Matches(scene, sparks, ParseFilter("has:effect")));
+	CHECK_FALSE(Matches(scene, shockwave, ParseFilter("has:effect")));
+	CHECK_FALSE(Matches(scene, boom, ParseFilter("has:effectshape")));
 	// has:animation finds sprite animation as well as 3D.
 	CHECK_FALSE(Matches(scene, hero, ParseFilter("has:animation")));
 	hero.AddComponent<SpriteAnimatorComponent>();
