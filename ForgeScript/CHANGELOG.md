@@ -7,7 +7,7 @@ with new language or tool features, the patch number with fixes.
 
 Built by MageCap Games. AI tools assist with development; every change is directed, reviewed and tested by a human developer before release.
 
-## 1.11.0 (not released yet)
+## 1.11.0 (2026-12-17)
 
 - **Render scale, sharpness and HDR in plain English** (Ron, 11:28 PM CT Dec 13; MCBellows added the
   functions for 0.10): `the render scale`, `change the render scale to 0.67`, `the sharpness`, `change
