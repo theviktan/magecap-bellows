@@ -23,6 +23,12 @@ Built by MageCap Games. AI tools assist with development; every change is direct
   before the phrase existed, instead of "This phrase is not complete". As the phrase, such a line could
   only have been a mistake, so nothing that worked changes. For hosts: the same goes for phrases they
   register.
+- **Fixed: a block word in an event's name closes or opens nothing** (MCBellows' find, seq 3889): in
+  `when path end with who`, `wait for round end` or `trigger game end`, the `end` is part of the name, as
+  the compiler always read it. Before, other tools counted it as a block's end: `forgescript --format`
+  refused the script ("This 'end' has no block to close"), the outline ended the handler early, the
+  Script Editor's Enter key counted it too, an Inspector setting could be read from inside the handler, and a counting loop with `trigger game end` in it could stop after its first round when the
+  loop's name was set in it. The lexer now marks such words as names.
 
 ## 1.10.0 (2026-12-11)
 

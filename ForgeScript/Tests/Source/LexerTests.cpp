@@ -159,3 +159,23 @@ TEST_CASE("LexerLongText")
 	CHECK(openTokens[1].Type == TokenType::Error);
 	CHECK_CONTAINS(openTokens[1].Text, "missing its closing \"\"\" quotes");
 }
+
+// 1.11.0 (Dec 16 2026): the words of an event's name are names, as the compiler's EventName reads them, so
+// 'when path end' or 'trigger game end' closes no block in any tool that counts blocks from the tokens.
+TEST_CASE("LexerEventNamesHoldPlainWords")
+{
+	using T = TokenType;
+	CHECK(Types("when path end with who\n") == std::vector<T>{ T::When, T::Identifier, T::Identifier, T::With, T::Identifier, T::Newline, T::Eof });
+	CHECK(Types("wait for game end\n") == std::vector<T>{ T::Wait, T::For, T::Identifier, T::Identifier, T::Newline, T::Eof });
+	CHECK(Types("trigger repeat done\n") == std::vector<T>{ T::Trigger, T::Identifier, T::Identifier, T::Newline, T::Eof });
+	CHECK(Types("tell planner if ready\n") == std::vector<T>{ T::Identifier, T::Identifier, T::Identifier, T::Identifier, T::Newline, T::Eof });
+	CHECK(Types("reply end of day\n") == std::vector<T>{ T::Identifier, T::Identifier, T::Of, T::Identifier, T::Newline, T::Eof });
+	CHECK(Types("when \"Exit\" is end\n") == std::vector<T>{ T::When, T::String, T::Is, T::Identifier, T::Newline, T::Eof });
+	// The name stops at 'do', 'then', 'with' and 'by', so a one-line handler still has its own 'end'.
+	CHECK(Types("when tick do say 1 end\n") == std::vector<T>{ T::When, T::Identifier, T::Do, T::Identifier, T::Number, T::End, T::Newline, T::Eof });
+	// Elsewhere the words keep their meaning: 'when my' watches a field, and 'tell' or 'reply' not at a
+	// statement's start is a name.
+	CHECK(Types("if x then say 1 end\n") == std::vector<T>{ T::If, T::Identifier, T::Then, T::Identifier, T::Number, T::End, T::Newline, T::Eof });
+	CHECK(Types("when my health changes\n")[1] == T::My);
+	CHECK(Types("say reply end\n") == std::vector<T>{ T::Identifier, T::Identifier, T::End, T::Newline, T::Eof });
+}

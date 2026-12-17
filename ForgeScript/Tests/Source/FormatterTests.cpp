@@ -226,3 +226,25 @@ TEST_CASE("FormatterKeepsTypesOnVariablesAndFields")
 	REQUIRE(result.Error.empty());
 	CHECK_EQ(result.Text, std::string("set names as list of text to []\nkind Ship\n\tset fuel as number to 5\n\tshared count as number is 0\nend\n"));
 }
+
+// Seq 3889 (MCBellows, Dec 15 2026): an 'end' in an event's name is part of the name, as the compiler reads
+// it, so it closes nothing.
+TEST_CASE("FormatterReadsEndInAnEventNameAsAWord")
+{
+	CHECK_EQ(Formatted(
+		"when path end with who, track\n"
+		"if who is track then\n"
+		"say \"x\"\n"
+		"end\n"
+		"trigger game end\n"
+		"wait for round end\n"
+		"end\n"),
+		std::string(
+		"when path end with who, track\n"
+		"\tif who is track then\n"
+		"\t\tsay \"x\"\n"
+		"\tend\n"
+		"\ttrigger game end\n"
+		"\twait for round end\n"
+		"end\n"));
+}
