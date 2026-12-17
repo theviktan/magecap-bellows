@@ -9,10 +9,13 @@
 #include "Bellows/Scene/BeamSystem.h"
 #include "Bellows/Scene/SceneLightProbes.h"
 #include "Bellows/Scene/EffectShapeSystem.h"
+#include "Bellows/Scene/EffectSystem.h"
 #include "Bellows/Scene/ParticleSystem.h"
 #include "Bellows/Scene/PrefabInstances.h"
 #include "Bellows/Scene/SpriteSystem.h"
 #include "Bellows/Scene/TileMapSystem.h"
+#include "Bellows/Scene/PathSpawner.h"
+#include "Bellows/Scene/PathSystem.h"
 #include "Bellows/Scene/TrailSystem.h"
 
 namespace Bellows {
@@ -1300,6 +1303,24 @@ namespace Bellows {
 				JsonRead(*it, "SpinVariation", component.SpinVariation);
 				ReadCurve(*it, "SizeCurve", component.SizeCurve);
 				ReadGradient(*it, "ColorGradient", component.ColorGradient);
+				std::string look = ParticleLookToString(component.Look);
+				JsonRead(*it, "Look", look);
+				component.Look = ParticleLookFromString(look).value_or(component.Look);
+				JsonRead(*it, "Meshes", component.Meshes);
+				JsonRead(*it, "MeshParts", component.MeshParts);
+				JsonRead(*it, "MeshMaterial", component.MeshMaterialPath);
+				std::string collision = ParticleCollisionToString(component.Collision);
+				JsonRead(*it, "Collision", collision);
+				component.Collision = ParticleCollisionFromString(collision).value_or(component.Collision);
+				JsonRead(*it, "Bounce", component.Bounce);
+				JsonRead(*it, "Friction", component.Friction);
+				JsonRead(*it, "MinImpactSpeed", component.MinImpactSpeed);
+				JsonRead(*it, "Dust", component.Dust);
+				JsonRead(*it, "DustColor", component.DustColor);
+				JsonRead(*it, "DustSize", component.DustSize);
+				JsonRead(*it, "LandingSound", component.LandingSound);
+				JsonRead(*it, "LandingVolume", component.LandingVolume);
+				JsonRead(*it, "LandingPitchVariation", component.LandingPitchVariation);
 				component.Clamp();
 			}
 
@@ -1333,6 +1354,109 @@ namespace Bellows {
 				component.Clamp();
 			}
 
+			if (auto it = json.find("Path"); it != json.end())
+			{
+				auto& component = entity.AddOrReplaceComponent<PathComponent>();
+				if (auto points = it->find("Points"); points != it->end() && points->is_array())
+				{
+					component.Points.clear();
+					for (const Json& p : *points)
+					{
+						if (component.Points.size() >= PathComponent::MaxPoints)
+							break;
+						if (!p.is_object())
+							continue;
+						PathPoint point;
+						JsonRead(p, "Position", point.Position);
+						std::string mode = "smooth";
+						JsonRead(p, "Mode", mode);
+						point.Mode = mode == "bezier" ? PathPointMode::Bezier : PathPointMode::Smooth;
+						JsonRead(p, "In", point.InHandle);
+						JsonRead(p, "Out", point.OutHandle);
+						component.Points.push_back(point);
+					}
+				}
+				JsonRead(*it, "Closed", component.Closed);
+			}
+
+			if (auto it = json.find("PathMesh"); it != json.end())
+			{
+				auto& component = entity.AddOrReplaceComponent<PathMeshComponent>();
+				std::string mode = PathMeshModeToString(component.Mode);
+				JsonRead(*it, "Mode", mode);
+				component.Mode = PathMeshModeFromString(mode).value_or(component.Mode);
+				std::string shape = PathMeshShapeToString(component.Shape);
+				JsonRead(*it, "Shape", shape);
+				component.Shape = PathMeshShapeFromString(shape).value_or(component.Shape);
+				JsonRead(*it, "Width", component.Width);
+				JsonRead(*it, "Depth", component.Depth);
+				JsonRead(*it, "Radius", component.Radius);
+				JsonRead(*it, "Sides", component.Sides);
+				if (auto custom = it->find("CustomShape"); custom != it->end() && custom->is_array())
+				{
+					component.CustomShape.clear();
+					for (const Json& point : *custom)
+					{
+						if (component.CustomShape.size() >= PathMeshSettings::MaxCustomPoints)
+							break;
+						if (point.is_array() && point.size() == 2 && point[0].is_number() && point[1].is_number())
+							component.CustomShape.emplace_back(point[0].get<float>(), point[1].get<float>());
+					}
+				}
+				JsonRead(*it, "Offset", component.Offset);
+				JsonRead(*it, "Spacing", component.Spacing);
+				JsonRead(*it, "Mesh", component.MeshPath);
+				JsonRead(*it, "Material", component.MaterialPath);
+				JsonRead(*it, "TileLength", component.TileLength);
+				JsonRead(*it, "CastShadows", component.CastShadows);
+				JsonRead(*it, "Visible", component.Visible);
+				JsonRead(*it, "Collider", component.Collider);
+				component.Clamp();
+			}
+
+			if (auto it = json.find("PathSpawner"); it != json.end())
+			{
+				auto& component = entity.AddOrReplaceComponent<PathSpawnerComponent>();
+				std::string item = PathSpawnItemToString(component.Item);
+				JsonRead(*it, "Item", item);
+				component.Item = PathSpawnItemFromString(item).value_or(component.Item);
+				JsonRead(*it, "Mesh", component.MeshPath);
+				JsonRead(*it, "Material", component.MaterialPath);
+				JsonRead(*it, "Prefab", component.PrefabPath);
+				JsonRead(*it, "Spacing", component.Spacing);
+				JsonRead(*it, "StartOffset", component.StartOffset);
+				std::string side = PathSpawnSideToString(component.Side);
+				JsonRead(*it, "Side", side);
+				component.Side = PathSpawnSideFromString(side).value_or(component.Side);
+				JsonRead(*it, "SideDistance", component.SideDistance);
+				JsonRead(*it, "FacePath", component.FacePath);
+				JsonRead(*it, "RotationJitter", component.RotationJitter);
+				JsonRead(*it, "ScaleJitter", component.ScaleJitter);
+				JsonRead(*it, "PositionJitter", component.PositionJitter);
+				JsonRead(*it, "Seed", component.Seed);
+				JsonRead(*it, "CastShadows", component.CastShadows);
+				JsonRead(*it, "Visible", component.Visible);
+				component.Clamp();
+			}
+
+			if (auto it = json.find("PathFollower"); it != json.end())
+			{
+				auto& component = entity.AddOrReplaceComponent<PathFollowerComponent>();
+				uint64_t path = 0;
+				JsonRead(*it, "Path", path);
+				component.Path = UUID(path);
+				JsonRead(*it, "Speed", component.Speed);
+				std::string endMode = PathEndModeToString(component.EndMode);
+				JsonRead(*it, "EndMode", endMode);
+				component.EndMode = PathEndModeFromString(endMode).value_or(component.EndMode);
+				std::string facing = PathFacingToString(component.Facing);
+				JsonRead(*it, "Facing", facing);
+				component.Facing = PathFacingFromString(facing).value_or(component.Facing);
+				JsonRead(*it, "StartDistance", component.StartDistance);
+				JsonRead(*it, "Playing", component.Playing);
+				component.Clamp();
+			}
+
 			if (auto it = json.find("Trail"); it != json.end())
 			{
 				auto& component = entity.AddOrReplaceComponent<TrailComponent>();
@@ -1359,6 +1483,26 @@ namespace Bellows {
 				component.TextureMode = TrailTextureModeFromString(textureMode).value_or(component.TextureMode);
 				JsonRead(*it, "TileLength", component.TileLength);
 				component.Clamp();
+			}
+
+			if (auto it = json.find("Effect"); it != json.end())
+			{
+				auto& component = entity.AddOrReplaceComponent<EffectComponent>();
+				JsonRead(*it, "Effect", component.EffectPath);
+				JsonRead(*it, "PlayOnStart", component.PlayOnStart);
+				JsonRead(*it, "Looping", component.Looping);
+			}
+
+			if (auto it = json.find("EffectLayer"); it != json.end())
+			{
+				auto& component = entity.AddOrReplaceComponent<EffectLayerComponent>();
+				JsonRead(*it, "Start", component.Start);
+				JsonRead(*it, "Duration", component.Duration);
+				ReadCurve(*it, "Fade", component.Fade);
+				JsonRead(*it, "ShakeStrength", component.ShakeStrength);
+				JsonRead(*it, "ShakeLength", component.ShakeLength);
+				JsonRead(*it, "ShakeRadius", component.ShakeRadius);
+				EffectSystem::Clamp(component);
 			}
 
 			if (auto it = json.find("EffectShape"); it != json.end())
@@ -2131,6 +2275,24 @@ namespace Bellows {
 			j["SpinVariation"] = c->SpinVariation;
 			WriteCurve(j, "SizeCurve", c->SizeCurve);
 			WriteGradient(j, "ColorGradient", c->ColorGradient);
+			// Debris settings are written only for mesh emitters, keeping sprite emitters' entries as they were.
+			if (c->Look == ParticleLook::Mesh)
+			{
+				j["Look"] = ParticleLookToString(c->Look);
+				j["Meshes"] = c->Meshes;
+				j["MeshParts"] = c->MeshParts;
+				j["MeshMaterial"] = c->MeshMaterialPath;
+				j["Collision"] = ParticleCollisionToString(c->Collision);
+				j["Bounce"] = c->Bounce;
+				j["Friction"] = c->Friction;
+				j["MinImpactSpeed"] = c->MinImpactSpeed;
+				j["Dust"] = c->Dust;
+				j["DustColor"] = c->DustColor;
+				j["DustSize"] = c->DustSize;
+				j["LandingSound"] = c->LandingSound;
+				j["LandingVolume"] = c->LandingVolume;
+				j["LandingPitchVariation"] = c->LandingPitchVariation;
+			}
 		}
 
 		if (const auto* c = entity.TryGetComponent<BeamComponent>())
@@ -2154,6 +2316,100 @@ namespace Bellows {
 			j["NoiseAmplitude"] = c->NoiseAmplitude;
 			j["NoiseFrequency"] = c->NoiseFrequency;
 			j["NoiseSpeed"] = c->NoiseSpeed;
+		}
+
+		if (const auto* c = entity.TryGetComponent<PathComponent>())
+		{
+			Json& j = json["Path"];
+			Json points = Json::array();
+			for (const PathPoint& point : c->Points)
+			{
+				Json p;
+				p["Position"] = point.Position;
+				p["Mode"] = point.Mode == PathPointMode::Bezier ? "bezier" : "smooth";
+				// A smooth point's handles come from its neighbors, so only a Bezier point keeps its own.
+				if (point.Mode == PathPointMode::Bezier)
+				{
+					p["In"] = point.InHandle;
+					p["Out"] = point.OutHandle;
+				}
+				points.push_back(std::move(p));
+			}
+			j["Points"] = std::move(points);
+			j["Closed"] = c->Closed;
+		}
+
+		if (const auto* c = entity.TryGetComponent<PathMeshComponent>())
+		{
+			Json& j = json["PathMesh"];
+			j["Mode"] = PathMeshModeToString(c->Mode);
+			j["Shape"] = PathMeshShapeToString(c->Shape);
+			j["Width"] = c->Width;
+			j["Depth"] = c->Depth;
+			j["Radius"] = c->Radius;
+			j["Sides"] = c->Sides;
+			Json custom = Json::array();
+			for (const glm::vec2& point : c->CustomShape)
+				custom.push_back({ point.x, point.y });
+			j["CustomShape"] = std::move(custom);
+			j["Offset"] = c->Offset;
+			j["Spacing"] = c->Spacing;
+			j["Mesh"] = c->MeshPath;
+			j["Material"] = c->MaterialPath;
+			j["TileLength"] = c->TileLength;
+			j["CastShadows"] = c->CastShadows;
+			j["Visible"] = c->Visible;
+			j["Collider"] = c->Collider;
+		}
+
+		if (const auto* c = entity.TryGetComponent<PathSpawnerComponent>())
+		{
+			Json& j = json["PathSpawner"];
+			j["Item"] = PathSpawnItemToString(c->Item);
+			j["Mesh"] = c->MeshPath;
+			j["Material"] = c->MaterialPath;
+			j["Prefab"] = c->PrefabPath;
+			j["Spacing"] = c->Spacing;
+			j["StartOffset"] = c->StartOffset;
+			j["Side"] = PathSpawnSideToString(c->Side);
+			j["SideDistance"] = c->SideDistance;
+			j["FacePath"] = c->FacePath;
+			j["RotationJitter"] = c->RotationJitter;
+			j["ScaleJitter"] = c->ScaleJitter;
+			j["PositionJitter"] = c->PositionJitter;
+			j["Seed"] = c->Seed;
+			j["CastShadows"] = c->CastShadows;
+			j["Visible"] = c->Visible;
+		}
+
+		if (const auto* c = entity.TryGetComponent<PathFollowerComponent>())
+		{
+			Json& j = json["PathFollower"];
+			j["Path"] = static_cast<uint64_t>(c->Path);
+			j["Speed"] = c->Speed;
+			j["EndMode"] = PathEndModeToString(c->EndMode);
+			j["Facing"] = PathFacingToString(c->Facing);
+			j["StartDistance"] = c->StartDistance;
+			j["Playing"] = c->Playing;
+		}
+
+		if (const auto* c = entity.TryGetComponent<EffectComponent>())
+		{
+			Json& j = json["Effect"];
+			j["Effect"] = c->EffectPath;
+			j["PlayOnStart"] = c->PlayOnStart;
+			j["Looping"] = c->Looping;
+		}
+
+		if (const auto* c = entity.TryGetComponent<EffectLayerComponent>())
+		{
+			Json& j = json["EffectLayer"];
+			j["Start"] = c->Start;
+			j["Duration"] = c->Duration;
+			WriteCurve(j, "Fade", c->Fade);
+			j["ShakeStrength"] = c->ShakeStrength;
+			j["ShakeLength"] = c->ShakeLength;
+			j["ShakeRadius"] = c->ShakeRadius;
 		}
 
 		if (const auto* c = entity.TryGetComponent<EffectShapeComponent>())
@@ -2357,6 +2613,9 @@ namespace Bellows {
 		Json entities = Json::array();
 		std::function<void(Entity)> visit = [&](Entity entity)
 		{
+			// A Path Spawner's copies are made again from its path, never saved.
+			if (entity.HasComponent<GeneratedComponent>())
+				return;
 			if (PrefabInstances::IsLinkedRoot(entity))
 			{
 				if (std::optional<Json> entry = PrefabInstances::Collapse(entity))
@@ -2398,6 +2657,8 @@ namespace Bellows {
 		{
 			if (BeamComponent* beam = entity.TryGetComponent<BeamComponent>())
 				remap(beam->Target);
+			if (PathFollowerComponent* follower = entity.TryGetComponent<PathFollowerComponent>())
+				remap(follower->Path);
 			if (Camera2DComponent* camera = entity.TryGetComponent<Camera2DComponent>())
 				remap(camera->Follow);
 			if (AnimatorComponent* animator = entity.TryGetComponent<AnimatorComponent>())

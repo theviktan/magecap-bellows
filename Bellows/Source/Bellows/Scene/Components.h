@@ -13,6 +13,8 @@
 #include "Bellows/Renderer/Environment.h"
 #include "Bellows/Renderer/Material.h"
 #include "Bellows/Renderer/Mesh.h"
+#include "Bellows/Scene/Effect.h"
+#include "Bellows/Scene/PathCurve.h"
 #include "Bellows/Scene/ScriptField.h"
 #include "Bellows/Scene/SpriteFrames.h"
 #include "Bellows/Scene/TerrainData.h"
@@ -1010,6 +1012,33 @@ namespace Bellows {
 		float Rotation = 0.0f;			// Radians, around the way the quad faces
 		float Spin = 0.0f;				// Radians per second
 		float Random = 0.0f;			// 0-1, its own: picks its flipbook start frame
+		// Mesh particles (debris)
+		glm::vec3 PreviousPosition { 0.0f };	// Where it was before the last step: collisions sweep from there
+		glm::quat Orientation { 1.0f, 0.0f, 0.0f, 0.0f };
+		glm::vec3 AngularVelocity { 0.0f };		// Radians per second about each world axis
+		uint16_t Mesh = 0;				// Which of the emitter's Meshes, or which part of a model's parts
+		bool Resting = false;			// Came to rest on something: stays put until it dies
+		bool Landed = false;			// Has hit something hard enough for its landing effects (once)
+		// Light collisions: where a resting chunk touches, and how it turns to lie on its flattest side.
+		glm::vec3 RestPoint { 0.0f };
+		glm::vec3 RestNormal { 0.0f, 1.0f, 0.0f };
+		glm::quat RestOrientation { 1.0f, 0.0f, 0.0f, 0.0f };
+		uint64_t Body = 0;				// Full collision: its rigid body (0: none yet)
+	};
+
+	// How an emitter's particles look.
+	enum class ParticleLook : uint8_t
+	{
+		Sprite = 0,	// Flat pictures (Facing, Texture): fire, smoke, sparks
+		Mesh,		// 3D models that tumble (Meshes): rock chunks, splinters, shell casings
+	};
+
+	// How mesh particles meet the scene's colliders (while the game plays).
+	enum class ParticleCollision : uint8_t
+	{
+		None = 0,	// They pass through everything
+		Light,		// They bounce off colliders and come to rest, but push nothing (hundreds at once)
+		Full,		// Each is a rigid body: they pile up and push light bodies (up to MaxRigidChunks)
 	};
 
 	// Sends out particles from the entity (see ParticleSystem). New particles leave in a cone around
@@ -1067,6 +1096,28 @@ namespace Bellows {
 		// themselves, and their count is a few frames late.
 		bool SimulateOnGpu = false;
 
+		// Debris: 3D models as particles. Size (StartSize, EndSize, SizeCurve) scales the model: 1 is its own size.
+		ParticleLook Look = ParticleLook::Sprite;
+		std::vector<std::string> Meshes;		// Each particle one of these models, picked at random
+		bool MeshParts = false;					// Instead: the first model's parts fly apart, one particle each, from where they are
+		std::string MeshMaterialPath;			// Optional .bmat for every model; empty: their own materials
+		ParticleCollision Collision = ParticleCollision::None;
+		float Bounce = 0.3f;					// 0-1: how much speed a chunk keeps bouncing off something
+		float Friction = 0.5f;					// 0-1: how much a chunk slows sliding along something
+		float MinImpactSpeed = 1.0f;			// m/s: a first hit at least this hard is a landing (dust, sound, event)
+		bool Dust = false;						// A puff of dust where a chunk lands
+		glm::vec4 DustColor { 0.62f, 0.57f, 0.5f, 0.6f };
+		float DustSize = 0.6f;					// Meters across a dust puff grows to
+		std::string LandingSound;				// Played where a chunk lands; empty: none
+		float LandingVolume = 1.0f;
+		float LandingPitchVariation = 0.15f;	// 0-1: each landing's pitch varies this share either way
+
+		static constexpr size_t MaxMeshes = 16;
+		static constexpr uint32_t MaxRigidChunks = 200;	// Full collision: MaxParticles is held to this many bodies at once
+		static constexpr float MaxImpactSpeed = 1000.0f;
+		static constexpr uint32_t DustPerLanding = 5;
+		static constexpr float DustLifetime = 0.9f;
+
 		static constexpr uint32_t MaxMaxParticles = 10000;
 		static constexpr uint32_t MaxBurst = 10000;
 		static constexpr float MaxRate = 10000.0f;
@@ -1111,6 +1162,17 @@ namespace Bellows {
 		float RuntimeGpuStep = 0.0f;		// SimulateOnGpu: seconds the next GPU step moves them
 		Ref<Texture2D> RuntimeTexture;
 		std::string LoadedTexturePath;
+		std::vector<Ref<Mesh>> RuntimeMeshes;		// Mesh look: Meshes loaded (null where one isn't)
+		std::vector<std::string> LoadedMeshes;
+		bool LoadedMeshParts = false;
+		Ref<Material> RuntimeMeshMaterial;
+		std::string LoadedMeshMaterialPath;
+		// Each chunk's shape in its model's space: the models', or with MeshParts the first model's parts'.
+		std::vector<glm::vec3> RuntimeChunkCenters;
+		std::vector<glm::vec3> RuntimeChunkHalfSizes;
+		std::vector<std::vector<uint8_t>> RuntimePartHidden;	// MeshParts: per part, the submeshes left out to draw it
+		uint32_t RuntimeNextPart = 0;				// MeshParts: the part the next particle is
+		std::vector<Particle> RuntimeDust;			// Dust puffs where chunks landed, in world space
 	};
 
 	// How a trail's texture lies along it.
@@ -1183,6 +1245,200 @@ namespace Bellows {
 		Raycast,	// Along the entity's forward (-Z) until it hits something, at most Length (a laser)
 	};
 
+	// A curve through points that entities follow and meshes are laid along: a patrol route, a rail,
+	// a road, a camera track. Its points are in the entity's own space, so moving, turning or scaling
+	// the entity moves the whole path. In a 2D scene it is edited flat, in the 2D view.
+	struct PathComponent
+	{
+		std::vector<PathPoint> Points { PathPoint { { -2.0f, 0.0f, 0.0f } }, PathPoint { { 2.0f, 0.0f, 0.0f } } };
+		bool Closed = false;			// The last point joins back to the first: a loop
+
+		static constexpr size_t MaxPoints = PathCurve::c_MaxPoints;
+
+		// Runtime cache (not serialized): the curve, built again when the points change.
+		PathCurve RuntimeCurve;
+		std::vector<PathPoint> RuntimeBuiltPoints;
+		bool RuntimeBuiltClosed = false;
+		bool RuntimeBuilt = false;
+	};
+
+	// How a Path Mesh makes its shape.
+	enum class PathMeshMode : uint8_t
+	{
+		Extrude = 0,	// A cross-section swept along the path: roads, rivers, pipes, curbs
+		Bend,			// A model repeated end to end and bent along the path: road pieces, rails, fences
+	};
+
+	// The cross-section an extruded Path Mesh sweeps.
+	enum class PathMeshShape : uint8_t
+	{
+		Strip = 0,		// A flat ribbon Width across, facing up: roads, paths, river surfaces
+		Tube,			// A round pipe of Radius with Sides sides: pipes, cables, vines
+		Channel,		// A floor Width across with sides Depth high, facing in: river beds, gutters, half-pipes
+		Custom,			// CustomShape's points, joined left to right, each piece facing its left side's normal
+	};
+
+	// What a Path Mesh is built from; the mesh is built again when any of it (or the path) changes.
+	struct PathMeshSettings
+	{
+		PathMeshMode Mode = PathMeshMode::Extrude;
+		PathMeshShape Shape = PathMeshShape::Strip;
+		float Width = 2.0f;					// Strip and Channel: meters across
+		float Depth = 0.5f;					// Channel: meters its sides rise
+		float Radius = 0.25f;				// Tube
+		uint32_t Sides = 12;				// Tube
+		// Custom: points across (x, + to the path's right) and up (y), in meters, joined in order. Going
+		// left to right, each piece faces up; going right to left, down.
+		std::vector<glm::vec2> CustomShape { { -1.0f, 0.0f }, { -0.8f, 0.15f }, { 0.8f, 0.15f }, { 1.0f, 0.0f } };
+		glm::vec2 Offset { 0.0f, 0.02f };	// The cross-section moved across and up from the path, so a road clears snapped ground
+		float Spacing = 0.25f;				// Extrude: the most meters between cross-sections along the path
+		std::string MeshPath;				// Bend: the model, its forward (-Z) along the path, X across, Y up
+		std::string MaterialPath;			// Optional .bmat; empty = the default material (Extrude) or the model's own (Bend)
+		float TileLength = 2.0f;			// Meters along the path one copy of the texture covers (Extrude)
+		bool CastShadows = true;
+		bool Visible = true;
+		bool Collider = true;				// A static collider of its triangles, without a Rigid Body
+
+		static constexpr float MinSize = 0.001f, MaxSize = 10000.0f;
+		static constexpr uint32_t MinSides = 3, MaxSides = 128;
+		static constexpr size_t MaxCustomPoints = 256;
+		static constexpr float MinSpacing = 0.01f, MaxSpacing = 1000.0f;
+		static constexpr float MinTileLength = 0.01f, MaxTileLength = 10000.0f;
+		static constexpr size_t MaxVertices = 4000000;	// Past this the mesh isn't built, and the log says why
+
+		void Clamp();
+		bool operator==(const PathMeshSettings&) const = default;
+	};
+
+	// A mesh made from the Path on the same entity: a cross-section swept along it, or a model bent
+	// along it. Drawn like a Mesh Renderer, and with Collider on it collides as a static body.
+	struct PathMeshComponent : PathMeshSettings
+	{
+		// Runtime cache (not serialized)
+		Ref<Mesh> RuntimeMesh;					// Null until built, or when there's nothing to build
+		Ref<Mesh> RuntimeSourceMesh;			// Bend: the model
+		std::string LoadedMeshPath;
+		Ref<Material> RuntimeMaterial;
+		std::string LoadedMaterialPath;
+		PathMeshSettings RuntimeBuiltSettings;	// What RuntimeMesh was built from
+		std::vector<PathPoint> RuntimeBuiltPoints;
+		bool RuntimeBuiltClosed = false;
+		const Mesh* RuntimeBuiltSource = nullptr;
+		bool RuntimeBuilt = false;
+		uint64_t RuntimeVersion = 0;			// Counts the builds, so physics knows when to rebuild the collider
+		std::string RuntimeError;				// Why the last build made nothing, for the Inspector
+	};
+
+	// What a Path Spawner places along its path.
+	enum class PathSpawnItem : uint8_t
+	{
+		Model = 0,	// A model drawn at every place, in instanced batches: fence posts, trees, lamps with no light
+		Prefab,		// A prefab copied as a child entity at every place, with its colliders, lights and scripts
+	};
+
+	// Where across the path a Path Spawner places copies.
+	enum class PathSpawnSide : uint8_t
+	{
+		Center = 0,
+		Left,		// SideDistance to the path's left
+		Right,		// SideDistance to its right
+		Both,		// A copy on each side at every place
+	};
+
+	// What a Path Spawner's copies are made from; they're made again when any of it (or the path) changes.
+	struct PathSpawnerSettings
+	{
+		PathSpawnItem Item = PathSpawnItem::Model;
+		std::string MeshPath = "Builtin/Cube";	// Model
+		std::string MaterialPath;				// Model: optional .bmat; empty = the model's own materials
+		std::string PrefabPath;					// Prefab
+		float Spacing = 2.0f;					// Meters along the path between copies
+		float StartOffset = 0.0f;				// Meters along the path to the first copy
+		PathSpawnSide Side = PathSpawnSide::Center;
+		float SideDistance = 1.0f;				// Meters across the path for Left, Right and Both
+		bool FacePath = true;					// Each copy's forward (-Z) along the path; off, they keep the path's turn
+		float RotationJitter = 0.0f;			// Degrees, up to this much either way, turned about the copy's up
+		float ScaleJitter = 0.0f;				// Up to this fraction bigger or smaller (0 to 0.9)
+		float PositionJitter = 0.0f;			// Meters, up to this much either way across the path
+		uint32_t Seed = 1;						// The same seed always places the same way
+		bool CastShadows = true;				// Model
+		bool Visible = true;					// Model
+
+		static constexpr float MinSpacing = 0.05f, MaxSpacing = 10000.0f;
+		static constexpr float MaxDistance = 10000.0f;
+		static constexpr float MaxRotationJitter = 180.0f, MaxScaleJitter = 0.9f;
+		static constexpr size_t MaxCopies = 10000;		// Past this the rest aren't placed, and the log says so
+
+		void Clamp();
+		bool operator==(const PathSpawnerSettings&) const = default;
+	};
+
+	// Places copies of a model or prefab along the Path on the same entity, every Spacing meters, kept in
+	// step with the path. The copies are generated: never saved, and not edited one by one (a prefab's
+	// copies are child entities hidden from the Hierarchy).
+	struct PathSpawnerComponent : PathSpawnerSettings
+	{
+		// Runtime state (not serialized)
+		std::vector<glm::mat4> RuntimePlacements;	// Model: each copy's transform in the path's space
+		Ref<Mesh> RuntimeMesh;
+		std::string LoadedMeshPath;
+		Ref<Material> RuntimeMaterial;
+		std::string LoadedMaterialPath;
+		std::vector<UUID> RuntimeSpawned;			// Prefab: the child entities made
+		PathSpawnerSettings RuntimeBuiltSettings;
+		std::vector<PathPoint> RuntimeBuiltPoints;
+		bool RuntimeBuiltClosed = false;
+		bool RuntimeBuilt = false;
+		std::string RuntimeError;					// Why the last build placed nothing, for the Inspector
+	};
+
+	// Marks the root of entities a component on another entity made: a Path Spawner's prefab copy, or
+	// an Effect's layers. Never saved, duplicated, listed in the Hierarchy or picked: the owner makes
+	// them again.
+	struct GeneratedComponent
+	{
+		UUID Owner = 0;
+	};
+
+	// What a follower does when it reaches an end of its path.
+	enum class PathEndMode : uint8_t
+	{
+		Loop = 0,	// Starts again from the other end (round and round a closed path)
+		PingPong,	// Turns around and goes back
+		Stop,		// Stays at the end and stops playing
+	};
+
+	// How a follower turns as it moves.
+	enum class PathFacing : uint8_t
+	{
+		None = 0,	// Keeps its own rotation
+		Forward3D,	// Its forward (-Z) points along the path, its up toward the world's up
+		Forward2D,	// Turns around Z so its right (+X) points along the path: sprites in a 2D scene
+	};
+
+	// Moves its entity along a Path entity's curve, during play: moving platforms, patrols, rails,
+	// camera tracks. The entity's world position is set to the path's point each frame, so it is
+	// best on an entity without a dynamic body (a kinematic body is moved with it).
+	struct PathFollowerComponent
+	{
+		UUID Path = 0;					// Entity: the Path it follows; 0 or gone, it stays where it is
+		float Speed = 2.0f;				// Meters a second along the path; negative goes backward
+		PathEndMode EndMode = PathEndMode::Loop;
+		PathFacing Facing = PathFacing::Forward3D;
+		float StartDistance = 0.0f;		// Meters along the path where it starts
+		bool Playing = true;			// Off, it stays where it is on the path
+
+		static constexpr float MaxSpeed = 100000.0f;
+		static constexpr float MaxDistance = 1.0e7f;
+
+		void Clamp();
+
+		// Runtime state (not serialized)
+		float RuntimeDistance = 0.0f;	// Meters along the path now
+		bool RuntimeStarted = false;	// RuntimeDistance has been set from StartDistance
+		bool RuntimeBackward = false;	// Ping-pong: on its way back
+	};
+
 	// A glowing strip from the entity to an end point, another entity or whatever it hits: lasers,
 	// lightning, tethers, tractor beams. It faces the camera along its length, can scroll its texture
 	// and wobble, and is drawn with the particles (see BeamSystem).
@@ -1244,6 +1500,51 @@ namespace Bellows {
 	// pillars, portals, auras. It plays a cycle (its size, color and dissolve change over Duration),
 	// can spin, scroll its texture, fade at its edges and rim, and dissolve away. It is unlit and
 	// drawn with the particles (see EffectShapeSystem).
+	// Plays a visual effect (.beffect) at its entity: its layers are made as entities under it (not saved:
+	// the component makes them again) and each starts and ends at its time. It plays in the editor too,
+	// so the effect shows while you edit. bellows.play_effect makes one that removes itself when done.
+	struct EffectComponent
+	{
+		std::string EffectPath;
+		bool PlayOnStart = true;	// Off: it waits for a script to play it
+		bool Looping = false;		// Plays again from the start each time it reaches its end
+
+		// Runtime state (not serialized)
+		Ref<Effect> RuntimeEffect;
+		std::string LoadedEffectPath;
+		uint64_t RuntimeBuiltVersion = 0;	// RuntimeEffect's version its layers were made from (0: not made)
+		UUID RuntimeRoot = 0;				// The layers' root, under the entity
+		float RuntimeTime = 0.0f;			// Seconds into the effect
+		bool RuntimePlaying = false;
+		bool RuntimeFinishing = false;		// Reached its end; finished once its last particle has died
+		bool RuntimeStarted = false;		// PlayOnStart has started it (or a script played or stopped it)
+		bool RuntimeAutoDestroy = false;	// Made by play_effect: its entity goes when the effect finishes
+		std::string RuntimeError;			// Why it plays nothing, for the Inspector
+	};
+
+	// One layer of an effect, on the entity that is the layer: when it starts and how long it lasts on the
+	// effect's timeline, how a light's brightness fades over it, and an optional camera shake at its
+	// start. Before its start the layer is off; at its start its particle emitter, trail, beam, effect
+	// shape, light and sound come on (an emitter plays, a sound plays); at its end an emitter stops
+	// sending (its particles live out their lives) and the rest go off.
+	struct EffectLayerComponent
+	{
+		static constexpr float MaxTime = 600.0f;
+		static constexpr size_t MaxFadeKeys = 8;
+
+		float Start = 0.0f;				// Seconds into the effect
+		float Duration = 0.0f;			// Seconds it lasts; 0: to the effect's end
+		std::vector<ParticleCurveKey> Fade;	// A light's brightness over the layer, 0 (start) to 1 (end); empty: steady
+		float ShakeStrength = 0.0f;		// A camera shake at its start, 0 to CameraShake::MaxStrength (0: none)
+		float ShakeLength = 0.4f;		// Seconds the shake lasts
+		float ShakeRadius = 0.0f;		// Meters from the layer where the shake fades to nothing; 0: everywhere
+
+		// Runtime state (not serialized)
+		bool RuntimeStarted = false;
+		bool RuntimeEnded = false;
+		float RuntimeFade = 1.0f;		// What the light's brightness is multiplied by now
+	};
+
 	struct EffectShapeComponent
 	{
 		EffectShapeType Shape = EffectShapeType::Ring;
@@ -1532,7 +1833,7 @@ namespace Bellows {
 		SpriteRendererComponent, SpriteAnimatorComponent, TimelineComponent, TileMapComponent, DirectionalLightComponent, PointLightComponent, SpotLightComponent, AreaLightComponent, GIVolumeComponent, ReflectionProbeComponent, SkyLightComponent,
 		RigidBodyComponent, BoxColliderComponent, SphereColliderComponent, CapsuleColliderComponent, MeshColliderComponent, JointComponent, RagdollComponent, CharacterControllerComponent,
 		RigidBody2DComponent, BoxCollider2DComponent, CircleCollider2DComponent, CapsuleCollider2DComponent,
-		ScriptComponent, AudioSourceComponent, AudioListenerComponent, TextComponent, ParticleEmitterComponent, TrailComponent, BeamComponent, EffectShapeComponent, DecalComponent,
+		ScriptComponent, AudioSourceComponent, AudioListenerComponent, TextComponent, ParticleEmitterComponent, TrailComponent, BeamComponent, PathComponent, PathFollowerComponent, PathMeshComponent, PathSpawnerComponent, GeneratedComponent, EffectComponent, EffectLayerComponent, EffectShapeComponent, DecalComponent,
 		UICanvasComponent, UIRectComponent, UIImageComponent, UILayoutComponent, UIScrollComponent,
 		UIButtonComponent, UIToggleComponent, UISliderComponent, UIDropdownComponent, UITextInputComponent, PrefabComponent>;
 

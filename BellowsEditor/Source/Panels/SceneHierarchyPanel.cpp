@@ -84,11 +84,16 @@ namespace Bellows {
 			add(entity.HasComponent<AnimatorComponent>(), ICON_PERSON_STANDING, "Animation");
 			add(entity.HasComponent<NavAgentComponent>(), ICON_FOOTPRINTS, "Walks the navmesh");
 			add(entity.HasComponent<NavLinkComponent>(), ICON_LINK, "Navigation link");
+			add(entity.HasComponent<PathComponent>() && !entity.HasComponent<PathMeshComponent>(), ICON_ROUTE, "Path");
+			add(entity.HasComponent<PathMeshComponent>(), ICON_ROUTE, "Path mesh");
+			add(entity.HasComponent<PathSpawnerComponent>(), ICON_BOXES, "Places copies along its path");
+			add(entity.HasComponent<PathFollowerComponent>(), ICON_MOVE, "Follows a path");
 			add(entity.HasComponent<BoneAttachmentComponent>(), ICON_PAPERCLIP, "On a bone");
 			add(entity.HasComponent<ParticleEmitterComponent>(), ICON_FLAME, "Particles");
 			add(entity.HasComponent<TrailComponent>(), ICON_SPLINE, "Trail");
 			add(entity.HasComponent<BeamComponent>(), ICON_ZAP, "Beam");
 			add(entity.HasComponent<EffectShapeComponent>(), ICON_CIRCLE_DASHED, "Effect shape");
+			add(entity.HasComponent<EffectComponent>(), ICON_SPARKLES, "Effect");
 			add(entity.HasComponent<DecalComponent>(), ICON_STICKER, "Decal");
 			add(entity.HasComponent<SpriteRendererComponent>(), ICON_IMAGE, "Sprite");
 			add(entity.HasComponent<SpriteAnimatorComponent>(), ICON_FILM, "Sprite animation");
@@ -151,6 +156,7 @@ namespace Bellows {
 		if (entity.HasComponent<TrailComponent>()) return ICON_SPLINE;
 		if (entity.HasComponent<BeamComponent>()) return ICON_ZAP;
 		if (entity.HasComponent<EffectShapeComponent>()) return ICON_CIRCLE_DASHED;
+		if (entity.HasComponent<EffectComponent>()) return ICON_SPARKLES;
 		if (entity.HasComponent<DecalComponent>()) return ICON_STICKER;
 		if (entity.HasComponent<AudioSourceComponent>()) return ICON_VOLUME_2;
 		if (entity.HasComponent<UICanvasComponent>()) return ICON_MONITOR;
@@ -593,9 +599,22 @@ namespace Bellows {
 		}
 	}
 
+	namespace {
+
+		// An entity's children as the Hierarchy lists them: a Path Spawner's copies are generated and
+		// not edited one by one, so they're left out.
+		std::vector<Entity> ListedChildren(Entity entity)
+		{
+			std::vector<Entity> children = entity.GetChildren();
+			std::erase_if(children, [](Entity child) { return child && child.HasComponent<GeneratedComponent>(); });
+			return children;
+		}
+
+	}
+
 	void SceneHierarchyPanel::CollectRows(Entity entity, int depth, UUID group)
 	{
-		const std::vector<Entity> children = entity.GetChildren();
+		const std::vector<Entity> children = ListedChildren(entity);
 		m_Rows.push_back({ RowKind::Entity, entity, group, depth, !children.empty() });
 		// The tree node keeps whether it is open in the window's storage, under its ID.
 		if (children.empty() || ImGui::GetStateStorage()->GetInt(GetNodeID(entity.GetUUID()), 0) == 0)
@@ -607,7 +626,7 @@ namespace Bellows {
 	{
 		// An entity shows when it matches or something under it does, with every row open.
 		const size_t index = m_Rows.size();
-		const std::vector<Entity> children = entity.GetChildren();
+		const std::vector<Entity> children = ListedChildren(entity);
 		m_Rows.push_back({ RowKind::Entity, entity, group, depth, !children.empty() });
 		bool matched = HierarchyLogic::Matches(*entity.GetScene(), entity, filter);
 		for (Entity child : children)
@@ -1721,6 +1740,18 @@ namespace Bellows {
 			if (ImGui::MenuItem(ICON_CIRCLE "  Dynamic Capsule")) createPhysics("Builtin/Capsule", "Capsule", 2, RigidBodyType::Dynamic);
 			if (ImGui::MenuItem(ICON_SQUARE "  Static Box")) createPhysics("Builtin/Cube", "Wall", 0, RigidBodyType::Static);
 			ImGui::EndMenu();
+		}
+
+		if (ImGui::MenuItem(ICON_ROUTE "  Path"))
+		{
+			// A gentle curve of four points at the view's focus: on the ground in 3D, flat in the 2D view.
+			Entity entity = create("Path");
+			PathComponent& path = entity.AddComponent<PathComponent>();
+			if (m_Editor.GetCamera().Is2D())
+				path.Points = { PathPoint { { -3.0f, -1.0f, 0.0f } }, PathPoint { { -1.0f, 1.0f, 0.0f } }, PathPoint { { 1.0f, -1.0f, 0.0f } }, PathPoint { { 3.0f, 1.0f, 0.0f } } };
+			else
+				path.Points = { PathPoint { { -3.0f, 0.0f, 1.0f } }, PathPoint { { -1.0f, 0.0f, -1.0f } }, PathPoint { { 1.0f, 0.0f, 1.0f } }, PathPoint { { 3.0f, 0.0f, -1.0f } } };
+			m_Editor.CommitChange("Create path");
 		}
 
 		if (ImGui::MenuItem(ICON_FLAME "  Particles"))

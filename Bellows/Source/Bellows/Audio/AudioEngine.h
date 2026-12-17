@@ -1,11 +1,13 @@
 #pragma once
 
 #include "Bellows/Core/Base.h"
+#include "Bellows/Audio/AudioMixer.h"
 #include "Bellows/Core/UUID.h"
 
 #include <glm/glm.hpp>
 
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -34,8 +36,9 @@ namespace Bellows {
 		static void SetMasterVolume(float volume);
 		static float GetMasterVolume();
 
-		// Buses group sounds so their volume can be set together, like a mixer: "Master" (everything),
-		// "Music" and "Effects" (both feed Master). Unknown names are rejected (false / 0).
+		// Buses group sounds like a mixer: "Master" (everything), "Music" and "Effects", and the buses the
+		// project adds, each feeding Master or another bus through its chain of effects. Unknown names are
+		// rejected (false / 0).
 		static const std::vector<std::string>& GetBusNames();
 		static bool IsBus(const std::string& bus);
 		static bool SetBusVolume(const std::string& bus, float volume);
@@ -43,11 +46,28 @@ namespace Bellows {
 		// Muting keeps the volume, so unmuting restores it.
 		static bool SetBusMuted(const std::string& bus, bool muted);
 		static bool IsBusMuted(const std::string& bus);
-		// The miniaudio group sounds of a bus are created in; null for Master (the engine itself).
+		// The miniaudio group sounds of a bus are created in; null when the engine isn't running.
 		static ma_sound_group* GetBusGroup(const std::string& bus);
+
+		// The mixer: set whole from the project (each play starts from it), and changed piece by piece by
+		// scripts and the editor. Works without an audio device; the sound follows once there is one.
+		static void ApplyMixer(const AudioMixerConfig& mixer);
+		static const AudioMixerConfig& GetMixer();
+		// A new effect at the end of a bus's chain, with its default settings: its index, or nothing for an
+		// unknown bus or a full chain.
+		static std::optional<size_t> AddBusEffect(const std::string& bus, AudioEffectType type);
+		static bool RemoveBusEffect(const std::string& bus, size_t index);
+		// Kept in the setting's range; false for an unknown bus, index or setting. A playing reverb or delay
+		// keeps its tail through the change.
+		static bool SetBusEffectValue(const std::string& bus, size_t index, const std::string& setting, float value);
+		static bool SetBusEffectEnabled(const std::string& bus, size_t index, bool enabled);
 
 		// Fire-and-forget 2D sound (UI clicks, pickups). Path is absolute or project-relative.
 		static bool PlayOneShot(const std::string& path, float volume = 1.0f, const std::string& bus = "Effects");
+		// Fire-and-forget 3D sound at a world position (impacts, landings), quieter with distance from the
+		// listener past 'minDistance' meters and silent past 'maxDistance'. 'pitch' 1 is as recorded.
+		static bool PlayOneShotAt(const std::string& path, const glm::vec3& position, float volume = 1.0f, float pitch = 1.0f,
+			float minDistance = 1.0f, float maxDistance = 50.0f, const std::string& bus = "Effects");
 		// How many one-shots have started since the engine started, with the path of the last (for tests
 		// and diagnostics).
 		static uint64_t GetOneShotCount();

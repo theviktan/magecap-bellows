@@ -117,6 +117,19 @@ namespace Bellows {
 			void OnContactAdded(const JPH::Body& body1, const JPH::Body& body2, const JPH::ContactManifold& manifold, JPH::ContactSettings& settings) override
 			{
 				std::scoped_lock lock(m_Mutex);
+				if (!m_Debris.empty() && !body1.IsSensor() && !body2.IsSensor())
+				{
+					// How fast a debris chunk came in: the bodies' speed toward each other along the normal,
+					// which points from body 1 into body 2.
+					const JPH::Vec3 normal = manifold.mWorldSpaceNormal;
+					const float closing = (body1.GetLinearVelocity() - body2.GetLinearVelocity()).Dot(normal);
+					const JPH::RVec3 point = manifold.GetWorldSpaceContactPointOn1(0);
+					const glm::vec3 where(static_cast<float>(point.GetX()), static_cast<float>(point.GetY()), static_cast<float>(point.GetZ()));
+					if (m_Debris.contains(body1.GetID().GetIndexAndSequenceNumber()))
+						NoteImpact(body1.GetID(), where, -normal, closing);
+					if (m_Debris.contains(body2.GetID().GetIndexAndSequenceNumber()))
+						NoteImpact(body2.GetID(), where, normal, closing);
+				}
 				const uint64_t key = MakeKey(body1.GetID(), body2.GetID());
 				PairState& state = m_Pairs[key];
 				state.BodyA = body1.GetID();
@@ -184,6 +197,29 @@ namespace Bellows {
 				}
 			}
 
+			void SetDebris(JPH::BodyID body, bool debris)
+			{
+				std::scoped_lock lock(m_Mutex);
+				if (debris)
+					m_Debris.insert(body.GetIndexAndSequenceNumber());
+				else
+					m_Debris.erase(body.GetIndexAndSequenceNumber());
+			}
+
+			bool IsDebris(JPH::BodyID body)
+			{
+				std::scoped_lock lock(m_Mutex);
+				return m_Debris.contains(body.GetIndexAndSequenceNumber());
+			}
+
+			std::unordered_map<uint32_t, DebrisImpact> TakeImpacts()
+			{
+				std::scoped_lock lock(m_Mutex);
+				std::unordered_map<uint32_t, DebrisImpact> impacts;
+				impacts.swap(m_Impacts);
+				return impacts;
+			}
+
 			std::vector<PairEvent> TakeEvents()
 			{
 				std::scoped_lock lock(m_Mutex);
@@ -228,9 +264,24 @@ namespace Bellows {
 				return (static_cast<uint64_t>(first) << 32) | second;
 			}
 
+			// Keeps a debris body's hardest new touch of this step (callers hold the lock).
+			void NoteImpact(JPH::BodyID body, const glm::vec3& point, const JPH::Vec3& normal, float speed)
+			{
+				if (!(speed > 0.0f))
+					return;
+				DebrisImpact& impact = m_Impacts[body.GetIndexAndSequenceNumber()];
+				if (speed <= impact.Speed)
+					return;
+				impact.Point = point;
+				impact.Normal = glm::vec3(normal.GetX(), normal.GetY(), normal.GetZ());
+				impact.Speed = speed;
+			}
+
 			std::mutex m_Mutex;
 			std::unordered_map<uint64_t, PairState> m_Pairs;
 			std::vector<PairEvent> m_Events;
+			std::unordered_set<uint32_t> m_Debris;					// Debris chunks' bodies
+			std::unordered_map<uint32_t, DebrisImpact> m_Impacts;	// Their new touches, by body
 		};
 
 		// Keeps bodies joined by a joint (without Collide Connected) from colliding with each other. Every
@@ -355,6 +406,14 @@ namespace Bellows {
 			float Size = 0.0f;
 		};
 		std::unordered_map<UUID, TerrainBody> TerrainBodies;
+		// Path meshes' bodies, with the build and transform each was made from.
+		struct PathMeshBody
+		{
+			JPH::BodyID Body;
+			uint64_t Version = 0;
+			glm::mat4 Transform { 1.0f };
+		};
+		std::unordered_map<UUID, PathMeshBody> PathMeshBodies;
 		std::unordered_map<UUID, glm::mat4> LastStaticTransforms;
 		// A dynamic body's world pose before its last step and after it. While they differ it moved in the
 		// last step, and InterpolatePoses shows it between them.
@@ -399,6 +458,18 @@ namespace Bellows {
 		};
 		std::unordered_map<UUID, RagdollRecord> Ragdolls;
 		std::unordered_set<uint32_t> RagdollBodies;	// Their bodies, which send no collision events
+
+		// Debris chunks' bodies, by the number the scene knows each by, and each owner's numbers.
+		struct DebrisRecord
+		{
+			JPH::BodyID Body;
+			UUID Owner = 0;
+			Pose Previous;		// Before the last step and after it
+			Pose Current;
+		};
+		std::unordered_map<uint64_t, DebrisRecord> Debris;
+		std::unordered_map<UUID, std::vector<uint64_t>> DebrisByOwner;
+		uint64_t NextDebris = 1;
 
 		// Character controllers, by their entity.
 		struct CharacterRecord
@@ -484,6 +555,18 @@ namespace Bellows {
 			bodies.DestroyBody(terrain.Body);
 		}
 		m_Jolt->TerrainBodies.clear();
+		for (const auto& [owner, pathMesh] : m_Jolt->PathMeshBodies)
+		{
+			bodies.RemoveBody(pathMesh.Body);
+			bodies.DestroyBody(pathMesh.Body);
+		}
+		m_Jolt->PathMeshBodies.clear();
+		for (const auto& [number, debris] : m_Jolt->Debris)
+		{
+			bodies.RemoveBody(debris.Body);
+			bodies.DestroyBody(debris.Body);
+		}
+		m_Jolt->Debris.clear();
 		m_Jolt.reset();
 		ShutdownGlobals();
 	}
@@ -547,6 +630,99 @@ namespace Bellows {
 			CreateCharacter(entity);
 
 		SyncTerrains();
+		SyncPathMeshes();
+	}
+
+	void PhysicsWorld::SyncPathMeshes()
+	{
+		std::vector<UUID> stale;
+		for (const auto& [owner, record] : m_Jolt->PathMeshBodies)
+		{
+			Entity entity = m_Scene.TryGetEntityByUUID(owner);
+			const PathMeshComponent* pathMesh = entity ? entity.TryGetComponent<PathMeshComponent>() : nullptr;
+			if (!pathMesh || !pathMesh->Collider || !pathMesh->RuntimeMesh || !m_Scene.IsActiveInHierarchy(entity) || m_Scene.IsPendingDestroy(entity))
+				stale.push_back(owner);
+		}
+		for (UUID owner : stale)
+			DestroyPathMeshBody(owner);
+
+		std::vector<Entity> owners;
+		for (entt::entity handle : m_Scene.GetAllEntitiesWith<PathMeshComponent>())
+			owners.emplace_back(handle, &m_Scene);
+		bool added = false;
+		for (Entity entity : owners)
+		{
+			const PathMeshComponent& pathMesh = entity.GetComponent<PathMeshComponent>();
+			if (!pathMesh.Collider || !pathMesh.RuntimeMesh || !m_Scene.IsActiveInHierarchy(entity) || m_Scene.IsPendingDestroy(entity))
+				continue;
+			const glm::mat4 world = m_Scene.GetWorldTransform(entity);
+			if (auto existing = m_Jolt->PathMeshBodies.find(entity.GetUUID()); existing != m_Jolt->PathMeshBodies.end())
+			{
+				if (existing->second.Version == pathMesh.RuntimeVersion && existing->second.Transform == world)
+					continue;
+				DestroyPathMeshBody(entity.GetUUID());
+			}
+
+			glm::vec3 translation(0.0f), scale(1.0f);
+			glm::quat rotation(1.0f, 0.0f, 0.0f, 0.0f);
+			if (!Math::DecomposeTransform(world, translation, rotation, scale))
+			{
+				BW_CORE_ERROR("Physics: path mesh '{}' has a degenerate transform; it has no collision", entity.GetName());
+				continue;
+			}
+			const Mesh& mesh = *pathMesh.RuntimeMesh;
+			JPH::VertexList vertices;
+			JPH::IndexedTriangleList triangles;
+			for (const Submesh& submesh : mesh.GetSubmeshes())
+			{
+				const JPH::uint32 baseVertex = static_cast<JPH::uint32>(vertices.size());
+				for (uint32_t i = 0; i < submesh.VertexCount; i++)
+				{
+					const glm::vec3 position = mesh.GetVertices()[submesh.BaseVertex + i].Position * glm::abs(scale);
+					vertices.push_back(JPH::Float3(position.x, position.y, position.z));
+				}
+				for (uint32_t i = 0; i + 2 < submesh.IndexCount; i += 3)
+				{
+					const auto& indices = mesh.GetIndices();
+					triangles.push_back(JPH::IndexedTriangle(baseVertex + indices[submesh.BaseIndex + i],
+						baseVertex + indices[submesh.BaseIndex + i + 1], baseVertex + indices[submesh.BaseIndex + i + 2]));
+				}
+			}
+			if (triangles.empty())
+				continue;
+			JPH::ShapeSettings::ShapeResult result = JPH::MeshShapeSettings(std::move(vertices), std::move(triangles)).Create();
+			if (result.HasError())
+			{
+				BW_CORE_ERROR("Physics: path mesh '{}': {}", entity.GetName(), result.GetError().c_str());
+				continue;
+			}
+			JPH::BodyCreationSettings settings(result.Get(), JPH::RVec3(translation.x, translation.y, translation.z), ToJolt(rotation),
+				JPH::EMotionType::Static, Layers::NonMoving);
+			settings.mUserData = static_cast<uint64_t>(entity.GetUUID());
+			settings.mFriction = 0.8f;
+			const JPH::BodyID body = m_Jolt->System.GetBodyInterface().CreateAndAddBody(settings, JPH::EActivation::DontActivate);
+			if (body.IsInvalid())
+			{
+				BW_CORE_ERROR("Physics: body limit reached; path mesh '{}' has no collision", entity.GetName());
+				continue;
+			}
+			m_Jolt->PathMeshBodies[entity.GetUUID()] = { body, pathMesh.RuntimeVersion, world };
+			added = true;
+		}
+		if (added)
+			m_Jolt->System.OptimizeBroadPhase();
+	}
+
+	void PhysicsWorld::DestroyPathMeshBody(UUID owner)
+	{
+		auto it = m_Jolt->PathMeshBodies.find(owner);
+		if (it == m_Jolt->PathMeshBodies.end())
+			return;
+		JPH::BodyInterface& bodies = m_Jolt->System.GetBodyInterface();
+		m_Jolt->Contacts.ForgetBody(it->second.Body);
+		bodies.RemoveBody(it->second.Body);
+		bodies.DestroyBody(it->second.Body);
+		m_Jolt->PathMeshBodies.erase(it);
 	}
 
 	void PhysicsWorld::SyncTerrains()
@@ -991,13 +1167,26 @@ namespace Bellows {
 			}
 		}
 
+		for (auto& [number, debris] : m_Jolt->Debris)
+		{
+			debris.Previous = debris.Current;
+			if (!bodies.IsActive(debris.Body))
+				continue;
+			JPH::RVec3 position;
+			JPH::Quat rotation;
+			bodies.GetPositionAndRotation(debris.Body, position, rotation);
+			debris.Current = { glm::vec3(position.GetX(), position.GetY(), position.GetZ()), FromJolt(rotation) };
+		}
+
 		// Translate body pairs into entity events. A ragdoll's parts send none: its entity would hear one
-		// for every part that touched something.
+		// for every part that touched something. Nor do debris chunks.
 		// A character's touches come from its own move (characterEvents); its inner body only adds triggers.
 		m_ContactEvents = std::move(characterEvents);
 		for (const ContactListener::PairEvent& pairEvent : m_Jolt->Contacts.TakeEvents())
 		{
 			if (m_Jolt->RagdollBodies.contains(pairEvent.BodyA.GetIndexAndSequenceNumber()) || m_Jolt->RagdollBodies.contains(pairEvent.BodyB.GetIndexAndSequenceNumber()))
+				continue;
+			if (m_Jolt->Contacts.IsDebris(pairEvent.BodyA) || m_Jolt->Contacts.IsDebris(pairEvent.BodyB))
 				continue;
 			if (!pairEvent.IsTrigger && (m_Jolt->CharacterBodies.contains(pairEvent.BodyA.GetIndexAndSequenceNumber())
 				|| m_Jolt->CharacterBodies.contains(pairEvent.BodyB.GetIndexAndSequenceNumber())))
@@ -1796,6 +1985,112 @@ namespace Bellows {
 		}
 		for (size_t i = 0; i < parts.size() && total > 0.0f; i++)
 			bodies.AddImpulse(parts[i], ToJolt(impulse * (masses[i] / total)));
+	}
+
+	uint64_t PhysicsWorld::AddDebrisBody(UUID owner, const DebrisChunk& chunk)
+	{
+		const auto finite = [](const glm::vec3& v) { return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z); };
+		if (!finite(chunk.HalfExtents) || !finite(chunk.Position) || !finite(chunk.Velocity) || !finite(chunk.AngularVelocity))
+			return 0;
+		// Jolt's boxes round their corners by the convex radius, which must fit inside the box.
+		const glm::vec3 half = glm::max(chunk.HalfExtents, glm::vec3(0.005f));
+		const float rounding = std::min(0.05f, 0.5f * std::min({ half.x, half.y, half.z }));
+		JPH::ShapeSettings::ShapeResult shape = JPH::BoxShapeSettings(ToJolt(half), rounding).Create();
+		if (shape.HasError())
+			return 0;
+		const glm::quat rotation = glm::length(chunk.Rotation) > 1e-6f ? glm::normalize(chunk.Rotation) : glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
+		JPH::BodyCreationSettings settings(shape.Get(), JPH::RVec3(chunk.Position.x, chunk.Position.y, chunk.Position.z), ToJolt(rotation),
+			JPH::EMotionType::Dynamic, Layers::Moving);
+		settings.mFriction = std::clamp(chunk.Friction, 0.0f, 1.0f);
+		settings.mRestitution = std::clamp(chunk.Bounce, 0.0f, 1.0f);
+		settings.mUserData = static_cast<uint64_t>(owner);
+		settings.mLinearVelocity = ToJolt(chunk.Velocity);
+		settings.mAngularVelocity = ToJolt(chunk.AngularVelocity);
+		// Chunks are small and fast: a sweep keeps them out of thin floors and walls.
+		settings.mMotionQuality = JPH::EMotionQuality::LinearCast;
+		JPH::BodyInterface& bodies = m_Jolt->System.GetBodyInterface();
+		const JPH::BodyID id = bodies.CreateAndAddBody(settings, JPH::EActivation::Activate);
+		if (id.IsInvalid())
+			return 0;
+		m_Jolt->Contacts.SetDebris(id, true);
+		const uint64_t number = m_Jolt->NextDebris++;
+		const JoltState::Pose pose { chunk.Position, rotation };
+		m_Jolt->Debris[number] = { id, owner, pose, pose };
+		m_Jolt->DebrisByOwner[owner].push_back(number);
+		return number;
+	}
+
+	bool PhysicsWorld::GetDebrisBody(uint64_t body, DebrisState& outState) const
+	{
+		auto it = m_Jolt->Debris.find(body);
+		if (it == m_Jolt->Debris.end())
+			return false;
+		const JoltState::DebrisRecord& debris = it->second;
+		const JPH::BodyInterface& bodies = m_Jolt->System.GetBodyInterface();
+		outState.Position = glm::mix(debris.Previous.Position, debris.Current.Position, m_InterpolationAlpha);
+		outState.Rotation = glm::slerp(debris.Previous.Rotation, debris.Current.Rotation, m_InterpolationAlpha);
+		const JPH::Vec3 velocity = bodies.GetLinearVelocity(debris.Body);
+		const JPH::Vec3 spin = bodies.GetAngularVelocity(debris.Body);
+		outState.Velocity = glm::vec3(velocity.GetX(), velocity.GetY(), velocity.GetZ());
+		outState.AngularVelocity = glm::vec3(spin.GetX(), spin.GetY(), spin.GetZ());
+		outState.Asleep = !bodies.IsActive(debris.Body);
+		return true;
+	}
+
+	void PhysicsWorld::KeepDebrisBodies(UUID owner, const std::vector<uint64_t>& keep)
+	{
+		auto owned = m_Jolt->DebrisByOwner.find(owner);
+		if (owned == m_Jolt->DebrisByOwner.end())
+			return;
+		JPH::BodyInterface& bodies = m_Jolt->System.GetBodyInterface();
+		std::erase_if(owned->second, [&](uint64_t number)
+		{
+			if (std::find(keep.begin(), keep.end(), number) != keep.end())
+				return false;
+			auto it = m_Jolt->Debris.find(number);
+			if (it != m_Jolt->Debris.end())
+			{
+				m_Jolt->Contacts.ForgetBody(it->second.Body);
+				m_Jolt->Contacts.SetDebris(it->second.Body, false);
+				bodies.RemoveBody(it->second.Body);
+				bodies.DestroyBody(it->second.Body);
+				m_Jolt->Debris.erase(it);
+			}
+			return true;
+		});
+		if (owned->second.empty())
+			m_Jolt->DebrisByOwner.erase(owned);
+	}
+
+	std::vector<UUID> PhysicsWorld::GetDebrisOwners() const
+	{
+		std::vector<UUID> owners;
+		for (const auto& [owner, numbers] : m_Jolt->DebrisByOwner)
+			owners.push_back(owner);
+		return owners;
+	}
+
+	uint32_t PhysicsWorld::GetDebrisBodyCount() const
+	{
+		return static_cast<uint32_t>(m_Jolt->Debris.size());
+	}
+
+	std::vector<DebrisImpact> PhysicsWorld::TakeDebrisImpacts()
+	{
+		std::unordered_map<uint32_t, DebrisImpact> byBody = m_Jolt->Contacts.TakeImpacts();
+		std::vector<DebrisImpact> impacts;
+		if (byBody.empty())
+			return impacts;
+		for (const auto& [number, debris] : m_Jolt->Debris)
+		{
+			auto it = byBody.find(debris.Body.GetIndexAndSequenceNumber());
+			if (it == byBody.end())
+				continue;
+			DebrisImpact impact = it->second;
+			impact.Body = number;
+			impacts.push_back(impact);
+		}
+		return impacts;
 	}
 
 	uint32_t PhysicsWorld::GetBodyCount() const

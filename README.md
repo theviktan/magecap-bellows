@@ -44,12 +44,28 @@ can drive end to end.
   and climb ladders, and scripts hear when they do. While the game runs, `bake_navigation` rebakes
   just the area a new building changed, on worker threads. Scripts can also find paths (`find_path`)
   and check where agents can stand.
+* **Paths**: a **Path** is a smooth curve through points, and a **Path Follower** moves an entity
+  along it while the game plays (moving platforms, patrols, carts, camera tracks), looping, turning
+  back or stopping at the end, facing the way it goes in 3D or 2D. Paths are drawn and edited right
+  in the Scene and 2D views; scripts can edit them too and ask where any distance along them is. A
+  **Path Mesh** sweeps a road, river, pipe or curb along a path, or bends a model along it, and
+  collides on its own; a **Path Spawner** places fence posts, trees or any prefab along one.
 * **Particles**: a **Particle Emitter** sends particles (fire, sparks, smoke, dust, magic, streaks,
   shockwaves) at a rate or in bursts, from a point, sphere, box, ring or line, up or outward, with
   gravity, drag and swirling noise; size curves and color gradients over each particle's life;
   particles that face the camera, stretch along their motion or lie flat; rotation and spin;
   flipbook textures; additive or alpha blending. Bright ones bloom, and they play in the editor
   while you tune them. **Simulate on GPU** moves and draws them on the GPU, up to a million per emitter.
+  **Mesh debris**: particles can be 3D models that tumble (rock chunks, splinters, shell casings), or a
+  model's own parts flying apart, bouncing off colliders and settling (light collisions, hundreds at
+  once) or piling up as rigid bodies that push things (full collisions), with a puff of dust, a sound
+  and a script event where each lands.
+- **Effects editor**: build an effect (`.beffect`) from layers on a timeline (particles, mesh debris,
+  trails, beams, effect shapes, lights that flash and fade, sounds and camera shakes), each starting
+  and ending at its own time, with a looping preview in its own tab. Start from blank or one of 14
+  starters (explosion, hit sparks, muzzle flash, portal, healing aura, campfire, torch, rock smash,
+  crate break and more), then place it with an Effect component or play it from a script, at a place
+  or on an entity.
 * **Trails**: a **Trail** leaves a glowing or textured ribbon behind a moving entity (sword slashes,
   comet tails, spell streaks, tire marks), with width and color along it, turned to the camera, spread
   along the entity (a sword's swipe) or flat on the ground (tire tracks).

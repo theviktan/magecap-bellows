@@ -2,6 +2,7 @@
 
 #include "Bellows/Core/Base.h"
 #include "Bellows/Asset/MeshImporter.h"
+#include "Bellows/Audio/AudioMixer.h"
 #include "Bellows/Core/InputMap.h"
 
 #include <filesystem>
@@ -61,7 +62,8 @@ namespace Bellows {
 		float HDRUIBrightness = 200.0f;
 
 		// Starting volume of each audio bus ("Master", "Music", "Effects"); scripts may change them while playing.
-		std::map<std::string, float> BusVolumes = { { "Master", 1.0f }, { "Music", 1.0f }, { "Effects", 1.0f } };
+		// The audio mixer: its buses, their volumes and effects (Project Settings > Audio). Each play starts from it.
+		AudioMixerConfig Mixer;
 
 		// Named input actions scripts ask for (is_action_down("jump")); new projects get InputMap's defaults.
 		InputActionMap InputActions;

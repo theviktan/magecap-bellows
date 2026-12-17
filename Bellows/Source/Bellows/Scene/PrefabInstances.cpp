@@ -140,7 +140,7 @@ namespace Bellows::PrefabInstances {
 		// SceneSerializer::RemapEntityReferences changes.
 		bool HoldsReferences(const Json& entity)
 		{
-			for (const char* key : { "Beam", "Camera2D", "Animator", "Joint", "Script" })
+			for (const char* key : { "Beam", "Camera2D", "Animator", "Joint", "PathFollower", "Script" })
 			{
 				if (entity.contains(key))
 					return true;
@@ -759,6 +759,9 @@ namespace Bellows::PrefabInstances {
 			std::function<void(Entity)> visitPart;
 			std::function<void(Entity)> visitAdded = [&](Entity entity)
 			{
+				// A Path Spawner's copies are made again from its path, never saved.
+				if (entity.HasComponent<GeneratedComponent>())
+					return;
 				if (IsLinkedRoot(entity))
 				{
 					if (std::optional<Json> entry = Collapse(entity))

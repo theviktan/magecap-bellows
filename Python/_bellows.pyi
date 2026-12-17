@@ -731,6 +731,72 @@ class DirectionalLight:
     def cast_shadows(self, value: bool) -> None: ...
 
 
+class Effect:
+    """Plays a visual effect (.beffect, made in the editor's effect tab) at its entity: its layers (particles, trails, beams, effect shapes, lights, sounds and camera shakes) start and end at their times. It plays in the editor too. When an effect that doesn't loop has ended and its last particle has died, scripts get 'effect finished' with the entity"""
+    @property
+    def effect(self) -> str:
+        """The effect it plays (a .beffect asset path); changing it makes the new one's layers, ready to play"""
+    @effect.setter
+    def effect(self, value: str) -> None: ...
+    @property
+    def play_on_start(self) -> bool:
+        """Off: it waits until a script plays it"""
+    @play_on_start.setter
+    def play_on_start(self, value: bool) -> None: ...
+    @property
+    def looping(self) -> bool:
+        """Plays again from the start each time it reaches its end"""
+    @looping.setter
+    def looping(self, value: bool) -> None: ...
+    @property
+    def playing(self) -> bool:
+        """Whether it's playing now (false once it reached its end, while its last particles live on)"""
+    @property
+    def time(self) -> float:
+        """Seconds into the effect"""
+    @property
+    def length(self) -> float:
+        """Its effect's length in seconds (0 before it's read)"""
+    def play(self) -> None:
+        """Plays from the start: if it was playing, its layers start over and particles already sent are cleared"""
+    def stop(self, clear: bool = False) -> None:
+        """Every layer ends now (emitters stop sending; their particles live out their lives), or with clear=True everything goes at once"""
+
+
+class EffectLayer:
+    """One layer of an effect, on the entity that is the layer: when it starts and how long it lasts, how a light on it fades, and a camera shake at its start"""
+    @property
+    def start(self) -> float:
+        """Seconds into the effect it starts, from 0 to 600"""
+    @start.setter
+    def start(self, value: float) -> None: ...
+    @property
+    def duration(self) -> float:
+        """Seconds it lasts, from 0 to 600; 0 lasts to the effect's end"""
+    @duration.setter
+    def duration(self, value: float) -> None: ...
+    @property
+    def fade(self) -> typing.Any:
+        """A light's brightness over the layer as up to 8 [time, brightness] keys (time 0 at its start, 1 at its end; brightness multiplies the light's intensity), like [[0, 1], [1, 0]] to fade out. [] keeps it steady"""
+    @fade.setter
+    def fade(self, value: typing.Any) -> None: ...
+    @property
+    def shake_strength(self) -> float:
+        """A camera shake at its start, as strong as shake_camera's (0 to 10; 0 for none)"""
+    @shake_strength.setter
+    def shake_strength(self, value: float) -> None: ...
+    @property
+    def shake_length(self) -> float:
+        """Seconds the shake lasts, from 0 to 10"""
+    @shake_length.setter
+    def shake_length(self, value: float) -> None: ...
+    @property
+    def shake_radius(self) -> float:
+        """Meters from the layer where the shake fades to nothing, for the camera that draws the game; 0 is felt everywhere"""
+    @shake_radius.setter
+    def shake_radius(self, value: float) -> None: ...
+
+
 class EffectShape:
     """A glowing or textured surface for effects: shockwave rings, magic circles, shields, light pillars, portals. It plays a cycle that changes its size, color and dissolve, and can spin, scroll its texture, fade at its edges and rim, and dissolve away"""
     @property
@@ -1070,7 +1136,19 @@ class Entity:
     @typing.overload
     def get_component(self, component: typing.Literal['Beam']) -> Beam | None: ...
     @typing.overload
+    def get_component(self, component: typing.Literal['Path']) -> Path | None: ...
+    @typing.overload
+    def get_component(self, component: typing.Literal['PathFollower']) -> PathFollower | None: ...
+    @typing.overload
+    def get_component(self, component: typing.Literal['PathMesh']) -> PathMesh | None: ...
+    @typing.overload
+    def get_component(self, component: typing.Literal['PathSpawner']) -> PathSpawner | None: ...
+    @typing.overload
     def get_component(self, component: typing.Literal['EffectShape']) -> EffectShape | None: ...
+    @typing.overload
+    def get_component(self, component: typing.Literal['Effect']) -> Effect | None: ...
+    @typing.overload
+    def get_component(self, component: typing.Literal['EffectLayer']) -> EffectLayer | None: ...
     @typing.overload
     def get_component(self, component: typing.Literal['Decal']) -> Decal | None: ...
     @typing.overload
@@ -1180,7 +1258,19 @@ class Entity:
     @typing.overload
     def add_component(self, component: typing.Literal['Beam']) -> Beam: ...
     @typing.overload
+    def add_component(self, component: typing.Literal['Path']) -> Path: ...
+    @typing.overload
+    def add_component(self, component: typing.Literal['PathFollower']) -> PathFollower: ...
+    @typing.overload
+    def add_component(self, component: typing.Literal['PathMesh']) -> PathMesh: ...
+    @typing.overload
+    def add_component(self, component: typing.Literal['PathSpawner']) -> PathSpawner: ...
+    @typing.overload
     def add_component(self, component: typing.Literal['EffectShape']) -> EffectShape: ...
+    @typing.overload
+    def add_component(self, component: typing.Literal['Effect']) -> Effect: ...
+    @typing.overload
+    def add_component(self, component: typing.Literal['EffectLayer']) -> EffectLayer: ...
     @typing.overload
     def add_component(self, component: typing.Literal['Decal']) -> Decal: ...
     @typing.overload
@@ -1753,7 +1843,7 @@ class NavLink:
 
 
 class ParticleEmitter:
-    """Sends out camera-facing particles (fire, sparks, smoke, dust) in a cone around the entity's local +Y. It plays in the editor too, so the effect shows while you edit"""
+    """Sends out particles (fire, sparks, smoke, dust) in a cone around the entity's local +Y: camera-facing pictures, or 3D models that tumble, collide and land (look 'mesh': rock chunks, splinters; scripts hear 'debris landed'). It plays in the editor too, so the effect shows while you edit"""
     @property
     def play_on_start(self) -> bool:
         """Starts playing by itself when the game starts"""
@@ -1954,6 +2044,76 @@ class ParticleEmitter:
         """Born particles stay where they are when the entity moves; off, they move with it"""
     @world_space.setter
     def world_space(self, value: bool) -> None: ...
+    @property
+    def look(self) -> str:
+        """'sprite' draws flat pictures (fire, smoke, sparks); 'mesh' draws 3D models that tumble (rock chunks, splinters, shell casings), on the CPU, with size scaling each model (1 is its own size)"""
+    @look.setter
+    def look(self, value: str) -> None: ...
+    @property
+    def meshes(self) -> list[str]:
+        """For look 'mesh': the models (asset paths) each particle is one of, picked at random"""
+    @meshes.setter
+    def meshes(self, value: typing.Sequence[str]) -> None: ...
+    @property
+    def mesh_parts(self) -> bool:
+        """For look 'mesh': the first model's parts fly apart instead, one particle each, starting where each part is in the model (break a crate into its boards: burst = its number of parts)"""
+    @mesh_parts.setter
+    def mesh_parts(self, value: bool) -> None: ...
+    @property
+    def mesh_material(self) -> str:
+        """A material (.bmat) for every model; empty for the models' own"""
+    @mesh_material.setter
+    def mesh_material(self, value: str) -> None: ...
+    @property
+    def collision(self) -> str:
+        """For look 'mesh', while the game plays: 'none' passes through everything; 'light' bounces chunks off colliders and lets them come to rest, pushing nothing (hundreds at once); 'full' makes each a rigid body that piles up and pushes things (up to 200). Colliding chunks stay in world space"""
+    @collision.setter
+    def collision(self, value: str) -> None: ...
+    @property
+    def bounce(self) -> float:
+        """How much speed a chunk keeps bouncing off something, from 0 to 1"""
+    @bounce.setter
+    def bounce(self, value: float) -> None: ...
+    @property
+    def friction(self) -> float:
+        """How much a chunk slows sliding along something, from 0 to 1"""
+    @friction.setter
+    def friction(self, value: float) -> None: ...
+    @property
+    def min_impact_speed(self) -> float:
+        """Meters per second: a chunk's first hit at least this hard is its landing, with dust, a sound and the 'debris landed' event"""
+    @min_impact_speed.setter
+    def min_impact_speed(self, value: float) -> None: ...
+    @property
+    def dust(self) -> bool:
+        """A puff of dust where each chunk lands"""
+    @dust.setter
+    def dust(self, value: bool) -> None: ...
+    @property
+    def dust_color(self) -> Vec4 | typing.Sequence[float]:
+        """The dust's color and alpha (each 0 to 1)"""
+    @dust_color.setter
+    def dust_color(self, value: Vec4 | typing.Sequence[float]) -> None: ...
+    @property
+    def dust_size(self) -> float:
+        """Meters across a puff of dust grows to"""
+    @dust_size.setter
+    def dust_size(self, value: float) -> None: ...
+    @property
+    def landing_sound(self) -> str:
+        """A sound (asset path) played where each chunk lands, on the Effects bus; empty for none"""
+    @landing_sound.setter
+    def landing_sound(self, value: str) -> None: ...
+    @property
+    def landing_volume(self) -> float:
+        """The landing sound's volume, from 0 to 4 (1 as recorded)"""
+    @landing_volume.setter
+    def landing_volume(self, value: float) -> None: ...
+    @property
+    def landing_pitch_variation(self) -> float:
+        """How much each landing's pitch varies either way, from 0 to 1 (0.15: up to 15 percent higher or lower)"""
+    @landing_pitch_variation.setter
+    def landing_pitch_variation(self, value: float) -> None: ...
     def play(self) -> None:
         """Starts a cycle (sending its burst), whether or not it was playing"""
     def stop(self, clear: bool = False) -> None:
@@ -1966,6 +2126,243 @@ class ParticleEmitter:
     @property
     def particle_count(self) -> int:
         """How many are alive now (on the GPU, as it reported a few frames ago)"""
+
+
+class Path:
+    """A curve through points that entities follow and meshes are laid along: patrol routes, rails, roads, camera tracks. Positions given and returned here are in world space; the points stay with the entity when it moves"""
+    @property
+    def point_count(self) -> int:
+        """How many points it has"""
+    @property
+    def closed(self) -> bool:
+        """True when the last point joins back to the first, making a loop"""
+    @closed.setter
+    def closed(self, value: bool) -> None: ...
+    @property
+    def length(self) -> float:
+        """Meters along the whole curve, in the world"""
+    def point(self, index: int) -> Vec3:
+        """Where point 'index' is (0 is the first)"""
+    def set_point(self, index: int, position: Vec3 | typing.Sequence[float]) -> None:
+        """Moves point 'index' to a position"""
+    def add_point(self, position: Vec3 | typing.Sequence[float], index: int = -1) -> int:
+        """Adds a point at a position, at the end or before point 'index', and returns its index"""
+    def remove_point(self, index: int) -> None:
+        """Removes point 'index'"""
+    def point_at(self, distance: float) -> Vec3:
+        """The position 'distance' meters along it from the first point (a closed path wraps round; an open one stops at its ends)"""
+    def direction_at(self, distance: float) -> Vec3:
+        """The way it runs 'distance' meters along it, a direction of length 1"""
+    def nearest_distance(self, position: Vec3 | typing.Sequence[float]) -> float:
+        """How far along it the point of the path nearest a position is, in meters"""
+
+
+class PathFollower:
+    """Moves its entity along a Path during play: moving platforms, patrols, rails, camera tracks. Scripts hear 'path ended' when it reaches an end"""
+    @property
+    def speed(self) -> float:
+        """Meters a second along the path; below 0 it goes backward"""
+    @speed.setter
+    def speed(self, value: float) -> None: ...
+    @property
+    def end_mode(self) -> str:
+        """At an end: 'loop' starts again from the other end, 'ping_pong' turns back, 'stop' stays there and stops playing"""
+    @end_mode.setter
+    def end_mode(self, value: str) -> None: ...
+    @property
+    def facing(self) -> str:
+        """'forward_3d' points its forward (-Z) along the path; 'forward_2d' turns it around Z so its right (+X) does; 'none' leaves it turned as it is"""
+    @facing.setter
+    def facing(self, value: str) -> None: ...
+    @property
+    def start_distance(self) -> float:
+        """Meters along the path where it starts"""
+    @start_distance.setter
+    def start_distance(self, value: float) -> None: ...
+    @property
+    def playing(self) -> bool:
+        """False while it stays where it is"""
+    @playing.setter
+    def playing(self, value: bool) -> None: ...
+    @property
+    def distance(self) -> float:
+        """Meters along the path it is now; setting it moves the entity there at once"""
+    @distance.setter
+    def distance(self, value: float) -> None: ...
+    def play(self) -> None:
+        """Starts it moving (again, after it stopped at an end)"""
+    def stop(self) -> None:
+        """Stops it where it is"""
+    @property
+    def path(self) -> Entity | None:
+        """The entity with the Path it follows, or nothing"""
+    @path.setter
+    def path(self, value: Entity | None) -> None: ...
+
+
+class PathMesh:
+    """A mesh made from the Path on the same entity: a cross-section swept along it (roads, rivers, pipes, curbs) or a model bent along it (road pieces, rails, fences). It's built again whenever the path or these settings change, and with collider on it collides as a static body"""
+    @property
+    def mode(self) -> str:
+        """'extrude' sweeps shape along the path; 'bend' repeats mesh along it"""
+    @mode.setter
+    def mode(self, value: str) -> None: ...
+    @property
+    def shape(self) -> str:
+        """For 'extrude': 'strip' (flat, width across), 'tube' (radius, sides), 'channel' (width, sides depth high) or 'custom' (custom_shape)"""
+    @shape.setter
+    def shape(self, value: str) -> None: ...
+    @property
+    def width(self) -> float:
+        """Strip and channel: meters across"""
+    @width.setter
+    def width(self, value: float) -> None: ...
+    @property
+    def depth(self) -> float:
+        """Channel: meters its sides rise"""
+    @depth.setter
+    def depth(self, value: float) -> None: ...
+    @property
+    def radius(self) -> float:
+        """Tube: meters from its middle to its surface"""
+    @radius.setter
+    def radius(self, value: float) -> None: ...
+    @property
+    def sides(self) -> int:
+        """Tube: how many flat sides go round it, from 3 to 128"""
+    @sides.setter
+    def sides(self, value: int) -> None: ...
+    @property
+    def custom_shape(self) -> list[Vec3]:
+        """For 'custom': points across (x, + to the right of the path) and up (y), joined in order; z is ignored. Going left to right, each piece faces up"""
+    @custom_shape.setter
+    def custom_shape(self, value: typing.Sequence[Vec3]) -> None: ...
+    @property
+    def offset(self) -> Vec3:
+        """The cross-section moved across (x) and up (y) from the path, in meters; z is ignored"""
+    @offset.setter
+    def offset(self, value: Vec3 | typing.Sequence[float]) -> None: ...
+    @property
+    def spacing(self) -> float:
+        """For 'extrude': the most meters between cross-sections; smaller is smoother"""
+    @spacing.setter
+    def spacing(self, value: float) -> None: ...
+    @property
+    def mesh(self) -> str:
+        """For 'bend': the model (an asset path), its forward (-Z) along the path"""
+    @mesh.setter
+    def mesh(self, value: str) -> None: ...
+    @property
+    def material(self) -> str:
+        """A material (an asset path); empty uses the default, or the model's own"""
+    @material.setter
+    def material(self, value: str) -> None: ...
+    @property
+    def tile_length(self) -> float:
+        """For 'extrude': meters along the path one copy of the texture covers"""
+    @tile_length.setter
+    def tile_length(self, value: float) -> None: ...
+    @property
+    def cast_shadows(self) -> bool: ...
+    @cast_shadows.setter
+    def cast_shadows(self, value: bool) -> None: ...
+    @property
+    def visible(self) -> bool: ...
+    @visible.setter
+    def visible(self, value: bool) -> None: ...
+    @property
+    def collider(self) -> bool:
+        """True: it collides as a static body, without a RigidBody"""
+    @collider.setter
+    def collider(self, value: bool) -> None: ...
+    @property
+    def vertex_count(self) -> int:
+        """How many vertices its mesh has now (0 when there's nothing to build); a change shows after the next frame"""
+
+
+class PathSpawner:
+    """Places copies of a model or prefab along the Path on the same entity, every spacing meters, kept in step with the path: fence posts, trees, lamps, crates. The copies are made again whenever the path or these settings change; they aren't saved"""
+    @property
+    def item(self) -> str:
+        """'model' draws mesh at every place (fast, nothing else); 'prefab' places a copy of prefab there, with its colliders, lights and scripts"""
+    @item.setter
+    def item(self, value: str) -> None: ...
+    @property
+    def mesh(self) -> str:
+        """For 'model': the model (an asset path or a built-in shape)"""
+    @mesh.setter
+    def mesh(self, value: str) -> None: ...
+    @property
+    def material(self) -> str:
+        """For 'model': a material; empty uses the model's own"""
+    @material.setter
+    def material(self, value: str) -> None: ...
+    @property
+    def prefab(self) -> str:
+        """For 'prefab': the prefab (an asset path)"""
+    @prefab.setter
+    def prefab(self, value: str) -> None: ...
+    @property
+    def spacing(self) -> float:
+        """Meters along the path between copies"""
+    @spacing.setter
+    def spacing(self, value: float) -> None: ...
+    @property
+    def start_offset(self) -> float:
+        """Meters along the path to the first copy"""
+    @start_offset.setter
+    def start_offset(self, value: float) -> None: ...
+    @property
+    def side(self) -> str:
+        """'center' on the path, 'left' or 'right' side_distance off it, 'both' a copy on each side"""
+    @side.setter
+    def side(self, value: str) -> None: ...
+    @property
+    def side_distance(self) -> float:
+        """Meters across the path for 'left', 'right' and 'both'"""
+    @side_distance.setter
+    def side_distance(self, value: float) -> None: ...
+    @property
+    def face_path(self) -> bool:
+        """True: each copy's forward (-Z) points along the path; false: they keep the path entity's turn"""
+    @face_path.setter
+    def face_path(self, value: bool) -> None: ...
+    @property
+    def rotation_jitter(self) -> float:
+        """Degrees each copy may turn either way about its up, at random"""
+    @rotation_jitter.setter
+    def rotation_jitter(self, value: float) -> None: ...
+    @property
+    def scale_jitter(self) -> float:
+        """How much bigger or smaller each copy may be at random, as a fraction (0.2: from 0.8 to 1.2 times)"""
+    @scale_jitter.setter
+    def scale_jitter(self, value: float) -> None: ...
+    @property
+    def position_jitter(self) -> float:
+        """Meters each copy may move either way across the path, at random"""
+    @position_jitter.setter
+    def position_jitter(self, value: float) -> None: ...
+    @property
+    def seed(self) -> int:
+        """The jitter's seed: the same seed always places the same way"""
+    @seed.setter
+    def seed(self, value: int) -> None: ...
+    @property
+    def cast_shadows(self) -> bool:
+        """For 'model'"""
+    @cast_shadows.setter
+    def cast_shadows(self, value: bool) -> None: ...
+    @property
+    def visible(self) -> bool:
+        """For 'model'"""
+    @visible.setter
+    def visible(self, value: bool) -> None: ...
+    @property
+    def count(self) -> int:
+        """How many copies it has placed now; a change shows after the next frame"""
+    @property
+    def copies(self) -> list[Entity]:
+        """For 'prefab': the entities it placed, in order along the path (they're replaced when the path or settings change)"""
 
 
 class PointLight:
@@ -3437,14 +3834,20 @@ class Vec4:
 def action_names() -> list[str]:
     """The project's input actions, sorted by name"""
 
+def add_bus_effect(bus: str, effect: str) -> int:
+    """Adds an effect (low_pass, high_pass, reverb, delay, compressor or limiter) at the end of a bus's chain, with its default settings; returns its number in the chain"""
+
 def bake_navigation(area_min: Vec3 | typing.Sequence[float] | None = None, area_max: Vec3 | typing.Sequence[float] | None = None) -> None:
     """Bakes the scene's navmesh again from its static colliders, terrains and NavLinks, for worlds built while the game runs. With no area it bakes the whole scene now (a big world takes a moment) and raises an error saying why when there's nothing to walk on. With an area (two opposite corners; only the sides count, not the heights) it bakes just the navmesh's 32 m squares the area touches, in the background while the game goes on: the new navmesh takes over a frame or more later and agents walk on, finding new paths. Areas asked for while one bakes are baked together after it. Ground beyond what the navmesh covers needs a whole bake"""
 
 def box_cast(origin: Vec3 | typing.Sequence[float], half_extents: Vec3 | typing.Sequence[float], direction: Vec3 | typing.Sequence[float], max_distance: float = 1000.0, rotation: Vec3 | typing.Sequence[float] = Vec3(0, 0, 0), ignore: Entity | None = None, triggers: bool = False) -> RaycastHit | None:
     """Sweeps a box (half its size each way, turned by 'rotation' in degrees) from 'origin' along 'direction' and finds the first physics collider it meets; returns RaycastHit (its point where the shape touched, its distance how far the shape went: 0 when it starts touching) or None. Play mode only. 'ignore' is an entity it passes through, usually the caster; triggers are passed through unless 'triggers' is True"""
 
+def bus_effects(bus: str) -> list[str]:
+    """The effects a bus's sound runs through, in order: low_pass, high_pass, reverb, delay, compressor, limiter"""
+
 def bus_names() -> list[str]:
-    """The audio buses: Master, Music, Effects"""
+    """The audio buses: Master, Music, Effects and the ones the project adds in Project Settings"""
 
 def capsule_cast(origin: Vec3 | typing.Sequence[float], radius: float, height: float, direction: Vec3 | typing.Sequence[float], max_distance: float = 1000.0, ignore: Entity | None = None, triggers: bool = False) -> RaycastHit | None:
     """Sweeps an upright capsule ('height' tall, its middle at 'origin', like a character's) along 'direction' and finds the first physics collider it meets; returns RaycastHit (its point where the shape touched, its distance how far the shape went: 0 when it starts touching) or None. Play mode only. 'ignore' is an entity it passes through, usually the caster; triggers are passed through unless 'triggers' is True"""
@@ -3481,6 +3884,9 @@ def frame() -> int:
 
 def gamepad_connected() -> bool:
     """True while a gamepad is connected"""
+
+def get_bus_effect(bus: str, index: int, setting: str) -> float:
+    """One setting of a bus's effect"""
 
 def get_bus_volume(bus: str) -> float: ...
 
@@ -3525,6 +3931,8 @@ def is_action_pressed(action: str) -> bool:
 
 def is_action_released(action: str) -> bool:
     """True on the frame the action ended"""
+
+def is_bus_effect_enabled(bus: str, index: int) -> bool: ...
 
 def is_bus_muted(bus: str) -> bool: ...
 
@@ -3614,6 +4022,12 @@ def overlap_capsule(center: Vec3 | typing.Sequence[float], radius: float, height
 def overlap_sphere(center: Vec3 | typing.Sequence[float], radius: float, ignore: Entity | None = None, triggers: bool = False) -> list[Entity]:
     """Every entity whose physics collider is inside or touching a ball of 'radius' at 'center'; a list, nearest first, empty when there are none. Play mode only. 'ignore' is an entity left out, usually the caller; triggers count only when 'triggers' is True"""
 
+def play_effect(path: str, position: Vec3 | typing.Sequence[float]) -> Entity:
+    """Plays a .beffect once at a place, on an entity of its own that removes itself when the effect finishes; returns that entity"""
+
+def play_effect_on(entity: Entity, path: str) -> Entity:
+    """Plays a .beffect once on an entity, following it (a torch's fire, a spell on a hand), on an entity of its own under it that removes itself when the effect finishes; returns that entity"""
+
 def play_sound(path: str, volume: float = 1.0, bus: str = 'Effects') -> bool:
     """Plays a one-shot 2D sound"""
 
@@ -3634,6 +4048,9 @@ def raycast_2d(origin: Vec3 | typing.Sequence[float], direction: Vec3 | typing.S
 def real_time() -> float:
     """Real-world seconds since January 1, 1970 (UTC); keeps counting while the game is closed, unlike time()"""
 
+def remove_bus_effect(bus: str, index: int) -> None:
+    """Removes the effect at that number in a bus's chain (the first is 0); the ones after it move up"""
+
 def save_data(name: str, value: typing.Any) -> bool:
     """Saves a value (nothing, true/false, numbers, text, vectors, lists and maps) as user_folder()/Saves/<name>.json; false when it can't be written"""
 
@@ -3647,6 +4064,12 @@ def screen_to_world_ray(screen_position: Vec2 | typing.Sequence[float]) -> tuple
 
 def scroll_delta() -> Vec2:
     """Scroll wheel movement this frame"""
+
+def set_bus_effect(bus: str, index: int, setting: str, value: float) -> None:
+    """Changes one setting of a bus's effect (kept in its range), as the sound plays: a low_pass's cutoff and resonance; a reverb's room_size, damping, width, wet and dry; a delay's time, feedback, wet and dry; a compressor's threshold, ratio, attack, release and makeup; a limiter's ceiling and release"""
+
+def set_bus_effect_enabled(bus: str, index: int, enabled: bool = True) -> None:
+    """Turns a bus's effect on or off, keeping it and its settings in the chain"""
 
 def set_bus_muted(bus: str, muted: bool = True) -> None:
     """Mutes or unmutes a bus; its volume is kept"""

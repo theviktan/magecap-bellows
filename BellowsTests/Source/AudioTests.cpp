@@ -67,6 +67,13 @@ TEST_CASE("Audio sources play through the (null) audio engine")
 	CHECK(scene->GetAudio()->Play(speaker));
 	CHECK(AudioEngine::PlayOneShot("Audio/Tone.wav", 0.5f));
 	CHECK_FALSE(AudioEngine::PlayOneShot("Audio/Missing.wav"));
+	// A one-shot placed in the world (a landing), with its own pitch; bad numbers fall back to plain ones.
+	const uint64_t shots = AudioEngine::GetOneShotCount();
+	CHECK(AudioEngine::PlayOneShotAt("Audio/Tone.wav", glm::vec3(3.0f, 0.0f, -2.0f), 0.8f, 1.2f));
+	CHECK(AudioEngine::PlayOneShotAt("Audio/Tone.wav", glm::vec3(0.0f), std::nanf(""), std::numeric_limits<float>::infinity()));
+	CHECK_FALSE(AudioEngine::PlayOneShotAt("Audio/Missing.wav", glm::vec3(0.0f)));
+	CHECK_FALSE(AudioEngine::PlayOneShotAt("Audio/Tone.wav", glm::vec3(0.0f), 1.0f, 1.0f, 1.0f, 50.0f, "Voices"));
+	CHECK(AudioEngine::GetOneShotCount() == shots + 2);
 
 	scene->DestroyEntity(speaker);
 	scene->OnUpdateRuntime(1.0f / 60.0f);
@@ -120,8 +127,8 @@ TEST_CASE("Audio buses set volumes for groups of sounds")
 	CHECK_FALSE(AudioEngine::SetBusVolume("Voices", 0.5f));
 	CHECK_FALSE(AudioEngine::PlayOneShot("Audio/Tone.wav", 1.0f, "Voices"));
 
-	// The engine's own volume is the Master bus; the others are miniaudio groups.
-	CHECK(AudioEngine::GetBusGroup("Master") == nullptr);
+	// Every bus is a miniaudio group, Master too (so it can run effects).
+	CHECK(AudioEngine::GetBusGroup("Master") != nullptr);
 	REQUIRE(AudioEngine::GetBusGroup("Music") != nullptr);
 	CHECK(AudioEngine::SetBusVolume("Music", 0.4f));
 	CHECK(AudioEngine::GetBusVolume("Music") == doctest::Approx(0.4f));

@@ -32,6 +32,8 @@ namespace Bellows {
 	class Mesh;
 	class TerrainData;
 	struct AnimatorComponent;
+	struct DebrisImpact;
+	namespace DebrisSystem { struct Landing; }
 	struct ParticleEmitterComponent;
 	struct RagdollComponent;
 	struct InactiveComponent;
@@ -164,6 +166,11 @@ namespace Bellows {
 		// taken out and its IK chains applied. False when nothing poses it (the rest pose shows).
 		bool ComposeAnimatorPose(Entity entity, AnimatorComponent& animator, const Mesh& mesh, const Skeleton& skeleton, std::vector<JointPose>& pose);
 		void SetWorldTransform(Entity entity, const glm::mat4& worldTransform);
+		// Puts a Path Follower where it is on its path now (StartDistance before it has moved), turned
+		// by its Facing. Nothing happens without a path to follow.
+		void PlacePathFollower(Entity entity);
+		// The entity whose component (a Path Spawner, an Effect) made this entity or one above it, or nothing.
+		Entity GetGeneratedOwner(Entity entity);
 		glm::vec3 GetWorldPosition(Entity entity);
 		// The space an entity's own Transform is in: its parent's world transform, times the parent's bone
 		// when a BoneAttachmentComponent puts it on one; identity for an entity with no parent.
@@ -298,6 +305,8 @@ namespace Bellows {
 		// The running tweens; null when the scene isn't playing.
 		SceneTweens* GetTweens() const { return m_Tweens.get(); }
 		// The game camera's shake (shake_camera); cleared when play starts and stops.
+		// How bright an effect layer's light is now (its fade), 1 for a light not in an effect.
+		float GetEffectFade(Entity entity);
 		CameraShake& GetCameraShake() { return m_CameraShake; }
 		const CameraShake& GetCameraShake() const { return m_CameraShake; }
 
@@ -374,8 +383,36 @@ namespace Bellows {
 		void UpdateCameras2D(float seconds);
 		// Moves every particle emitter on by 'seconds' (in the editor too, so effects show while editing).
 		void UpdateParticles(float seconds);
+		// A mesh emitter's models and material, loaded again when their paths change.
+		void LoadDebrisMeshes(ParticleEmitterComponent& emitter);
+		void SubmitDebris(SceneRenderer& renderer, const ParticleEmitterComponent& emitter, const glm::mat4& entityToWorld, uint32_t renderID) const;
+		// A chunk's landing, for the 'debris landed' event sent once every emitter has moved.
+		struct DebrisLanded
+		{
+			UUID Emitter = 0;
+			glm::vec3 Position { 0.0f };
+			float Speed = 0.0f;
+		};
+		// Light collisions of a mesh emitter's chunks, with their landing dust, sounds and events.
+		void CollideDebris(Entity entity, ParticleEmitterComponent& emitter, float seconds, std::vector<DebrisLanded>& outLanded);
+		// A frame's landings of one emitter's chunks: dust, the hardest few's sounds, and events to send.
+		void AddDebrisLandings(ParticleEmitterComponent& emitter, UUID owner, std::vector<DebrisSystem::Landing>& landings,
+			std::vector<DebrisLanded>& outLanded);
+		// Full collisions: makes a rigid body for each new chunk, moves each chunk where its body is, notes
+		// landings from the bodies' touches ('impacts', by body) and removes the bodies of chunks that died.
+		void SyncDebrisBodies(Entity entity, ParticleEmitterComponent& emitter, const std::unordered_map<uint64_t, DebrisImpact>& impacts,
+			std::vector<DebrisLanded>& outLanded);
 		// An emitter that SimulateOnGpu: its GPU step, made after Update decided what it sends.
 		void StepGpuParticles(ParticleEmitterComponent& emitter, const glm::mat4& transform);
+		// Builds each Path Mesh again when its path or settings changed since it was last built (and loads
+		// its model and material when there's a GPU). Without a GPU an extruded mesh is still built, for
+		// its collider.
+		void UpdatePathMeshes();
+		// Places each Path Spawner's copies again when its path or settings changed since it last did:
+		// models as transforms drawn instanced, prefabs as child entities marked GeneratedComponent.
+		void UpdatePathSpawners();
+		// Moves Path Followers along their paths, after scripts and agents, before physics.
+		void UpdatePathFollowers(float seconds);
 		void UpdateTrails(float seconds);
 		// Works out each beam's start and end (casting rays for raycast beams while physics runs).
 		void UpdateBeams(float seconds);

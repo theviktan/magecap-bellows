@@ -50,6 +50,7 @@ namespace Bellows {
 	class DebuggerPanel;
 	class TilePalettePanel;
 	class StateMachinePanel;
+	class EffectPanel;
 	class TimelinePanel;
 	class ProjectManager;
 
@@ -219,6 +220,24 @@ namespace Bellows {
 		bool SavePrefabMode(std::string& error);
 		// Back to the scene, saving the prefab first when 'save', or letting its unsaved changes go.
 		bool ClosePrefabMode(bool save, std::string& error);
+
+		// The effect tab: OpenPrefab on a .beffect opens the effect the same way (its root and layers in
+		// place of the scene), and saving writes the .beffect with its length.
+		bool IsInEffectMode() const { return m_PrefabMode.has_value() && m_PrefabMode->IsEffect; }
+		// The effect's root: the one entity at the top that isn't the tab's lighting (null when there's
+		// none, or more than one).
+		Entity GetEffectRoot() const;
+		float GetEffectLength() const { return IsInEffectMode() ? m_PrefabMode->EffectLength : 0.0f; }
+		// Held to Effect::MinLength to MaxLength; an undo step.
+		void SetEffectLength(float seconds);
+		// The looping preview of the open effect's layers on its timeline.
+		bool IsEffectPreviewPlaying() const { return IsInEffectMode() && m_PrefabMode->PreviewPlaying; }
+		float GetEffectPreviewTime() const { return IsInEffectMode() ? m_PrefabMode->PreviewTime : 0.0f; }
+		void PlayEffectPreview();
+		// Stops the preview: every layer is back on, as it's edited, its particles cleared.
+		void StopEffectPreview();
+		// Writes the open effect (its root's tree and length) to its .beffect.
+		bool SaveEffectMode(Entity root, std::string& error);
 		// Gives the entity a Script component running 'scriptPath' (.forge or .py), replacing any script it had.
 		bool AttachScript(Entity entity, const std::string& scriptPath);
 		void DetachScript(Entity entity);
@@ -370,6 +389,20 @@ namespace Bellows {
 		void ApplyTerrainPatches(const std::vector<TerrainSculpting::TerrainPatch>& patches);
 		// Ends a stroke in progress as its undo step (before undo, play or another scene).
 		void FinishTerrainStroke();
+		// The selected Path's curve, and a Path Follower's path and start, drawn over the viewport.
+		void DrawPathOverlays();
+		// Editing a Path's points in the viewport, while the Inspector's Edit Points is on: a click on a
+		// point chooses it (the gizmo then moves it), Shift+click adds a point at the end, and a Bezier
+		// point's handles drag. Returns true while it's on, so the viewport doesn't pick other entities.
+		bool UpdatePathEditing();
+		// True when Edit Points is on for the selected entity's Path, in Edit mode.
+		bool IsEditingPath() const;
+		// Turns Edit Points on or off for a Path entity (0: off), choosing its last point.
+		void SetEditingPath(UUID entity);
+		// Moves the chosen point with the gizmo, in place of the entity, while Edit Points is on.
+		void DrawPathPointGizmo();
+		// Removes the chosen point (the Delete key while Edit Points is on); false when it can't.
+		bool RemoveChosenPathPoint();
 		bool SaveTerrains();
 		void DrawDialogs();
 		// Notices when an update check finishes and opens the dialog when it should.
@@ -441,6 +474,11 @@ namespace Bellows {
 			glm::vec3 CameraFocus { 0.0f };
 			// The sun and sky that light the prefab while it's open (in their own group); never saved with it.
 			std::vector<UUID> Lighting;
+			// An effect (.beffect) open in the tab, its length and its preview.
+			bool IsEffect = false;
+			float EffectLength = 2.0f;
+			bool PreviewPlaying = false;
+			float PreviewTime = 0.0f;
 		};
 		std::optional<PrefabModeState> m_PrefabMode;
 		bool m_PrefabRefreshPending = false;
@@ -503,6 +541,7 @@ namespace Bellows {
 		Scope<TilePalettePanel> m_TilePalettePanel;
 		Scope<StateMachinePanel> m_StateMachinePanel;
 		Scope<TimelinePanel> m_TimelinePanel;
+		Scope<EffectPanel> m_EffectPanel;
 		Ref<Texture2D> m_Logo;
 		Ref<Texture2D> m_ForgeScriptIcon;
 		Scope<ProjectManager> m_ProjectManager;
@@ -530,6 +569,11 @@ namespace Bellows {
 		TerrainSculpting::BrushSettings m_TerrainBrush;
 		TerrainSculpting::TerrainStroke m_TerrainStroke;
 		std::set<std::string> m_UnsavedTerrains;
+		UUID m_PathEditEntity = 0;		// The Path entity Edit Points is on for; 0 when it's off
+		size_t m_PathPoint = 0;			// The chosen point
+		int m_PathHandleDrag = 0;		// A Bezier handle being dragged: 1 its in handle, 2 its out handle
+		bool m_PathHandleMoved = false;
+		bool m_PathGizmoWasUsing = false;
 		// The floating toolbar, chips and gizmo over the viewport, as drawn last frame (min xy, max xy):
 		// a click on them isn't a click on the scene.
 		std::vector<glm::vec4> m_ViewportOverlays;

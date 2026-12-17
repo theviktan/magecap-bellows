@@ -2,6 +2,7 @@
 
 #include "AssetFiles.h"
 #include "EditorLayer.h"
+#include "EffectLayers.h"
 #include "EditorTheme.h"
 #include "EditorUI.h"
 #include "IconsLucide.h"
@@ -637,8 +638,9 @@ namespace Bellows {
 				break;
 			}
 			case AssetType::Prefab:
+			case AssetType::Effect:
 			{
-				// Prefab mode, in place of the scene.
+				// Prefab mode (or the effect tab), in place of the scene.
 				const std::string path = item.AssetPath;
 				Application::Get().SubmitToMainThread([this, path]
 				{
@@ -788,6 +790,38 @@ namespace Bellows {
 			m_SelectedAsset = assetPath;
 			m_Editor.ClearSelection();
 			m_LastRefreshTime = -1.0;
+		}
+		if (ImGui::BeginMenu(ICON_SPARKLES "  Effect"))
+		{
+			// A blank effect, or a copy of a starter to begin from (with the models it uses).
+			const auto create = [this](const std::string& starter)
+			{
+				const std::filesystem::path path = MakeUniquePath(starter.empty() ? "NewEffect" : starter, ".beffect");
+				const std::string assetPath = AssetManager::GetAssetPath(path);
+				std::string error;
+				if (!EffectLayers::CreateEffect(Platform::GetExecutableDirectory() / "Resources" / "Effects", starter, assetPath, error))
+				{
+					m_Editor.ShowMessage(error);
+					return;
+				}
+				m_SelectedAsset = assetPath;
+				m_Editor.ClearSelection();
+				m_LastRefreshTime = -1.0;
+			};
+			if (ImGui::MenuItem("Blank Effect"))
+				create("");
+			for (const EffectLayers::StarterGroup& group : EffectLayers::LoadStarters(Platform::GetExecutableDirectory() / "Resources" / "Effects"))
+			{
+				if (!ImGui::BeginMenu(group.Name.c_str()))
+					continue;
+				for (const std::string& starter : group.Effects)
+				{
+					if (ImGui::MenuItem(starter.c_str()))
+						create(starter);
+				}
+				ImGui::EndMenu();
+			}
+			ImGui::EndMenu();
 		}
 		if (ImGui::MenuItem(ICON_CLAPPERBOARD "  Scene"))
 		{

@@ -16,9 +16,14 @@
 #include "Bellows/Scene/AnimatorSystem.h"
 #include "Bellows/Scene/Entity.h"
 #include "Bellows/Scene/SceneLightProbes.h"
+#include "Bellows/Scene/DebrisSystem.h"
+#include "Bellows/Scene/EffectSystem.h"
 #include "Bellows/Scene/ParticleSystem.h"
 #include "Bellows/Scene/BeamSystem.h"
 #include "Bellows/Scene/EffectShapeSystem.h"
+#include "Bellows/Scene/PathMeshBuilder.h"
+#include "Bellows/Scene/PathSpawner.h"
+#include "Bellows/Scene/PathSystem.h"
 #include "Bellows/Scene/TrailSystem.h"
 #include "Bellows/Scene/SceneSerializer.h"
 #include "Bellows/Scene/SpriteSystem.h"
@@ -349,12 +354,21 @@ namespace Bellows {
 			Entity copy = CreateEntity(source.GetName());
 			copy.GetComponent<TagComponent>() = source.GetComponent<TagComponent>();
 			CopyEntityComponents(AllComponents {}, copy, source);
+			// A spawner's copies are its own: the duplicate places its own.
+			if (PathSpawnerComponent* spawner = copy.TryGetComponent<PathSpawnerComponent>())
+			{
+				spawner->RuntimeSpawned.clear();
+				spawner->RuntimeBuilt = false;
+			}
 			copies[source.GetUUID()] = copy.GetUUID();
 			created.push_back(copy);
 			if (parent)
 				SetParent(copy, parent, false);
 			for (Entity child : source.GetChildren())
-				duplicate(child, copy);
+			{
+				if (!child.HasComponent<GeneratedComponent>())
+					duplicate(child, copy);
+			}
 			return copy;
 		};
 
@@ -369,7 +383,7 @@ namespace Bellows {
 			}
 			copy.SetName(NextDuplicateName(entity.GetName(), siblings));
 		}
-		// A beam aimed at (or a 2D camera following, an IK chain reaching for, a joint joined to, or a script
+		// A beam aimed at (or a path follower on, a 2D camera following, an IK chain reaching for, a joint joined to, or a script
 		// field holding) an entity inside the copied tree does so to its copy.
 		for (Entity made : created)
 		{
@@ -377,6 +391,11 @@ namespace Bellows {
 			{
 				if (auto it = copies.find(beam->Target); it != copies.end())
 					beam->Target = it->second;
+			}
+			if (PathFollowerComponent* follower = made.TryGetComponent<PathFollowerComponent>())
+			{
+				if (auto it = copies.find(follower->Path); it != copies.end())
+					follower->Path = it->second;
 			}
 			if (Camera2DComponent* camera = made.TryGetComponent<Camera2DComponent>())
 			{
@@ -838,7 +857,15 @@ namespace Bellows {
 
 		RefreshActiveStates();
 		UpdateRuntimeCaches();
-		// The edited scene's copy may carry the editor's preview: every Animator starts afresh.
+		// The edited scene's copy may carry the editor's preview: every Effect plays afresh (Play On Start
+		// again), and every Animator starts afresh.
+		for (entt::entity handle : m_Registry.view<EffectComponent>())
+		{
+			EffectComponent& effect = m_Registry.get<EffectComponent>(handle);
+			effect.RuntimeStarted = false;
+			effect.RuntimePlaying = false;
+			effect.RuntimeFinishing = false;
+		}
 		for (entt::entity handle : m_Registry.view<AnimatorComponent>())
 		{
 			AnimatorComponent& animator = m_Registry.get<AnimatorComponent>(handle);
@@ -1122,6 +1149,20 @@ namespace Bellows {
 			}
 		}
 
+		// Path followers after agents and before physics, so a kinematic body goes where its path went.
+		if (!IsGamePaused())
+		{
+			BW_PROFILE_SCOPE("Path Followers");
+			UpdatePathFollowers(deltaTime);
+		}
+		// Path meshes and spawners whose points scripts moved this frame, so physics steps with their new
+		// colliders.
+		{
+			BW_PROFILE_SCOPE("Path Meshes");
+			UpdatePathMeshes();
+			UpdatePathSpawners();
+		}
+
 		// Fixed-step physics. At most a few steps per frame (more when the game runs faster) so a slow
 		// frame cannot spiral: past that, game time falls behind instead. The game's pause holds it (and
 		// fixed updates) where it is.
@@ -1182,6 +1223,10 @@ namespace Bellows {
 		if (!IsGamePaused())
 		{
 			UpdateCameras2D(deltaTime);
+			{
+				BW_PROFILE_SCOPE("Effects");
+				EffectSystem::Update(*this, deltaTime);
+			}
 			UpdateParticles(deltaTime);
 			UpdateTrails(deltaTime);
 			UpdateBeams(deltaTime);
@@ -1387,6 +1432,7 @@ namespace Bellows {
 		UpdateRuntimeCaches();
 		UpdateAnimators(timestep.GetSeconds());
 		UpdateSpriteAnimators(timestep.GetSeconds());
+		EffectSystem::Update(*this, timestep.GetSeconds());
 		UpdateParticles(timestep.GetSeconds());
 		m_TileClock += timestep.GetSeconds();
 		UpdateTrails(timestep.GetSeconds());
@@ -1457,6 +1503,214 @@ namespace Bellows {
 		}
 	}
 
+	void Scene::UpdatePathMeshes()
+	{
+		auto view = m_Registry.view<PathMeshComponent, PathComponent>();
+		for (const entt::entity handle : view)
+		{
+			PathMeshComponent& pathMesh = view.get<PathMeshComponent>(handle);
+			PathComponent& path = view.get<PathComponent>(handle);
+			pathMesh.Clamp();
+			if (Renderer::IsInitialized())
+			{
+				if (pathMesh.Mode == PathMeshMode::Bend && pathMesh.LoadedMeshPath != pathMesh.MeshPath)
+				{
+					pathMesh.RuntimeSourceMesh = pathMesh.MeshPath.empty() ? nullptr : AssetManager::GetMesh(pathMesh.MeshPath);
+					pathMesh.LoadedMeshPath = pathMesh.MeshPath;
+				}
+				if (pathMesh.LoadedMaterialPath != pathMesh.MaterialPath)
+				{
+					pathMesh.RuntimeMaterial = pathMesh.MaterialPath.empty() ? nullptr : AssetManager::GetMaterial(pathMesh.MaterialPath);
+					pathMesh.LoadedMaterialPath = pathMesh.MaterialPath;
+				}
+			}
+			const Mesh* source = pathMesh.Mode == PathMeshMode::Bend ? pathMesh.RuntimeSourceMesh.get() : nullptr;
+			const PathMeshSettings& settings = pathMesh;
+			if (pathMesh.RuntimeBuilt && pathMesh.RuntimeBuiltSettings == settings && pathMesh.RuntimeBuiltClosed == path.Closed
+				&& pathMesh.RuntimeBuiltSource == source && pathMesh.RuntimeBuiltPoints == path.Points)
+				continue;
+
+			PathMeshData data = PathMeshBuilder::Build(PathSystem::GetCurve(path), settings, source);
+			if (!data.Error.empty())
+			{
+				// Said once per change, not every frame: it's built again only when something changes.
+				BW_CORE_WARN("Path Mesh on '{}': {}", Entity(handle, this).GetName(), data.Error);
+				pathMesh.RuntimeMesh = nullptr;
+				pathMesh.RuntimeError = std::move(data.Error);
+			}
+			else
+			{
+				pathMesh.RuntimeError.clear();
+				std::vector<Ref<Material>> materials;
+				if (source)
+					materials = source->GetMaterials();
+				pathMesh.RuntimeMesh = CreateRef<Mesh>("Path Mesh", std::move(data.Vertices), std::move(data.Indices),
+					std::move(data.Submeshes), std::move(materials));
+			}
+			pathMesh.RuntimeBuiltSettings = settings;
+			pathMesh.RuntimeBuiltPoints = path.Points;
+			pathMesh.RuntimeBuiltClosed = path.Closed;
+			pathMesh.RuntimeBuiltSource = source;
+			pathMesh.RuntimeBuilt = true;
+			pathMesh.RuntimeVersion++;
+		}
+	}
+
+	Entity Scene::GetGeneratedOwner(Entity entity)
+	{
+		for (Entity at = entity; at; at = at.GetParent())
+		{
+			if (const GeneratedComponent* spawned = at.TryGetComponent<GeneratedComponent>())
+				return TryGetEntityByUUID(spawned->Owner);
+		}
+		return {};
+	}
+
+	void Scene::UpdatePathSpawners()
+	{
+		// Collected first: placing prefabs adds entities, which mustn't happen while walking the view.
+		std::vector<Entity> spawners;
+		for (const entt::entity handle : m_Registry.view<PathSpawnerComponent, PathComponent>())
+			spawners.emplace_back(handle, this);
+
+		for (Entity entity : spawners)
+		{
+			PathSpawnerComponent& spawner = entity.GetComponent<PathSpawnerComponent>();
+			const PathComponent& path = entity.GetComponent<PathComponent>();
+			spawner.Clamp();
+			if (Renderer::IsInitialized() && spawner.Item == PathSpawnItem::Model)
+			{
+				if (spawner.LoadedMeshPath != spawner.MeshPath)
+				{
+					spawner.RuntimeMesh = spawner.MeshPath.empty() ? nullptr : AssetManager::GetMesh(spawner.MeshPath);
+					spawner.LoadedMeshPath = spawner.MeshPath;
+				}
+				if (spawner.LoadedMaterialPath != spawner.MaterialPath)
+				{
+					spawner.RuntimeMaterial = spawner.MaterialPath.empty() ? nullptr : AssetManager::GetMaterial(spawner.MaterialPath);
+					spawner.LoadedMaterialPath = spawner.MaterialPath;
+				}
+			}
+			const PathSpawnerSettings& settings = spawner;
+			if (spawner.RuntimeBuilt && spawner.RuntimeBuiltSettings == settings && spawner.RuntimeBuiltClosed == path.Closed
+				&& spawner.RuntimeBuiltPoints == path.Points)
+				continue;
+
+			// The copies made last time go, whatever is made now.
+			for (UUID spawned : spawner.RuntimeSpawned)
+			{
+				if (Entity old = TryGetEntityByUUID(spawned))
+					DestroyEntity(old);
+			}
+			spawner.RuntimeSpawned.clear();
+			spawner.RuntimePlacements.clear();
+			spawner.RuntimeError.clear();
+			spawner.RuntimeBuiltSettings = settings;
+			spawner.RuntimeBuiltPoints = path.Points;
+			spawner.RuntimeBuiltClosed = path.Closed;
+			spawner.RuntimeBuilt = true;
+
+			bool truncated = false;
+			std::vector<glm::mat4> placements = PathSpawner::Placements(PathSystem::GetCurve(entity.GetComponent<PathComponent>()), settings, &truncated);
+			if (truncated)
+				BW_CORE_WARN("Path Spawner on '{}': only the first {} copies are placed; make Spacing larger", entity.GetName(), PathSpawnerSettings::MaxCopies);
+			if (spawner.Item == PathSpawnItem::Model)
+			{
+				spawner.RuntimePlacements = std::move(placements);
+				continue;
+			}
+
+			if (spawner.PrefabPath.empty())
+			{
+				spawner.RuntimeError = "Choose a prefab to place";
+				continue;
+			}
+			// A spawner inside a copy another spawner made doesn't place prefabs, so a prefab that places
+			// itself can't multiply without end.
+			if (GetGeneratedOwner(entity))
+			{
+				spawner.RuntimeError = "A spawner inside a copy another spawner placed doesn't place prefabs";
+				continue;
+			}
+			for (const glm::mat4& placement : placements)
+			{
+				Entity copy = SceneSerializer::InstantiatePrefab(*this, spawner.PrefabPath, entity);
+				if (!copy)
+				{
+					spawner.RuntimeError = "The prefab '" + spawner.PrefabPath + "' couldn't be placed";
+					BW_CORE_WARN("Path Spawner on '{}': {}", entity.GetName(), spawner.RuntimeError);
+					break;
+				}
+				// The prefab's own placing of its root (raised, turned, scaled) is kept, on top of the path's.
+				TransformComponent& transform = copy.GetTransform();
+				transform.SetTransform(placement * transform.GetTransform());
+				copy.AddOrReplaceComponent<GeneratedComponent>().Owner = entity.GetUUID();
+				spawner.RuntimeSpawned.push_back(copy.GetUUID());
+			}
+		}
+	}
+
+	void Scene::UpdatePathFollowers(float seconds)
+	{
+		struct Reached { UUID Follower; UUID Path; };
+		std::vector<Reached> reached;
+		auto followers = GetActiveEntitiesWith<PathFollowerComponent>();
+		for (const entt::entity handle : followers)
+		{
+			PathFollowerComponent& follower = followers.get<PathFollowerComponent>(handle);
+			Entity pathEntity = follower.Path != 0 ? TryGetEntityByUUID(follower.Path) : Entity();
+			// A path on the follower or under it would move with it, so it would chase its own track.
+			const Entity self(handle, this);
+			if (!pathEntity || !pathEntity.HasComponent<PathComponent>() || pathEntity == self || pathEntity.IsDescendantOf(self))
+				continue;
+
+			// The follower moves in world meters, so scaling the path doesn't change its speed.
+			const PathCurve& curve = PathSystem::GetCurve(pathEntity.GetComponent<PathComponent>());
+			const float pathScale = PathSystem::GetWorldScale(GetWorldTransform(pathEntity));
+			if (PathSystem::Step(follower, curve.GetLength() * pathScale, seconds))
+				reached.push_back({ self.GetUUID(), follower.Path });
+			PlacePathFollower(self);
+		}
+
+		for (const Reached& end : reached)
+		{
+			Scripting::ScriptEntity entity;
+			entity.SceneID = m_SceneID;
+			entity.ID = end.Follower;
+			Scripting::ScriptEntity path;
+			path.SceneID = m_SceneID;
+			path.ID = end.Path;
+			Scripting::EmitScriptEventAbout(entity, "path ended", { entity, path });
+		}
+	}
+
+	void Scene::PlacePathFollower(Entity entity)
+	{
+		if (!entity || !entity.HasComponent<PathFollowerComponent>())
+			return;
+		PathFollowerComponent& follower = entity.GetComponent<PathFollowerComponent>();
+		Entity pathEntity = follower.Path != 0 ? TryGetEntityByUUID(follower.Path) : Entity();
+		if (!pathEntity || !pathEntity.HasComponent<PathComponent>() || pathEntity == entity || pathEntity.IsDescendantOf(entity))
+			return;
+
+		const PathCurve& curve = PathSystem::GetCurve(pathEntity.GetComponent<PathComponent>());
+		const glm::mat4 pathWorld = GetWorldTransform(pathEntity);
+		const float pathScale = PathSystem::GetWorldScale(pathWorld);
+		const float distance = follower.RuntimeStarted ? follower.RuntimeDistance
+			: std::clamp(follower.StartDistance, 0.0f, curve.GetLength() * pathScale);
+		const bool backward = follower.RuntimeBackward != (follower.Speed < 0.0f);
+		const PathSystem::Placement placement = PathSystem::Place(curve.SampleAtDistance(distance / pathScale),
+			pathWorld, follower.Facing, backward);
+
+		glm::vec3 translation, scale;
+		glm::quat rotation;
+		if (!Math::DecomposeTransform(GetWorldTransform(entity), translation, rotation, scale))
+			return;
+		if (placement.Rotation)
+			rotation = *placement.Rotation;
+		SetWorldTransform(entity, glm::translate(glm::mat4(1.0f), placement.Position) * glm::mat4_cast(rotation) * glm::scale(glm::mat4(1.0f), scale));
+	}
+
 	void Scene::UpdateTrails(float seconds)
 	{
 		BW_PROFILE_SCOPE("Trails");
@@ -1471,6 +1725,13 @@ namespace Bellows {
 	void Scene::UpdateParticles(float seconds)
 	{
 		BW_PROFILE_SCOPE("Particles");
+		std::vector<DebrisLanded> landed;
+		// Full-collision chunks' touches in the physics steps since the last frame, by body.
+		std::unordered_map<uint64_t, DebrisImpact> impacts;
+		if (m_PhysicsWorld)
+			for (const DebrisImpact& impact : m_PhysicsWorld->TakeDebrisImpacts())
+				impacts[impact.Body] = impact;
+		std::unordered_set<UUID> rigidOwners;
 		auto emitters = m_Registry.view<ParticleEmitterComponent>(entt::exclude<InactiveComponent>);
 		for (entt::entity handle : emitters)
 		{
@@ -1486,10 +1747,196 @@ namespace Bellows {
 					emitter.RuntimeGpu = nullptr;
 				ParticleSystem::Seed(emitter, id);
 			}
+			if (emitter.Look == ParticleLook::Mesh)
+				LoadDebrisMeshes(emitter);
 			const glm::mat4 transform = GetWorldTransform(entity);
 			ParticleSystem::Update(emitter, transform, m_Settings.Gravity, seconds);
 			StepGpuParticles(emitter, transform);
+			if (emitter.Look == ParticleLook::Mesh)
+			{
+				CollideDebris(entity, emitter, seconds, landed);
+				if (m_PhysicsWorld && emitter.Collision == ParticleCollision::Full)
+				{
+					SyncDebrisBodies(entity, emitter, impacts, landed);
+					rigidOwners.insert(entity.GetUUID());
+				}
+			}
+			DebrisSystem::UpdateDust(emitter, seconds);
 		}
+		// Bodies of chunks whose emitter went (removed, turned off, or no longer Full) go with it.
+		if (m_PhysicsWorld)
+		{
+			for (UUID owner : m_PhysicsWorld->GetDebrisOwners())
+				if (!rigidOwners.contains(owner))
+					m_PhysicsWorld->KeepDebrisBodies(owner, {});
+		}
+
+		// Scripts hear of landings once every emitter has moved, so one that adds or removes an
+		// emitter can't disturb the walk above.
+		for (const DebrisLanded& landing : landed)
+		{
+			Scripting::ScriptEntity source;
+			source.SceneID = m_SceneID;
+			source.ID = landing.Emitter;
+			Scripting::EmitScriptEventAbout(source, "debris landed", { source, landing.Position, static_cast<double>(landing.Speed) });
+		}
+	}
+
+	float Scene::GetEffectFade(Entity entity)
+	{
+		// An effect's light is the layer itself or under it.
+		for (Entity at = entity; at; at = at.GetParent())
+		{
+			if (const auto* layer = at.TryGetComponent<EffectLayerComponent>())
+				return layer->RuntimeFade;
+		}
+		return 1.0f;
+	}
+
+	void Scene::SubmitDebris(SceneRenderer& renderer, const ParticleEmitterComponent& emitter, const glm::mat4& entityToWorld, uint32_t renderID) const
+	{
+		if (emitter.MeshParts)
+		{
+			const Ref<Mesh> model = emitter.RuntimeMeshes.empty() ? nullptr : emitter.RuntimeMeshes.front();
+			if (!model)
+				return;
+			for (const Particle& particle : emitter.RuntimeParticles)
+			{
+				if (particle.Mesh >= emitter.RuntimePartHidden.size())
+					continue;
+				renderer.SubmitMesh(model, DebrisSystem::GetChunkTransform(emitter, particle, entityToWorld), renderID,
+					emitter.RuntimeMeshMaterial, true, nullptr, nullptr, &emitter.RuntimePartHidden[particle.Mesh]);
+			}
+			return;
+		}
+		// Each model's chunks as one instanced batch.
+		std::vector<glm::mat4> transforms;
+		for (size_t index = 0; index < emitter.RuntimeMeshes.size(); index++)
+		{
+			const Ref<Mesh>& model = emitter.RuntimeMeshes[index];
+			if (!model)
+				continue;
+			transforms.clear();
+			for (const Particle& particle : emitter.RuntimeParticles)
+				if (particle.Mesh == index && ParticleSystem::GetSize(emitter, particle) > 0.0f)
+					transforms.push_back(DebrisSystem::GetChunkTransform(emitter, particle, entityToWorld));
+			if (!transforms.empty())
+				renderer.SubmitMeshInstances(model, transforms, renderID, emitter.RuntimeMeshMaterial);
+		}
+	}
+
+	void Scene::SyncDebrisBodies(Entity entity, ParticleEmitterComponent& emitter, const std::unordered_map<uint64_t, DebrisImpact>& impacts,
+		std::vector<DebrisLanded>& outLanded)
+	{
+		const UUID owner = entity.GetUUID();
+		std::vector<uint64_t> live;
+		live.reserve(emitter.RuntimeParticles.size());
+		std::vector<DebrisSystem::Landing> landings;
+		for (Particle& particle : emitter.RuntimeParticles)
+		{
+			DebrisState state;
+			if (particle.Body != 0 && !m_PhysicsWorld->GetDebrisBody(particle.Body, state))
+				particle.Body = 0;	// Its body went (the emitter was turned off a while): make it again
+			if (particle.Body == 0)
+			{
+				// A new chunk (or one back from light collisions) becomes a body where it is, as it moves.
+				DebrisChunk chunk;
+				chunk.HalfExtents = DebrisSystem::GetChunkHalfSize(emitter, particle) * ParticleSystem::GetSize(emitter, particle);
+				chunk.Position = particle.Position;
+				chunk.Rotation = particle.Orientation;
+				chunk.Velocity = particle.Velocity;
+				chunk.AngularVelocity = particle.AngularVelocity;
+				chunk.Friction = emitter.Friction;
+				chunk.Bounce = emitter.Bounce;
+				particle.Body = m_PhysicsWorld->AddDebrisBody(owner, chunk);
+				particle.Resting = false;
+				if (particle.Body != 0)
+					live.push_back(particle.Body);
+				continue;
+			}
+			live.push_back(particle.Body);
+			particle.PreviousPosition = particle.Position;
+			particle.Position = state.Position;
+			particle.Orientation = state.Rotation;
+			particle.Velocity = state.Velocity;
+			particle.AngularVelocity = state.AngularVelocity;
+			particle.Resting = state.Asleep;
+			auto impact = impacts.find(particle.Body);
+			if (impact != impacts.end() && !particle.Landed && impact->second.Speed >= emitter.MinImpactSpeed)
+			{
+				particle.Landed = true;
+				landings.push_back({ impact->second.Point, impact->second.Normal, impact->second.Speed });
+			}
+		}
+		// Chunks that died since the last frame take their bodies with them.
+		m_PhysicsWorld->KeepDebrisBodies(owner, live);
+		AddDebrisLandings(emitter, owner, landings, outLanded);
+	}
+
+	void Scene::AddDebrisLandings(ParticleEmitterComponent& emitter, UUID owner, std::vector<DebrisSystem::Landing>& landings,
+		std::vector<DebrisLanded>& outLanded)
+	{
+		if (landings.empty())
+			return;
+		std::stable_sort(landings.begin(), landings.end(), [](const DebrisSystem::Landing& a, const DebrisSystem::Landing& b) { return a.Speed > b.Speed; });
+		size_t sounds = 0;
+		for (const DebrisSystem::Landing& landing : landings)
+		{
+			DebrisSystem::AddDust(emitter, landing);
+			if (!emitter.LandingSound.empty() && AudioEngine::IsInitialized() && sounds < DebrisSystem::c_MaxLandingSounds)
+			{
+				AudioEngine::PlayOneShotAt(emitter.LandingSound, landing.Position, emitter.LandingVolume, DebrisSystem::NextLandingPitch(emitter));
+				sounds++;
+			}
+			outLanded.push_back({ owner, landing.Position, landing.Speed });
+		}
+	}
+
+	void Scene::LoadDebrisMeshes(ParticleEmitterComponent& emitter)
+	{
+		if (emitter.LoadedMeshMaterialPath != emitter.MeshMaterialPath)
+		{
+			emitter.RuntimeMeshMaterial = emitter.MeshMaterialPath.empty() ? nullptr : AssetManager::GetMaterial(emitter.MeshMaterialPath);
+			emitter.LoadedMeshMaterialPath = emitter.MeshMaterialPath;
+		}
+		if (emitter.LoadedMeshes == emitter.Meshes && emitter.LoadedMeshParts == emitter.MeshParts)
+			return;
+		emitter.RuntimeMeshes.clear();
+		for (const std::string& path : emitter.Meshes)
+			emitter.RuntimeMeshes.push_back(path.empty() ? nullptr : AssetManager::GetMesh(path));
+		emitter.LoadedMeshes = emitter.Meshes;
+		emitter.LoadedMeshParts = emitter.MeshParts;
+		DebrisSystem::SetShapes(emitter, emitter.RuntimeMeshes);
+		emitter.RuntimeNextPart = 0;
+	}
+
+	void Scene::CollideDebris(Entity entity, ParticleEmitterComponent& emitter, float seconds, std::vector<DebrisLanded>& outLanded)
+	{
+		// Colliders are there only while the game plays.
+		if (!m_PhysicsWorld || emitter.Collision != ParticleCollision::Light)
+			return;
+		const UUID self = entity.GetUUID();
+		const PhysicsWorld& physics = *m_PhysicsWorld;
+		const DebrisSystem::SweepFunction sweep = [&physics, self](const glm::vec3& origin, const glm::vec3& direction, float distance,
+			float radius, glm::vec3& outPoint, glm::vec3& outNormal, float& outDistance)
+		{
+			QueryShape ball;
+			ball.Type = QueryShape::Kind::Sphere;
+			ball.Radius = radius;
+			RaycastHit hit;
+			if (!physics.ShapeCast(ball, origin, direction, distance, hit, self))
+				return false;
+			outPoint = hit.Point;
+			outNormal = hit.Normal;
+			outDistance = hit.Distance;
+			return true;
+		};
+		std::vector<DebrisSystem::Landing> landings;
+		DebrisSystem::Collide(emitter, sweep, seconds, landings);
+		if (landings.empty())
+			return;
+
+		AddDebrisLandings(emitter, self, landings, outLanded);
 	}
 
 	void Scene::StepGpuParticles(ParticleEmitterComponent& emitter, const glm::mat4& transform)
@@ -2545,6 +2992,10 @@ namespace Bellows {
 
 	void Scene::UpdateRuntimeCaches()
 	{
+		// Path meshes and spawners first: an extruded mesh and a prefab's copies need no GPU, and their
+		// colliders are wanted on a server too.
+		UpdatePathMeshes();
+		UpdatePathSpawners();
 		// Without a GPU (dedicated servers, unit tests) there is nothing to load.
 		if (!Renderer::IsInitialized())
 			return;
@@ -2824,7 +3275,7 @@ namespace Bellows {
 			PointLightData data;
 			data.Position = GetWorldPosition(Entity(entity, this));
 			data.Color = light.Color;
-			data.Intensity = light.Intensity;
+			data.Intensity = light.Intensity * GetEffectFade(Entity(entity, this));
 			data.Range = light.Range;
 			renderer.SubmitPointLight(data);
 		}
@@ -2840,7 +3291,7 @@ namespace Bellows {
 			data.Position = glm::vec3(world[3]);
 			data.Direction = -glm::normalize(glm::vec3(world[2]));
 			data.Color = light.Color;
-			data.Intensity = light.Intensity;
+			data.Intensity = light.Intensity * GetEffectFade(Entity(entity, this));
 			data.Range = light.Range;
 			data.InnerAngle = light.InnerAngle;
 			data.OuterAngle = light.OuterAngle;
@@ -2918,6 +3369,33 @@ namespace Bellows {
 				meshRenderer.CastShadows, posed ? &animator->RuntimeSkinMatrices : nullptr,
 				meshRenderer.RuntimeMeshMaterials.Materials.empty() ? nullptr : &meshRenderer.RuntimeMeshMaterials.Materials,
 				meshRenderer.RuntimeHiddenSubmeshes.empty() ? nullptr : &meshRenderer.RuntimeHiddenSubmeshes);
+		}
+
+		// Path spawners' models, drawn in instanced batches under their path's transform.
+		auto spawners = m_Registry.view<PathSpawnerComponent>();
+		std::vector<glm::mat4> spawnTransforms;
+		for (entt::entity handle : spawners)
+		{
+			const PathSpawnerComponent& spawner = spawners.get<PathSpawnerComponent>(handle);
+			if (spawner.Item != PathSpawnItem::Model || !spawner.Visible || !spawner.RuntimeMesh || spawner.RuntimePlacements.empty() || skip(handle))
+				continue;
+			Entity entity(handle, this);
+			const glm::mat4 world = GetWorldTransform(entity);
+			spawnTransforms.resize(spawner.RuntimePlacements.size());
+			for (size_t i = 0; i < spawner.RuntimePlacements.size(); i++)
+				spawnTransforms[i] = world * spawner.RuntimePlacements[i];
+			renderer.SubmitMeshInstances(spawner.RuntimeMesh, spawnTransforms, entity.GetRenderID(), spawner.RuntimeMaterial, spawner.CastShadows);
+		}
+
+		// Path meshes, drawn like Mesh Renderers.
+		auto pathMeshes = m_Registry.view<PathMeshComponent>();
+		for (entt::entity handle : pathMeshes)
+		{
+			const PathMeshComponent& pathMesh = pathMeshes.get<PathMeshComponent>(handle);
+			if (!pathMesh.Visible || !pathMesh.RuntimeMesh || skip(handle))
+				continue;
+			Entity entity(handle, this);
+			renderer.SubmitMesh(pathMesh.RuntimeMesh, GetWorldTransform(entity), entity.GetRenderID(), pathMesh.RuntimeMaterial, pathMesh.CastShadows);
 		}
 
 		// Terrains, brought up to date with what changed in their data since the last frame.
@@ -3065,10 +3543,29 @@ namespace Bellows {
 				renderer.SubmitGpuParticles(emitter.RuntimeGpu, emitter.Blend == ParticleBlend::Additive, emitter.RuntimeTexture, center);
 				continue;
 			}
+			if (!emitter.RuntimeDust.empty())
+			{
+				quads.clear();
+				for (const Particle& dust : emitter.RuntimeDust)
+				{
+					ParticleQuad quad;
+					quad.Position = dust.Position;
+					quad.Size = DebrisSystem::GetDustSize(emitter, dust);
+					quad.Color = DebrisSystem::GetDustColor(emitter, dust);
+					quad.Rotation = dust.Rotation;
+					quads.push_back(quad);
+				}
+				renderer.SubmitParticles(quads.data(), quads.size(), false);
+			}
 			if (emitter.RuntimeParticles.empty())
 				continue;
 
 			const glm::mat4 entityToWorld = GetWorldTransform(Entity(handle, this));
+			if (emitter.Look == ParticleLook::Mesh)
+			{
+				SubmitDebris(renderer, emitter, entityToWorld, Entity(handle, this).GetRenderID());
+				continue;
+			}
 			const glm::mat4 toWorld = emitter.WorldSpace ? glm::mat4(1.0f) : entityToWorld;
 			const glm::mat3 turnToWorld(toWorld);
 			// Flat particles lie across the emitter's +Y, wherever their own space is.

@@ -9,6 +9,16 @@
 		"Fullscreen": false,
 		"VSync": true
 	},
+	"Audio": {
+		"Buses": [
+			{ "Name": "Master", "Volume": 1.0, "Effects": [] },
+			{ "Name": "Music", "Output": "Master", "Volume": 1.0, "Effects": [] },
+			{ "Name": "Effects", "Output": "Master", "Volume": 1.0, "Effects": [] },
+			{ "Name": "Voice", "Output": "Music", "Volume": 1.0, "Effects": [
+				{ "Type": "HighPass", "Enabled": true, "Cutoff": 300.0, "Resonance": 0.707 }
+			] }
+		]
+	},
 	"Input": {
 		"Actions": {
 			"fire": [

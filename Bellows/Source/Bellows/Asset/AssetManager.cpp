@@ -28,6 +28,7 @@ namespace Bellows {
 			std::unordered_map<std::string, Ref<TerrainData>> Terrains;
 			std::unordered_map<std::string, Ref<SpriteFrames>> SpriteFrameSets;
 			std::unordered_map<std::string, Ref<Timeline>> Timelines;
+			std::unordered_map<std::string, Ref<Effect>> Effects;
 			std::unordered_set<std::string> ReportedMissing;
 			// Mesh paths and texture keys Preload couldn't load: Get reports them without trying again.
 			std::unordered_set<std::string> FailedPreloads;
@@ -82,6 +83,7 @@ namespace Bellows {
 			case AssetType::SpriteFrames:	return "SpriteFrames";
 			case AssetType::Timeline:		return "Timeline";
 			case AssetType::Terrain:		return "Terrain";
+			case AssetType::Effect:			return "Effect";
 		}
 		return "None";
 	}
@@ -144,6 +146,7 @@ namespace Bellows {
 		if (extension == ".bspriteframes") return AssetType::SpriteFrames;
 		if (extension == ".btimeline") return AssetType::Timeline;
 		if (extension == ".bterrain") return AssetType::Terrain;
+		if (extension == ".beffect") return AssetType::Effect;
 		return AssetType::None;
 	}
 
@@ -912,6 +915,71 @@ namespace Bellows {
 		return timeline;
 	}
 
+	Ref<Effect> AssetManager::GetEffect(const std::string& assetPath)
+	{
+		if (assetPath.empty())
+			return nullptr;
+
+		AssetCache& cache = GetCache();
+		auto it = cache.Effects.find(assetPath);
+		if (it != cache.Effects.end())
+			return it->second;
+
+		Ref<Effect> effect = LoadEffectFile(GetAbsolutePath(assetPath));
+		if (!effect)
+		{
+			ReportMissing(assetPath, "Effect");
+			return nullptr;
+		}
+		cache.Effects[assetPath] = effect;
+		return effect;
+	}
+
+	Ref<Effect> AssetManager::FindLoadedEffect(const std::string& assetPath)
+	{
+		const AssetCache& cache = GetCache();
+		auto it = cache.Effects.find(assetPath);
+		return it != cache.Effects.end() ? it->second : nullptr;
+	}
+
+	bool AssetManager::SaveEffect(const Ref<Effect>& effect, const std::string& assetPath)
+	{
+		if (!effect || assetPath.empty() || IsBuiltinPath(assetPath))
+			return false;
+		if (!FileSystem::WriteTextFile(GetAbsolutePath(assetPath), WithAssetIDs(effect->ToJson()).dump(1, '\t')))
+		{
+			BW_CORE_ERROR("Failed to save effect '{}'", assetPath);
+			return false;
+		}
+		GetCache().Effects[assetPath] = effect;
+		GetCache().ReportedMissing.erase(assetPath);
+		return true;
+	}
+
+	Ref<Effect> AssetManager::LoadEffectFile(const std::filesystem::path& absolutePath)
+	{
+		const std::optional<std::string> text = FileSystem::ReadTextFile(absolutePath);
+		if (!text)
+			return nullptr;
+		Json json = ParseJson(*text);
+		if (json.is_discarded() || !json.is_object())
+		{
+			BW_CORE_ERROR("Effect file '{}' is not valid JSON", absolutePath.string());
+			return nullptr;
+		}
+		AssetDatabase::ResolveMovedAssets(json, absolutePath.filename().string());
+		JsonReadIssues issues;
+		Ref<Effect> effect = Effect::FromJson(json);
+		if (!effect)
+		{
+			BW_CORE_ERROR("Effect file '{}' has no layers list (Entities)", absolutePath.filename().string());
+			return nullptr;
+		}
+		if (!issues.IsEmpty())
+			BW_CORE_WARN("Effect '{}': its Length is unusable; it was held to {} to {} seconds", absolutePath.filename().string(), Effect::MinLength, Effect::MaxLength);
+		return effect;
+	}
+
 	void AssetManager::Invalidate(const std::string& assetPath)
 	{
 		AssetCache& cache = GetCache();
@@ -919,6 +987,7 @@ namespace Bellows {
 		cache.Terrains.erase(assetPath);
 		cache.SpriteFrameSets.erase(assetPath);
 		cache.Timelines.erase(assetPath);
+		cache.Effects.erase(assetPath);
 		cache.Fonts.erase(assetPath);
 		cache.Themes.erase(assetPath);
 		cache.Meshes.erase(assetPath);
@@ -944,6 +1013,7 @@ namespace Bellows {
 		cache.Terrains.clear();
 		cache.SpriteFrameSets.clear();
 		cache.Timelines.clear();
+		cache.Effects.clear();
 		cache.ReportedMissing.clear();
 		cache.FailedPreloads.clear();
 	}

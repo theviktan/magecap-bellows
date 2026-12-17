@@ -144,6 +144,20 @@ TEST_CASE("The script API description lists the engine's events and where projec
 	CHECK((*changed)["values"].size() == 2);
 	CHECK((*changed)["values"][1]["name"] == "widget");
 	CHECK((*FindNamed(api["events"], "game quitting"))["values"].empty());
+	// The events of paths, debris and effects, so ForgeScript completes and checks them.
+	const auto valueNames = [&](const char* name)
+	{
+		std::vector<std::string> names;
+		if (const Json* event = FindNamed(api["events"], name))
+		{
+			for (const Json& value : (*event)["values"])
+				names.push_back(value["name"].get<std::string>() + ":" + value["type"].get<std::string>());
+		}
+		return names;
+	};
+	CHECK(valueNames("path ended") == std::vector<std::string> { "entity:Entity", "path:Entity" });
+	CHECK(valueNames("debris landed") == std::vector<std::string> { "entity:Entity", "position:Vec3", "speed:float" });
+	CHECK(valueNames("effect finished") == std::vector<std::string> { "entity:Entity" });
 
 	// The paths find the names the engine itself saves: a model's import settings and a sprite's frames.
 	const std::filesystem::path folder = BellowsTests::GetTestOutputDirectory() / "EventFiles";
