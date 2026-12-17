@@ -254,6 +254,23 @@ TEST_CASE("FindScriptVariablesListsTopLevelPlainValues")
 	CHECK_EQ(variables[9].Name, std::string("after"));
 }
 
+// 1.11.0 (Dec 16 2026): an 'end' in an event's name closes nothing. Before, the settings reader took the
+// handler's own 'set' for a top-level one, and a counting loop with 'trigger game end' in it ran once.
+TEST_CASE("AnEndInAnEventNameClosesNoBlock")
+{
+	const std::vector<ScriptVariable> variables = FindScriptVariables("when path end with who\n\tset inside to 3\nend\nset speed to 5\n");
+	REQUIRE_EQ(variables.size(), static_cast<size_t>(1));
+	CHECK_EQ(variables[0].Name, std::string("speed"));
+
+	ForgeTest::ScriptRun run = ForgeTest::RunScript(
+		"for i from 1 to 3\n\ttrigger game end\n\tset i to 10\n\tsay i\nend\n"
+		"when round end\n\tsay \"heard\"\nend\n"
+		"trigger round end\n");
+	INFO(run.AllErrors());
+	CHECK(run.Success);
+	CHECK_EQ(run.Output, "10\n10\n10\nheard\n");
+}
+
 TEST_CASE("FindScriptVariablesReadsEntitySettings")
 {
 	const std::string source =

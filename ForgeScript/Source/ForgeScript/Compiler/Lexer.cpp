@@ -102,6 +102,82 @@ namespace ForgeScript {
 	{
 	}
 
+	namespace {
+
+		// Whether tokens[i] starts a statement (or a one-line block's body), where 'tell' and 'reply' start
+		// a message.
+		bool StartsStatementAt(const std::vector<Token>& tokens, size_t i)
+		{
+			if (i == 0)
+				return true;
+			const TokenType before = tokens[i - 1].Type;
+			return before == TokenType::Newline || before == TokenType::Then || before == TokenType::Do || before == TokenType::Else ||
+				before == TokenType::Otherwise;
+		}
+
+		// Where an event's name starts, if tokens[i] begins a statement that names one, or tokens.size().
+		// These are the compiler's forms: 'when', 'wait for', 'trigger', 'tell <worker>' and 'reply'; after
+		// 'when' or 'wait for', a quoted entity's name and 'is' ('when "Start" is clicked') come first.
+		size_t EventNameStart(const std::vector<Token>& tokens, size_t i)
+		{
+			const Token& token = tokens[i];
+			size_t start = tokens.size();
+			if (token.Type == TokenType::When && i + 1 < tokens.size() && tokens[i + 1].Type != TokenType::My)
+				start = i + 1;
+			else if (token.Type == TokenType::Wait && i + 1 < tokens.size() && tokens[i + 1].Type == TokenType::For)
+				start = i + 2;
+			else if (token.Type == TokenType::Trigger)
+				start = i + 1;
+			else if (token.Type == TokenType::Identifier && StartsStatementAt(tokens, i) && token.Lexeme == "tell" && i + 1 < tokens.size() &&
+				tokens[i + 1].Type == TokenType::Identifier)
+				start = i + 2;
+			else if (token.Type == TokenType::Identifier && StartsStatementAt(tokens, i) && token.Lexeme == "reply")
+				start = i + 1;
+			else
+				return tokens.size();
+			if ((token.Type == TokenType::When || token.Type == TokenType::Wait) && start + 1 < tokens.size() &&
+				tokens[start].Type == TokenType::String && tokens[start + 1].Type == TokenType::Is)
+				start += 2;
+			return start;
+		}
+
+		// The words that open, continue or close a block ('end', 'if', 'repeat', ...).
+		bool ShapesBlocks(TokenType type)
+		{
+			switch (type)
+			{
+				case TokenType::End: case TokenType::If: case TokenType::Else: case TokenType::Otherwise:
+				case TokenType::While: case TokenType::Repeat: case TokenType::Until: case TokenType::For:
+				case TokenType::Function: case TokenType::Phrase: case TokenType::Kind: case TokenType::When:
+				case TokenType::Try: case TokenType::Catch:
+					return true;
+				default:
+					return false;
+			}
+		}
+
+		// An event's name is the words up to 'with', 'by', 'then' or 'do' (the compiler's EventName), so
+		// in 'when path end with who' the 'end' is part of the name, not the end of a block. Such a word
+		// becomes a plain word here, so everything that counts blocks from the tokens reads the script as
+		// the compiler's EventName does: the formatter, the language server's outline, the settings reader,
+		// the Script Editor, and the compiler's own look-aheads (ForBodyOnlyReads). EventName takes any
+		// word, so the names themselves don't change.
+		void MarkEventNameWords(std::vector<Token>& tokens)
+		{
+			for (size_t i = 0; i < tokens.size(); i++)
+			{
+				for (size_t j = EventNameStart(tokens, i); j < tokens.size() && tokens[j].IsWord() && tokens[j].Type != TokenType::With &&
+					tokens[j].Type != TokenType::By && tokens[j].Type != TokenType::Then && tokens[j].Type != TokenType::Do; j++)
+				{
+					if (ShapesBlocks(tokens[j].Type))
+						tokens[j].Type = TokenType::Identifier;
+					i = j;
+				}
+			}
+		}
+
+	}
+
 	std::vector<Token> Lexer::Tokenize()
 	{
 		std::vector<Token>& tokens = m_Tokens;
@@ -130,6 +206,7 @@ namespace ForgeScript {
 			if (done)
 				break;
 		}
+		MarkEventNameWords(tokens);
 		return std::move(m_Tokens);
 	}
 

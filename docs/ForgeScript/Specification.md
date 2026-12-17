@@ -569,7 +569,7 @@ end
 
 ### 10.1 Events
 
-- `when` *event-name* runs its block every time that event happens. The event name is every word after `when` up to `with` or `by` (or the line's end). The names after `with` or `by`, separated by `,` or `and`, receive the event's values in order; missing values are `nothing`, extra ones are ignored.
+- `when` *event-name* runs its block every time that event happens. The event name is every word after `when` up to `with`, `by`, `then` or `do` (or the line's end). Those words are only a name, also a block word among them: in `when path end with who` the `end` is part of the name and closes nothing, and the same holds for the names of `wait for`, `trigger`, `tell` and `reply` (1.11.0, for the tools that lay out and outline scripts; the compiler always read them so). The names after `with` or `by`, separated by `,` or `and`, receive the event's values in order; missing values are `nothing`, extra ones are ignored.
 - `when "Start" is clicked` runs only when the event came from the entity named `Start` (any letter case).
 - `trigger` *event-name* [ `with` *values* ] runs every matching `when` block at once, before the line after `trigger`.
 - The host sends its own events (MageCap Bellows: `created`, `update`, `physics update`, `clicked`, `script error` and the rest, listed in the [Scripting API](../ScriptingAPI.md#forgescript-entity-scripts)).

@@ -418,6 +418,10 @@ TEST_CASE("Enter indents ForgeScript: deeper after a block's first line, and 'en
 	CHECK(next("try\n\tfail \"no\"\ncatch problem") == "\t");
 	// "else" ending its block on the same line goes back to the block's level.
 	CHECK(next("if ready then\n\tsay 1\nelse say 2 end") == "");
+	// An 'end' in an event's name is part of the name, as the compiler reads it (ForgeScript 1.11.0), so it
+	// closes nothing.
+	CHECK(next("when path end with who") == "\t");
+	CHECK(next("when created\n\ttrigger game end") == "\t");
 }
 
 TEST_CASE("Enter indents Python: deeper after ':', one level out after return")

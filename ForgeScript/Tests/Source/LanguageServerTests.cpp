@@ -1913,3 +1913,14 @@ TEST_CASE("HoverOnAnEventShowsWhatSendsIt")
 	CHECK(RangeValue(waited, "start", "character") == 10);
 	CHECK(RangeValue(waited, "end", "character") == 28);
 }
+
+// 1.11.0 (Dec 16 2026): the outline's handler runs to its own 'end', not to an 'end' in its event's name.
+TEST_CASE("OutlineReadsEndInAnEventNameAsAWord")
+{
+	const std::vector<OutlineItem> outline = FindOutline("when path end with who\n\tsay who\nend\nfunction later()\nend\n");
+	REQUIRE_EQ(outline.size(), static_cast<size_t>(2));
+	CHECK(outline[0].ItemKind == OutlineItem::Kind::Handler);
+	CHECK_EQ(outline[0].EndLine, 3);
+	CHECK(outline[1].ItemKind == OutlineItem::Kind::Function);
+	CHECK_EQ(outline[1].StartLine, 4);
+}
