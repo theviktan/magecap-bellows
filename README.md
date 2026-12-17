@@ -95,7 +95,9 @@ can drive end to end.
   distance, spring and rope) with limits, motors and breaking; and a **Character Controller** for
   players and NPCs that walks by the velocity a script sets, slides along walls, climbs stairs and
   slopes, and rides moving platforms.
-* **Audio** (miniaudio): 2D and 3D sound sources, listener, one-shots.
+* **Audio** (miniaudio): 2D and 3D sound sources, listener, one-shots, and a mixer: buses of your own
+  beside Master, Music and Effects, with low-pass and high-pass filters, reverb, delay, a compressor
+  and a limiter, set up in Project Settings and changed by scripts while the game plays.
 * **Text**: crisp world-space text from any .ttf/.otf font (multi-channel signed distance fields),
   with wrapping, alignment, clipping, ellipsis, outlines and camera-facing labels.
 * **Game UI**: screen canvases that scale with the screen, rects anchored and stretched like Godot's,
@@ -123,7 +125,8 @@ can drive end to end.
   `forgescript` tool and its tests are in `ForgeScript/` (guide:
   [docs/ForgeScript/LanguageGuide.md](docs/ForgeScript/LanguageGuide.md)); what comes next is in
   [docs/Roadmap.md](docs/Roadmap.md).
-* **Editor**: hierarchy, inspector, content browser with drag and drop, console with a Python
+* **Editor**: hierarchy, inspector, content browser with drag and drop (renaming or moving an asset
+  keeps every reference to it), console with a Python
   prompt (select and copy its lines), transform gizmos, picking, undo/redo, play/pause/step,
   linked prefabs (nested prefabs, variants, overrides you can apply or revert, and a prefab mode to edit
   them in), render settings, project manager, and **Export Game** (a standalone build with its own
