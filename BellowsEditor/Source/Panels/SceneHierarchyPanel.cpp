@@ -331,8 +331,9 @@ namespace Bellows {
 		ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - 3.0f * (buttonWidth + ImGui::GetStyle().ItemSpacing.x));
 		ImGui::InputTextWithHint("##filter", ICON_SEARCH "  Search", &m_Filter);
 		UI::Tooltip("Words match names. tag:enemy needs a tag, group:docking a group, and has: a kind of component: "
-			"script, light, camera, physics, audio, mesh, ui, animation (3D or sprite), nav, particles, trail, beam, effectshape, decal, "
-			"sprite, tilemap, or tag for any tag.");
+			"script, light, camera, physics, audio, mesh, ui, animation (3D or sprite), nav, path (a Path, Path Follower, Path Mesh "
+			"or Path Spawner), particles, trail, beam, effectshape, effect (an Effect or an effect's layer), decal, sprite, tilemap, "
+			"or tag for any tag.");
 		ImGui::SameLine();
 		if (UI::IconButton(ICON_SPARKLES, "Organize: suggests groups for lights, cameras, UI and sound, and shows the moves before making them"))
 			OpenOrganize();
@@ -401,7 +402,7 @@ namespace Bellows {
 		{
 			ImGui::PushStyleColor(ImGuiCol_Text, Theme::ToVec4(Theme::Warning));
 			ImGui::TextWrapped("has:%s isn't a kind the search knows: script, light, camera, physics, audio, mesh, ui, animation, nav, "
-				"particles, trail, beam, effectshape, decal, sprite, tilemap or tag",
+				"path, particles, trail, beam, effectshape, effect, decal, sprite, tilemap or tag",
 				filter.Unknown.front().c_str());
 			ImGui::PopStyleColor();
 		}
