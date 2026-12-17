@@ -8068,6 +8068,48 @@
 			"doc": "Sent to every script when a NavAgent has crossed a NavLink and walks on: the agent, and the link's entity"
 		},
 		{
+			"name": "path ended",
+			"values": [
+				{
+					"name": "entity",
+					"type": "Entity"
+				},
+				{
+					"name": "path",
+					"type": "Entity"
+				}
+			],
+			"doc": "Sent to every script when a PathFollower reaches an end of its path: the follower, and the path's entity. With end_mode \"loop\" it comes each lap, with \"ping_pong\" at each turn, and with \"stop\" once"
+		},
+		{
+			"name": "debris landed",
+			"values": [
+				{
+					"name": "entity",
+					"type": "Entity"
+				},
+				{
+					"name": "position",
+					"type": "Vec3"
+				},
+				{
+					"name": "speed",
+					"type": "float"
+				}
+			],
+			"doc": "Sent to every script when a mesh chunk of a ParticleEmitter with a collision first hits something at least min_impact_speed hard: the emitter, where it hit, and how fast it came in (m/s)"
+		},
+		{
+			"name": "effect finished",
+			"values": [
+				{
+					"name": "entity",
+					"type": "Entity"
+				}
+			],
+			"doc": "Sent to every script when an Effect that doesn't loop reaches its end and its last particle has died; one made by play_effect removes itself right after"
+		},
+		{
 			"name": "game quitting",
 			"values": [],
 			"doc": "Sent to every script once, just before a normal quit, so it can still save"
