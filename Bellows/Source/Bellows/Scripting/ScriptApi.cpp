@@ -362,7 +362,13 @@ namespace Bellows::Scripting {
 			MakeComponentInfo<ParticleEmitterComponent>("ParticleEmitter"),
 			MakeComponentInfo<TrailComponent>("Trail"),
 			MakeComponentInfo<BeamComponent>("Beam"),
+			MakeComponentInfo<PathComponent>("Path"),
+			MakeComponentInfo<PathFollowerComponent>("PathFollower"),
+			MakeComponentInfo<PathMeshComponent>("PathMesh"),
+			MakeComponentInfo<PathSpawnerComponent>("PathSpawner"),
 			MakeComponentInfo<EffectShapeComponent>("EffectShape"),
+			MakeComponentInfo<EffectComponent>("Effect"),
+			MakeComponentInfo<EffectLayerComponent>("EffectLayer"),
 			MakeComponentInfo<DecalComponent>("Decal"),
 			MakeComponentInfo<UICanvasComponent>("UICanvas"),
 			MakeComponentInfo<UIRectComponent>("UIRect"),
@@ -436,7 +442,13 @@ namespace Bellows::Scripting {
 		if (type == typeid(ParticleEmitterComponent)) return "ParticleEmitter";
 		if (type == typeid(TrailComponent)) return "Trail";
 		if (type == typeid(BeamComponent)) return "Beam";
+		if (type == typeid(PathComponent)) return "Path";
+		if (type == typeid(PathFollowerComponent)) return "Path Follower";
+		if (type == typeid(PathMeshComponent)) return "Path Mesh";
+		if (type == typeid(PathSpawnerComponent)) return "Path Spawner";
 		if (type == typeid(EffectShapeComponent)) return "EffectShape";
+		if (type == typeid(EffectComponent)) return "Effect";
+		if (type == typeid(EffectLayerComponent)) return "EffectLayer";
 		if (type == typeid(DecalComponent)) return "Decal";
 		if (type == typeid(UICanvasComponent)) return "UICanvas";
 		if (type == typeid(UIRectComponent)) return "UIRect";
@@ -663,6 +675,12 @@ namespace Bellows::Scripting {
 				"Sent to every script when a NavAgent sets off over a NavLink on its path (to play a jump or climb animation): the agent, and the link's entity" },
 			{ "link crossed", { { "entity", "Entity" }, { "link", "Entity" } },
 				"Sent to every script when a NavAgent has crossed a NavLink and walks on: the agent, and the link's entity" },
+			{ "path ended", { { "entity", "Entity" }, { "path", "Entity" } },
+				"Sent to every script when a PathFollower reaches an end of its path: the follower, and the path's entity. With end_mode \"loop\" it comes each lap, with \"ping_pong\" at each turn, and with \"stop\" once" },
+			{ "debris landed", { { "entity", "Entity" }, { "position", "Vec3" }, { "speed", "float" } },
+				"Sent to every script when a mesh chunk of a ParticleEmitter with a collision first hits something at least min_impact_speed hard: the emitter, where it hit, and how fast it came in (m/s)" },
+			{ "effect finished", { { "entity", "Entity" } },
+				"Sent to every script when an Effect that doesn't loop reaches its end and its last particle has died; one made by play_effect removes itself right after" },
 			{ "game quitting", {},
 				"Sent to every script once, just before a normal quit, so it can still save" },
 			{ "created", {},

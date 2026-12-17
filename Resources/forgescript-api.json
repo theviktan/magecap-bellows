@@ -816,6 +816,36 @@
 			"doc": "Spawns a .bprefab and returns its root entity"
 		},
 		{
+			"name": "play_effect",
+			"params": [
+				{
+					"name": "path",
+					"type": "str"
+				},
+				{
+					"name": "position",
+					"type": "Vec3"
+				}
+			],
+			"returns": "Entity",
+			"doc": "Plays a .beffect once at a place, on an entity of its own that removes itself when the effect finishes; returns that entity"
+		},
+		{
+			"name": "play_effect_on",
+			"params": [
+				{
+					"name": "entity",
+					"type": "Entity"
+				},
+				{
+					"name": "path",
+					"type": "str"
+				}
+			],
+			"returns": "Entity",
+			"doc": "Plays a .beffect once on an entity, following it (a torch's fire, a spell on a hand), on an entity of its own under it that removes itself when the effect finishes; returns that entity"
+		},
+		{
 			"name": "primary_camera",
 			"params": [],
 			"returns": "Entity | None",
@@ -1157,7 +1187,7 @@
 			"name": "bus_names",
 			"params": [],
 			"returns": "list[str]",
-			"doc": "The audio buses: Master, Music, Effects"
+			"doc": "The audio buses: Master, Music, Effects and the ones the project adds in Project Settings"
 		},
 		{
 			"name": "set_bus_volume",
@@ -1207,6 +1237,124 @@
 				{
 					"name": "bus",
 					"type": "str"
+				}
+			],
+			"returns": "bool",
+			"doc": ""
+		},
+		{
+			"name": "bus_effects",
+			"params": [
+				{
+					"name": "bus",
+					"type": "str"
+				}
+			],
+			"returns": "list[str]",
+			"doc": "The effects a bus's sound runs through, in order: low_pass, high_pass, reverb, delay, compressor, limiter"
+		},
+		{
+			"name": "add_bus_effect",
+			"params": [
+				{
+					"name": "bus",
+					"type": "str"
+				},
+				{
+					"name": "effect",
+					"type": "str"
+				}
+			],
+			"returns": "int",
+			"doc": "Adds an effect (low_pass, high_pass, reverb, delay, compressor or limiter) at the end of a bus's chain, with its default settings; returns its number in the chain"
+		},
+		{
+			"name": "remove_bus_effect",
+			"params": [
+				{
+					"name": "bus",
+					"type": "str"
+				},
+				{
+					"name": "index",
+					"type": "int"
+				}
+			],
+			"returns": "None",
+			"doc": "Removes the effect at that number in a bus's chain (the first is 0); the ones after it move up"
+		},
+		{
+			"name": "set_bus_effect",
+			"params": [
+				{
+					"name": "bus",
+					"type": "str"
+				},
+				{
+					"name": "index",
+					"type": "int"
+				},
+				{
+					"name": "setting",
+					"type": "str"
+				},
+				{
+					"name": "value",
+					"type": "float"
+				}
+			],
+			"returns": "None",
+			"doc": "Changes one setting of a bus's effect (kept in its range), as the sound plays: a low_pass's cutoff and resonance; a reverb's room_size, damping, width, wet and dry; a delay's time, feedback, wet and dry; a compressor's threshold, ratio, attack, release and makeup; a limiter's ceiling and release"
+		},
+		{
+			"name": "get_bus_effect",
+			"params": [
+				{
+					"name": "bus",
+					"type": "str"
+				},
+				{
+					"name": "index",
+					"type": "int"
+				},
+				{
+					"name": "setting",
+					"type": "str"
+				}
+			],
+			"returns": "float",
+			"doc": "One setting of a bus's effect"
+		},
+		{
+			"name": "set_bus_effect_enabled",
+			"params": [
+				{
+					"name": "bus",
+					"type": "str"
+				},
+				{
+					"name": "index",
+					"type": "int"
+				},
+				{
+					"name": "enabled",
+					"type": "bool",
+					"default": true
+				}
+			],
+			"returns": "None",
+			"doc": "Turns a bus's effect on or off, keeping it and its settings in the chain"
+		},
+		{
+			"name": "is_bus_effect_enabled",
+			"params": [
+				{
+					"name": "bus",
+					"type": "str"
+				},
+				{
+					"name": "index",
+					"type": "int"
 				}
 			],
 			"returns": "bool",
@@ -3672,6 +3820,113 @@
 			]
 		},
 		{
+			"name": "Effect",
+			"doc": "Plays a visual effect (.beffect, made in the editor's effect tab) at its entity: its layers (particles, trails, beams, effect shapes, lights, sounds and camera shakes) start and end at their times. It plays in the editor too. When an effect that doesn't loop has ended and its last particle has died, scripts get 'effect finished' with the entity",
+			"members": [
+				{
+					"name": "effect",
+					"kind": "property",
+					"type": "str",
+					"doc": "The effect it plays (a .beffect asset path); changing it makes the new one's layers, ready to play"
+				},
+				{
+					"name": "play_on_start",
+					"kind": "property",
+					"type": "bool",
+					"doc": "Off: it waits until a script plays it"
+				},
+				{
+					"name": "looping",
+					"kind": "property",
+					"type": "bool",
+					"doc": "Plays again from the start each time it reaches its end"
+				},
+				{
+					"name": "playing",
+					"kind": "property",
+					"type": "bool",
+					"readonly": true,
+					"doc": "Whether it's playing now (false once it reached its end, while its last particles live on)"
+				},
+				{
+					"name": "time",
+					"kind": "property",
+					"type": "float",
+					"readonly": true,
+					"doc": "Seconds into the effect"
+				},
+				{
+					"name": "length",
+					"kind": "property",
+					"type": "float",
+					"readonly": true,
+					"doc": "Its effect's length in seconds (0 before it's read)"
+				},
+				{
+					"name": "play",
+					"kind": "method",
+					"params": [],
+					"returns": "None",
+					"doc": "Plays from the start: if it was playing, its layers start over and particles already sent are cleared"
+				},
+				{
+					"name": "stop",
+					"kind": "method",
+					"params": [
+						{
+							"name": "clear",
+							"type": "bool",
+							"default": false
+						}
+					],
+					"returns": "None",
+					"doc": "Every layer ends now (emitters stop sending; their particles live out their lives), or with clear=True everything goes at once"
+				}
+			]
+		},
+		{
+			"name": "EffectLayer",
+			"doc": "One layer of an effect, on the entity that is the layer: when it starts and how long it lasts, how a light on it fades, and a camera shake at its start",
+			"members": [
+				{
+					"name": "start",
+					"kind": "property",
+					"type": "float",
+					"doc": "Seconds into the effect it starts, from 0 to 600"
+				},
+				{
+					"name": "duration",
+					"kind": "property",
+					"type": "float",
+					"doc": "Seconds it lasts, from 0 to 600; 0 lasts to the effect's end"
+				},
+				{
+					"name": "fade",
+					"kind": "property",
+					"type": "Value",
+					"doc": "A light's brightness over the layer as up to 8 [time, brightness] keys (time 0 at its start, 1 at its end; brightness multiplies the light's intensity), like [[0, 1], [1, 0]] to fade out. [] keeps it steady"
+				},
+				{
+					"name": "shake_strength",
+					"kind": "property",
+					"type": "float",
+					"doc": "A camera shake at its start, as strong as shake_camera's (0 to 10; 0 for none)"
+				},
+				{
+					"name": "shake_length",
+					"kind": "property",
+					"type": "float",
+					"doc": "Seconds the shake lasts, from 0 to 10"
+				},
+				{
+					"name": "shake_radius",
+					"kind": "property",
+					"type": "float",
+					"doc": "Meters from the layer where the shake fades to nothing, for the camera that draws the game; 0 is felt everywhere"
+				}
+			]
+		},
+		{
 			"name": "NavAgent",
 			"doc": "Walks the entity over the scene's navmesh, steering around walls and other agents. It moves the transform, so the entity has no rigid body or a kinematic one",
 			"members": [
@@ -4370,7 +4625,7 @@
 		},
 		{
 			"name": "ParticleEmitter",
-			"doc": "Sends out camera-facing particles (fire, sparks, smoke, dust) in a cone around the entity's local +Y. It plays in the editor too, so the effect shows while you edit",
+			"doc": "Sends out particles (fire, sparks, smoke, dust) in a cone around the entity's local +Y: camera-facing pictures, or 3D models that tumble, collide and land (look 'mesh': rock chunks, splinters; scripts hear 'debris landed'). It plays in the editor too, so the effect shows while you edit",
 			"members": [
 				{
 					"name": "play_on_start",
@@ -4611,6 +4866,90 @@
 					"kind": "property",
 					"type": "bool",
 					"doc": "Born particles stay where they are when the entity moves; off, they move with it"
+				},
+				{
+					"name": "look",
+					"kind": "property",
+					"type": "str",
+					"doc": "'sprite' draws flat pictures (fire, smoke, sparks); 'mesh' draws 3D models that tumble (rock chunks, splinters, shell casings), on the CPU, with size scaling each model (1 is its own size)"
+				},
+				{
+					"name": "meshes",
+					"kind": "property",
+					"type": "list[str]",
+					"doc": "For look 'mesh': the models (asset paths) each particle is one of, picked at random"
+				},
+				{
+					"name": "mesh_parts",
+					"kind": "property",
+					"type": "bool",
+					"doc": "For look 'mesh': the first model's parts fly apart instead, one particle each, starting where each part is in the model (break a crate into its boards: burst = its number of parts)"
+				},
+				{
+					"name": "mesh_material",
+					"kind": "property",
+					"type": "str",
+					"doc": "A material (.bmat) for every model; empty for the models' own"
+				},
+				{
+					"name": "collision",
+					"kind": "property",
+					"type": "str",
+					"doc": "For look 'mesh', while the game plays: 'none' passes through everything; 'light' bounces chunks off colliders and lets them come to rest, pushing nothing (hundreds at once); 'full' makes each a rigid body that piles up and pushes things (up to 200). Colliding chunks stay in world space"
+				},
+				{
+					"name": "bounce",
+					"kind": "property",
+					"type": "float",
+					"doc": "How much speed a chunk keeps bouncing off something, from 0 to 1"
+				},
+				{
+					"name": "friction",
+					"kind": "property",
+					"type": "float",
+					"doc": "How much a chunk slows sliding along something, from 0 to 1"
+				},
+				{
+					"name": "min_impact_speed",
+					"kind": "property",
+					"type": "float",
+					"doc": "Meters per second: a chunk's first hit at least this hard is its landing, with dust, a sound and the 'debris landed' event"
+				},
+				{
+					"name": "dust",
+					"kind": "property",
+					"type": "bool",
+					"doc": "A puff of dust where each chunk lands"
+				},
+				{
+					"name": "dust_color",
+					"kind": "property",
+					"type": "Vec4 | list[float]",
+					"doc": "The dust's color and alpha (each 0 to 1)"
+				},
+				{
+					"name": "dust_size",
+					"kind": "property",
+					"type": "float",
+					"doc": "Meters across a puff of dust grows to"
+				},
+				{
+					"name": "landing_sound",
+					"kind": "property",
+					"type": "str",
+					"doc": "A sound (asset path) played where each chunk lands, on the Effects bus; empty for none"
+				},
+				{
+					"name": "landing_volume",
+					"kind": "property",
+					"type": "float",
+					"doc": "The landing sound's volume, from 0 to 4 (1 as recorded)"
+				},
+				{
+					"name": "landing_pitch_variation",
+					"kind": "property",
+					"type": "float",
+					"doc": "How much each landing's pitch varies either way, from 0 to 1 (0.15: up to 15 percent higher or lower)"
 				},
 				{
 					"name": "play",
@@ -4915,6 +5254,400 @@
 					"type": "Entity | None",
 					"readonly": true,
 					"doc": "For 'raycast': the entity it stopped on this frame, or nothing"
+				}
+			]
+		},
+		{
+			"name": "Path",
+			"doc": "A curve through points that entities follow and meshes are laid along: patrol routes, rails, roads, camera tracks. Positions given and returned here are in world space; the points stay with the entity when it moves",
+			"members": [
+				{
+					"name": "point_count",
+					"kind": "property",
+					"type": "int",
+					"readonly": true,
+					"doc": "How many points it has"
+				},
+				{
+					"name": "closed",
+					"kind": "property",
+					"type": "bool",
+					"doc": "True when the last point joins back to the first, making a loop"
+				},
+				{
+					"name": "length",
+					"kind": "property",
+					"type": "float",
+					"readonly": true,
+					"doc": "Meters along the whole curve, in the world"
+				},
+				{
+					"name": "point",
+					"kind": "method",
+					"params": [
+						{
+							"name": "index",
+							"type": "int"
+						}
+					],
+					"returns": "Vec3",
+					"doc": "Where point 'index' is (0 is the first)"
+				},
+				{
+					"name": "set_point",
+					"kind": "method",
+					"params": [
+						{
+							"name": "index",
+							"type": "int"
+						},
+						{
+							"name": "position",
+							"type": "Vec3"
+						}
+					],
+					"returns": "None",
+					"doc": "Moves point 'index' to a position"
+				},
+				{
+					"name": "add_point",
+					"kind": "method",
+					"params": [
+						{
+							"name": "position",
+							"type": "Vec3"
+						},
+						{
+							"name": "index",
+							"type": "int",
+							"default": -1
+						}
+					],
+					"returns": "int",
+					"doc": "Adds a point at a position, at the end or before point 'index', and returns its index"
+				},
+				{
+					"name": "remove_point",
+					"kind": "method",
+					"params": [
+						{
+							"name": "index",
+							"type": "int"
+						}
+					],
+					"returns": "None",
+					"doc": "Removes point 'index'"
+				},
+				{
+					"name": "point_at",
+					"kind": "method",
+					"params": [
+						{
+							"name": "distance",
+							"type": "float"
+						}
+					],
+					"returns": "Vec3",
+					"doc": "The position 'distance' meters along it from the first point (a closed path wraps round; an open one stops at its ends)"
+				},
+				{
+					"name": "direction_at",
+					"kind": "method",
+					"params": [
+						{
+							"name": "distance",
+							"type": "float"
+						}
+					],
+					"returns": "Vec3",
+					"doc": "The way it runs 'distance' meters along it, a direction of length 1"
+				},
+				{
+					"name": "nearest_distance",
+					"kind": "method",
+					"params": [
+						{
+							"name": "position",
+							"type": "Vec3"
+						}
+					],
+					"returns": "float",
+					"doc": "How far along it the point of the path nearest a position is, in meters"
+				}
+			]
+		},
+		{
+			"name": "PathMesh",
+			"doc": "A mesh made from the Path on the same entity: a cross-section swept along it (roads, rivers, pipes, curbs) or a model bent along it (road pieces, rails, fences). It's built again whenever the path or these settings change, and with collider on it collides as a static body",
+			"members": [
+				{
+					"name": "mode",
+					"kind": "property",
+					"type": "str",
+					"doc": "'extrude' sweeps shape along the path; 'bend' repeats mesh along it"
+				},
+				{
+					"name": "shape",
+					"kind": "property",
+					"type": "str",
+					"doc": "For 'extrude': 'strip' (flat, width across), 'tube' (radius, sides), 'channel' (width, sides depth high) or 'custom' (custom_shape)"
+				},
+				{
+					"name": "width",
+					"kind": "property",
+					"type": "float",
+					"doc": "Strip and channel: meters across"
+				},
+				{
+					"name": "depth",
+					"kind": "property",
+					"type": "float",
+					"doc": "Channel: meters its sides rise"
+				},
+				{
+					"name": "radius",
+					"kind": "property",
+					"type": "float",
+					"doc": "Tube: meters from its middle to its surface"
+				},
+				{
+					"name": "sides",
+					"kind": "property",
+					"type": "int",
+					"doc": "Tube: how many flat sides go round it, from 3 to 128"
+				},
+				{
+					"name": "custom_shape",
+					"kind": "property",
+					"type": "list[Vec3]",
+					"doc": "For 'custom': points across (x, + to the right of the path) and up (y), joined in order; z is ignored. Going left to right, each piece faces up"
+				},
+				{
+					"name": "offset",
+					"kind": "property",
+					"type": "Vec3",
+					"doc": "The cross-section moved across (x) and up (y) from the path, in meters; z is ignored"
+				},
+				{
+					"name": "spacing",
+					"kind": "property",
+					"type": "float",
+					"doc": "For 'extrude': the most meters between cross-sections; smaller is smoother"
+				},
+				{
+					"name": "mesh",
+					"kind": "property",
+					"type": "str",
+					"doc": "For 'bend': the model (an asset path), its forward (-Z) along the path"
+				},
+				{
+					"name": "material",
+					"kind": "property",
+					"type": "str",
+					"doc": "A material (an asset path); empty uses the default, or the model's own"
+				},
+				{
+					"name": "tile_length",
+					"kind": "property",
+					"type": "float",
+					"doc": "For 'extrude': meters along the path one copy of the texture covers"
+				},
+				{
+					"name": "cast_shadows",
+					"kind": "property",
+					"type": "bool",
+					"doc": ""
+				},
+				{
+					"name": "visible",
+					"kind": "property",
+					"type": "bool",
+					"doc": ""
+				},
+				{
+					"name": "collider",
+					"kind": "property",
+					"type": "bool",
+					"doc": "True: it collides as a static body, without a RigidBody"
+				},
+				{
+					"name": "vertex_count",
+					"kind": "property",
+					"type": "int",
+					"readonly": true,
+					"doc": "How many vertices its mesh has now (0 when there's nothing to build); a change shows after the next frame"
+				}
+			]
+		},
+		{
+			"name": "PathSpawner",
+			"doc": "Places copies of a model or prefab along the Path on the same entity, every spacing meters, kept in step with the path: fence posts, trees, lamps, crates. The copies are made again whenever the path or these settings change; they aren't saved",
+			"members": [
+				{
+					"name": "item",
+					"kind": "property",
+					"type": "str",
+					"doc": "'model' draws mesh at every place (fast, nothing else); 'prefab' places a copy of prefab there, with its colliders, lights and scripts"
+				},
+				{
+					"name": "mesh",
+					"kind": "property",
+					"type": "str",
+					"doc": "For 'model': the model (an asset path or a built-in shape)"
+				},
+				{
+					"name": "material",
+					"kind": "property",
+					"type": "str",
+					"doc": "For 'model': a material; empty uses the model's own"
+				},
+				{
+					"name": "prefab",
+					"kind": "property",
+					"type": "str",
+					"doc": "For 'prefab': the prefab (an asset path)"
+				},
+				{
+					"name": "spacing",
+					"kind": "property",
+					"type": "float",
+					"doc": "Meters along the path between copies"
+				},
+				{
+					"name": "start_offset",
+					"kind": "property",
+					"type": "float",
+					"doc": "Meters along the path to the first copy"
+				},
+				{
+					"name": "side",
+					"kind": "property",
+					"type": "str",
+					"doc": "'center' on the path, 'left' or 'right' side_distance off it, 'both' a copy on each side"
+				},
+				{
+					"name": "side_distance",
+					"kind": "property",
+					"type": "float",
+					"doc": "Meters across the path for 'left', 'right' and 'both'"
+				},
+				{
+					"name": "face_path",
+					"kind": "property",
+					"type": "bool",
+					"doc": "True: each copy's forward (-Z) points along the path; false: they keep the path entity's turn"
+				},
+				{
+					"name": "rotation_jitter",
+					"kind": "property",
+					"type": "float",
+					"doc": "Degrees each copy may turn either way about its up, at random"
+				},
+				{
+					"name": "scale_jitter",
+					"kind": "property",
+					"type": "float",
+					"doc": "How much bigger or smaller each copy may be at random, as a fraction (0.2: from 0.8 to 1.2 times)"
+				},
+				{
+					"name": "position_jitter",
+					"kind": "property",
+					"type": "float",
+					"doc": "Meters each copy may move either way across the path, at random"
+				},
+				{
+					"name": "seed",
+					"kind": "property",
+					"type": "int",
+					"doc": "The jitter's seed: the same seed always places the same way"
+				},
+				{
+					"name": "cast_shadows",
+					"kind": "property",
+					"type": "bool",
+					"doc": "For 'model'"
+				},
+				{
+					"name": "visible",
+					"kind": "property",
+					"type": "bool",
+					"doc": "For 'model'"
+				},
+				{
+					"name": "count",
+					"kind": "property",
+					"type": "int",
+					"readonly": true,
+					"doc": "How many copies it has placed now; a change shows after the next frame"
+				},
+				{
+					"name": "copies",
+					"kind": "property",
+					"type": "list[Entity]",
+					"readonly": true,
+					"doc": "For 'prefab': the entities it placed, in order along the path (they're replaced when the path or settings change)"
+				}
+			]
+		},
+		{
+			"name": "PathFollower",
+			"doc": "Moves its entity along a Path during play: moving platforms, patrols, rails, camera tracks. Scripts hear 'path ended' when it reaches an end",
+			"members": [
+				{
+					"name": "speed",
+					"kind": "property",
+					"type": "float",
+					"doc": "Meters a second along the path; below 0 it goes backward"
+				},
+				{
+					"name": "end_mode",
+					"kind": "property",
+					"type": "str",
+					"doc": "At an end: 'loop' starts again from the other end, 'ping_pong' turns back, 'stop' stays there and stops playing"
+				},
+				{
+					"name": "facing",
+					"kind": "property",
+					"type": "str",
+					"doc": "'forward_3d' points its forward (-Z) along the path; 'forward_2d' turns it around Z so its right (+X) does; 'none' leaves it turned as it is"
+				},
+				{
+					"name": "start_distance",
+					"kind": "property",
+					"type": "float",
+					"doc": "Meters along the path where it starts"
+				},
+				{
+					"name": "playing",
+					"kind": "property",
+					"type": "bool",
+					"doc": "False while it stays where it is"
+				},
+				{
+					"name": "distance",
+					"kind": "property",
+					"type": "float",
+					"doc": "Meters along the path it is now; setting it moves the entity there at once"
+				},
+				{
+					"name": "play",
+					"kind": "method",
+					"params": [],
+					"returns": "None",
+					"doc": "Starts it moving (again, after it stopped at an end)"
+				},
+				{
+					"name": "stop",
+					"kind": "method",
+					"params": [],
+					"returns": "None",
+					"doc": "Stops it where it is"
+				},
+				{
+					"name": "path",
+					"kind": "property",
+					"type": "Entity | None",
+					"doc": "The entity with the Path it follows, or nothing"
 				}
 			]
 		},
@@ -7333,6 +8066,48 @@
 				}
 			],
 			"doc": "Sent to every script when a NavAgent has crossed a NavLink and walks on: the agent, and the link's entity"
+		},
+		{
+			"name": "path ended",
+			"values": [
+				{
+					"name": "entity",
+					"type": "Entity"
+				},
+				{
+					"name": "path",
+					"type": "Entity"
+				}
+			],
+			"doc": "Sent to every script when a PathFollower reaches an end of its path: the follower, and the path's entity. With end_mode \"loop\" it comes each lap, with \"ping_pong\" at each turn, and with \"stop\" once"
+		},
+		{
+			"name": "debris landed",
+			"values": [
+				{
+					"name": "entity",
+					"type": "Entity"
+				},
+				{
+					"name": "position",
+					"type": "Vec3"
+				},
+				{
+					"name": "speed",
+					"type": "float"
+				}
+			],
+			"doc": "Sent to every script when a mesh chunk of a ParticleEmitter with a collision first hits something at least min_impact_speed hard: the emitter, where it hit, and how fast it came in (m/s)"
+		},
+		{
+			"name": "effect finished",
+			"values": [
+				{
+					"name": "entity",
+					"type": "Entity"
+				}
+			],
+			"doc": "Sent to every script when an Effect that doesn't loop reaches its end and its last particle has died; one made by play_effect removes itself right after"
 		},
 		{
 			"name": "game quitting",

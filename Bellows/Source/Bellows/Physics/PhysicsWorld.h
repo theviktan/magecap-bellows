@@ -49,6 +49,37 @@ namespace Bellows {
 		glm::quat Rotation { 1.0f, 0.0f, 0.0f, 0.0f };
 	};
 
+	// A debris chunk to make a body for: a box of 'HalfExtents' around 'Position', in the world.
+	struct DebrisChunk
+	{
+		glm::vec3 HalfExtents { 0.5f };
+		glm::vec3 Position { 0.0f };
+		glm::quat Rotation { 1.0f, 0.0f, 0.0f, 0.0f };
+		glm::vec3 Velocity { 0.0f };
+		glm::vec3 AngularVelocity { 0.0f };	// Radians per second about each world axis
+		float Friction = 0.5f;
+		float Bounce = 0.3f;
+	};
+
+	// Where a debris chunk's body is shown (between its last two steps) and how it moves.
+	struct DebrisState
+	{
+		glm::vec3 Position { 0.0f };
+		glm::quat Rotation { 1.0f, 0.0f, 0.0f, 0.0f };
+		glm::vec3 Velocity { 0.0f };
+		glm::vec3 AngularVelocity { 0.0f };
+		bool Asleep = false;
+	};
+
+	// A debris chunk's body starting to touch something, as it came in.
+	struct DebrisImpact
+	{
+		uint64_t Body = 0;
+		glm::vec3 Point { 0.0f };
+		glm::vec3 Normal { 0.0f, 1.0f, 0.0f };	// Facing back toward the chunk
+		float Speed = 0.0f;						// m/s toward what it hit
+	};
+
 	// One body of a ragdoll, and how it joins the part above it; all in the world.
 	struct RagdollPart
 	{
@@ -172,6 +203,18 @@ namespace Bellows {
 		// Pushes one part, or with 'part' -1 every part by its mass (the whole body).
 		void AddRagdollImpulse(Entity entity, int part, const glm::vec3& impulse);
 
+		// Debris chunks (a mesh emitter with Full collision): box bodies with no entity of their own, belonging
+		// to the emitter's entity. They collide with the world and with each other, push dynamic bodies, send
+		// no collision events, and raycasts report the emitter. A body is named by a nonzero number.
+		uint64_t AddDebrisBody(UUID owner, const DebrisChunk& chunk);
+		bool GetDebrisBody(uint64_t body, DebrisState& outState) const;
+		// Removes the owner's bodies that aren't in 'keep' (all of them with an empty 'keep').
+		void KeepDebrisBodies(UUID owner, const std::vector<uint64_t>& keep);
+		std::vector<UUID> GetDebrisOwners() const;
+		uint32_t GetDebrisBodyCount() const;
+		// The debris bodies' first touches since the last call, the hardest for each body.
+		std::vector<DebrisImpact> TakeDebrisImpacts();
+
 		// Character controllers (CharacterControllerComponent): capsules physics moves without letting them
 		// turn, each with a kinematic body inside so raycasts hit it, triggers notice it and dynamic bodies
 		// bump into it. Made by SyncBodies; each Step moves them first, by the velocity scripts set plus
@@ -191,6 +234,10 @@ namespace Bellows {
 		// or transform changes and dropped when it goes. Called by SyncBodies.
 		void SyncTerrains();
 		void DestroyTerrainBody(UUID owner);
+		// A static mesh body for each active Path Mesh with Collider on, rebuilt when its mesh is built
+		// again or its transform changes, and dropped when it goes. Called by SyncBodies.
+		void SyncPathMeshes();
+		void DestroyPathMeshBody(UUID owner);
 		void CreateBody(Entity entity);
 		void CreateCharacter(Entity entity);
 		void DestroyCharacter(UUID owner);

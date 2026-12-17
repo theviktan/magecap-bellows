@@ -2,6 +2,7 @@
 
 #include "AssetFiles.h"
 #include "EditorLayer.h"
+#include "EffectLayers.h"
 #include "HierarchyLogic.h"
 #include "Panels/SceneHierarchyPanel.h"
 #include "UITemplates.h"
@@ -13,6 +14,7 @@
 #include "Bellows/Core/Application.h"
 #include "Bellows/Core/FileSystem.h"
 #include "Bellows/Core/Log.h"
+#include "Bellows/Core/Platform.h"
 #include "Bellows/Core/Profiler.h"
 #include "Bellows/Renderer/GpuTimer.h"
 #include "Bellows/Scene/Components.h"
@@ -504,6 +506,64 @@ namespace Bellows {
 					throw std::runtime_error(error);
 			}, py::arg("save") = true,
 				"Leaves prefab mode, back to the scene as it was, its copies updated; saves the prefab first unless save=False");
+			m.def("create_effect", [](const std::string& path, const std::string& starter)
+			{
+				std::string error;
+				if (!EffectLayers::CreateEffect(Platform::GetExecutableDirectory() / "Resources" / "Effects", starter, path, error))
+					throw std::runtime_error(error);
+			}, py::arg("path"), py::arg("starter") = "",
+				"Writes a new effect (.beffect) at an asset path: blank, or a copy of a starter effect by name ('Explosion', "
+				"'Campfire'...), with the models it uses copied to Effects/Models");
+			m.def("starter_effects", []
+			{
+				py::dict groups;
+				for (const EffectLayers::StarterGroup& group : EffectLayers::LoadStarters(Platform::GetExecutableDirectory() / "Resources" / "Effects"))
+					groups[py::str(group.Name)] = group.Effects;
+				return groups;
+			}, "The starter effects create_effect can copy, by group: {'Combat': ['Explosion', ...], ...}");
+			m.def("effect_length", []() -> std::optional<float>
+			{
+				if (!Editor().IsInEffectMode())
+					return std::nullopt;
+				return Editor().GetEffectLength();
+			}, "The length in seconds of the effect open in the effect tab (open_prefab on a .beffect), or None");
+			m.def("set_effect_length", [](float seconds)
+			{
+				if (!Editor().IsInEffectMode())
+					throw std::runtime_error("No effect is open: open one with open_prefab('Effects/Name.beffect').");
+				Editor().SetEffectLength(seconds);
+			}, py::arg("seconds"), "Sets the open effect's length (held to 0.05 to 600 seconds), as an undo step");
+			m.def("add_effect_layer", [](const std::string& kind, float start)
+			{
+				if (!Editor().IsInEffectMode())
+					throw std::runtime_error("No effect is open: open one with open_prefab('Effects/Name.beffect').");
+				const std::optional<EffectLayerKind> layerKind = EffectLayers::FromScriptName(kind);
+				if (!layerKind)
+				{
+					std::string kinds;
+					for (int i = 0; i < c_EffectLayerKindCount; i++)
+						kinds += std::string(i == 0 ? "" : ", ") + EffectLayers::GetScriptName(static_cast<EffectLayerKind>(i));
+					throw py::value_error("Unknown effect layer '" + kind + "'. Layers: " + kinds);
+				}
+				Entity root = Editor().GetEffectRoot();
+				if (!root)
+					throw std::runtime_error("The effect needs one entity at the top to put layers under.");
+				Entity layer = EffectLayers::Add(*root.GetScene(), root, *layerKind, start);
+				Editor().CommitChange("Add effect layer");
+				return ScriptEntity(layer);
+			}, py::arg("kind"), py::arg("start") = 0.0f,
+				"Adds a layer to the open effect: 'particles', 'mesh_debris', 'trail', 'beam', 'effect_shape', 'light', 'sound' or "
+				"'camera_shake', starting 'start' seconds in, set up as a starting point for its kind; returns its entity");
+			m.def("play_effect_preview", [] { Editor().PlayEffectPreview(); },
+				"Plays the open effect's preview from the start, looping, as the effect tab's Preview does");
+			m.def("stop_effect_preview", [] { Editor().StopEffectPreview(); },
+				"Stops the open effect's preview: every layer shows as it's edited");
+			m.def("effect_preview_time", []() -> std::optional<float>
+			{
+				if (!Editor().IsEffectPreviewPlaying())
+					return std::nullopt;
+				return Editor().GetEffectPreviewTime();
+			}, "Seconds into the open effect's preview, or None when it isn't playing");
 			m.def("import_asset", [](const std::string& source, const std::string& folder)
 			{
 				const std::filesystem::path sourcePath(source);

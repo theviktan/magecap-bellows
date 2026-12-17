@@ -1,0 +1,38 @@
+{
+	"Groups": [
+		{
+			"Name": "Combat",
+			"Effects": [
+				"Explosion",
+				"Hit Sparks",
+				"Muzzle Flash",
+				"Impact Dust"
+			]
+		},
+		{
+			"Name": "Magic",
+			"Effects": [
+				"Portal",
+				"Healing Aura",
+				"Spell Cast",
+				"Shield Bubble"
+			]
+		},
+		{
+			"Name": "Environment",
+			"Effects": [
+				"Campfire",
+				"Torch",
+				"Smoke Column",
+				"Waterfall Mist"
+			]
+		},
+		{
+			"Name": "Destruction",
+			"Effects": [
+				"Rock Smash",
+				"Crate Break"
+			]
+		}
+	]
+}

@@ -1,0 +1,159 @@
+{
+	"Effect": 1,
+	"Length": 0.4,
+	"Entities": [
+		{
+			"ID": 9338303773158755249,
+			"Name": "Spark",
+			"Parent": 0,
+			"Transform": {
+				"Translation": [
+					0.0,
+					0.0,
+					0.0
+				],
+				"RotationEuler": [
+					0.0,
+					0.0,
+					0.0
+				],
+				"Scale": [
+					1.0,
+					1.0,
+					1.0
+				]
+			}
+		},
+		{
+			"ID": 13843451323030124314,
+			"Name": "Sparks",
+			"Parent": 9338303773158755249,
+			"Transform": {
+				"Translation": [
+					0.0,
+					0.0,
+					0.0
+				],
+				"RotationEuler": [
+					0.0,
+					0.0,
+					0.0
+				],
+				"Scale": [
+					1.0,
+					1.0,
+					1.0
+				]
+			},
+			"ParticleEmitter": {
+				"PlayOnStart": true,
+				"Looping": false,
+				"Duration": 5.0,
+				"Rate": 0.0,
+				"Burst": 6,
+				"MaxParticles": 1000,
+				"Lifetime": 0.25,
+				"LifetimeVariation": 0.0,
+				"Speed": 3.0,
+				"SpeedVariation": 0.25,
+				"SpreadAngle": 25.0,
+				"Shape": "point",
+				"ShapeSize": [
+					0.5,
+					0.5,
+					0.5
+				],
+				"GravityScale": 0.0,
+				"Drag": 0.0,
+				"StartSize": 0.25,
+				"EndSize": 0.05000000074505806,
+				"StartColor": [
+					1.0,
+					0.800000011920929,
+					0.30000001192092896,
+					1.0
+				],
+				"EndColor": [
+					1.0,
+					0.30000001192092896,
+					0.0,
+					0.0
+				],
+				"Intensity": 1.0,
+				"Blend": "additive",
+				"Texture": "",
+				"WorldSpace": true,
+				"SimulateOnGpu": false,
+				"Outward": false,
+				"NoiseStrength": 0.0,
+				"NoiseFrequency": 1.0,
+				"NoiseSpeed": 0.5,
+				"FlipbookColumns": 1,
+				"FlipbookRows": 1,
+				"FlipbookFps": 0.0,
+				"FlipbookRandomStart": false,
+				"Facing": "camera",
+				"StretchAmount": 0.10000000149011612,
+				"StartRotation": 0.0,
+				"RotationVariation": 0.0,
+				"SpinSpeed": 0.0,
+				"SpinVariation": 0.0
+			},
+			"EffectLayer": {
+				"Start": 0.0,
+				"Duration": 0.20000000298023224,
+				"ShakeStrength": 0.0,
+				"ShakeLength": 0.4000000059604645,
+				"ShakeRadius": 0.0
+			}
+		},
+		{
+			"ID": 10631640286078407388,
+			"Name": "Glow",
+			"Parent": 9338303773158755249,
+			"Transform": {
+				"Translation": [
+					0.0,
+					0.0,
+					0.0
+				],
+				"RotationEuler": [
+					0.0,
+					0.0,
+					0.0
+				],
+				"Scale": [
+					1.0,
+					1.0,
+					1.0
+				]
+			},
+			"PointLight": {
+				"Color": [
+					1.0,
+					0.699999988079071,
+					0.30000001192092896
+				],
+				"Intensity": 6.0,
+				"Range": 10.0
+			},
+			"EffectLayer": {
+				"Start": 0.10000000149011612,
+				"Duration": 0.20000000298023224,
+				"Fade": [
+					[
+						0.0,
+						1.0
+					],
+					[
+						1.0,
+						0.0
+					]
+				],
+				"ShakeStrength": 0.0,
+				"ShakeLength": 0.4000000059604645,
+				"ShakeRadius": 0.0
+			}
+		}
+	]
+}

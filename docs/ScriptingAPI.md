@@ -87,6 +87,9 @@ in both languages (Python's `on_event`, ForgeScript's `when <name> with ...`):
 | `destination reached` | `entity`, `reached` | A [`NavAgent`](#navagent) stopped at the end of its path: `reached` is true at its destination, false when it can't get there and stopped as close as it could. |
 | `link reached` | `entity`, `link` | A [`NavAgent`](#navagent) sets off over a [`NavLink`](#navlink) on its path: the agent and the link's entity (to play a jump or climb animation). |
 | `link crossed` | `entity`, `link` | A [`NavAgent`](#navagent) has crossed a [`NavLink`](#navlink) and walks on. |
+| `path ended` | `entity`, `path` | A [`PathFollower`](#pathfollower) reached an end of its path: the follower and the path's entity. With `end_mode` `"loop"` it comes each lap, with `"ping_pong"` at each turn, and with `"stop"` once, as it stops. |
+| `debris landed` | `entity`, `position`, `speed` | A chunk of a [`ParticleEmitter`](#particleemitter) with `look` `"mesh"` and a collision hit something at least `min_impact_speed` hard for the first time: the emitter, where it hit (`Vec3`) and how fast it came in (m/s). Each chunk sends it once. |
+| `effect finished` | `entity` | An [`Effect`](#effect) that doesn't loop reached its end and its last particle died. One made by `play_effect` removes itself right after. |
 | `game quitting` | none | Once, just before a normal quit: the window closing, `quit()`, the end of a `--frames` run, and the editor's Stop. Never when `load_scene` changes the scene (`on_destroy` runs then too for what isn't kept, so it can't tell the two apart; `scene loaded` follows the change). Everything waits for the handlers to finish, so they can still save or use the network. A crash, or stopping a game window from the editor (which ends its program at once), sends nothing. |
 
 ```python
@@ -228,6 +231,8 @@ if bellows.is_action_pressed("jump") and self.on_ground:
 | `instantiate(prefab, position=None, parent=None)` | Spawns a `.bprefab` and returns its root entity. |
 | `primary_camera()` | The entity whose Camera is primary, or `None`. |
 | `shake_camera(strength=0.3, seconds=0.4)` | Shakes the game camera's view, fading out over `seconds` (at most 10). Strength 1 moves it up to 0.15 m and turns it up to 1.5 degrees (at most 10). Only the picture moves: the camera's Transform, physics, `screen_to_world_ray` and saved scenes don't see it. A stronger shake replaces a weaker one (or what's left of it); a paused game holds it, and it ends with play. Out-of-range values raise `ValueError`; play mode only. |
+| `play_effect(path, position)` | Plays a [`.beffect`](#effect) once at a world position, on an entity of its own (named after the file) that removes itself when the effect finishes; returns that entity. A missing or unreadable effect raises `ValueError`. |
+| `play_effect_on(entity, path)` | The same, on an entity of its own under `entity`, so it follows it (a torch's flame, a spell on a hand). |
 | `screen_to_world_ray(screen_position)` | `(origin, direction)` through a viewport pixel, or `None` without a camera. |
 | `world_to_screen(world_position)` | `Vec2` pixel position, or `None` if behind the camera. |
 | `scene_name()`, `is_playing()` | Current scene name; whether the game is running. |
@@ -1114,11 +1119,29 @@ while you edit; play starts each one afresh.
   1000000 alive; `rate`, `burst`, `max_particles` and `emit` then go up to 1000000. Everything above
   works the same, but scripts can't see the particles themselves, and `particle_count` is what the
   GPU reported a few frames ago. Turning it off brings counts above the CPU's limits down to them.
+* Debris: `look` (`"sprite"`, flat pictures, or `"mesh"`, 3D models that tumble: rock chunks,
+  splinters, shell casings) and `meshes` (a list of up to 16 model paths; each particle is one of
+  them, picked at random). Mesh particles start turned any way and tumble `spin_speed` (±
+  `spin_variation`) degrees per second about a random axis; `start_size` and `end_size` scale the
+  model (1 is its own size); `mesh_material` (a `.bmat`) replaces every model's materials. With
+  `mesh_parts`, the first model's parts fly apart instead, one particle each, starting where each
+  part is in the model (set `burst` to its number of parts to break it all at once). A mesh emitter
+  runs on the CPU (`simulate_on_gpu` can't be set). Colors, `blend`, `texture` and the flipbook are
+  for sprites.
+* Debris collisions, while the game plays: `collision` (`"none"` passes through everything;
+  `"light"` bounces chunks off colliders and lets them come to rest, pushing nothing, for hundreds
+  at once; `"full"` makes each chunk a rigid body that piles up and pushes things, and holds
+  `max_particles` to 200). `bounce` and `friction` (0 to 1). Colliding chunks stay in world space
+  (`world_space` can't be turned off). A chunk's first hit at least `min_impact_speed` m/s hard is
+  its landing: a puff of `dust` (`dust_color`, `dust_size` meters across), the `landing_sound`
+  played where it hit (`landing_volume`, and `landing_pitch_variation` so many don't sound alike),
+  and the event `debris landed` with the emitter, where it hit (`Vec3`) and how hard (m/s).
 * `play()` starts a cycle and its burst, `stop(clear=False)` stops new ones (`clear=True` also
   removes the live ones), `emit(count)` sends `count` at once; read-only `is_playing` and
   `particle_count`.
 
-Values out of range, NaN, an unknown shape, blend or facing, or a malformed curve key raise `ValueError`.
+Values out of range, NaN, an unknown shape, blend, facing, look or collision, or a malformed curve
+key raise `ValueError`.
 
 ```python
 sparks = entity.add_component("ParticleEmitter")
@@ -1139,6 +1162,23 @@ wave.color_gradient = [[0.0, 1.0, 1.0, 1.0, 1.0], [0.3, 0.4, 0.6, 1.0, 0.8], [1.
 ```forge
 set wave.size_curve to [[0, 0.3], [0.2, 1], [1, 1.6]]
 set wave.facing to "flat"
+```
+
+```python
+# A boulder shatters into rock chunks that bounce, settle and puff dust
+rocks = boulder.add_component("ParticleEmitter")
+rocks.play_on_start, rocks.looping, rocks.rate, rocks.burst = False, False, 0.0, 30
+rocks.look, rocks.meshes = "mesh", ["Models/RockChunkA.glb", "Models/RockChunkB.glb"]
+rocks.speed, rocks.spread_angle, rocks.spin_speed, rocks.lifetime = 5.0, 70.0, 360.0, 8.0
+rocks.gravity_scale = 1.0   # Emitters start with none (fire and smoke rise)
+rocks.collision, rocks.dust, rocks.landing_sound = "light", True, "Audio/RockHit.wav"
+rocks.play()
+```
+
+```forge
+when debris landed with emitter, where, speed
+	if speed > 8 then shake the camera by 0.2 over 0.3 seconds end
+end
 ```
 
 In ForgeScript the same can be written with the particle phrases ([engine
@@ -1203,6 +1243,104 @@ if laser.is_hitting and laser.hit_entity is not None:
     laser.hit_entity.name  # what the laser is burning
 ```
 
+### `Path`
+A curve through points that entities follow and meshes are laid along: patrol routes, rails, roads,
+camera tracks. The curve runs smoothly through each point (points can also be set to Bezier handles
+in the editor). Points are kept in the entity's own space, so moving, turning or scaling the entity
+moves the whole path; every position and distance here is in **world space** and world meters.
+* `point_count` (read-only) and `closed` (`True` joins the last point back to the first).
+* `point(index)` and `set_point(index, position)`; `add_point(position, index=-1)` adds a point at
+  the end, or before `index`, and returns its index; `remove_point(index)`. A path has at most 4096
+  points.
+* `length` (read-only): meters along the whole curve.
+* `point_at(distance)` and `direction_at(distance)`: the position, and the way it runs (length 1),
+  `distance` meters from the first point. A closed path wraps round; an open one stops at its ends.
+* `nearest_distance(position)`: how far along it the point of the path nearest `position` is, to
+  find where something stands on a track or to start a follower there.
+
+A point index out of range, a non-finite position or distance, or more than 4096 points raise
+`ValueError`.
+
+### `PathMesh`
+A mesh made from the [`Path`](#path) on the same entity, built again whenever the path or these
+settings change, in the editor and while the game plays. With `collider` on it also collides as a
+static body, without a `RigidBody`.
+* `mode`: `"extrude"` sweeps a cross-section along the path (roads, rivers, pipes, curbs); `"bend"`
+  repeats `mesh` end to end along it, a whole number of times, stretched a little to fit (road
+  pieces, rails, fences). The model's forward (-Z) runs along the path, X across and Y up.
+* `shape` (extrude): `"strip"` is flat and faces up, `width` meters across; `"tube"` is a pipe of
+  `radius` with `sides` (3 to 128) flat sides; `"channel"` is a floor `width` across with sides
+  `depth` high, facing in; `"custom"` joins `custom_shape`'s points in order (a list of `Vec3`: x
+  across, + to the path's right, and y up; z is ignored). Going left to right, each piece faces up.
+* `offset`: the shape moved across (x) and up (y) from the path, in meters (a little up keeps a
+  road off the ground it was snapped to).
+* `spacing` (extrude): the most meters between cross-sections; smaller follows curves more smoothly.
+  `tile_length`: meters along the path one copy of the texture covers.
+* `mesh` (bend), `material` (empty: the default material, or the model's own), `cast_shadows`,
+  `visible`, `collider`.
+* `vertex_count` (read-only): how many vertices it has now, 0 when there's nothing to build (no
+  length, no model, a shape with no pieces, or more than 4,000,000 vertices; the log says which).
+  A change shows after the next frame.
+
+Values out of range, NaN and unknown modes or shapes raise `ValueError`.
+
+### `PathSpawner`
+Places copies of a model or a prefab along the [`Path`](#path) on the same entity, every `spacing`
+meters, kept in step with the path: fence posts, trees, lamps, crates. The copies are made again
+whenever the path or these settings change, in the editor and while the game plays; they're never
+saved, and the editor's Hierarchy doesn't list them (clicking one selects the spawner).
+* `item`: `"model"` draws `mesh` (with `material`, or its own) at every place in instanced batches,
+  with nothing else; `"prefab"` places a copy of `prefab` there as a child entity, with its
+  colliders, lights and scripts.
+* `spacing` (meters, 0.05 to 10000) and `start_offset` (meters to the first copy). A closed path
+  stops before coming back round to its first copy.
+* `side`: `"center"`, `"left"`, `"right"` (`side_distance` meters across the path) or `"both"` (a
+  copy on each side).
+* `face_path`: each copy's forward (-Z) along the path; off, they keep the path entity's turn.
+* Random: `rotation_jitter` (degrees either way about the copy's up, 0 to 180), `scale_jitter`
+  (0 to 0.9: 0.2 makes copies 0.8 to 1.2 times as big), `position_jitter` (meters either way across
+  the path) and `seed`. The same seed always places the same way, and a copy keeps its jitter when
+  the path gets longer.
+* `cast_shadows`, `visible` (models).
+* Read-only: `count`, how many copies there are now, and `copies`, a prefab's copies as entities in
+  order along the path. They're replaced when the path or settings change, and a change shows after
+  the next frame. A spawner inside a copy another spawner placed doesn't place prefabs, so a prefab
+  that places itself can't multiply. At most 10,000 copies are placed.
+
+Values out of range, NaN, unknown items or sides, and a negative seed raise `ValueError`.
+
+### `PathFollower`
+Moves its entity along a [`Path`](#path) during play: moving platforms, patrols, carts, camera
+tracks. Each frame it sets the entity's world position (and turn) after scripts and agents, before
+physics, so a kinematic body goes with it; it keeps the entity's scale.
+* `path`: the entity with the Path it follows (in the same scene, not its own), or `None`. With no
+  path, or a path that's gone, it stays where it is.
+* `speed`: meters a second along the path (in the world, so scaling the path doesn't change it);
+  below 0 it goes backward.
+* `end_mode`: `"loop"` starts again from the other end (round and round a closed path),
+  `"ping_pong"` turns back, `"stop"` stays at the end and stops playing.
+* `facing`: `"forward_3d"` turns its forward (-Z) along the path with its up toward the world's up,
+  `"forward_2d"` turns it around Z only so its right (+X) points along the path (sprites in a 2D
+  scene), `"none"` leaves its turn alone.
+* `start_distance`: meters along the path where it starts.
+* `playing`, `play()` and `stop()`; `distance`: meters along the path now (setting it moves the
+  entity there at once).
+
+An unknown end mode or facing, NaN, a path from another scene, an entity without a Path or the
+follower's own entity raise `ValueError`. It sends `path ended` (see [Script lifecycle](#script-lifecycle)) at the path's ends.
+
+```forge
+set cart to find_entity("Cart")
+set rider to cart.get_component("PathFollower")
+set rider.path to find_entity("Mine Track")
+set rider.speed to 6
+set rider.end_mode to "ping_pong"
+
+when path ended with who, track
+	if who is cart then play_sound("Sounds/Bump.wav") end
+end
+```
+
 ### `EffectShape`
 A glowing or textured surface for effects: shockwave rings, magic circles, shields, light pillars,
 portals, auras. It's centered on the entity, around its up (Y) axis, unlit, and drawn with the
@@ -1238,6 +1376,56 @@ wave = blast.add_component("EffectShape")
 wave.radius, wave.inner_radius, wave.duration, wave.loop = 4.0, 3.5, 0.6, False
 wave.size_curve = [[0.0, 0.05], [0.4, 0.8], [1.0, 1.0]]
 wave.color_gradient = [[0.0, 1.0, 1.0, 1.0, 1.0], [1.0, 1.0, 1.0, 1.0, 0.0]]
+```
+
+### `Effect`
+Plays a visual effect (`.beffect`, made in the editor: double-click one in the Content panel) at its
+entity. An effect is an entity tree saved like a prefab, a root and one entity per **layer**, plus its
+length in seconds. Each layer has an [`EffectLayer`](#effectlayer) and what it shows: a particle
+emitter (mesh debris too), trail, beam, effect shape, light or sound, or only a camera shake. The
+Effect makes the layers as entities under its own; they aren't saved with the scene, and the
+Hierarchy doesn't list them. It plays in the editor too.
+
+Before its start a layer is off. At its start it comes on: its emitters play, its trails start
+afresh, its sounds play and its camera shake starts. At its end (its `duration`, or the effect's
+end) its emitters stop sending, and it goes off once its last particle has died. An effect that
+doesn't loop sends `effect finished` once its last particle has died.
+
+| Member | Description |
+|--------|-------------|
+| `effect` | The `.beffect` asset path it plays (another extension raises `ValueError`). |
+| `play_on_start` | Plays when the game starts (default on). |
+| `looping` | Plays again from the start each time it reaches its end (particles already sent live on). |
+| `playing`, `time`, `length` | Read-only: whether it's playing (false once it reached its end), seconds into it, and its effect's length (0 before it's read). |
+| `play()` | Plays from the start: if it was playing, its layers start over and particles already sent are cleared. |
+| `stop(clear=False)` | Every layer ends now; with `clear=True` its particles go at once too. |
+
+An Effect among another effect's layers doesn't play (an effect can't hold itself).
+
+### `EffectLayer`
+One layer of an effect, on the entity that is the layer.
+
+| Member | Description |
+|--------|-------------|
+| `start` | Seconds into the effect it comes on, from 0 to 600. |
+| `duration` | Seconds it lasts, from 0 to 600; 0 lasts to the effect's end. |
+| `fade` | A light's brightness over the layer as up to 8 `[time, brightness]` keys (time 0 at its start, 1 at its end; brightness multiplies the light's intensity, 0 to 100), like `[[0, 1], [1, 0]]` to fade out. `[]` keeps it steady. A light under the layer fades with it. |
+| `shake_strength` | A camera shake when it starts, as strong as `shake_camera`'s (0 to 10; 0 for none). |
+| `shake_length` | Seconds the shake lasts, 0 to 10 (default 0.4). |
+| `shake_radius` | Meters from the layer where the shake fades to nothing, for the camera that draws the game; 0 (default) is felt everywhere. |
+
+Out-of-range values and NaN raise `ValueError`.
+
+```python
+# An explosion where the rocket hit, and a burning effect that follows the player
+bellows.play_effect("Effects/Explosion.beffect", rocket.position)
+bellows.play_effect_on(player, "Effects/OnFire.beffect")
+```
+
+```forge
+when effect finished with who
+	say "{who.name} is done"
+end
 ```
 
 ### `Decal`
@@ -1640,17 +1828,40 @@ entity field), `instance` (the running object or `None`).
 * `AudioListener`: `active`. Without an active listener the primary camera hears the scene.
 * `AudioSource.bus`: the bus the source plays on (default `"Effects"`).
 
-Audio buses group sounds like a mixer: `"Master"` (everything), `"Music"` and `"Effects"` (both feed
-Master). Each play starts from the volumes in Project Settings → Audio buses. Unknown bus names
-raise `ValueError`.
+Audio buses group sounds like a mixer: `"Master"` (everything), `"Music"` and `"Effects"`, and the buses
+the project adds in Project Settings → Audio, each feeding Master or another bus. A bus's sound runs
+through its chain of effects on the way. Each play starts from the project's mixer (volumes and
+effects). Unknown bus names raise `ValueError`.
 
 | Function | Description |
 |----------|-------------|
 | `play_sound(path, volume=1.0, bus="Effects")` | Plays a one-shot 2D sound; `False` if the clip can't be loaded. |
 | `set_master_volume(volume)` / `get_master_volume()` | The Master bus volume (1 = normal, 0 = silent). |
-| `bus_names()` | The audio buses: `["Master", "Music", "Effects"]`. |
-| `set_bus_volume(bus, volume)` / `get_bus_volume(bus)` | A bus's volume (1 = normal, 0 = silent). |
+| `bus_names()` | The audio buses: `["Master", "Music", "Effects"]` and the project's own. |
+| `set_bus_volume(bus, volume)` / `get_bus_volume(bus)` | A bus's volume (1 = normal, 0 = silent, up to 4). |
 | `set_bus_muted(bus, muted=True)` / `is_bus_muted(bus)` | Mutes or unmutes a bus; its volume is kept for unmuting. |
+| `bus_effects(bus)` | The effects a bus's sound runs through, in order (`["low_pass", "reverb"]`). |
+| `add_bus_effect(bus, effect)` | Adds an effect at the end of the chain, with its default settings; returns its number (the first is 0). A bus holds up to 8. |
+| `remove_bus_effect(bus, index)` | Removes one; the ones after it move up. |
+| `set_bus_effect(bus, index, setting, value)` / `get_bus_effect(bus, index, setting)` | One setting of an effect, kept in its range. A reverb or delay keeps ringing through the change. |
+| `set_bus_effect_enabled(bus, index, enabled=True)` / `is_bus_effect_enabled(bus, index)` | Turns an effect off and on, keeping it and its settings. |
+
+The effects and their settings:
+
+| Effect | Settings |
+|--------|----------|
+| `low_pass` | `cutoff` (20 to 20000 Hz, 1000): sounds above it are turned down, as through a wall or underwater; `resonance` (0.1 to 10, 0.707 is flat). |
+| `high_pass` | `cutoff` (20 to 20000 Hz, 200): sounds below it are turned down, as on a radio or phone; `resonance`. |
+| `reverb` | `room_size` (0 to 1, 0.5), `damping` (0 to 1, 0.5), `width` (0 to 1, 1), `wet` (0 to 1, 0.3), `dry` (0 to 1, 1). |
+| `delay` | `time` (0.01 to 2 s, 0.35), `feedback` (0 to 0.95, 0.35), `wet` (0 to 1, 0.4), `dry` (0 to 1, 1). |
+| `compressor` | `threshold` (-60 to 0 dB, -18), `ratio` (1 to 20, 4), `attack` (0.1 to 200 ms, 10), `release` (5 to 2000 ms, 120), `makeup` (0 to 24 dB, 0). |
+| `limiter` | `ceiling` (-24 to 0 dB, -1): nothing gets louder than it; `release` (1 to 1000 ms, 50). |
+
+```forge
+# Muffled while the player is underwater.
+set muffle to add_bus_effect("Effects", "low_pass")
+set_bus_effect("Effects", muffle, "cutoff", 600)
+```
 
 ## Tweens
 

@@ -113,6 +113,9 @@ class FeatureTest(bellows.Script):
         self.test_ui_focus()
         yield from self.test_navigation()
         yield from self.test_nav_agents()
+        yield from self.test_paths()
+        yield from self.test_debris()
+        yield from self.test_effects()
         yield from self.test_field_changed()
         yield from self.test_destruction()
         yield from self.test_prefabs()
@@ -700,6 +703,38 @@ class FeatureTest(bellows.Script):
         emitter.simulate_on_gpu = False
         self.check(not emitter.simulate_on_gpu and emitter.max_particles == 10000 and close(emitter.rate, 10000.0) and emitter.burst == 10000,
                    "a ParticleEmitter back on the CPU brings its counts down to the CPU's limits")
+        self.check(emitter.look == "sprite" and emitter.meshes == [] and not emitter.mesh_parts and emitter.mesh_material == ""
+                   and emitter.collision == "none" and close(emitter.bounce, 0.3) and close(emitter.friction, 0.5)
+                   and close(emitter.min_impact_speed, 1.0) and not emitter.dust and close(emitter.dust_size, 0.6)
+                   and emitter.landing_sound == "" and close(emitter.landing_volume, 1.0) and close(emitter.landing_pitch_variation, 0.15),
+                   "ParticleEmitter debris defaults")
+        emitter.simulate_on_gpu = True
+        emitter.look = "mesh"
+        self.check(emitter.look == "mesh" and not emitter.simulate_on_gpu, "the mesh look moves its particles on the CPU")
+        emitter.meshes = ["Builtin/Cube", "Builtin/Sphere"]
+        emitter.mesh_parts, emitter.mesh_material = True, "Materials/Brick.bmat"
+        emitter.world_space = False
+        emitter.collision = "light"
+        emitter.bounce, emitter.friction, emitter.min_impact_speed = 0.6, 0.2, 2.5
+        emitter.dust, emitter.dust_color, emitter.dust_size = True, Vec4(0.5, 0.4, 0.3, 0.8), 1.2
+        emitter.landing_sound, emitter.landing_volume, emitter.landing_pitch_variation = "Audio/Beep.wav", 0.5, 0.25
+        self.check(emitter.meshes == ["Builtin/Cube", "Builtin/Sphere"] and emitter.mesh_parts and emitter.mesh_material == "Materials/Brick.bmat"
+                   and emitter.collision == "light" and emitter.world_space and close(emitter.bounce, 0.6) and close(emitter.friction, 0.2)
+                   and close(emitter.min_impact_speed, 2.5) and emitter.dust and close(emitter.dust_color, (0.5, 0.4, 0.3, 0.8))
+                   and close(emitter.dust_size, 1.2) and emitter.landing_sound == "Audio/Beep.wav" and close(emitter.landing_volume, 0.5)
+                   and close(emitter.landing_pitch_variation, 0.25),
+                   "ParticleEmitter debris properties (colliding chunks stay in world space)")
+        emitter.collision = "full"
+        self.check(emitter.max_particles == 200, f"full collision holds max_particles to 200 rigid bodies ({emitter.max_particles})")
+        self.check(raises(lambda: setattr(emitter, "look", "voxel"), ValueError) and raises(lambda: setattr(emitter, "collision", "sticky"), ValueError)
+                   and raises(lambda: setattr(emitter, "simulate_on_gpu", True), ValueError)
+                   and raises(lambda: setattr(emitter, "world_space", False), ValueError)
+                   and raises(lambda: setattr(emitter, "meshes", ["Builtin/Cube"] * 17), ValueError)
+                   and raises(lambda: setattr(emitter, "bounce", 1.5), ValueError) and raises(lambda: setattr(emitter, "friction", -0.1), ValueError)
+                   and raises(lambda: setattr(emitter, "dust_size", float("nan")), ValueError)
+                   and raises(lambda: setattr(emitter, "landing_pitch_variation", 2.0), ValueError),
+                   "ParticleEmitter debris limits")
+        emitter.collision, emitter.look = "none", "sprite"
         trail = entity.add_component(bellows.Trail)
         self.check(trail.emitting and close(trail.lifetime, 0.5) and close(trail.min_distance, 0.05) and trail.max_points == 256
                    and close(trail.start_width, 0.2) and close(trail.end_width, 0.0) and trail.width_curve == [] and trail.color_gradient == []
@@ -752,6 +787,26 @@ class FeatureTest(bellows.Script):
         beam.target = None
         self.check(beam.target is None and not beam.is_hitting and beam.hit_entity is None, "Beam target cleared, no hit")
         other.destroy()
+        effect = entity.add_component(bellows.Effect)
+        self.check(effect.effect == "" and effect.play_on_start and not effect.looping and not effect.playing and close(effect.length, 0.0),
+                   "Effect defaults")
+        effect.play_on_start, effect.looping = False, True
+        effect.effect = "Effects/Spark.beffect"
+        self.check(effect.effect == "Effects/Spark.beffect" and not effect.play_on_start and effect.looping, "Effect properties")
+        self.check(raises(lambda: setattr(effect, "effect", "Prefabs/Crate.bprefab"), ValueError), "an Effect plays only .beffect files")
+        entity.remove_component(bellows.Effect)
+        layer = entity.add_component(bellows.EffectLayer)
+        self.check(close(layer.start, 0.0) and close(layer.duration, 0.0) and layer.fade == [] and close(layer.shake_strength, 0.0)
+                   and close(layer.shake_length, 0.4) and close(layer.shake_radius, 0.0), "EffectLayer defaults")
+        layer.start, layer.duration, layer.shake_strength, layer.shake_length, layer.shake_radius = 0.25, 1.5, 2.0, 0.6, 30.0
+        layer.fade = [[0.0, 1.0], [1.0, 0.0]]
+        self.check(close(layer.start, 0.25) and close(layer.duration, 1.5) and close(layer.shake_strength, 2.0) and close(layer.shake_length, 0.6)
+                   and close(layer.shake_radius, 30.0) and layer.fade == [[0.0, 1.0], [1.0, 0.0]], "EffectLayer properties")
+        self.check(raises(lambda: setattr(layer, "start", -1.0), ValueError) and raises(lambda: setattr(layer, "duration", 601.0), ValueError)
+                   and raises(lambda: setattr(layer, "shake_strength", 11.0), ValueError)
+                   and raises(lambda: setattr(layer, "shake_length", float("nan")), ValueError)
+                   and raises(lambda: setattr(layer, "fade", [[2.0, 1.0]]), ValueError), "EffectLayer limits")
+        entity.remove_component(bellows.EffectLayer)
         shape = entity.add_component(bellows.EffectShape)
         self.check(shape.shape == "ring" and close(shape.radius, 1.0) and close(shape.inner_radius, 0.8) and close(shape.arc, 360.0)
                    and shape.segments == 48 and shape.playing and shape.loop and close(shape.duration, 1.0) and shape.size_curve == []
@@ -1210,7 +1265,7 @@ class FeatureTest(bellows.Script):
         self.check(close(bellows.get_master_volume(), 0.5), "master volume")
         bellows.set_master_volume(old_volume)
 
-        self.check(bellows.bus_names() == ["Master", "Music", "Effects"], "bus_names")
+        self.check(bellows.bus_names() == ["Master", "Music", "Effects", "Voice"], "bus_names lists the project's own buses")
         bellows.set_bus_volume("Music", 0.25)
         self.check(close(bellows.get_bus_volume("Music"), 0.25), "set_bus_volume")
         bellows.set_bus_muted("Music")
@@ -1219,6 +1274,25 @@ class FeatureTest(bellows.Script):
         bellows.set_bus_volume("Music", 1.0)
         self.check(bellows.play_sound("Audio/Chime.wav", 0.2, "Music"), "play_sound on a bus")
         self.check(raises(lambda: bellows.set_bus_volume("Voices", 1.0), ValueError), "unknown buses are rejected")
+
+        # Bus effects: the project's (from Project Settings), and ones scripts add while playing.
+        self.check(bellows.bus_effects("Voice") == ["high_pass"], "a bus's effects come from the project")
+        self.check(close(bellows.get_bus_effect("Voice", 0, "cutoff"), 300.0), "an effect's settings come from the project")
+        self.check(bellows.play_sound("Audio/Chime.wav", 0.2, "Voice"), "play_sound on a project's own bus")
+        index = bellows.add_bus_effect("Music", "reverb")
+        self.check(index == 0 and bellows.bus_effects("Music") == ["reverb"], "add_bus_effect")
+        bellows.set_bus_effect("Music", index, "room_size", 0.9)
+        self.check(close(bellows.get_bus_effect("Music", index, "room_size"), 0.9), "set_bus_effect")
+        bellows.set_bus_effect("Music", index, "wet", 7.0)
+        self.check(close(bellows.get_bus_effect("Music", index, "wet"), 1.0), "set_bus_effect keeps a setting in its range")
+        self.check(bellows.is_bus_effect_enabled("Music", index), "a new effect is on")
+        bellows.set_bus_effect_enabled("Music", index, False)
+        self.check(not bellows.is_bus_effect_enabled("Music", index), "set_bus_effect_enabled")
+        self.check(raises(lambda: bellows.add_bus_effect("Music", "chorus"), ValueError), "unknown effects are rejected")
+        self.check(raises(lambda: bellows.set_bus_effect("Music", index, "cutoff", 1.0), ValueError), "a setting the effect hasn't is rejected")
+        self.check(raises(lambda: bellows.remove_bus_effect("Music", 3), ValueError), "an effect number past the chain is rejected")
+        bellows.remove_bus_effect("Music", index)
+        self.check(bellows.bus_effects("Music") == [], "remove_bus_effect")
 
         speaker = bellows.find_entity("Speaker")
         source = speaker.get_component(bellows.AudioSource)
@@ -2059,6 +2133,195 @@ class FeatureTest(bellows.Script):
         yield from self.wait_frames(60)
         self.check(agent.velocity.length() < 0.05 and not any(name == "destination reached" for name, _ in self.events),
                    "stopped, it comes to rest and sends no 'destination reached'")
+
+    def test_effects(self):
+        """Effects played by scripts: Spark.beffect is 0.4 s of sparks (0 to 0.2 s) and a light (0.1 to 0.3 s)."""
+        self.events.clear()
+        spark = bellows.play_effect("Effects/Spark.beffect", Vec3(300.0, 1.0, 0.0))
+        player = spark.get_component(bellows.Effect)
+        self.check(spark.name == "Spark" and close(spark.position, (300.0, 1.0, 0.0)) and player.playing and close(player.length, 0.4)
+                   and not player.play_on_start, "play_effect makes an entity of its own, playing the effect at the place")
+        yield from self.wait_until(lambda: any(name == "effect finished" for name, _ in self.events), 3.0)
+        finished = [values for name, values in self.events if name == "effect finished"]
+        self.check(len(finished) == 1 and finished[0][0] == spark, f"'effect finished' names the effect's entity ({finished})")
+        yield from self.wait_frames(2)
+        self.check(not spark.valid, "play_effect's entity removes itself when the effect has finished")
+        holder = bellows.create_entity("Effect Holder")
+        holder.position = Vec3(-300.0, 0.0, 0.0)
+        on_holder = bellows.play_effect_on(holder, "Effects/Spark.beffect")
+        self.check(on_holder.parent == holder and close(on_holder.position, (-300.0, 0.0, 0.0)),
+                   "play_effect_on puts the effect under the entity, following it")
+        self.check(raises(lambda: bellows.play_effect("Effects/Missing.beffect", Vec3(0.0, 0.0, 0.0)), ValueError),
+                   "play_effect of a missing effect raises ValueError")
+        bellows.destroy(holder)
+
+    def test_debris(self):
+        """Mesh debris made here, 200 m away from the rest of the scene: chunks land on a floor and say so."""
+        floor = bellows.create_entity("Debris Floor")
+        floor.position = Vec3(200.0, -0.5, 0.0)
+        floor.add_component(bellows.RigidBody).type = "Static"
+        floor.add_component(bellows.BoxCollider).half_extents = Vec3(10.0, 0.5, 10.0)
+        rubble = bellows.create_entity("Debris Rubble")
+        rubble.position = Vec3(200.0, 3.0, 0.0)
+        emitter = rubble.add_component(bellows.ParticleEmitter)
+        emitter.play_on_start, emitter.looping, emitter.rate, emitter.burst = False, False, 0.0, 4
+        emitter.look, emitter.meshes, emitter.collision = "mesh", ["Builtin/Cube"], "light"
+        emitter.lifetime, emitter.speed, emitter.spread_angle, emitter.gravity_scale = 20.0, 1.0, 30.0, 1.0
+        emitter.start_size, emitter.end_size, emitter.min_impact_speed, emitter.dust = 0.25, 0.25, 1.0, True
+        self.events.clear()
+        emitter.play()
+        yield from self.wait_until(lambda: len([1 for name, _ in self.events if name == "debris landed"]) >= 4, 4.0)
+        landed = [values for name, values in self.events if name == "debris landed"]
+        self.check(len(landed) == 4, f"each of the 4 chunks sends 'debris landed' once ({len(landed)})")
+        self.check(all(values[0] == rubble and close(values[1].y, 0.0, 0.02) and abs(values[1].x - 200.0) < 5.0 and values[2] > 6.0
+                       for values in landed),
+                   f"'debris landed' gives the emitter, where it hit the floor and how hard ({landed[:1]})")
+        yield from self.wait_frames(30)
+        self.check(len([1 for name, _ in self.events if name == "debris landed"]) == 4 and emitter.particle_count == 4,
+                   "bouncing again isn't another landing, and the chunks stay")
+        bellows.destroy(rubble)
+        bellows.destroy(floor)
+
+    def test_paths(self):
+        """A Path made here, 100 m away from the rest of the scene, and a cart that follows it."""
+        track = bellows.create_entity("Test Track")
+        track.position = Vec3(100.0, 0.0, 0.0)
+        path = track.add_component(bellows.Path)
+        self.check(path.point_count == 2 and not path.closed, f"a new Path has two points ({path.point_count})")
+        self.check(close(path.point(0), (98.0, 0.0, 0.0)) and close(path.point(1), (102.0, 0.0, 0.0)),
+                   f"points are given in world space ({path.point(0)}, {path.point(1)})")
+        path.set_point(0, Vec3(100.0, 0.0, 0.0))
+        path.set_point(1, Vec3(110.0, 0.0, 0.0))
+        self.check(close(path.length, 10.0, 1e-3), f"length of a straight path ({path.length})")
+        self.check(path.add_point(Vec3(105.0, 0.0, 0.0), 1) == 1 and path.point_count == 3 and close(path.point(1), (105.0, 0.0, 0.0)),
+                   "add_point before an index")
+        self.check(path.add_point(Vec3(110.0, 0.0, 10.0)) == 3 and path.point_count == 4, "add_point at the end")
+        path.remove_point(3)
+        self.check(path.point_count == 3 and close(path.length, 10.0, 1e-3), "remove_point")
+        self.check(close(path.point_at(4.0), (104.0, 0.0, 0.0), 1e-3) and close(path.direction_at(4.0), (1.0, 0.0, 0.0), 1e-3),
+                   f"point_at and direction_at ({path.point_at(4.0)}, {path.direction_at(4.0)})")
+        self.check(close(path.point_at(50.0), (110.0, 0.0, 0.0), 1e-3), "an open path stops at its end")
+        self.check(close(path.nearest_distance(Vec3(107.0, 3.0, 0.0)), 7.0, 1e-3), "nearest_distance")
+        path.closed = True
+        self.check(path.closed and path.length > 19.9, f"closed, it comes back to its first point ({path.length})")
+        path.closed = False
+        track.scale = Vec3(2.0, 2.0, 2.0)
+        self.check(close(path.length, 20.0, 1e-3) and close(path.point(2), (120.0, 0.0, 0.0), 1e-3),
+                   f"scaling the entity scales the path in the world ({path.length})")
+        track.scale = Vec3(1.0, 1.0, 1.0)
+        for bad, description in ((lambda: path.point(3), "point past the last"), (lambda: path.set_point(-1, Vec3(0.0, 0.0, 0.0)), "set_point -1"),
+                                 (lambda: path.add_point(Vec3(0.0, 0.0, 0.0), 9), "add_point past the end"),
+                                 (lambda: path.remove_point(5), "remove_point past the last"),
+                                 (lambda: path.point_at(float("nan")), "point_at NaN"),
+                                 (lambda: path.set_point(0, Vec3(float("inf"), 0.0, 0.0)), "set_point infinity")):
+            self.check(raises(bad, ValueError), f"{description} raises ValueError")
+
+        cart = bellows.create_entity("Test Cart")
+        follower = cart.add_component(bellows.PathFollower)
+        self.check(follower.path is None and close(follower.speed, 2.0) and follower.end_mode == "loop"
+                   and follower.facing == "forward_3d" and follower.playing and close(follower.start_distance, 0.0),
+                   "PathFollower defaults")
+        self.check(raises(lambda: setattr(follower, "path", cart), ValueError), "a follower can't follow a path on its own entity")
+        self.check(raises(lambda: setattr(follower, "path", bellows.find_entity("Guard")), ValueError), "path must have a Path")
+        self.check(raises(lambda: setattr(follower, "end_mode", "bounce"), ValueError), "an unknown end_mode raises ValueError")
+        self.check(raises(lambda: setattr(follower, "facing", "up"), ValueError), "an unknown facing raises ValueError")
+        self.check(raises(lambda: setattr(follower, "speed", float("nan")), ValueError), "speed refuses NaN")
+        follower.path = track
+        follower.speed = 5.0
+        follower.end_mode = "stop"
+        follower.facing = "forward_3d"
+        follower.start_distance = 2.0
+        self.check(follower.path == track and follower.end_mode == "stop" and close(follower.start_distance, 2.0), "PathFollower properties")
+
+        self.events.clear()
+        yield from self.wait_frames(2)
+        self.check(cart.position.x > 102.0 and abs(cart.position.y) < 1e-3, f"it moves along the path ({cart.position})")
+        self.check(close(cart.forward, (1.0, 0.0, 0.0), 1e-3), f"'forward_3d' turns its forward along the path ({cart.forward})")
+        yield from self.wait_until(lambda: not follower.playing, 4.0)
+        self.check(not follower.playing and close(cart.position, (110.0, 0.0, 0.0), 1e-3) and close(follower.distance, 10.0, 1e-3),
+                   f"'stop' stays at the end and stops playing ({cart.position})")
+        ends = [values for name, values in self.events if name == "path ended"]
+        self.check(ends == [(cart, track)], f"'path ended' once, with the follower and the path ({ends})")
+
+        follower.distance = 4.0
+        self.check(close(cart.position, (104.0, 0.0, 0.0), 1e-3), f"setting distance moves it there at once ({cart.position})")
+        follower.end_mode = "ping_pong"
+        follower.speed = -20.0
+        follower.play()
+        self.events.clear()
+        yield from self.wait_until(lambda: any(name == "path ended" for name, _ in self.events), 2.0)
+        self.check(any(name == "path ended" for name, _ in self.events), "'ping_pong' sends 'path ended' at each turn")
+        follower.stop()
+        held = cart.position
+        yield from self.wait_frames(3)
+        self.check(not follower.playing and close(cart.position, held), "stop holds it where it is")
+
+        # A road swept along the track: drawn, and a static collider without a RigidBody.
+        road = track.add_component(bellows.PathMesh)
+        self.check(road.mode == "extrude" and road.shape == "strip" and close(road.width, 2.0) and road.collider, "PathMesh defaults")
+        road.width = 4.0
+        road.offset = Vec3(0.0, 0.25, 0.0)
+        yield from self.wait_frames(2)
+        self.check(road.vertex_count > 0, f"a PathMesh builds its mesh ({road.vertex_count} vertices)")
+        hit = bellows.raycast(Vec3(105.0, 10.0, 1.5), Vec3(0.0, -1.0, 0.0), 50.0)
+        self.check(hit is not None and hit.entity == track and close(hit.point.y, 0.25, 1e-3), f"a ray lands on the road ({hit})")
+        road.collider = False
+        yield from self.wait_frames(2)
+        self.check(bellows.raycast(Vec3(105.0, 10.0, 1.5), Vec3(0.0, -1.0, 0.0), 50.0) is None, "collider off: the ray falls through")
+        flat = road.vertex_count
+        road.shape = "tube"
+        road.radius = 0.5
+        road.sides = 6
+        yield from self.wait_frames(2)
+        self.check(road.vertex_count > flat, f"a tube has more vertices than a strip ({road.vertex_count})")
+        road.shape = "custom"
+        road.custom_shape = [Vec3(-1.0, 0.0, 0.0), Vec3(-1.0, 0.2, 0.0), Vec3(1.0, 0.2, 0.0)]
+        self.check(close(road.custom_shape[1], (-1.0, 0.2, 0.0)), "custom_shape reads back as points (x, y, 0)")
+        for bad, description in ((lambda: setattr(road, "mode", "melt"), "an unknown mode"), (lambda: setattr(road, "shape", "star"), "an unknown shape"),
+                                 (lambda: setattr(road, "sides", 2), "2 sides"), (lambda: setattr(road, "width", 0.0), "width 0"),
+                                 (lambda: setattr(road, "custom_shape", [Vec3(float("nan"), 0.0, 0.0)]), "a NaN shape point")):
+            self.check(raises(bad, ValueError), f"{description} raises ValueError")
+        road.mode = "bend"
+        road.mesh = ""
+        yield from self.wait_frames(2)
+        self.check(road.vertex_count == 0, "bend with no model builds nothing")
+
+        # Copies along the track (10 m long): models first, then a prefab's copies as child entities.
+        posts = track.add_component(bellows.PathSpawner)
+        self.check(posts.item == "model" and close(posts.spacing, 2.0) and posts.side == "center" and posts.face_path, "PathSpawner defaults")
+        posts.spacing = 2.5
+        posts.side = "both"
+        yield from self.wait_frames(2)
+        self.check(posts.count == 10 and posts.copies == [], f"models every 2.5 m on both sides ({posts.count})")
+        posts.item = "prefab"
+        posts.prefab = "Prefabs/Ball.bprefab"
+        posts.side = "center"
+        posts.spacing = 5.0
+        yield from self.wait_frames(2)
+        copies = posts.copies
+        self.check(posts.count == 3 and len(copies) == 3 and all(c.parent == track for c in copies),
+                   f"a prefab's copies are child entities ({posts.count}, {[c.name for c in copies]})")
+        # The ball may fall a little in two frames: only where it is along and across the track counts.
+        self.check(abs(copies[1].position.x - 105.0) < 0.05 and abs(copies[1].position.z) < 0.05,
+                   f"the middle copy is placed 5 m along ({copies[1].position})")
+        posts.spacing = 10.0
+        yield from self.wait_frames(2)
+        self.check(posts.count == 2 and not copies[2].valid, "changed settings replace the copies")
+        for bad, description in ((lambda: setattr(posts, "item", "goat"), "an unknown item"), (lambda: setattr(posts, "side", "up"), "an unknown side"),
+                                 (lambda: setattr(posts, "spacing", 0.0), "spacing 0"), (lambda: setattr(posts, "scale_jitter", 2.0), "scale_jitter 2"),
+                                 (lambda: setattr(posts, "seed", -1), "a negative seed")):
+            self.check(raises(bad, ValueError), f"{description} raises ValueError")
+        posts.item = "model"
+        yield from self.wait_frames(2)
+        self.check(posts.copies == [] and posts.count == 2, "back to models, the prefab's copies go")
+
+        track.destroy()
+        yield from self.wait_frames(1)
+        held = cart.position
+        follower.play()
+        yield from self.wait_frames(2)
+        self.check(follower.path is None and close(cart.position, held), "with its path gone it stays where it is")
+        cart.destroy()
 
     def test_navigation(self):
         """The scene's navmesh is baked from its static colliders; the pedestals (0.6 m, above a 0.4 m step) block the

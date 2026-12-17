@@ -30,7 +30,10 @@
 #include "Bellows/Scene/AnimatorSystem.h"
 #include "Bellows/Scene/BeamSystem.h"
 #include "Bellows/Scene/EffectShapeSystem.h"
+#include "Bellows/Scene/EffectSystem.h"
 #include "Bellows/Scene/ParticleSystem.h"
+#include "Bellows/Scene/PathSpawner.h"
+#include "Bellows/Scene/PathSystem.h"
 #include "Bellows/Scene/SpriteSystem.h"
 #include "Bellows/Scene/TileMapSystem.h"
 #include "Bellows/Scene/TimelineSystem.h"
@@ -78,8 +81,44 @@ namespace Bellows::Scripting {
 		// Script calls that name an audio bus raise ValueError for unknown names.
 		inline void RequireBus(const std::string& bus)
 		{
-			if (!AudioEngine::IsBus(bus))
-				throw ScriptValueError("Unknown audio bus '" + bus + "'. Buses: Master, Music, Effects");
+			if (AudioEngine::IsBus(bus))
+				return;
+			std::string names;
+			for (const std::string& name : AudioEngine::GetBusNames())
+				names += (names.empty() ? "" : ", ") + name;
+			throw ScriptValueError("Unknown audio bus '" + bus + "'. Buses: " + names);
+		}
+
+		// A bus's effect by its place in the chain; ValueError past the end.
+		inline const AudioEffectConfig& RequireBusEffect(const std::string& bus, int index)
+		{
+			RequireBus(bus);
+			const std::vector<AudioEffectConfig>& effects = AudioEngine::GetMixer().Find(bus)->Effects;
+			if (index < 0 || static_cast<size_t>(index) >= effects.size())
+				throw ScriptValueError("The '" + bus + "' bus has " + std::to_string(effects.size()) + " effects; there's no number "
+					+ std::to_string(index) + " (the first is 0)");
+			return effects[static_cast<size_t>(index)];
+		}
+
+		inline AudioEffectType RequireEffectName(const std::string& name)
+		{
+			if (std::optional<AudioEffectType> type = AudioEffects::FromName(name))
+				return *type;
+			std::string names;
+			for (AudioEffectType type : AudioEffects::GetTypes())
+				names += (names.empty() ? "" : ", ") + std::string(AudioEffects::GetName(type));
+			throw ScriptValueError("Unknown audio effect '" + name + "'. Effects: " + names);
+		}
+
+		inline const AudioEffectSetting& RequireEffectSetting(const AudioEffectConfig& effect, const std::string& setting)
+		{
+			const std::vector<AudioEffectSetting>& settings = AudioEffects::GetSettings(effect.Type);
+			if (std::optional<size_t> index = AudioEffects::FindSetting(effect.Type, setting))
+				return settings[*index];
+			std::string names;
+			for (const AudioEffectSetting& known : settings)
+				names += (names.empty() ? "" : ", ") + std::string(known.Name);
+			throw ScriptValueError("A " + std::string(AudioEffects::GetName(effect.Type)) + " has no setting '" + setting + "'. Its settings: " + names);
 		}
 
 		// Text settings named in scripts raise ValueError for unknown names.
@@ -209,6 +248,16 @@ namespace Bellows::Scripting {
 			return keys;
 		}
 
+		// An EffectLayer number, checked against its range.
+		inline float EffectLayerValue(const char* property, float value, float minimum, float maximum, const char* range)
+		{
+			if (!std::isfinite(value))
+				throw ScriptValueError(std::string("EffectLayer.") + property + " needs ordinary numbers, not NaN or infinity");
+			if (value < minimum || value > maximum)
+				throw ScriptValueError(std::string("An EffectLayer's ") + property + " is from " + range);
+			return value;
+		}
+
 		// A ParticleEmitter number, checked against its range ('range' says it the way people read it).
 		inline float ParticleValue(const char* property, float value, float minimum, float maximum, const char* range)
 		{
@@ -300,6 +349,47 @@ namespace Bellows::Scripting {
 			if (value < minimum || value > maximum)
 				throw ScriptValueError(std::string(what) + " is from " + range);
 			return value;
+		}
+
+		// A Path's point index from a script, checked.
+		template<typename PathRefT>
+		size_t PathIndex(const PathRefT& r, int index)
+		{
+			const size_t count = r.Get().Points.size();
+			if (index < 0 || static_cast<size_t>(index) >= count)
+				throw ScriptValueError(count == 0 ? std::string("The Path has no points")
+					: "A Path's point index must be from 0 to " + std::to_string(count - 1));
+			return static_cast<size_t>(index);
+		}
+
+		template<typename PathRefT>
+		glm::mat4 PathWorld(const PathRefT& r)
+		{
+			Entity entity = r.GetEntity();
+			return entity.GetScene()->GetWorldTransform(entity);
+		}
+
+		template<typename PathRefT>
+		glm::vec3 PathToWorld(const PathRefT& r, const glm::vec3& local) { return glm::vec3(PathWorld(r) * glm::vec4(local, 1.0f)); }
+
+		template<typename PathRefT>
+		glm::vec3 PathToLocal(const PathRefT& r, const glm::vec3& world)
+		{
+			const glm::mat4 transform = PathWorld(r);
+			if (std::abs(glm::determinant(transform)) < 1e-12f)
+				throw ScriptValueError("The Path's entity is scaled to nothing, so a world position can't be placed on it");
+			return glm::vec3(glm::inverse(transform) * glm::vec4(world, 1.0f));
+		}
+
+		template<typename PathRefT>
+		float PathScale(const PathRefT& r) { return PathSystem::GetWorldScale(PathWorld(r)); }
+
+		template<typename PathRefT>
+		float PathDistance(const PathRefT& r, float distance)
+		{
+			if (!std::isfinite(distance))
+				throw ScriptValueError("A distance along a Path needs an ordinary number, not NaN or infinity");
+			return distance / PathScale(r);
 		}
 
 		// A color for 'className.property', each channel held to 0 to 1.
@@ -2610,6 +2700,55 @@ namespace Bellows::Scripting {
 		timeline.Method("stop", [](const TimelineRef& r) { TimelineSystem::Stop(r.Get()); },
 			"Stops it and goes back to its start for the next play; what it set stays as it is");
 
+		auto effectClass = api.template Class<EffectRef>("Effect",
+			"Plays a visual effect (.beffect, made in the editor's effect tab) at its entity: its layers (particles, trails, beams, "
+			"effect shapes, lights, sounds and camera shakes) start and end at their times. It plays in the editor too. When an "
+			"effect that doesn't loop has ended and its last particle has died, scripts get 'effect finished' with the entity");
+		effectClass.Property("effect", [](const EffectRef& r) { return r.Get().EffectPath; },
+			[](const EffectRef& r, const std::string& v)
+			{
+				if (!v.empty() && std::filesystem::path(v).extension() != ".beffect")
+					throw ScriptValueError("An Effect plays a .beffect file, not '" + v + "'");
+				r.Get().EffectPath = v;
+			}, "The effect it plays (a .beffect asset path); changing it makes the new one's layers, ready to play");
+		effectClass.Property("play_on_start", [](const EffectRef& r) { return r.Get().PlayOnStart; },
+			[](const EffectRef& r, bool v) { r.Get().PlayOnStart = v; }, "Off: it waits until a script plays it");
+		effectClass.Property("looping", [](const EffectRef& r) { return r.Get().Looping; },
+			[](const EffectRef& r, bool v) { r.Get().Looping = v; }, "Plays again from the start each time it reaches its end");
+		effectClass.ReadOnly("playing", [](const EffectRef& r) { return r.Get().RuntimePlaying; },
+			"Whether it's playing now (false once it reached its end, while its last particles live on)");
+		effectClass.ReadOnly("time", [](const EffectRef& r) { return r.Get().RuntimeTime; }, "Seconds into the effect");
+		effectClass.ReadOnly("length", [](const EffectRef& r) { const EffectComponent& c = r.Get(); return c.RuntimeEffect ? c.RuntimeEffect->GetLength() : 0.0f; },
+			"Its effect's length in seconds (0 before it's read)");
+		effectClass.Method("play", [](const EffectRef& r) { r.Get(); EffectSystem::Play(r.GetEntity()); },
+			"Plays from the start: if it was playing, its layers start over and particles already sent are cleared");
+		effectClass.Method("stop", [](const EffectRef& r, bool clear) { r.Get(); EffectSystem::Stop(r.GetEntity(), clear); },
+			"Every layer ends now (emitters stop sending; their particles live out their lives), or with clear=True everything goes at once",
+			Arg("clear", false));
+
+		auto effectLayer = api.template Class<EffectLayerRef>("EffectLayer",
+			"One layer of an effect, on the entity that is the layer: when it starts and how long it lasts, how a light on it fades, "
+			"and a camera shake at its start");
+		effectLayer.Property("start", [](const EffectLayerRef& r) { return r.Get().Start; },
+			[](const EffectLayerRef& r, float v) { r.Get().Start = Detail::EffectLayerValue("start", v, 0.0f, EffectLayerComponent::MaxTime, "0 to 600"); },
+			"Seconds into the effect it starts, from 0 to 600");
+		effectLayer.Property("duration", [](const EffectLayerRef& r) { return r.Get().Duration; },
+			[](const EffectLayerRef& r, float v) { r.Get().Duration = Detail::EffectLayerValue("duration", v, 0.0f, EffectLayerComponent::MaxTime, "0 to 600"); },
+			"Seconds it lasts, from 0 to 600; 0 lasts to the effect's end");
+		effectLayer.Property("fade", [](const EffectLayerRef& r) { return Detail::FromCurve(r.Get().Fade); },
+			[](const EffectLayerRef& r, const ScriptValue& v) { r.Get().Fade = Detail::ToCurve(v, "fade", "brightness", 100.0f, "0 to 100"); },
+			"A light's brightness over the layer as up to 8 [time, brightness] keys (time 0 at its start, 1 at its end; brightness "
+			"multiplies the light's intensity), like [[0, 1], [1, 0]] to fade out. [] keeps it steady");
+		effectLayer.Property("shake_strength", [](const EffectLayerRef& r) { return r.Get().ShakeStrength; },
+			[](const EffectLayerRef& r, float v) { r.Get().ShakeStrength = Detail::EffectLayerValue("shake_strength", v, 0.0f, CameraShake::MaxStrength, "0 to 10"); },
+			"A camera shake at its start, as strong as shake_camera's (0 to 10; 0 for none)");
+		effectLayer.Property("shake_length", [](const EffectLayerRef& r) { return r.Get().ShakeLength; },
+			[](const EffectLayerRef& r, float v) { r.Get().ShakeLength = Detail::EffectLayerValue("shake_length", v, 0.0f, CameraShake::MaxSeconds, "0 to 10"); },
+			"Seconds the shake lasts, from 0 to 10");
+		effectLayer.Property("shake_radius", [](const EffectLayerRef& r) { return r.Get().ShakeRadius; },
+			[](const EffectLayerRef& r, float v) { r.Get().ShakeRadius = Detail::EffectLayerValue("shake_radius", v, 0.0f, 100000.0f, "0 or more"); },
+			"Meters from the layer where the shake fades to nothing, for the camera that draws the game; 0 is felt everywhere");
+
 		auto navAgent = api.template Class<NavAgentRef>("NavAgent",
 			"Walks the entity over the scene's navmesh, steering around walls and other agents. It moves the transform, so the entity "
 			"has no rigid body or a kinematic one");
@@ -2861,8 +3000,9 @@ namespace Bellows::Scripting {
 		// --- UI -----------------------------------------------------------------
 		using Limits = ParticleEmitterComponent;
 		auto particles = api.template Class<ParticleEmitterRef>("ParticleEmitter",
-			"Sends out camera-facing particles (fire, sparks, smoke, dust) in a cone around the entity's local +Y. It plays in the "
-			"editor too, so the effect shows while you edit");
+			"Sends out particles (fire, sparks, smoke, dust) in a cone around the entity's local +Y: camera-facing pictures, or "
+			"3D models that tumble, collide and land (look 'mesh': rock chunks, splinters; scripts hear 'debris landed'). It plays in "
+			"the editor too, so the effect shows while you edit");
 		particles.Property("play_on_start", [](const ParticleEmitterRef& r) { return r.Get().PlayOnStart; },
 			[](const ParticleEmitterRef& r, bool v) { r.Get().PlayOnStart = v; }, "Starts playing by itself when the game starts");
 		particles.Property("looping", [](const ParticleEmitterRef& r) { return r.Get().Looping; },
@@ -2886,6 +3026,8 @@ namespace Bellows::Scripting {
 		particles.Property("simulate_on_gpu", [](const ParticleEmitterRef& r) { return r.Get().SimulateOnGpu; },
 			[](const ParticleEmitterRef& r, bool v)
 			{
+				if (v && r.Get().Look == ParticleLook::Mesh)
+					throw ScriptValueError("A ParticleEmitter with look 'mesh' runs on the CPU, where its chunks can collide; set look to 'sprite' first");
 				// Back on the CPU, counts above its limits come down to them.
 				r.Get().SimulateOnGpu = v;
 				r.Get().Clamp();
@@ -2993,8 +3135,75 @@ namespace Bellows::Scripting {
 			[](const ParticleEmitterRef& r, float v) { r.Get().SpinVariation = Detail::ParticleValue("spin_variation", v, 0.0f, Limits::MaxSpin, "0 to 7200"); },
 			"Degrees per second the spin varies either way");
 		particles.Property("world_space", [](const ParticleEmitterRef& r) { return r.Get().WorldSpace; },
-			[](const ParticleEmitterRef& r, bool v) { r.Get().WorldSpace = v; },
+			[](const ParticleEmitterRef& r, bool v)
+			{
+				const ParticleEmitterComponent& c = r.Get();
+				if (!v && c.Look == ParticleLook::Mesh && c.Collision != ParticleCollision::None)
+					throw ScriptValueError("A ParticleEmitter whose chunks collide keeps them in world space; set collision to 'none' first");
+				r.Get().WorldSpace = v;
+			},
 			"Born particles stay where they are when the entity moves; off, they move with it");
+		particles.Property("look", [](const ParticleEmitterRef& r) { return std::string(ParticleLookToString(r.Get().Look)); },
+			[](const ParticleEmitterRef& r, const std::string& v)
+			{
+				const std::optional<ParticleLook> look = ParticleLookFromString(v);
+				if (!look)
+					throw ScriptValueError("Unknown particle look '" + v + "'. Looks: sprite, mesh");
+				r.Get().Look = *look;
+				r.Get().Clamp();
+			}, "'sprite' draws flat pictures (fire, smoke, sparks); 'mesh' draws 3D models that tumble (rock chunks, splinters, "
+			"shell casings), on the CPU, with size scaling each model (1 is its own size)");
+		particles.Property("meshes", [](const ParticleEmitterRef& r) { return r.Get().Meshes; },
+			[](const ParticleEmitterRef& r, const std::vector<std::string>& v)
+			{
+				if (v.size() > Limits::MaxMeshes)
+					throw ScriptValueError("A ParticleEmitter has at most 16 meshes");
+				r.Get().Meshes = v;
+			}, "For look 'mesh': the models (asset paths) each particle is one of, picked at random");
+		particles.Property("mesh_parts", [](const ParticleEmitterRef& r) { return r.Get().MeshParts; },
+			[](const ParticleEmitterRef& r, bool v) { r.Get().MeshParts = v; },
+			"For look 'mesh': the first model's parts fly apart instead, one particle each, starting where each part is in the "
+			"model (break a crate into its boards: burst = its number of parts)");
+		particles.Property("mesh_material", [](const ParticleEmitterRef& r) { return r.Get().MeshMaterialPath; },
+			[](const ParticleEmitterRef& r, const std::string& v) { r.Get().MeshMaterialPath = v; },
+			"A material (.bmat) for every model; empty for the models' own");
+		particles.Property("collision", [](const ParticleEmitterRef& r) { return std::string(ParticleCollisionToString(r.Get().Collision)); },
+			[](const ParticleEmitterRef& r, const std::string& v)
+			{
+				const std::optional<ParticleCollision> collision = ParticleCollisionFromString(v);
+				if (!collision)
+					throw ScriptValueError("Unknown particle collision '" + v + "'. Collisions: none, light, full");
+				r.Get().Collision = *collision;
+				r.Get().Clamp();
+			}, "For look 'mesh', while the game plays: 'none' passes through everything; 'light' bounces chunks off colliders "
+			"and lets them come to rest, pushing nothing (hundreds at once); 'full' makes each a rigid body that piles up and "
+			"pushes things (up to 200). Colliding chunks stay in world space");
+		particles.Property("bounce", [](const ParticleEmitterRef& r) { return r.Get().Bounce; },
+			[](const ParticleEmitterRef& r, float v) { r.Get().Bounce = Detail::ParticleValue("bounce", v, 0.0f, 1.0f, "0 to 1"); },
+			"How much speed a chunk keeps bouncing off something, from 0 to 1");
+		particles.Property("friction", [](const ParticleEmitterRef& r) { return r.Get().Friction; },
+			[](const ParticleEmitterRef& r, float v) { r.Get().Friction = Detail::ParticleValue("friction", v, 0.0f, 1.0f, "0 to 1"); },
+			"How much a chunk slows sliding along something, from 0 to 1");
+		particles.Property("min_impact_speed", [](const ParticleEmitterRef& r) { return r.Get().MinImpactSpeed; },
+			[](const ParticleEmitterRef& r, float v) { r.Get().MinImpactSpeed = Detail::ParticleValue("min_impact_speed", v, 0.0f, Limits::MaxImpactSpeed, "0 to 1000"); },
+			"Meters per second: a chunk's first hit at least this hard is its landing, with dust, a sound and the 'debris landed' event");
+		particles.Property("dust", [](const ParticleEmitterRef& r) { return r.Get().Dust; },
+			[](const ParticleEmitterRef& r, bool v) { r.Get().Dust = v; }, "A puff of dust where each chunk lands");
+		particles.Property("dust_color", [](const ParticleEmitterRef& r) { return ColorValue { r.Get().DustColor }; },
+			[](const ParticleEmitterRef& r, const ColorValue& v) { r.Get().DustColor = Detail::ParticleColor("dust_color", v); },
+			"The dust's color and alpha (each 0 to 1)");
+		particles.Property("dust_size", [](const ParticleEmitterRef& r) { return r.Get().DustSize; },
+			[](const ParticleEmitterRef& r, float v) { r.Get().DustSize = Detail::ParticleValue("dust_size", v, 0.0f, Limits::MaxSize, "0 to 1000"); },
+			"Meters across a puff of dust grows to");
+		particles.Property("landing_sound", [](const ParticleEmitterRef& r) { return r.Get().LandingSound; },
+			[](const ParticleEmitterRef& r, const std::string& v) { r.Get().LandingSound = v; },
+			"A sound (asset path) played where each chunk lands, on the Effects bus; empty for none");
+		particles.Property("landing_volume", [](const ParticleEmitterRef& r) { return r.Get().LandingVolume; },
+			[](const ParticleEmitterRef& r, float v) { r.Get().LandingVolume = Detail::ParticleValue("landing_volume", v, 0.0f, 4.0f, "0 to 4"); },
+			"The landing sound's volume, from 0 to 4 (1 as recorded)");
+		particles.Property("landing_pitch_variation", [](const ParticleEmitterRef& r) { return r.Get().LandingPitchVariation; },
+			[](const ParticleEmitterRef& r, float v) { r.Get().LandingPitchVariation = Detail::ParticleValue("landing_pitch_variation", v, 0.0f, 1.0f, "0 to 1"); },
+			"How much each landing's pitch varies either way, from 0 to 1 (0.15: up to 15 percent higher or lower)");
 		particles.Method("play", [](const ParticleEmitterRef& r) { ParticleSystem::Play(r.Get()); },
 			"Starts a cycle (sending its burst), whether or not it was playing");
 		particles.Method("stop", [](const ParticleEmitterRef& r, bool clear) { ParticleSystem::Stop(r.Get(), clear); },
@@ -3154,6 +3363,246 @@ namespace Bellows::Scripting {
 			"For 'raycast': which way the surface it stopped on faces (for sparks and scorch marks)");
 
 		using ShapeLimits = EffectShapeComponent;
+		auto pathClass = api.template Class<PathRef>("Path",
+			"A curve through points that entities follow and meshes are laid along: patrol routes, rails, roads, camera tracks. "
+			"Positions given and returned here are in world space; the points stay with the entity when it moves");
+		pathClass.ReadOnly("point_count", [](const PathRef& r) { return static_cast<int>(r.Get().Points.size()); }, "How many points it has");
+		pathClass.Property("closed", [](const PathRef& r) { return r.Get().Closed; }, [](const PathRef& r, bool v) { r.Get().Closed = v; },
+			"True when the last point joins back to the first, making a loop");
+		pathClass.ReadOnly("length", [](const PathRef& r) { return PathSystem::GetCurve(r.Get()).GetLength() * Detail::PathScale(r); },
+			"Meters along the whole curve, in the world");
+		pathClass.Method("point", [](const PathRef& r, int index) { return Detail::PathToWorld(r, r.Get().Points[Detail::PathIndex(r, index)].Position); },
+			"Where point 'index' is (0 is the first)", Arg("index"));
+		pathClass.Method("set_point", [](const PathRef& r, int index, const glm::vec3& position)
+			{
+				r.Get().Points[Detail::PathIndex(r, index)].Position = Detail::PathToLocal(r, position);
+			}, "Moves point 'index' to a position", Arg("index"), Arg("position"));
+		pathClass.Method("add_point", [](const PathRef& r, const glm::vec3& position, int index)
+			{
+				std::vector<PathPoint>& points = r.Get().Points;
+				if (points.size() >= PathComponent::MaxPoints)
+					throw ScriptValueError("A Path has at most " + std::to_string(PathComponent::MaxPoints) + " points");
+				if (index < -1 || index > static_cast<int>(points.size()))
+					throw ScriptValueError("A Path's add_point index must be from 0 to " + std::to_string(points.size()) + ", or -1 for the end");
+				const size_t at = index < 0 ? points.size() : static_cast<size_t>(index);
+				points.insert(points.begin() + static_cast<std::ptrdiff_t>(at), PathPoint { Detail::PathToLocal(r, position) });
+				return static_cast<int>(at);
+			}, "Adds a point at a position, at the end or before point 'index', and returns its index", Arg("position"), Arg("index", -1));
+		pathClass.Method("remove_point", [](const PathRef& r, int index)
+			{
+				std::vector<PathPoint>& points = r.Get().Points;
+				points.erase(points.begin() + static_cast<std::ptrdiff_t>(Detail::PathIndex(r, index)));
+			}, "Removes point 'index'", Arg("index"));
+		pathClass.Method("point_at", [](const PathRef& r, float distance)
+			{
+				return Detail::PathToWorld(r, PathSystem::GetCurve(r.Get()).SampleAtDistance(Detail::PathDistance(r, distance)).Position);
+			}, "The position 'distance' meters along it from the first point (a closed path wraps round; an open one stops at its ends)", Arg("distance"));
+		pathClass.Method("direction_at", [](const PathRef& r, float distance)
+			{
+				const PathSample sample = PathSystem::GetCurve(r.Get()).SampleAtDistance(Detail::PathDistance(r, distance));
+				const glm::vec3 direction = glm::mat3(Detail::PathWorld(r)) * sample.Direction;
+				const float length = glm::length(direction);
+				return length > 1e-6f ? direction / length : glm::vec3(0.0f, 0.0f, -1.0f);
+			}, "The way it runs 'distance' meters along it, a direction of length 1", Arg("distance"));
+		pathClass.Method("nearest_distance", [](const PathRef& r, const glm::vec3& position)
+			{
+				const PathCurve& curve = PathSystem::GetCurve(r.Get());
+				return curve.GetNearestDistance(Detail::PathToLocal(r, position)) * Detail::PathScale(r);
+			}, "How far along it the point of the path nearest a position is, in meters", Arg("position"));
+
+		using MeshLimits = PathMeshSettings;
+		auto pathMesh = api.template Class<PathMeshRef>("PathMesh",
+			"A mesh made from the Path on the same entity: a cross-section swept along it (roads, rivers, pipes, curbs) or a model "
+			"bent along it (road pieces, rails, fences). It's built again whenever the path or these settings change, and with "
+			"collider on it collides as a static body");
+		pathMesh.Property("mode", [](const PathMeshRef& r) { return std::string(PathMeshModeToString(r.Get().Mode)); },
+			[](const PathMeshRef& r, const std::string& v)
+			{
+				const std::optional<PathMeshMode> mode = PathMeshModeFromString(v);
+				if (!mode)
+					throw ScriptValueError("Unknown path mesh mode '" + v + "'. Modes: extrude, bend");
+				r.Get().Mode = *mode;
+			}, "'extrude' sweeps shape along the path; 'bend' repeats mesh along it");
+		pathMesh.Property("shape", [](const PathMeshRef& r) { return std::string(PathMeshShapeToString(r.Get().Shape)); },
+			[](const PathMeshRef& r, const std::string& v)
+			{
+				const std::optional<PathMeshShape> shape = PathMeshShapeFromString(v);
+				if (!shape)
+					throw ScriptValueError("Unknown path mesh shape '" + v + "'. Shapes: strip, tube, channel, custom");
+				r.Get().Shape = *shape;
+			}, "For 'extrude': 'strip' (flat, width across), 'tube' (radius, sides), 'channel' (width, sides depth high) or 'custom' (custom_shape)");
+		pathMesh.Property("width", [](const PathMeshRef& r) { return r.Get().Width; },
+			[](const PathMeshRef& r, float v) { r.Get().Width = Detail::RangeValue("A PathMesh's width", v, MeshLimits::MinSize, MeshLimits::MaxSize, "0.001 to 10000"); },
+			"Strip and channel: meters across");
+		pathMesh.Property("depth", [](const PathMeshRef& r) { return r.Get().Depth; },
+			[](const PathMeshRef& r, float v) { r.Get().Depth = Detail::RangeValue("A PathMesh's depth", v, 0.0f, MeshLimits::MaxSize, "0 to 10000"); },
+			"Channel: meters its sides rise");
+		pathMesh.Property("radius", [](const PathMeshRef& r) { return r.Get().Radius; },
+			[](const PathMeshRef& r, float v) { r.Get().Radius = Detail::RangeValue("A PathMesh's radius", v, MeshLimits::MinSize, MeshLimits::MaxSize, "0.001 to 10000"); },
+			"Tube: meters from its middle to its surface");
+		pathMesh.Property("sides", [](const PathMeshRef& r) { return static_cast<int>(r.Get().Sides); },
+			[](const PathMeshRef& r, int v)
+			{
+				if (v < static_cast<int>(MeshLimits::MinSides) || v > static_cast<int>(MeshLimits::MaxSides))
+					throw ScriptValueError("A PathMesh's sides must be from 3 to 128");
+				r.Get().Sides = static_cast<uint32_t>(v);
+			}, "Tube: how many flat sides go round it, from 3 to 128");
+		pathMesh.Property("custom_shape",
+			[](const PathMeshRef& r)
+			{
+				std::vector<glm::vec3> points;
+				for (const glm::vec2& point : r.Get().CustomShape)
+					points.push_back(Detail::ToScriptVector(point));
+				return points;
+			},
+			[](const PathMeshRef& r, const std::vector<glm::vec3>& v)
+			{
+				if (v.size() > MeshLimits::MaxCustomPoints)
+					throw ScriptValueError("A PathMesh's custom_shape has at most 256 points");
+				std::vector<glm::vec2> points;
+				for (const glm::vec3& point : v)
+				{
+					if (!HasOnlyFiniteNumbers(point) || std::abs(point.x) > MeshLimits::MaxSize || std::abs(point.y) > MeshLimits::MaxSize)
+						throw ScriptValueError("A PathMesh's custom_shape points need ordinary numbers from -10000 to 10000");
+					points.emplace_back(point.x, point.y);
+				}
+				r.Get().CustomShape = std::move(points);
+			}, "For 'custom': points across (x, + to the right of the path) and up (y), joined in order; z is ignored. Going left to right, each piece faces up");
+		pathMesh.Property("offset", [](const PathMeshRef& r) { return Detail::ToScriptVector(r.Get().Offset); },
+			[](const PathMeshRef& r, const glm::vec3& v)
+			{
+				r.Get().Offset = { Detail::RangeValue("A PathMesh's offset", v.x, -MeshLimits::MaxSize, MeshLimits::MaxSize, "-10000 to 10000"),
+					Detail::RangeValue("A PathMesh's offset", v.y, -MeshLimits::MaxSize, MeshLimits::MaxSize, "-10000 to 10000") };
+			}, "The cross-section moved across (x) and up (y) from the path, in meters; z is ignored");
+		pathMesh.Property("spacing", [](const PathMeshRef& r) { return r.Get().Spacing; },
+			[](const PathMeshRef& r, float v) { r.Get().Spacing = Detail::RangeValue("A PathMesh's spacing", v, MeshLimits::MinSpacing, MeshLimits::MaxSpacing, "0.01 to 1000"); },
+			"For 'extrude': the most meters between cross-sections; smaller is smoother");
+		pathMesh.Property("mesh", [](const PathMeshRef& r) { return r.Get().MeshPath; },
+			[](const PathMeshRef& r, const std::string& v) { r.Get().MeshPath = v; }, "For 'bend': the model (an asset path), its forward (-Z) along the path");
+		pathMesh.Property("material", [](const PathMeshRef& r) { return r.Get().MaterialPath; },
+			[](const PathMeshRef& r, const std::string& v) { r.Get().MaterialPath = v; }, "A material (an asset path); empty uses the default, or the model's own");
+		pathMesh.Property("tile_length", [](const PathMeshRef& r) { return r.Get().TileLength; },
+			[](const PathMeshRef& r, float v) { r.Get().TileLength = Detail::RangeValue("A PathMesh's tile_length", v, MeshLimits::MinTileLength, MeshLimits::MaxTileLength, "0.01 to 10000"); },
+			"For 'extrude': meters along the path one copy of the texture covers");
+		pathMesh.Property("cast_shadows", [](const PathMeshRef& r) { return r.Get().CastShadows; }, [](const PathMeshRef& r, bool v) { r.Get().CastShadows = v; }, "");
+		pathMesh.Property("visible", [](const PathMeshRef& r) { return r.Get().Visible; }, [](const PathMeshRef& r, bool v) { r.Get().Visible = v; }, "");
+		pathMesh.Property("collider", [](const PathMeshRef& r) { return r.Get().Collider; }, [](const PathMeshRef& r, bool v) { r.Get().Collider = v; },
+			"True: it collides as a static body, without a RigidBody");
+		pathMesh.ReadOnly("vertex_count", [](const PathMeshRef& r) { return r.Get().RuntimeMesh ? static_cast<int>(r.Get().RuntimeMesh->GetVertices().size()) : 0; },
+			"How many vertices its mesh has now (0 when there's nothing to build); a change shows after the next frame");
+
+		using SpawnLimits = PathSpawnerSettings;
+		auto pathSpawner = api.template Class<PathSpawnerRef>("PathSpawner",
+			"Places copies of a model or prefab along the Path on the same entity, every spacing meters, kept in step with the path: "
+			"fence posts, trees, lamps, crates. The copies are made again whenever the path or these settings change; they aren't saved");
+		pathSpawner.Property("item", [](const PathSpawnerRef& r) { return std::string(PathSpawnItemToString(r.Get().Item)); },
+			[](const PathSpawnerRef& r, const std::string& v)
+			{
+				const std::optional<PathSpawnItem> item = PathSpawnItemFromString(v);
+				if (!item)
+					throw ScriptValueError("Unknown path spawner item '" + v + "'. Items: model, prefab");
+				r.Get().Item = *item;
+			}, "'model' draws mesh at every place (fast, nothing else); 'prefab' places a copy of prefab there, with its colliders, lights and scripts");
+		pathSpawner.Property("mesh", [](const PathSpawnerRef& r) { return r.Get().MeshPath; },
+			[](const PathSpawnerRef& r, const std::string& v) { r.Get().MeshPath = v; }, "For 'model': the model (an asset path or a built-in shape)");
+		pathSpawner.Property("material", [](const PathSpawnerRef& r) { return r.Get().MaterialPath; },
+			[](const PathSpawnerRef& r, const std::string& v) { r.Get().MaterialPath = v; }, "For 'model': a material; empty uses the model's own");
+		pathSpawner.Property("prefab", [](const PathSpawnerRef& r) { return r.Get().PrefabPath; },
+			[](const PathSpawnerRef& r, const std::string& v) { r.Get().PrefabPath = v; }, "For 'prefab': the prefab (an asset path)");
+		pathSpawner.Property("spacing", [](const PathSpawnerRef& r) { return r.Get().Spacing; },
+			[](const PathSpawnerRef& r, float v) { r.Get().Spacing = Detail::RangeValue("A PathSpawner's spacing", v, SpawnLimits::MinSpacing, SpawnLimits::MaxSpacing, "0.05 to 10000"); },
+			"Meters along the path between copies");
+		pathSpawner.Property("start_offset", [](const PathSpawnerRef& r) { return r.Get().StartOffset; },
+			[](const PathSpawnerRef& r, float v) { r.Get().StartOffset = Detail::RangeValue("A PathSpawner's start_offset", v, 0.0f, SpawnLimits::MaxDistance, "0 to 10000"); },
+			"Meters along the path to the first copy");
+		pathSpawner.Property("side", [](const PathSpawnerRef& r) { return std::string(PathSpawnSideToString(r.Get().Side)); },
+			[](const PathSpawnerRef& r, const std::string& v)
+			{
+				const std::optional<PathSpawnSide> side = PathSpawnSideFromString(v);
+				if (!side)
+					throw ScriptValueError("Unknown path spawner side '" + v + "'. Sides: center, left, right, both");
+				r.Get().Side = *side;
+			}, "'center' on the path, 'left' or 'right' side_distance off it, 'both' a copy on each side");
+		pathSpawner.Property("side_distance", [](const PathSpawnerRef& r) { return r.Get().SideDistance; },
+			[](const PathSpawnerRef& r, float v) { r.Get().SideDistance = Detail::RangeValue("A PathSpawner's side_distance", v, -SpawnLimits::MaxDistance, SpawnLimits::MaxDistance, "-10000 to 10000"); },
+			"Meters across the path for 'left', 'right' and 'both'");
+		pathSpawner.Property("face_path", [](const PathSpawnerRef& r) { return r.Get().FacePath; }, [](const PathSpawnerRef& r, bool v) { r.Get().FacePath = v; },
+			"True: each copy's forward (-Z) points along the path; false: they keep the path entity's turn");
+		pathSpawner.Property("rotation_jitter", [](const PathSpawnerRef& r) { return r.Get().RotationJitter; },
+			[](const PathSpawnerRef& r, float v) { r.Get().RotationJitter = Detail::RangeValue("A PathSpawner's rotation_jitter", v, 0.0f, SpawnLimits::MaxRotationJitter, "0 to 180"); },
+			"Degrees each copy may turn either way about its up, at random");
+		pathSpawner.Property("scale_jitter", [](const PathSpawnerRef& r) { return r.Get().ScaleJitter; },
+			[](const PathSpawnerRef& r, float v) { r.Get().ScaleJitter = Detail::RangeValue("A PathSpawner's scale_jitter", v, 0.0f, SpawnLimits::MaxScaleJitter, "0 to 0.9"); },
+			"How much bigger or smaller each copy may be at random, as a fraction (0.2: from 0.8 to 1.2 times)");
+		pathSpawner.Property("position_jitter", [](const PathSpawnerRef& r) { return r.Get().PositionJitter; },
+			[](const PathSpawnerRef& r, float v) { r.Get().PositionJitter = Detail::RangeValue("A PathSpawner's position_jitter", v, 0.0f, SpawnLimits::MaxDistance, "0 to 10000"); },
+			"Meters each copy may move either way across the path, at random");
+		pathSpawner.Property("seed", [](const PathSpawnerRef& r) { return static_cast<int>(r.Get().Seed); },
+			[](const PathSpawnerRef& r, int v)
+			{
+				if (v < 0)
+					throw ScriptValueError("A PathSpawner's seed must be 0 or more");
+				r.Get().Seed = static_cast<uint32_t>(v);
+			}, "The jitter's seed: the same seed always places the same way");
+		pathSpawner.Property("cast_shadows", [](const PathSpawnerRef& r) { return r.Get().CastShadows; }, [](const PathSpawnerRef& r, bool v) { r.Get().CastShadows = v; }, "For 'model'");
+		pathSpawner.Property("visible", [](const PathSpawnerRef& r) { return r.Get().Visible; }, [](const PathSpawnerRef& r, bool v) { r.Get().Visible = v; }, "For 'model'");
+		pathSpawner.ReadOnly("count", [](const PathSpawnerRef& r)
+			{
+				const PathSpawnerComponent& c = r.Get();
+				return static_cast<int>(c.Item == PathSpawnItem::Model ? c.RuntimePlacements.size() : c.RuntimeSpawned.size());
+			}, "How many copies it has placed now; a change shows after the next frame");
+
+		using FollowerLimits = PathFollowerComponent;
+		auto pathFollower = api.template Class<PathFollowerRef>("PathFollower",
+			"Moves its entity along a Path during play: moving platforms, patrols, rails, camera tracks. Scripts hear 'path ended' when it "
+			"reaches an end");
+		pathFollower.Property("speed", [](const PathFollowerRef& r) { return r.Get().Speed; },
+			[](const PathFollowerRef& r, float v) { r.Get().Speed = Detail::RangeValue("A PathFollower's speed", v, -FollowerLimits::MaxSpeed, FollowerLimits::MaxSpeed, "-100000 to 100000"); },
+			"Meters a second along the path; below 0 it goes backward");
+		pathFollower.Property("end_mode", [](const PathFollowerRef& r) { return std::string(PathEndModeToString(r.Get().EndMode)); },
+			[](const PathFollowerRef& r, const std::string& v)
+			{
+				const std::optional<PathEndMode> mode = PathEndModeFromString(v);
+				if (!mode)
+					throw ScriptValueError("Unknown path end_mode '" + v + "'. Modes: loop, ping_pong, stop");
+				r.Get().EndMode = *mode;
+			}, "At an end: 'loop' starts again from the other end, 'ping_pong' turns back, 'stop' stays there and stops playing");
+		pathFollower.Property("facing", [](const PathFollowerRef& r) { return std::string(PathFacingToString(r.Get().Facing)); },
+			[](const PathFollowerRef& r, const std::string& v)
+			{
+				const std::optional<PathFacing> facing = PathFacingFromString(v);
+				if (!facing)
+					throw ScriptValueError("Unknown path facing '" + v + "'. Facings: none, forward_3d, forward_2d");
+				r.Get().Facing = *facing;
+			}, "'forward_3d' points its forward (-Z) along the path; 'forward_2d' turns it around Z so its right (+X) does; 'none' leaves it turned as it is");
+		pathFollower.Property("start_distance", [](const PathFollowerRef& r) { return r.Get().StartDistance; },
+			[](const PathFollowerRef& r, float v) { r.Get().StartDistance = Detail::RangeValue("A PathFollower's start_distance", v, -FollowerLimits::MaxDistance, FollowerLimits::MaxDistance, "-10000000 to 10000000"); },
+			"Meters along the path where it starts");
+		pathFollower.Property("playing", [](const PathFollowerRef& r) { return r.Get().Playing; }, [](const PathFollowerRef& r, bool v) { r.Get().Playing = v; },
+			"False while it stays where it is");
+		pathFollower.Property("distance",
+			[](const PathFollowerRef& r)
+			{
+				const PathFollowerComponent& c = r.Get();
+				return c.RuntimeStarted ? c.RuntimeDistance : std::max(0.0f, c.StartDistance);
+			},
+			[](const PathFollowerRef& r, float v)
+			{
+				PathFollowerComponent& c = r.Get();
+				c.RuntimeDistance = Detail::RangeValue("A PathFollower's distance", v, -FollowerLimits::MaxDistance, FollowerLimits::MaxDistance, "-10000000 to 10000000");
+				c.RuntimeStarted = true;
+				Entity entity = r.GetEntity();
+				if (Entity pathEntity = entity.GetScene()->TryGetEntityByUUID(c.Path); pathEntity && pathEntity.HasComponent<PathComponent>())
+				{
+					const float worldLength = PathSystem::GetCurve(pathEntity.GetComponent<PathComponent>()).GetLength()
+						* PathSystem::GetWorldScale(entity.GetScene()->GetWorldTransform(pathEntity));
+					c.RuntimeDistance = std::clamp(c.RuntimeDistance, 0.0f, worldLength);
+				}
+				entity.GetScene()->PlacePathFollower(entity);
+			}, "Meters along the path it is now; setting it moves the entity there at once");
+		pathFollower.Method("play", [](const PathFollowerRef& r) { r.Get().Playing = true; }, "Starts it moving (again, after it stopped at an end)");
+		pathFollower.Method("stop", [](const PathFollowerRef& r) { r.Get().Playing = false; }, "Stops it where it is");
+
 		auto effectShape = api.template Class<EffectShapeRef>("EffectShape",
 			"A glowing or textured surface for effects: shockwave rings, magic circles, shields, light pillars, portals. It plays a "
 			"cycle that changes its size, color and dissolve, and can spin, scroll its texture, fade at its edges and rim, and dissolve away");
@@ -3831,6 +4280,47 @@ namespace Bellows::Scripting {
 				c.Target = target.GetUUID();
 			},
 			"For 'entity': the entity it reaches, or nothing");
+		pathSpawner.ReadOnly("copies", [](const PathSpawnerRef& r)
+			{
+				std::vector<ScriptEntity> copies;
+				Scene& scene = *r.GetEntity().GetScene();
+				for (UUID id : r.Get().RuntimeSpawned)
+				{
+					if (Entity copy = scene.TryGetEntityByUUID(id))
+						copies.emplace_back(copy);
+				}
+				return copies;
+			}, "For 'prefab': the entities it placed, in order along the path (they're replaced when the path or settings change)");
+		pathFollower.Property("path",
+			[](const PathFollowerRef& r) -> std::optional<ScriptEntity>
+			{
+				if (Entity pathEntity = r.GetEntity().GetScene()->TryGetEntityByUUID(r.Get().Path))
+					return ScriptEntity(pathEntity);
+				return std::nullopt;
+			},
+			[](const PathFollowerRef& r, const std::optional<ScriptEntity>& v)
+			{
+				PathFollowerComponent& c = r.Get();
+				if (!v)
+				{
+					c.Path = 0;
+					return;
+				}
+				Entity pathEntity = v->Resolve();
+				if (pathEntity.GetScene() != r.GetEntity().GetScene())
+					throw ScriptValueError("A PathFollower's path must be in the same scene as the follower");
+				if (!pathEntity.HasComponent<PathComponent>())
+					throw ScriptValueError("A PathFollower's path must be an entity with a Path component");
+				if (pathEntity == r.GetEntity() || pathEntity.IsDescendantOf(r.GetEntity()))
+					throw ScriptValueError("A PathFollower can't follow a path on its own entity or under it, which would move with it");
+				if (pathEntity.GetUUID() != c.Path)
+				{
+					c.Path = pathEntity.GetUUID();
+					c.RuntimeStarted = false;
+					c.RuntimeBackward = false;
+				}
+			},
+			"The entity with the Path it follows, or nothing");
 		camera2D.Property("follow",
 			[](const Camera2DRef& r) -> std::optional<ScriptEntity>
 			{
@@ -4421,6 +4911,26 @@ namespace Bellows::Scripting {
 				return ScriptEntity(root);
 			}, "Spawns a .bprefab and returns its root entity",
 			Arg("prefab"), Arg("position", std::optional<glm::vec3>()), Arg("parent", std::optional<ScriptEntity>()));
+		api.Function("play_effect", [](const std::string& path, const glm::vec3& position)
+			{
+				std::string error;
+				Entity played = EffectSystem::PlayAt(RequireContextScene(), path, position, {}, error);
+				if (!played)
+					throw ScriptValueError(error);
+				return ScriptEntity(played);
+			}, "Plays a .beffect once at a place, on an entity of its own that removes itself when the effect finishes; returns that entity",
+			Arg("path"), Arg("position"));
+		api.Function("play_effect_on", [](const ScriptEntity& target, const std::string& path)
+			{
+				Entity parent = target.Resolve();
+				std::string error;
+				Entity played = EffectSystem::PlayAt(*parent.GetScene(), path, glm::vec3(0.0f), parent, error);
+				if (!played)
+					throw ScriptValueError(error);
+				return ScriptEntity(played);
+			}, "Plays a .beffect once on an entity, following it (a torch's fire, a spell on a hand), on an entity of its own under it "
+			"that removes itself when the effect finishes; returns that entity",
+			Arg("entity"), Arg("path"));
 		api.Function("primary_camera", []() { return EntityOrNone(RequireContextScene().GetPrimaryCameraEntity()); }, "");
 		api.Function("screen_to_world_ray", [](const glm::vec2& screenPosition) -> std::optional<std::pair<glm::vec3, glm::vec3>>
 			{
@@ -4537,7 +5047,8 @@ namespace Bellows::Scripting {
 			}, "Plays a one-shot 2D sound", Arg("path"), Arg("volume", 1.0f), Arg("bus", std::string("Effects")));
 		api.Function("set_master_volume", [](float volume) { AudioEngine::SetMasterVolume(volume); }, "", Arg("volume"));
 		api.Function("get_master_volume", []() { return AudioEngine::GetMasterVolume(); }, "");
-		api.Function("bus_names", []() { return AudioEngine::GetBusNames(); }, "The audio buses: Master, Music, Effects");
+		api.Function("bus_names", []() { return AudioEngine::GetBusNames(); },
+			"The audio buses: Master, Music, Effects and the ones the project adds in Project Settings");
 		api.Function("set_bus_volume", [](const std::string& bus, float volume)
 			{
 				Detail::RequireBus(bus);
@@ -4558,6 +5069,53 @@ namespace Bellows::Scripting {
 				Detail::RequireBus(bus);
 				return AudioEngine::IsBusMuted(bus);
 			}, "", Arg("bus"));
+		api.Function("bus_effects", [](const std::string& bus)
+			{
+				Detail::RequireBus(bus);
+				std::vector<std::string> names;
+				for (const AudioEffectConfig& effect : AudioEngine::GetMixer().Find(bus)->Effects)
+					names.push_back(AudioEffects::GetName(effect.Type));
+				return names;
+			}, "The effects a bus's sound runs through, in order: low_pass, high_pass, reverb, delay, compressor, limiter", Arg("bus"));
+		api.Function("add_bus_effect", [](const std::string& bus, const std::string& effect)
+			{
+				Detail::RequireBus(bus);
+				const AudioEffectType type = Detail::RequireEffectName(effect);
+				const std::optional<size_t> index = AudioEngine::AddBusEffect(bus, type);
+				if (!index)
+					throw ScriptValueError("The '" + bus + "' bus has " + std::to_string(AudioMixerConfig::MaxEffects) + " effects, the most a bus can have");
+				return static_cast<int>(*index);
+			}, "Adds an effect (low_pass, high_pass, reverb, delay, compressor or limiter) at the end of a bus's chain, with its "
+			"default settings; returns its number in the chain", Arg("bus"), Arg("effect"));
+		api.Function("remove_bus_effect", [](const std::string& bus, int index)
+			{
+				Detail::RequireBusEffect(bus, index);
+				AudioEngine::RemoveBusEffect(bus, static_cast<size_t>(index));
+			}, "Removes the effect at that number in a bus's chain (the first is 0); the ones after it move up", Arg("bus"), Arg("index"));
+		api.Function("set_bus_effect", [](const std::string& bus, int index, const std::string& setting, float value)
+			{
+				const AudioEffectSetting& range = Detail::RequireEffectSetting(Detail::RequireBusEffect(bus, index), setting);
+				if (!std::isfinite(value))
+					throw ScriptValueError("A " + std::string(range.Name) + " needs an ordinary number");
+				AudioEngine::SetBusEffectValue(bus, static_cast<size_t>(index), setting, value);
+			}, "Changes one setting of a bus's effect (kept in its range), as the sound plays: a low_pass's cutoff and resonance; "
+			"a reverb's room_size, damping, width, wet and dry; a delay's time, feedback, wet and dry; a compressor's threshold, ratio, "
+			"attack, release and makeup; a limiter's ceiling and release", Arg("bus"), Arg("index"), Arg("setting"), Arg("value"));
+		api.Function("get_bus_effect", [](const std::string& bus, int index, const std::string& setting)
+			{
+				const AudioEffectConfig& effect = Detail::RequireBusEffect(bus, index);
+				Detail::RequireEffectSetting(effect, setting);
+				return effect.Get(setting);
+			}, "One setting of a bus's effect", Arg("bus"), Arg("index"), Arg("setting"));
+		api.Function("set_bus_effect_enabled", [](const std::string& bus, int index, bool enabled)
+			{
+				Detail::RequireBusEffect(bus, index);
+				AudioEngine::SetBusEffectEnabled(bus, static_cast<size_t>(index), enabled);
+			}, "Turns a bus's effect on or off, keeping it and its settings in the chain", Arg("bus"), Arg("index"), Arg("enabled", true));
+		api.Function("is_bus_effect_enabled", [](const std::string& bus, int index)
+			{
+				return Detail::RequireBusEffect(bus, index).Enabled;
+			}, "", Arg("bus"), Arg("index"));
 	}
 
 }

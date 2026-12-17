@@ -323,7 +323,13 @@ namespace Bellows::Scripting {
 	using ParticleEmitterRef = ComponentRef<ParticleEmitterComponent>;
 	using TrailRef = ComponentRef<TrailComponent>;
 	using BeamRef = ComponentRef<BeamComponent>;
+	using PathRef = ComponentRef<PathComponent>;
+	using PathFollowerRef = ComponentRef<PathFollowerComponent>;
+	using PathMeshRef = ComponentRef<PathMeshComponent>;
+	using PathSpawnerRef = ComponentRef<PathSpawnerComponent>;
 	using EffectShapeRef = ComponentRef<EffectShapeComponent>;
+	using EffectRef = ComponentRef<EffectComponent>;
+	using EffectLayerRef = ComponentRef<EffectLayerComponent>;
 	using DecalRef = ComponentRef<DecalComponent>;
 	using UICanvasRef = ComponentRef<UICanvasComponent>;
 	using UIRectRef = ComponentRef<UIRectComponent>;
@@ -340,7 +346,7 @@ namespace Bellows::Scripting {
 	using ComponentHandle = std::variant<TransformRef, MeshRendererRef, MeshInstancesRef, TerrainRef, CameraRef, Camera2DRef, SpriteRendererRef, SpriteAnimatorRef, TileMapRef, DirectionalLightRef, PointLightRef,
 		SpotLightRef, AreaLightRef, GIVolumeRef, ReflectionProbeRef, SkyLightRef, RigidBodyRef, BoxColliderRef, SphereColliderRef, CapsuleColliderRef, MeshColliderRef, JointRef, RagdollRef, CharacterControllerRef,
 		RigidBody2DRef, BoxCollider2DRef, CircleCollider2DRef, CapsuleCollider2DRef,
-		ScriptRef, AudioSourceRef, AnimatorRef, TimelineRef, NavAgentRef, NavLinkRef, BoneAttachmentRef, AudioListenerRef, TextRef, ParticleEmitterRef, TrailRef, BeamRef, EffectShapeRef, DecalRef, UICanvasRef, UIRectRef, UIImageRef, UILayoutRef, UIScrollRef,
+		ScriptRef, AudioSourceRef, AnimatorRef, TimelineRef, NavAgentRef, NavLinkRef, BoneAttachmentRef, AudioListenerRef, TextRef, ParticleEmitterRef, TrailRef, BeamRef, PathRef, PathFollowerRef, PathMeshRef, PathSpawnerRef, EffectShapeRef, EffectRef, EffectLayerRef, DecalRef, UICanvasRef, UIRectRef, UIImageRef, UILayoutRef, UIScrollRef,
 		UIButtonRef, UIToggleRef, UISliderRef, UIDropdownRef, UITextInputRef>;
 
 	// A handle to a tween (what tween and tween_by return). It keeps the entity and property it was

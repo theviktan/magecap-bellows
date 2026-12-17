@@ -192,7 +192,7 @@ namespace Bellows {
 
 	bool AssetDatabase::IsDataFile(const std::filesystem::path& path)
 	{
-		static const std::set<std::string> c_Extensions = { ".bscene", ".bprefab", ".bmat", ".btimeline", ".bspriteframes", ".btileset", ".btheme" };
+		static const std::set<std::string> c_Extensions = { ".bscene", ".bprefab", ".beffect", ".bmat", ".btimeline", ".bspriteframes", ".btileset", ".btheme" };
 		return c_Extensions.contains(path.extension().string());
 	}
 

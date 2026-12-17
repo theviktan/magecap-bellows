@@ -14,15 +14,15 @@ fully scriptable so agents can build games through it.
 | Folder | Contents |
 |--------|----------|
 | `Bellows/` | The engine, a static library. `Source/Bellows/<Module>/` (Core, Animation: skeletons and clips, Navigation: navmeshes (Recast/Detour) baked from colliders, terrains and links, whole or an area at a time on the job system, and the agents that walk them (DetourCrowd) and cross their links, Renderer, Scene, Physics, Audio, Scripting, Asset, Project, Serialization, Math, ImGui, Text: fonts with MSDF atlases and text layout, UI: game UI layout math) and `Shaders/` (GLSL, compiled to SPIR-V at build time). |
-| `BellowsEditor/` | The editor executable: `EditorLayer` (scene/play/undo/viewport, Scene/Script/Animation workspaces), `Panels/` (including `ScriptEditorPanel`, the built-in code editor and Attach Script dialog), `ProjectManager` (the window shown when no project is open, and the New Project dialog), UI-free logic compiled into `BellowsTests` (`ScriptDocument`: script languages, templates, outlines, syntax checks; `ProjectList`: project names, scanning, sorting, new-project checks; `UITemplates`: what Create → UI makes, and the anchor presets, shared with `bellows.editor`; `TilePainting`: the Tile Palette's tools, strokes (of tiles or terrains) and the mouse's ray onto a tile map; `TerrainSculpting`: the Terrain tools (raise, lower, smooth, flatten, paint, holes), their strokes, the mouse's ray onto a terrain and the patches of ground undo puts back; `SpriteFramesEditing`: what the Sprite Frames editor does to clips (a sheet's likely grid, adding cells, moving frames); `SpriteSlicing`: what the Inspector's sprite slicer does to a sprite's Region and Border (the grid it starts with, cells, blocks, dragged rectangles); `View2D`: the 2D view's grid steps, snapping onto the grid and guides, and ruler marks (`ViewportGuides` draws the rulers and guides); `ForgeScriptAssist`: ForgeScript completion and hover from the language server; `ScriptDebugger`: the ForgeScript debugger's breakpoints, stops and stepping; `UpdateChecker`: the update check, its manifest, versions and downloads; `GameWindowSession`: Play in a game window, running `BellowsRuntime` as a child process (`Core/Process`) and moving its log into the Console; `EditorSettings`), `EditorScriptAPI` (`bellows.editor`), `AgentServer`. |
+| `BellowsEditor/` | The editor executable: `EditorLayer` (scene/play/undo/viewport, Scene/Script/Animation workspaces), `Panels/` (including `ScriptEditorPanel`, the built-in code editor and Attach Script dialog), `ProjectManager` (the window shown when no project is open, and the New Project dialog), UI-free logic compiled into `BellowsTests` (`ScriptDocument`: script languages, templates, outlines, syntax checks; `ProjectList`: project names, scanning, sorting, new-project checks; `EffectLayers`: the effect tab's layer kinds, what Add Layer makes, and the starter effects; `UITemplates`: what Create → UI makes, and the anchor presets, shared with `bellows.editor`; `TilePainting`: the Tile Palette's tools, strokes (of tiles or terrains) and the mouse's ray onto a tile map; `TerrainSculpting`: the Terrain tools (raise, lower, smooth, flatten, paint, holes), their strokes, the mouse's ray onto a terrain and the patches of ground undo puts back; `PathEditing`: what the editor does to a Path's points (picking one on screen, where Shift+click adds one, inserting, removing, switching Smooth and Bezier); `SpriteFramesEditing`: what the Sprite Frames editor does to clips (a sheet's likely grid, adding cells, moving frames); `SpriteSlicing`: what the Inspector's sprite slicer does to a sprite's Region and Border (the grid it starts with, cells, blocks, dragged rectangles); `View2D`: the 2D view's grid steps, snapping onto the grid and guides, and ruler marks (`ViewportGuides` draws the rulers and guides); `ForgeScriptAssist`: ForgeScript completion and hover from the language server; `ScriptDebugger`: the ForgeScript debugger's breakpoints, stops and stepping; `UpdateChecker`: the update check, its manifest, versions and downloads; `GameWindowSession`: Play in a game window, running `BellowsRuntime` as a child process (`Core/Process`) and moving its log into the Console; `EditorSettings`), `EditorScriptAPI` (`bellows.editor`), `AgentServer`. |
 | `BellowsRuntime/` | The game player. Exported games are this executable renamed. |
 | `BellowsTests/` | doctest unit/integration tests (`Source/`) and editor automation tests (`Scripts/`). |
 | `ForgeScript/` | The ForgeScript language (compiler, VM, standard library, `forgescript` tool, tests). Engine-independent, `namespace ForgeScript`; read `ForgeScript/AGENTS.md` before changing it. |
 | `Python/` | The Python package games import (`bellows/__init__.py`, `bellows/editor.py`) and `_bellows.pyi`, the generated type stub of the native module (for editors and type checkers). |
 | `Projects/FeatureTest/` | Sample project using every component; `Assets/Scripts/FeatureTest.py` tests the whole scripting API, after `FeatureTest.forge` tests it from ForgeScript. Rebuilt by `Tools/BuildFeatureTest.py`. |
 | `Projects/FeatureTest2D/` | The 2D sample: a 2D project whose scene puts the 2D engine to work (camera, sprites, animation, tilemaps, every 2D body and collider, triggers, one-way platforms); `FeatureTest2D.forge` checks how it behaves and `FeatureTest2D.py` reports. Rebuilt by `Tools/BuildFeatureTest2D.py`. |
-| `Resources/` | Editor fonts and icons; the app icon (`Icons/Bellows.svg`, its source, and the generated `Bellows.png` and `Bellows.ico`; the build adds ForgeScript's `Icons/ForgeScript.png` from `ForgeScript/Icons`, shown on `.forge` files); `forgescript-api.json`, the generated script API description `forgescript --lsp` reads (copied next to the programs). |
-| `Tools/` | `bellows_cli.py` (agent client), `BuildFeatureTest.py`, `BuildFeatureTest2D.py`, `GenerateIconHeader.py`, `GenerateTestFonts.py` (writes the CFF test font), `GenerateTestModels.py` (writes the skinned, animated test models), `GenerateAppIcon.py` (rebuilds an app icon's PNG and ICO from its SVG; by default `Resources/Icons/Bellows.svg`), `GeneratePythonStubs.py` (writes `Python/_bellows.pyi`), `LTC/GenerateLTCTables.cpp` (writes the area lights' tables, `Bellows/Source/Bellows/Renderer/LTCTables.inl`; built with the tests as `GenerateLTCTables`), `PackageRelease.py` (ready-to-run package with bundled Python; CI uploads it for Windows), `CheckNoAiStamps.py` (rule 7: no tool notices or AI co-authors in tracked files or commit messages, Assisted-by lines only in the agreed form, no AI names or addresses on commits, no C2PA stamps in images), `Installer/MageCapBellows.iss` (the Windows setup program, Inno Setup 6), `WriteUpdateManifest.py` (writes a release's `update.json`), `UpdateServer/` (the Cloudflare Worker at updates.magecapgames.com that serves updates from the GitHub releases; see `docs/Updates.md`), `CheckRoadmap.py` (checks `docs/Roadmap.md`'s feature checklist, and at a release that every row planned for it is Done). |
+| `Resources/` | Editor fonts and icons; the app icon (`Icons/Bellows.svg`, its source, and the generated `Bellows.png` and `Bellows.ico`; the build adds ForgeScript's `Icons/ForgeScript.png` from `ForgeScript/Icons`, shown on `.forge` files); `Effects/`, the starter effects the Content panel offers (made by `Tools/BuildStarterEffects.py`) and their models; `forgescript-api.json`, the generated script API description `forgescript --lsp` reads (copied next to the programs). |
+| `Tools/` | `bellows_cli.py` (agent client), `BuildFeatureTest.py`, `BuildFeatureTest2D.py`, `GenerateIconHeader.py`, `GenerateTestFonts.py` (writes the CFF test font), `GenerateTestModels.py` (writes the skinned, animated test models), `GenerateEffectModels.py` (writes the rock and crate models the starter effects use, `Resources/Effects/Models`), `BuildStarterEffects.py` (run in the editor: makes the starter effects, `Resources/Effects/*.beffect` and `Starters.json`, through the effect tab), `GenerateAppIcon.py` (rebuilds an app icon's PNG and ICO from its SVG; by default `Resources/Icons/Bellows.svg`), `GeneratePythonStubs.py` (writes `Python/_bellows.pyi`), `LTC/GenerateLTCTables.cpp` (writes the area lights' tables, `Bellows/Source/Bellows/Renderer/LTCTables.inl`; built with the tests as `GenerateLTCTables`), `PackageRelease.py` (ready-to-run package with bundled Python; CI uploads it for Windows), `CheckNoAiStamps.py` (rule 7: no tool notices or AI co-authors in tracked files or commit messages, Assisted-by lines only in the agreed form, no AI names or addresses on commits, no C2PA stamps in images), `Installer/MageCapBellows.iss` (the Windows setup program, Inno Setup 6), `WriteUpdateManifest.py` (writes a release's `update.json`), `UpdateServer/` (the Cloudflare Worker at updates.magecapgames.com that serves updates from the GitHub releases; see `docs/Updates.md`), `CheckRoadmap.py` (checks `docs/Roadmap.md`'s feature checklist, and at a release that every row planned for it is Done). |
 | `docs/` | `ScriptingAPI.md`, `EditorAutomation.md`, `ForgeScript/` (language guide, reference, C++ API), `ReleaseNotes/<version>.md` (the text of each GitHub Release), images. |
 | `vendor/` | Third-party code as git submodules plus `vendor/CMakeLists.txt`. Never edit submodule contents. |
 
@@ -78,7 +78,7 @@ Run a single doctest case with `build/linux-debug/bin/BellowsTests -tc="*name*"`
 
 `BellowsTests/Source/FuzzTests.cpp` fuzzes every loader that reads a file a user or a download can
 hand the engine (images, glTF, fonts, audio, scenes, prefabs, materials, themes, `.bimport`,
-`.bproject`, `.bnav` navmeshes, `.bgi` baked GI, `.btex` imported textures, `.bmodel` imported models, `.bpak` asset packs, `.btileset` tilesets, `.bspriteframes` sprite frames, `.btimeline` timelines, `.bterrain` terrains). It mutates valid files from a fixed seed, so a run is the same everywhere, and writes
+`.bproject`, `.bnav` navmeshes, `.bgi` baked GI, `.btex` imported textures, `.bmodel` imported models, `.bpak` asset packs, `.btileset` tilesets, `.bspriteframes` sprite frames, `.btimeline` timelines, `.bterrain` terrains, `.beffect` effects). It mutates valid files from a fixed seed, so a run is the same everywhere, and writes
 each input to `TestOutput/Fuzz/<target>/` before loading it, so a crash leaves its file there. A
 loader that reads a new kind of file gets a fuzz test there too. CI runs a few hundred inputs per
 loader; before a release, or after changing a loader, run longer and under AddressSanitizer, which
@@ -93,8 +93,8 @@ cmake --build build/asan -j3 --target BellowsTests   # More jobs can run out of 
 cd build/asan/bin && ASAN_OPTIONS=detect_leaks=0 BELLOWS_FUZZ_MINUTES=3 ./BellowsTests -tc="Fuzz:*"
 ```
 
-A long run is capped at one hour (Ron, Dec 2 2026): `BELLOWS_FUZZ_MINUTES=3` gives each of the 18 fuzz
-tests three minutes (54 in all; four would go past the hour), and one test run alone (`-tc="Fuzz: damaged ForgeScript*"`, say) gets
+A long run is capped at one hour (Ron, Dec 2 2026): `BELLOWS_FUZZ_MINUTES=3` gives each of the 19 fuzz
+tests three minutes (57 in all; four would go past the hour), and one test run alone (`-tc="Fuzz: damaged ForgeScript*"`, say) gets
 `BELLOWS_FUZZ_MINUTES=60`. Each timed test says how many inputs it tried; post that count with the
 result. `BELLOWS_FUZZ_ITERATIONS=<number>` runs a set number of inputs instead, and
 `BELLOWS_FUZZ_SEED=<number>` tries different mutations. `BellowsTests/Data/CFFTest.otf`, the CFF font
@@ -305,13 +305,32 @@ namespace Bellows {
   callbacks, Python's finder (`Python/bellows/_packed_assets.py`). The exporter adds each model's and
   material texture's import under `ImportCache::c_PackFolder`, named by `ImportCache::GetPackedPath`; in
   a packed game the import cache is read-only. A lookup that misses the exact path finds it in other case.
+* Paths (`Scene/PathCurve.h`, `Scene/PathSystem.h`): a Path's points are in its entity's own space and its
+  curve is pure math (`PathCurve`, cubic Bezier segments measured into an arc-length table), built again
+  when the points change (`PathSystem::GetCurve`). Everything a script or a follower sees is in world space
+  and world meters (`PathSystem::GetWorldScale`), so scaling a path's entity lengthens it without changing
+  a follower's speed. Path Followers move after scripts and agents, before physics. A Path Mesh's geometry is
+  pure math too (`Scene/PathMeshBuilder.h`, tested without a GPU); `Scene::UpdatePathMeshes` builds it again
+  when the points or `PathMeshSettings` change (even without a GPU, for the collider), and `PhysicsWorld`
+  keeps a static body of its triangles, like a terrain's. A Path Spawner's places are pure math too
+  (`Scene/PathSpawner.h`); `Scene::UpdatePathSpawners` makes its copies again when they change: models as
+  instanced transforms, prefabs as child entities marked `GeneratedComponent`, which saving
+  (`SerializeEntityTree`, a prefab copy's added entities), duplicating and the editor's Hierarchy and
+  picking all pass over.
+* The audio mixer (`Audio/AudioMixer.h`, saved in the `.bproject`'s `"Audio"`) is a miniaudio node graph:
+  each bus is a sound group whose output runs through its effect nodes into the bus it feeds (Master into
+  the speakers). The effects' DSP is plain C++ in `Audio/AudioEffects.h`, tested sample by sample without
+  miniaudio; a new effect gets its settings table there and a test. The audio thread picks up a changed
+  setting at its next block (`AudioEngine::SetBusEffectValue`), so it never waits on the main thread;
+  changing a chain or the buses builds the bus's nodes again (`ma_node_uninit` waits for the audio thread).
 * A placed prefab is a linked copy (`Scene/PrefabInstances.h`): `SceneSerializer::SerializeEntityTree`
   saves it as one `"Instance"` entry (its prefab, and the overrides, added entities and removed parts that
   differ, found by comparing the copy with the prefab it was expanded from, `PrefabComponent::RuntimeBase`),
   and `DeserializeEntityTree` expands it again. A part's ID is `PrefabInstances::PartID(copy's ID, its
   path in the prefab)`, so it's the same on every load; code that makes entities from saved JSON goes
   through `DeserializeEntityTree`, never around it. A component that holds another entity's ID is
-  remapped in `SceneSerializer::RemapEntityReferences` and listed in `PrefabInstances.cpp`'s `HoldsReferences`.
+  remapped in `SceneSerializer::RemapEntityReferences` and in `Scene::DuplicateEntity`, and listed in
+  `PrefabInstances.cpp`'s `HoldsReferences`.
 * Entities are identified by `UUID` (persistent) and drawn with render ID = `entt` handle + 1
   (0 = nothing, used by picking). Scripts (Python and ForgeScript) hold `(sceneID, UUID)` handles,
   never pointers.
@@ -342,6 +361,17 @@ namespace Bellows {
   the same emitter on the CPU: a change to either path keeps the CPU-versus-GPU pictures in
   `GpuParticleTests.cpp` identical. Its particles never come back to the CPU; `particle_count` is read
   a few frames late.
+* Mesh debris (`ParticleLook::Mesh`, `Scene/DebrisSystem.h`) runs on the CPU. A chunk's shape (its model's or
+  part's middle and half size) comes from `DebrisSystem::SetShapes`; light collisions are sphere sweeps
+  (`DebrisSystem::Collide`, tested against a stand-in sweep without physics), full collisions are box bodies
+  `PhysicsWorld` keeps per emitter (`AddDebrisBody`, `KeepDebrisBodies`), with landings from their first
+  touches (`TakeDebrisImpacts`). Scripts hear `debris landed` after every emitter has moved
+  (`Scene::UpdateParticles`), so one that adds or removes an emitter can't disturb the walk.
+* Effects (`.beffect`, `Scene/Effect.h`): an entity tree saved like a prefab's, and a length. An Effect
+  component (`Scene/EffectSystem.h`) makes the tree under its entity as generated entities (`GeneratedComponent`,
+  so saving, duplicating and the Hierarchy pass over them), made again when the effect's version changes, and
+  `EffectSystem::Update` (before the particles) turns each layer (a root's child with an `EffectLayerComponent`)
+  on and off at its times. Scripts hear `effect finished` after every effect has stepped.
 * The CPU profiler (`Core/Profiler.h`, shown in **View → Profiler**) times the main thread's frame.
   A new part of the frame gets a `BW_PROFILE_SCOPE("Name")`; a name built at run time (a script's
   file) goes through `Profiler::Intern` once and is kept. Scopes on other threads are ignored.

@@ -8,7 +8,9 @@
 #include "Panels/SceneHierarchyPanel.h"
 #include "Panels/ScriptEditorPanel.h"
 #include "Panels/TilePalettePanel.h"
+#include "PathEditing.h"
 #include "ScriptDocument.h"
+#include "TerrainSculpting.h"
 #include "TileGrid.h"
 #include "UITemplates.h"
 
@@ -18,8 +20,10 @@
 #include "Bellows/Renderer/GpuParticles.h"
 #include "Bellows/Scene/AnimatorSystem.h"
 #include "Bellows/Scene/EffectShapeSystem.h"
+#include "Bellows/Scene/EffectSystem.h"
 #include "Bellows/Scene/EntityTags.h"
 #include "Bellows/Scene/ParticleSystem.h"
+#include "Bellows/Scene/PathSystem.h"
 #include "Bellows/Scene/TileMapSystem.h"
 #include "Bellows/Scene/TrailSystem.h"
 #include "Bellows/Scripting/ForgeScriptRuntime.h"
@@ -32,6 +36,7 @@
 #include <imgui_stdlib.h>
 
 #include <fstream>
+#include <limits>
 #include <optional>
 #include <vector>
 
@@ -152,9 +157,11 @@ namespace Bellows {
 		void DrawGradientKeys(const CurveEditorText& text, std::vector<ParticleColorKey>& gradient, const std::vector<GradientPreset>& presets);
 
 		// A size-like curve, multiplying 'start': its mode (a straight line to 'end', or the curve), and
-		// the curve's presets, plot and keys. 'endLabel' names the line's end value when there's no curve.
+		// the curve's presets, plot and keys. 'endLabel' names the line's end value when there's no curve,
+		// shown with 'endFormat' (meters, or a scale).
 		void DrawCurveEditor(const CurveEditorText& text, std::vector<ParticleCurveKey>& curve, float start, float& end,
-			const char* endLabel, const char* endTooltip, const char* valueTooltip, const std::vector<CurvePreset>& presets)
+			const char* endLabel, const char* endTooltip, const char* valueTooltip, const std::vector<CurvePreset>& presets,
+			const char* endFormat = "%.2f m")
 		{
 			using Limits = ParticleEmitterComponent;
 			int mode = curve.empty() ? 0 : 1;
@@ -169,7 +176,7 @@ namespace Bellows {
 						curve.clear();
 				}
 				if (curve.empty())
-					UI::Property(endLabel, end, 0.01f, 0.0f, Limits::MaxSize, "%.2f m", endTooltip);
+					UI::Property(endLabel, end, 0.01f, 0.0f, Limits::MaxSize, endFormat, endTooltip);
 				UI::EndPropertyGrid();
 			}
 			if (!curve.empty())
@@ -356,6 +363,99 @@ namespace Bellows {
 			ImGui::PopID();
 		}
 
+		// A mesh emitter's models, inside its Look grid: one slot per model (clearing one removes it) and an
+		// empty slot to add another; with Model's Parts, the one model whose parts fly apart.
+		void DrawDebrisModels(ParticleEmitterComponent& c)
+		{
+			UI::Property("Model's Parts", c.MeshParts,
+				"The model's parts fly apart, one particle each, from where each part is (break a crate into its boards); "
+				"off, each particle is one of the models, picked at random");
+			if (c.MeshParts)
+			{
+				std::string model = c.Meshes.empty() ? std::string() : c.Meshes.front();
+				if (UI::PropertyAsset("Model", model, AssetType::Mesh, "The model whose parts fly apart. Set Burst to its number of parts", true))
+				{
+					if (c.Meshes.empty())
+						c.Meshes.push_back(model);
+					else
+						c.Meshes.front() = model;
+				}
+			}
+			else
+			{
+				for (size_t i = 0; i < c.Meshes.size(); i++)
+				{
+					ImGui::PushID(static_cast<int>(i));
+					std::string model = c.Meshes[i];
+					const std::string label = "Model " + std::to_string(i + 1);
+					if (UI::PropertyAsset(label.c_str(), model, AssetType::Mesh, "One of the models a particle may be; clear it to remove it", true))
+					{
+						if (model.empty())
+						{
+							c.Meshes.erase(c.Meshes.begin() + static_cast<std::ptrdiff_t>(i));
+							ImGui::PopID();
+							break;
+						}
+						c.Meshes[i] = model;
+					}
+					ImGui::PopID();
+				}
+				if (c.Meshes.size() < ParticleEmitterComponent::MaxMeshes)
+				{
+					std::string added;
+					if (UI::PropertyAsset("Add Model", added, AssetType::Mesh, "Another model a particle may be (up to 16)", true) && !added.empty())
+						c.Meshes.push_back(added);
+				}
+			}
+			UI::PropertyAsset("Material", c.MeshMaterialPath, AssetType::Material, "One material for every model; empty keeps the models' own");
+		}
+
+		// A mesh emitter's collisions and landing effects, as their own sections.
+		void DrawDebrisCollision(ParticleEmitterComponent& c)
+		{
+			using Limits = ParticleEmitterComponent;
+			UI::SectionHeader("Collision");
+			if (UI::BeginPropertyGrid("ParticleEmitterCollision"))
+			{
+				static const char* const s_Collisions[] = { "None", "Light", "Full" };
+				int collision = static_cast<int>(c.Collision);
+				if (UI::PropertyCombo("Collision", collision, s_Collisions, 3,
+					"While the game plays. None: chunks pass through everything. Light: they bounce off colliders and come to rest, "
+					"pushing nothing (hundreds at once). Full: each is a rigid body that piles up and pushes things (up to 200)"))
+				{
+					c.Collision = static_cast<ParticleCollision>(collision);
+					c.Clamp();
+				}
+				if (c.Collision != ParticleCollision::None)
+				{
+					UI::PropertySlider("Bounce", c.Bounce, 0.0f, 1.0f, "%.2f", "How much speed a chunk keeps bouncing off something");
+					UI::PropertySlider("Friction", c.Friction, 0.0f, 1.0f, "%.2f", "How much a chunk slows sliding along something");
+				}
+				UI::EndPropertyGrid();
+			}
+			if (c.Collision == ParticleCollision::None)
+				return;
+			UI::SectionHeader("Landing");
+			if (UI::BeginPropertyGrid("ParticleEmitterLanding"))
+			{
+				UI::Property("Min Impact Speed", c.MinImpactSpeed, 0.05f, 0.0f, Limits::MaxImpactSpeed, "%.2f m/s",
+					"A chunk's first hit at least this hard is its landing: dust, a sound and the \"debris landed\" event for scripts");
+				UI::Property("Dust", c.Dust, "A puff of dust where each chunk lands");
+				if (c.Dust)
+				{
+					UI::PropertyColor("Dust Color", c.DustColor, false, "The dust's color; its alpha is how thick the dust is");
+					UI::Property("Dust Size", c.DustSize, 0.01f, 0.0f, Limits::MaxSize, "%.2f m", "Meters across a puff grows to");
+				}
+				UI::PropertyAsset("Landing Sound", c.LandingSound, AssetType::Audio, "Played where each chunk lands, on the Effects bus; empty for none");
+				if (!c.LandingSound.empty())
+				{
+					UI::PropertySlider("Volume", c.LandingVolume, 0.0f, 4.0f, "%.2f", "1 is as recorded");
+					UI::PropertySlider("Pitch Variation", c.LandingPitchVariation, 0.0f, 1.0f, "%.2f", "How much each landing's pitch varies either way, so many don't sound alike");
+				}
+				UI::EndPropertyGrid();
+			}
+		}
+
 		const std::vector<CurvePreset>& SizePresets()
 		{
 			static const std::vector<CurvePreset> s_Presets = {
@@ -364,6 +464,19 @@ namespace Bellows {
 				{ "Grow", { { 0.0f, 0.1f }, { 1.0f, 1.0f } } },
 				{ "Shrink", { { 0.0f, 1.0f }, { 1.0f, 0.0f } } },
 				{ "Steady", { { 0.0f, 1.0f }, { 1.0f, 1.0f } } },
+			};
+			return s_Presets;
+		}
+
+		const std::vector<CurvePreset>& FadePresets()
+		{
+			static const std::vector<CurvePreset> s_Presets = {
+				{ "Flash", { { 0.0f, 1.0f }, { 0.15f, 0.4f }, { 1.0f, 0.0f } } },
+				{ "Fade out", { { 0.0f, 1.0f }, { 1.0f, 0.0f } } },
+				{ "Fade in", { { 0.0f, 0.0f }, { 1.0f, 1.0f } } },
+				{ "In and out", { { 0.0f, 0.0f }, { 0.3f, 1.0f }, { 0.7f, 1.0f }, { 1.0f, 0.0f } } },
+				{ "Flicker", { { 0.0f, 1.0f }, { 0.15f, 0.7f }, { 0.3f, 1.0f }, { 0.45f, 0.75f }, { 0.6f, 1.0f }, { 0.75f, 0.7f }, { 1.0f, 0.9f } } },
+				{ "Steady", {} },
 			};
 			return s_Presets;
 		}
@@ -861,6 +974,74 @@ namespace Bellows {
 				m_Editor.SetWorkspace(Workspace::Animation);
 			if (ImGui::IsItemHovered())
 				UI::Tooltip("Opens the Animation workspace: its tracks and keys, previewed on the scene");
+		});
+
+		DrawComponent<EffectComponent>(m_Editor, entity, ICON_SPARKLES, "Effect", [&](EffectComponent& c)
+		{
+			if (UI::BeginPropertyGrid("Effect"))
+			{
+				UI::PropertyAsset("Effect", c.EffectPath, AssetType::Effect,
+					"The effect (.beffect) it plays here. Make one with the Content panel's + > Effect, and double-click it to edit its layers");
+				UI::Property("Play On Start", c.PlayOnStart, "Off: it waits until a script plays it");
+				UI::Property("Looping", c.Looping, "Plays again from the start each time it reaches its end");
+				if (c.RuntimeEffect)
+				{
+					const std::string time = fmt::format("{:.2f} of {:.2f} s{}", c.RuntimeTime, c.RuntimeEffect->GetLength(),
+						c.RuntimePlaying ? "" : (c.RuntimeFinishing ? ", last particles" : ", stopped"));
+					UI::PropertyText("Time", time.c_str());
+				}
+				UI::EndPropertyGrid();
+			}
+			if (!c.RuntimeError.empty())
+				UI::TextMuted(c.RuntimeError.c_str());
+			// It plays in the editor too; Restart plays it from the start.
+			if (ImGui::Button(ICON_REFRESH_CW "  Restart"))
+				EffectSystem::Play(entity);
+			ImGui::SameLine();
+			if (ImGui::Button(ICON_SQUARE "  Stop"))
+				EffectSystem::Stop(entity, true);
+		});
+
+		DrawComponent<EffectLayerComponent>(m_Editor, entity, ICON_CHART_GANTT, "Effect Layer", [&](EffectLayerComponent& c)
+		{
+			using Limits = EffectLayerComponent;
+			if (UI::BeginPropertyGrid("EffectLayer"))
+			{
+				UI::Property("Start", c.Start, 0.01f, 0.0f, Limits::MaxTime, "%.2f s", "Seconds into the effect this layer comes on");
+				UI::Property("Duration", c.Duration, 0.01f, 0.0f, Limits::MaxTime, "%.2f s",
+					"Seconds it lasts. 0 lasts to the effect's end. At its end an emitter stops sending (its particles live on) and the rest goes off");
+				UI::EndPropertyGrid();
+			}
+			// Only a layer with a light (on it or under it) has a fade to set.
+			bool hasLight = false;
+			std::function<void(Entity)> findLight = [&](Entity at)
+			{
+				hasLight = hasLight || at.HasComponent<PointLightComponent>() || at.HasComponent<SpotLightComponent>();
+				for (Entity child : at.GetChildren())
+					findLight(child);
+			};
+			findLight(entity);
+			if (hasLight || !c.Fade.empty())
+			{
+				UI::SectionHeader("Light Fade");
+				UI::TextMuted(c.Fade.empty() ? "The light shines steadily while the layer is on." : "The light's brightness over the layer:");
+				DrawCurveKeys({ "EffectFade", "Light Fade", "", "When, from 0 (the layer's start) to 1 (its end)" }, c.Fade,
+					"The light's brightness then, times its intensity", FadePresets(), 100.0f);
+			}
+			UI::SectionHeader("Camera Shake");
+			if (UI::BeginPropertyGrid("EffectLayerShake"))
+			{
+				UI::Property("Strength", c.ShakeStrength, 0.01f, 0.0f, CameraShake::MaxStrength, "%.2f",
+					"A shake of the game camera when the layer starts: 1 moves the view up to 0.15 m. 0 for none");
+				if (c.ShakeStrength > 0.0f)
+				{
+					UI::Property("Length", c.ShakeLength, 0.01f, 0.0f, CameraShake::MaxSeconds, "%.2f s", "Seconds the shake lasts, fading out");
+					UI::Property("Radius", c.ShakeRadius, 0.1f, 0.0f, 100000.0f, "%.1f m",
+						"Meters from the layer where the shake fades to nothing, for the camera that draws the game. 0 is felt everywhere");
+				}
+				UI::EndPropertyGrid();
+			}
+			EffectSystem::Clamp(c);
 		});
 
 		DrawComponent<NavAgentComponent>(m_Editor, entity, ICON_FOOTPRINTS, "Nav Agent", [&](NavAgentComponent& c)
@@ -1672,11 +1853,13 @@ namespace Bellows {
 				UI::Property("Play On Start", c.PlayOnStart, "Starts by itself when the game starts (and in the editor)");
 				UI::Property("Looping", c.Looping, "Starts a new cycle when one ends; otherwise it stops after one");
 				UI::Property("Duration", c.Duration, 0.05f, Limits::MinDuration, Limits::MaxDuration, "%.2f s", "Seconds one cycle lasts");
-				UI::Property("Simulate on GPU", c.SimulateOnGpu,
-					"The GPU moves and draws them: up to a million at once. Scripts can't see the particles themselves");
+				if (c.Look == ParticleLook::Sprite)
+					UI::Property("Simulate on GPU", c.SimulateOnGpu,
+						"The GPU moves and draws them: up to a million at once. Scripts can't see the particles themselves");
 				UI::Property("Rate", c.Rate, 0.5f, 0.0f, c.GetRateLimit(), "%.1f / s", "Particles per second while playing");
 				UI::Property("Burst", c.Burst, 0u, c.SimulateOnGpu ? Limits::MaxGpuParticles : Limits::MaxBurst, "Particles sent at once when each cycle starts");
-				UI::Property("Max Particles", c.MaxParticles, 0u, c.GetParticleLimit(), "The most alive at once");
+				UI::Property("Max Particles", c.MaxParticles, 0u, c.GetParticleLimit(),
+					c.Collision == ParticleCollision::Full && c.Look == ParticleLook::Mesh ? "The most alive at once: up to 200 rigid bodies" : "The most alive at once");
 				UI::EndPropertyGrid();
 			}
 			UI::SectionHeader("Particles");
@@ -1707,11 +1890,29 @@ namespace Bellows {
 					UI::Property("Noise Frequency", c.NoiseFrequency, 0.01f, 0.0f, Limits::MaxNoiseFrequency, "%.2f / m", "How tight the swirls are");
 					UI::Property("Noise Speed", c.NoiseSpeed, 0.01f, 0.0f, Limits::MaxNoiseSpeed, "%.2f", "How fast the swirls change");
 				}
-				UI::Property("World Space", c.WorldSpace, "Born particles stay where they are when the entity moves; off, they move with it");
+				if (c.Look == ParticleLook::Mesh && c.Collision != ParticleCollision::None)
+				{
+					bool worldSpace = true;
+					ImGui::BeginDisabled();
+					UI::Property("World Space", worldSpace, "Colliding chunks always stay where they are when the entity moves");
+					ImGui::EndDisabled();
+				}
+				else
+				{
+					UI::Property("World Space", c.WorldSpace, "Born particles stay where they are when the entity moves; off, they move with it");
+				}
 				UI::EndPropertyGrid();
 			}
 			UI::SectionHeader("Rotation");
-			if (UI::BeginPropertyGrid("ParticleEmitterRotation"))
+			if (c.Look == ParticleLook::Mesh && UI::BeginPropertyGrid("ParticleEmitterTumble"))
+			{
+				UI::Property("Tumble", c.SpinSpeed, 1.0f, -Limits::MaxSpin, Limits::MaxSpin, "%.0f deg/s",
+					c.MeshParts ? "Degrees per second each part turns as it flies, about a random axis"
+						: "Degrees per second each chunk turns as it flies, about a random axis (each starts turned any way)");
+				UI::Property("Tumble Variation", c.SpinVariation, 1.0f, 0.0f, Limits::MaxSpin, "%.0f deg/s", "How much the tumble varies either way");
+				UI::EndPropertyGrid();
+			}
+			if (c.Look == ParticleLook::Sprite && UI::BeginPropertyGrid("ParticleEmitterRotation"))
 			{
 				static const char* const s_Facings[] = { "Camera", "Stretched", "Flat" };
 				int facing = static_cast<int>(c.Facing);
@@ -1732,37 +1933,58 @@ namespace Bellows {
 				UI::EndPropertyGrid();
 			}
 			UI::SectionHeader("Look");
+			const bool meshLook = c.Look == ParticleLook::Mesh;
 			if (UI::BeginPropertyGrid("ParticleEmitterLook"))
 			{
-				UI::Property("Start Size", c.StartSize, 0.01f, 0.0f, Limits::MaxSize, "%.2f m", "Meters across when born (a size curve multiplies it)");
+				static const char* const s_Looks[] = { "Sprite", "Mesh" };
+				int look = static_cast<int>(c.Look);
+				if (UI::PropertyCombo("Draw As", look, s_Looks, 2,
+					"Sprite draws flat pictures (fire, smoke, sparks); Mesh draws 3D models that tumble (rock chunks, splinters, shell casings)"))
+				{
+					c.Look = static_cast<ParticleLook>(look);
+					c.Clamp();
+				}
+				if (meshLook)
+					DrawDebrisModels(c);
+				if (meshLook)
+					UI::Property("Start Size", c.StartSize, 0.01f, 0.0f, Limits::MaxSize, "%.2f x", "The model's scale when born: 1 is its own size (a size curve multiplies it)");
+				else
+					UI::Property("Start Size", c.StartSize, 0.01f, 0.0f, Limits::MaxSize, "%.2f m", "Meters across when born (a size curve multiplies it)");
 				UI::EndPropertyGrid();
 			}
 			DrawCurveEditor({ "ParticleSize", "Size Over Life", "A straight line from Start Size to End Size, or a curve of your own",
-				"When, from 0 (born) to 1 (dies)" }, c.SizeCurve, c.StartSize, c.EndSize, "End Size", "Meters across when it dies",
-				"The size then, times Start Size", SizePresets());
-			DrawGradientEditor({ "ParticleColor", "Color Over Life", "A straight blend from Start Color to End Color, or a gradient of your own",
-				"When, from 0 (born) to 1 (dies)" }, c.ColorGradient, c.StartColor, c.EndColor, ColorPresets());
-			if (UI::BeginPropertyGrid("ParticleEmitterLookMore"))
+				"When, from 0 (born) to 1 (dies)" }, c.SizeCurve, c.StartSize, c.EndSize, "End Size", meshLook ? "The model's scale when it dies" : "Meters across when it dies",
+				"The size then, times Start Size", SizePresets(), meshLook ? "%.2f x" : "%.2f m");
+			if (meshLook)
 			{
-				UI::Property("Intensity", c.Intensity, 0.05f, 0.0f, Limits::MaxIntensity, "%.2f", "Brightness; above 1 they glow");
-				static const char* const s_Blends[] = { "Additive", "Alpha" };
-				int blend = static_cast<int>(c.Blend);
-				if (UI::PropertyCombo("Blend", blend, s_Blends, 2, "Additive adds light (fire, sparks); Alpha covers what's behind (smoke, dust)"))
-					c.Blend = static_cast<ParticleBlend>(blend);
-				UI::PropertyAsset("Texture", c.TexturePath, AssetType::Texture, "The image each particle shows; empty draws a soft round dot");
-				if (!c.TexturePath.empty())
-				{
-					UI::Property("Flipbook Columns", c.FlipbookColumns, 1u, Limits::MaxFlipbookFrames, "An animated sheet's columns of frames (left to right, then top to bottom)");
-					UI::Property("Flipbook Rows", c.FlipbookRows, 1u, Limits::MaxFlipbookFrames, "An animated sheet's rows of frames");
-					if (c.FlipbookColumns * c.FlipbookRows > 1)
-					{
-						UI::Property("Flipbook FPS", c.FlipbookFps, 0.5f, 0.0f, Limits::MaxFlipbookFps, "%.1f", "Frames per second; 0 plays the sheet once over each particle's life");
-						UI::Property("Random Start Frame", c.FlipbookRandomStart, "Each particle starts on a random frame");
-					}
-				}
-				c.Clamp();
-				UI::EndPropertyGrid();
+				DrawDebrisCollision(c);
 			}
+			else
+			{
+				DrawGradientEditor({ "ParticleColor", "Color Over Life", "A straight blend from Start Color to End Color, or a gradient of your own",
+					"When, from 0 (born) to 1 (dies)" }, c.ColorGradient, c.StartColor, c.EndColor, ColorPresets());
+				if (UI::BeginPropertyGrid("ParticleEmitterLookMore"))
+				{
+					UI::Property("Intensity", c.Intensity, 0.05f, 0.0f, Limits::MaxIntensity, "%.2f", "Brightness; above 1 they glow");
+					static const char* const s_Blends[] = { "Additive", "Alpha" };
+					int blend = static_cast<int>(c.Blend);
+					if (UI::PropertyCombo("Blend", blend, s_Blends, 2, "Additive adds light (fire, sparks); Alpha covers what's behind (smoke, dust)"))
+						c.Blend = static_cast<ParticleBlend>(blend);
+					UI::PropertyAsset("Texture", c.TexturePath, AssetType::Texture, "The image each particle shows; empty draws a soft round dot");
+					if (!c.TexturePath.empty())
+					{
+						UI::Property("Flipbook Columns", c.FlipbookColumns, 1u, Limits::MaxFlipbookFrames, "An animated sheet's columns of frames (left to right, then top to bottom)");
+						UI::Property("Flipbook Rows", c.FlipbookRows, 1u, Limits::MaxFlipbookFrames, "An animated sheet's rows of frames");
+						if (c.FlipbookColumns * c.FlipbookRows > 1)
+						{
+							UI::Property("Flipbook FPS", c.FlipbookFps, 0.5f, 0.0f, Limits::MaxFlipbookFps, "%.1f", "Frames per second; 0 plays the sheet once over each particle's life");
+							UI::Property("Random Start Frame", c.FlipbookRandomStart, "Each particle starts on a random frame");
+						}
+					}
+					UI::EndPropertyGrid();
+				}
+			}
+			c.Clamp();
 			// The preview runs in the editor too; Restart replays it from the start.
 			if (ImGui::Button(ICON_REFRESH_CW "  Restart"))
 				ParticleSystem::Reset(c, entity.GetUUID());
@@ -1823,6 +2045,316 @@ namespace Bellows {
 			ImGui::PushTextWrapPos(0.0f);
 			UI::TextMuted((std::to_string(c.RuntimePoints.size()) + " points. Move the entity to see it.").c_str());
 			ImGui::PopTextWrapPos();
+		});
+
+		DrawComponent<PathComponent>(m_Editor, entity, ICON_ROUTE, "Path", [&](PathComponent& c)
+		{
+			const bool editable = m_Editor.GetSceneState() == SceneState::Edit;
+			const bool editing = m_Editor.IsEditingPath() && m_Editor.m_PathEditEntity == entity.GetUUID();
+			ImGui::BeginDisabled(!editable);
+			if (editing)
+				ImGui::PushStyleColor(ImGuiCol_Button, Theme::SelectionStrong);
+			if (ImGui::Button(editing ? ICON_ROUTE "  Done Editing Points" : ICON_ROUTE "  Edit Points", ImVec2(-FLT_MIN, 0.0f)))
+				m_Editor.SetEditingPath(editing ? UUID(0) : entity.GetUUID());
+			if (editing)
+				ImGui::PopStyleColor();
+			ImGui::EndDisabled();
+			ImGui::SetItemTooltip("In the viewport: click a point to choose it and move it with the gizmo, Shift+click to add a point at the end, "
+				"drag a Bezier point's handles, Delete to remove the chosen point, Escape to stop");
+
+			if (UI::BeginPropertyGrid("Path"))
+			{
+				UI::Property("Closed", c.Closed, "The last point joins back to the first, making a loop");
+				const float length = PathSystem::GetCurve(c).GetLength() * PathSystem::GetWorldScale(entity.GetScene()->GetWorldTransform(entity));
+				char lengthText[32];
+				std::snprintf(lengthText, sizeof(lengthText), "%.2f m", length);
+				UI::PropertyText("Length", lengthText);
+				const std::string count = std::to_string(c.Points.size());
+				UI::PropertyText("Points", count.c_str());
+				UI::EndPropertyGrid();
+			}
+
+			// The chosen point (while editing; otherwise the last), with its own settings.
+			if (c.Points.empty())
+				return;
+			size_t& chosen = m_Editor.m_PathPoint;
+			if (!editing || chosen >= c.Points.size())
+				chosen = std::min(chosen, c.Points.size() - 1);
+			UI::SectionHeader("Point");
+			if (UI::BeginPropertyGrid("PathPoint"))
+			{
+				int index = static_cast<int>(chosen) + 1;
+				if (UI::Property("Point", index, 1, static_cast<int>(c.Points.size()), "Which point the settings below are for (1 is the first)"))
+					chosen = static_cast<size_t>(std::clamp(index, 1, static_cast<int>(c.Points.size())) - 1);
+				PathPoint& point = c.Points[chosen];
+				UI::PropertyVec3("Position", point.Position, 0.0f, 0.05f, "Where it is, in the entity's own space");
+				static const char* const s_Modes[] = { "Smooth", "Bezier" };
+				int mode = static_cast<int>(point.Mode);
+				if (UI::PropertyCombo("Mode", mode, s_Modes, 2,
+					"Smooth: the curve runs smoothly through it, shaped by its neighbors. Bezier: shaped by its own handles, for exact curves and sharp corners"))
+					PathEditing::SetPointMode(c, chosen, static_cast<PathPointMode>(mode));
+				if (point.Mode == PathPointMode::Bezier)
+				{
+					UI::PropertyVec3("In Handle", point.InHandle, 0.0f, 0.05f, "Toward the previous point, from this point; at zero the curve comes in straight");
+					UI::PropertyVec3("Out Handle", point.OutHandle, 0.0f, 0.05f, "Toward the next point, from this point; at zero the curve leaves straight");
+				}
+				UI::EndPropertyGrid();
+			}
+			ImGui::BeginDisabled(!editable);
+			const float half = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f;
+			ImGui::BeginDisabled(c.Points.size() >= PathComponent::MaxPoints);
+			if (ImGui::Button(ICON_PLUS "  Insert After", ImVec2(half, 0.0f)))
+			{
+				if (const std::optional<size_t> added = PathEditing::InsertPointAfter(c, chosen))
+				{
+					chosen = *added;
+					m_Editor.CommitChange("Insert path point");
+				}
+			}
+			ImGui::SetItemTooltip("Adds a point after this one: halfway to the next, or past the last");
+			ImGui::EndDisabled();
+			ImGui::SameLine();
+			ImGui::BeginDisabled(c.Points.size() <= PathEditing::c_MinEditorPoints);
+			if (ImGui::Button(ICON_TRASH_2 "  Remove", ImVec2(-FLT_MIN, 0.0f)))
+			{
+				PathEditing::RemovePoint(c, chosen);
+				chosen = std::min(chosen, c.Points.size() - 1);
+				m_Editor.CommitChange("Remove path point");
+			}
+			ImGui::SetItemTooltip("Removes this point; a path keeps at least two");
+			ImGui::EndDisabled();
+			ImGui::EndDisabled();
+
+			// Every point dropped straight onto the highest terrain under it.
+			Scene& scene = *entity.GetScene();
+			bool hasTerrain = false;
+			for (entt::entity handle : scene.GetAllEntitiesWith<TerrainComponent>())
+				hasTerrain = hasTerrain || scene.GetTerrainData(Entity(handle, &scene)) != nullptr;
+			ImGui::BeginDisabled(!editable || !hasTerrain);
+			if (ImGui::Button(ICON_MAP "  Snap Points to Terrain", ImVec2(-FLT_MIN, 0.0f)))
+			{
+				const auto groundHeight = [&scene](float x, float z) -> std::optional<float>
+				{
+					std::optional<float> highest;
+					for (entt::entity handle : scene.GetAllEntitiesWith<TerrainComponent>())
+					{
+						Entity terrainEntity(handle, &scene);
+						const TerrainData* data = scene.GetTerrainData(terrainEntity);
+						if (!data || !scene.IsActiveInHierarchy(terrainEntity))
+							continue;
+						const glm::mat4 terrainWorld = scene.GetWorldTransform(terrainEntity);
+						const float top = terrainWorld[3].y + 100000.0f;
+						const std::optional<glm::vec3> hit = TerrainSculpting::RayToTerrain(*data, terrainEntity.GetComponent<TerrainComponent>().Size,
+							terrainWorld, glm::vec3(x, top, z), glm::vec3(0.0f, -1.0f, 0.0f));
+						if (hit && (!highest || hit->y > *highest))
+							highest = hit->y;
+					}
+					return highest;
+				};
+				if (PathEditing::SnapPointsToGround(c, scene.GetWorldTransform(entity), groundHeight) > 0)
+					m_Editor.CommitChange("Snap path to terrain");
+			}
+			ImGui::SetItemTooltip(hasTerrain ? "Drops every point straight onto the terrain under it" : "The scene has no terrain to snap to");
+			ImGui::EndDisabled();
+		});
+
+		DrawComponent<PathMeshComponent>(m_Editor, entity, ICON_ROUTE, "Path Mesh", [&](PathMeshComponent& c)
+		{
+			using Limits = PathMeshSettings;
+			if (UI::BeginPropertyGrid("PathMesh"))
+			{
+				static const char* const s_Modes[] = { "Extrude", "Bend" };
+				int mode = static_cast<int>(c.Mode);
+				if (UI::PropertyCombo("Mode", mode, s_Modes, 2,
+					"Extrude: a cross-section swept along the path (roads, rivers, pipes). Bend: a model repeated end to end and bent along it (road pieces, rails, fences)"))
+					c.Mode = static_cast<PathMeshMode>(mode);
+				if (c.Mode == PathMeshMode::Extrude)
+				{
+					static const char* const s_Shapes[] = { "Strip", "Tube", "Channel", "Custom" };
+					int shape = static_cast<int>(c.Shape);
+					if (UI::PropertyCombo("Shape", shape, s_Shapes, 4,
+						"Strip: flat, facing up. Tube: a round pipe. Channel: a floor with sides, facing in. Custom: your own points"))
+						c.Shape = static_cast<PathMeshShape>(shape);
+					if (c.Shape == PathMeshShape::Strip || c.Shape == PathMeshShape::Channel)
+						UI::Property("Width", c.Width, 0.05f, Limits::MinSize, Limits::MaxSize, "%.2f m", "Meters across");
+					if (c.Shape == PathMeshShape::Channel)
+						UI::Property("Depth", c.Depth, 0.05f, 0.0f, Limits::MaxSize, "%.2f m", "Meters its sides rise");
+					if (c.Shape == PathMeshShape::Tube)
+					{
+						UI::Property("Radius", c.Radius, 0.01f, Limits::MinSize, Limits::MaxSize, "%.2f m", "Meters from its middle to its surface");
+						int sides = static_cast<int>(c.Sides);
+						if (UI::Property("Sides", sides, static_cast<int>(Limits::MinSides), static_cast<int>(Limits::MaxSides), "Flat sides round it; more is rounder"))
+							c.Sides = static_cast<uint32_t>(sides);
+					}
+					UI::Property("Spacing", c.Spacing, 0.01f, Limits::MinSpacing, Limits::MaxSpacing, "%.2f m",
+						"The most meters between cross-sections along the path; smaller follows curves more smoothly");
+					UI::Property("Tile Length", c.TileLength, 0.05f, Limits::MinTileLength, Limits::MaxTileLength, "%.2f m",
+						"Meters along the path one copy of the material's texture covers");
+				}
+				else
+					UI::PropertyAsset("Mesh", c.MeshPath, AssetType::Mesh,
+						"The model repeated along the path: its forward (-Z) runs along it, X across and Y up", true);
+				UI::PropertyVec2("Offset", c.Offset, 0.01f, "Meters the shape moves across (X) and up (Y) from the path; a little up keeps a road off the ground");
+				UI::PropertyAsset("Material", c.MaterialPath, AssetType::Material,
+					c.Mode == PathMeshMode::Bend ? "Empty uses the model's own materials" : "Empty uses the default material");
+				UI::Property("Cast Shadows", c.CastShadows);
+				UI::Property("Visible", c.Visible);
+				UI::Property("Collider", c.Collider, "Collides as a static body, without a Rigid Body");
+				UI::EndPropertyGrid();
+			}
+
+			if (c.Mode == PathMeshMode::Extrude && c.Shape == PathMeshShape::Custom)
+			{
+				UI::SectionHeader("Custom Shape");
+				ImGui::TextWrapped("Points across (X, + to the path's right) and up (Y), joined in order. Going left to right, each piece faces up.");
+				if (UI::BeginPropertyGrid("PathMeshCustom"))
+				{
+					std::optional<size_t> removed;
+					for (size_t i = 0; i < c.CustomShape.size(); i++)
+					{
+						ImGui::PushID(static_cast<int>(i));
+						const std::string label = "Point " + std::to_string(i + 1);
+						UI::PropertyVec2(label.c_str(), c.CustomShape[i], 0.01f);
+						ImGui::SameLine();
+						if (ImGui::SmallButton(ICON_X))
+							removed = i;
+						ImGui::SetItemTooltip("Remove this point");
+						ImGui::PopID();
+					}
+					UI::EndPropertyGrid();
+					if (removed)
+					{
+						c.CustomShape.erase(c.CustomShape.begin() + static_cast<std::ptrdiff_t>(*removed));
+						m_Editor.CommitChange("Remove shape point");
+					}
+				}
+				ImGui::BeginDisabled(c.CustomShape.size() >= Limits::MaxCustomPoints);
+				if (ImGui::Button(ICON_PLUS "  Add Point", ImVec2(-FLT_MIN, 0.0f)))
+				{
+					c.CustomShape.push_back(c.CustomShape.empty() ? glm::vec2(0.0f) : c.CustomShape.back() + glm::vec2(0.5f, 0.0f));
+					m_Editor.CommitChange("Add shape point");
+				}
+				ImGui::EndDisabled();
+			}
+			c.Clamp();
+
+			const char* warning = nullptr;
+			if (!entity.HasComponent<PathComponent>())
+				warning = "It's made from a Path on this entity: add a Path.";
+			else if (!c.RuntimeError.empty())
+				warning = c.RuntimeError.c_str();
+			if (warning)
+			{
+				ImGui::PushStyleColor(ImGuiCol_Text, Theme::ToVec4(Theme::Warning));
+				ImGui::TextWrapped(ICON_TRIANGLE_ALERT "  %s", warning);
+				ImGui::PopStyleColor();
+			}
+			else if (c.RuntimeMesh)
+			{
+				const size_t vertices = c.RuntimeMesh->GetVertices().size();
+				const size_t triangles = c.RuntimeMesh->GetIndices().size() / 3;
+				ImGui::TextDisabled("%zu vertices, %zu triangles", vertices, triangles);
+			}
+		});
+
+		DrawComponent<PathSpawnerComponent>(m_Editor, entity, ICON_BOXES, "Path Spawner", [&](PathSpawnerComponent& c)
+		{
+			using Limits = PathSpawnerSettings;
+			if (UI::BeginPropertyGrid("PathSpawner"))
+			{
+				static const char* const s_Items[] = { "Model", "Prefab" };
+				int item = static_cast<int>(c.Item);
+				if (UI::PropertyCombo("Places", item, s_Items, 2,
+					"Model: drawn at every place in fast batches, nothing else. Prefab: a copy with its colliders, lights and scripts at every place"))
+					c.Item = static_cast<PathSpawnItem>(item);
+				if (c.Item == PathSpawnItem::Model)
+				{
+					UI::PropertyAsset("Mesh", c.MeshPath, AssetType::Mesh, "The model placed along the path", true);
+					UI::PropertyAsset("Material", c.MaterialPath, AssetType::Material, "Empty uses the model's own materials");
+				}
+				else
+					UI::PropertyAsset("Prefab", c.PrefabPath, AssetType::Prefab, "The prefab copied along the path");
+				UI::Property("Spacing", c.Spacing, 0.05f, Limits::MinSpacing, Limits::MaxSpacing, "%.2f m", "Meters along the path between copies");
+				UI::Property("Start Offset", c.StartOffset, 0.05f, 0.0f, Limits::MaxDistance, "%.2f m", "Meters along the path to the first copy");
+				static const char* const s_Sides[] = { "Center", "Left", "Right", "Both" };
+				int side = static_cast<int>(c.Side);
+				if (UI::PropertyCombo("Side", side, s_Sides, 4, "On the path, to one side of it, or a copy on each side"))
+					c.Side = static_cast<PathSpawnSide>(side);
+				if (c.Side != PathSpawnSide::Center)
+					UI::Property("Side Distance", c.SideDistance, 0.05f, -Limits::MaxDistance, Limits::MaxDistance, "%.2f m", "Meters across the path");
+				UI::Property("Face Path", c.FacePath, "Each copy's forward (-Z) points along the path; off, they keep this entity's turn");
+				if (c.Item == PathSpawnItem::Model)
+				{
+					UI::Property("Cast Shadows", c.CastShadows);
+					UI::Property("Visible", c.Visible);
+				}
+				UI::EndPropertyGrid();
+			}
+			UI::SectionHeader("Random");
+			if (UI::BeginPropertyGrid("PathSpawnerRandom"))
+			{
+				UI::Property("Turn", c.RotationJitter, 0.5f, 0.0f, Limits::MaxRotationJitter, "%.0f°", "Degrees each copy may turn either way about its up");
+				UI::Property("Scale", c.ScaleJitter, 0.01f, 0.0f, Limits::MaxScaleJitter, "%.2f", "How much bigger or smaller each copy may be: 0.2 is 0.8 to 1.2 times");
+				UI::Property("Shift", c.PositionJitter, 0.01f, 0.0f, Limits::MaxDistance, "%.2f m", "Meters each copy may move either way across the path");
+				int seed = static_cast<int>(std::min<uint32_t>(c.Seed, static_cast<uint32_t>(std::numeric_limits<int>::max())));
+				if (UI::Property("Seed", seed, 0, std::numeric_limits<int>::max(), "The same seed always places the same way; change it for another arrangement"))
+					c.Seed = static_cast<uint32_t>(std::max(seed, 0));
+				UI::EndPropertyGrid();
+			}
+			c.Clamp();
+
+			const char* warning = nullptr;
+			if (!entity.HasComponent<PathComponent>())
+				warning = "It places copies along a Path on this entity: add a Path.";
+			else if (!c.RuntimeError.empty())
+				warning = c.RuntimeError.c_str();
+			if (warning)
+			{
+				ImGui::PushStyleColor(ImGuiCol_Text, Theme::ToVec4(Theme::Warning));
+				ImGui::TextWrapped(ICON_TRIANGLE_ALERT "  %s", warning);
+				ImGui::PopStyleColor();
+			}
+			else
+			{
+				const size_t count = c.Item == PathSpawnItem::Model ? c.RuntimePlacements.size() : c.RuntimeSpawned.size();
+				ImGui::TextDisabled("%zu %s", count, count == 1 ? "copy" : "copies");
+			}
+		});
+
+		DrawComponent<PathFollowerComponent>(m_Editor, entity, ICON_MOVE, "Path Follower", [&](PathFollowerComponent& c)
+		{
+			using Limits = PathFollowerComponent;
+			if (UI::BeginPropertyGrid("PathFollower"))
+			{
+				UI::PropertyEntity("Path", c.Path, *entity.GetScene(), entity, "The entity with the Path it follows while the game plays");
+				UI::Property("Speed", c.Speed, 0.05f, -Limits::MaxSpeed, Limits::MaxSpeed, "%.2f m/s", "Meters a second along the path; below 0 it goes backward");
+				static const char* const s_Ends[] = { "Loop", "Ping-Pong", "Stop" };
+				int endMode = static_cast<int>(c.EndMode);
+				if (UI::PropertyCombo("At the End", endMode, s_Ends, 3,
+					"Loop: starts again from the other end. Ping-Pong: turns back. Stop: stays at the end and stops"))
+					c.EndMode = static_cast<PathEndMode>(endMode);
+				static const char* const s_Facings[] = { "None", "Along Path (3D)", "Along Path (2D)" };
+				int facing = static_cast<int>(c.Facing);
+				if (UI::PropertyCombo("Facing", facing, s_Facings, 3,
+					"None: keeps its own turn. 3D: its forward (-Z) points along the path. 2D: turns around Z so its right (+X) points along the path"))
+					c.Facing = static_cast<PathFacing>(facing);
+				UI::Property("Start Distance", c.StartDistance, 0.05f, 0.0f, Limits::MaxDistance, "%.2f m", "Meters along the path where it starts (the ring on the path)");
+				UI::Property("Playing", c.Playing, "Off, it waits where it starts until a script plays it");
+				c.Clamp();
+				UI::EndPropertyGrid();
+			}
+			Entity pathEntity = c.Path != 0 ? entity.GetScene()->TryGetEntityByUUID(c.Path) : Entity();
+			const char* warning = nullptr;
+			if (c.Path != 0 && (!pathEntity || !pathEntity.HasComponent<PathComponent>()))
+				warning = "The chosen entity has no Path, so this stays where it is.";
+			else if (pathEntity && (pathEntity == entity || pathEntity.IsDescendantOf(entity)))
+				warning = "A path on this entity or under it would move with it, so this stays where it is. Choose a path elsewhere.";
+			if (warning)
+			{
+				ImGui::PushStyleColor(ImGuiCol_Text, Theme::ToVec4(Theme::Warning));
+				ImGui::TextWrapped(ICON_TRIANGLE_ALERT "  %s", warning);
+				ImGui::PopStyleColor();
+			}
 		});
 
 		DrawComponent<BeamComponent>(m_Editor, entity, ICON_ZAP, "Beam", [&](BeamComponent& c)
@@ -4447,6 +4979,24 @@ namespace Bellows {
 					if (!entity.HasComponent<SpriteRendererComponent>())
 						entity.AddComponent<SpriteRendererComponent>().Filter = TextureFilter::Nearest;
 				}
+				if constexpr (std::is_same_v<T, PathSpawnerComponent>)
+				{
+					// It places copies along a path on the same entity.
+					if (!entity.HasComponent<PathComponent>())
+						entity.AddComponent<PathComponent>();
+				}
+				if constexpr (std::is_same_v<T, PathMeshComponent>)
+				{
+					// It's made from a path on the same entity.
+					if (!entity.HasComponent<PathComponent>())
+						entity.AddComponent<PathComponent>();
+				}
+				if constexpr (std::is_same_v<T, PathFollowerComponent>)
+				{
+					// In the 2D view, it turns like a sprite.
+					if (m_Editor.GetCamera().Is2D())
+						component.Facing = PathFacing::Forward2D;
+				}
 				if constexpr (std::is_same_v<T, TextComponent>)
 				{
 					// Screen text is sized in reference pixels, not meters.
@@ -4483,6 +5033,8 @@ namespace Bellows {
 		entry.operator()<TrailComponent>(ICON_SPLINE, "Trail", "Rendering");
 		entry.operator()<BeamComponent>(ICON_ZAP, "Beam", "Rendering");
 		entry.operator()<EffectShapeComponent>(ICON_CIRCLE_DASHED, "Effect Shape", "Rendering");
+		entry.operator()<EffectComponent>(ICON_SPARKLES, "Effect", "Rendering");
+		entry.operator()<EffectLayerComponent>(ICON_CHART_GANTT, "Effect Layer", "Rendering");
 		entry.operator()<DecalComponent>(ICON_STICKER, "Decal", "Rendering");
 		if (m_ComponentFilter.empty())
 			UI::SectionHeader("Physics");
@@ -4505,6 +5057,10 @@ namespace Bellows {
 		entry.operator()<ScriptComponent>(ICON_FILE_CODE, "Script", "Behavior");
 		entry.operator()<NavAgentComponent>(ICON_FOOTPRINTS, "Nav Agent", "Behavior");
 		entry.operator()<NavLinkComponent>(ICON_LINK, "Nav Link", "Behavior");
+		entry.operator()<PathComponent>(ICON_ROUTE, "Path", "Behavior");
+		entry.operator()<PathFollowerComponent>(ICON_MOVE, "Path Follower", "Behavior");
+		entry.operator()<PathMeshComponent>(ICON_ROUTE, "Path Mesh", "Rendering");
+		entry.operator()<PathSpawnerComponent>(ICON_BOXES, "Path Spawner", "Rendering");
 		entry.operator()<BoneAttachmentComponent>(ICON_PAPERCLIP, "Bone Attachment", "Behavior");
 		entry.operator()<AudioSourceComponent>(ICON_VOLUME_2, "Audio Source", "Audio");
 		entry.operator()<AudioListenerComponent>(ICON_MUSIC, "Audio Listener", "Audio");

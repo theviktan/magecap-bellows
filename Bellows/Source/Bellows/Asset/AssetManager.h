@@ -2,6 +2,7 @@
 
 #include "Bellows/Core/Base.h"
 #include "Bellows/Animation/Timeline.h"
+#include "Bellows/Scene/Effect.h"
 #include "Bellows/Asset/MeshImporter.h"
 #include "Bellows/Asset/TextureImport.h"
 #include "Bellows/Renderer/Environment.h"
@@ -38,6 +39,7 @@ namespace Bellows {
 		SpriteFrames,	// .bspriteframes
 		Timeline,		// .btimeline
 		Terrain,		// .bterrain
+		Effect,			// .beffect
 	};
 
 	const char* AssetTypeToString(AssetType type);
@@ -117,6 +119,13 @@ namespace Bellows {
 		static Ref<Timeline> FindLoadedTimeline(const std::string& assetPath);
 		static bool SaveTimeline(const Ref<Timeline>& timeline, const std::string& assetPath);
 		static Ref<Timeline> LoadTimelineFile(const std::filesystem::path& absolutePath);
+
+		// Visual effects (.beffect), shared by every Effect component that names them.
+		static Ref<Effect> GetEffect(const std::string& assetPath);
+		// The effect loaded (or saved) under a path, without reading the file; null when there's none.
+		static Ref<Effect> FindLoadedEffect(const std::string& assetPath);
+		static bool SaveEffect(const Ref<Effect>& effect, const std::string& assetPath);
+		static Ref<Effect> LoadEffectFile(const std::filesystem::path& absolutePath);
 
 		// A terrain's heights, layer weights and holes (.bterrain), shared by every Terrain that names it;
 		// play works on a copy (TerrainComponent). Reading it needs no GPU.
