@@ -9,6 +9,7 @@
 #include "Bellows/Scene/BeamSystem.h"
 #include "Bellows/Scene/SceneLightProbes.h"
 #include "Bellows/Scene/EffectShapeSystem.h"
+#include "Bellows/Scene/EffectSystem.h"
 #include "Bellows/Scene/ParticleSystem.h"
 #include "Bellows/Scene/PrefabInstances.h"
 #include "Bellows/Scene/SpriteSystem.h"
@@ -1484,6 +1485,26 @@ namespace Bellows {
 				component.Clamp();
 			}
 
+			if (auto it = json.find("Effect"); it != json.end())
+			{
+				auto& component = entity.AddOrReplaceComponent<EffectComponent>();
+				JsonRead(*it, "Effect", component.EffectPath);
+				JsonRead(*it, "PlayOnStart", component.PlayOnStart);
+				JsonRead(*it, "Looping", component.Looping);
+			}
+
+			if (auto it = json.find("EffectLayer"); it != json.end())
+			{
+				auto& component = entity.AddOrReplaceComponent<EffectLayerComponent>();
+				JsonRead(*it, "Start", component.Start);
+				JsonRead(*it, "Duration", component.Duration);
+				ReadCurve(*it, "Fade", component.Fade);
+				JsonRead(*it, "ShakeStrength", component.ShakeStrength);
+				JsonRead(*it, "ShakeLength", component.ShakeLength);
+				JsonRead(*it, "ShakeRadius", component.ShakeRadius);
+				EffectSystem::Clamp(component);
+			}
+
 			if (auto it = json.find("EffectShape"); it != json.end())
 			{
 				auto& component = entity.AddOrReplaceComponent<EffectShapeComponent>();
@@ -2372,6 +2393,25 @@ namespace Bellows {
 			j["Playing"] = c->Playing;
 		}
 
+		if (const auto* c = entity.TryGetComponent<EffectComponent>())
+		{
+			Json& j = json["Effect"];
+			j["Effect"] = c->EffectPath;
+			j["PlayOnStart"] = c->PlayOnStart;
+			j["Looping"] = c->Looping;
+		}
+
+		if (const auto* c = entity.TryGetComponent<EffectLayerComponent>())
+		{
+			Json& j = json["EffectLayer"];
+			j["Start"] = c->Start;
+			j["Duration"] = c->Duration;
+			WriteCurve(j, "Fade", c->Fade);
+			j["ShakeStrength"] = c->ShakeStrength;
+			j["ShakeLength"] = c->ShakeLength;
+			j["ShakeRadius"] = c->ShakeRadius;
+		}
+
 		if (const auto* c = entity.TryGetComponent<EffectShapeComponent>())
 		{
 			Json& j = json["EffectShape"];
@@ -2574,7 +2614,7 @@ namespace Bellows {
 		std::function<void(Entity)> visit = [&](Entity entity)
 		{
 			// A Path Spawner's copies are made again from its path, never saved.
-			if (entity.HasComponent<PathSpawnedComponent>())
+			if (entity.HasComponent<GeneratedComponent>())
 				return;
 			if (PrefabInstances::IsLinkedRoot(entity))
 			{

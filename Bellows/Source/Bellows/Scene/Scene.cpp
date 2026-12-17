@@ -17,6 +17,7 @@
 #include "Bellows/Scene/Entity.h"
 #include "Bellows/Scene/SceneLightProbes.h"
 #include "Bellows/Scene/DebrisSystem.h"
+#include "Bellows/Scene/EffectSystem.h"
 #include "Bellows/Scene/ParticleSystem.h"
 #include "Bellows/Scene/BeamSystem.h"
 #include "Bellows/Scene/EffectShapeSystem.h"
@@ -365,7 +366,7 @@ namespace Bellows {
 				SetParent(copy, parent, false);
 			for (Entity child : source.GetChildren())
 			{
-				if (!child.HasComponent<PathSpawnedComponent>())
+				if (!child.HasComponent<GeneratedComponent>())
 					duplicate(child, copy);
 			}
 			return copy;
@@ -856,7 +857,15 @@ namespace Bellows {
 
 		RefreshActiveStates();
 		UpdateRuntimeCaches();
-		// The edited scene's copy may carry the editor's preview: every Animator starts afresh.
+		// The edited scene's copy may carry the editor's preview: every Effect plays afresh (Play On Start
+		// again), and every Animator starts afresh.
+		for (entt::entity handle : m_Registry.view<EffectComponent>())
+		{
+			EffectComponent& effect = m_Registry.get<EffectComponent>(handle);
+			effect.RuntimeStarted = false;
+			effect.RuntimePlaying = false;
+			effect.RuntimeFinishing = false;
+		}
 		for (entt::entity handle : m_Registry.view<AnimatorComponent>())
 		{
 			AnimatorComponent& animator = m_Registry.get<AnimatorComponent>(handle);
@@ -1214,6 +1223,10 @@ namespace Bellows {
 		if (!IsGamePaused())
 		{
 			UpdateCameras2D(deltaTime);
+			{
+				BW_PROFILE_SCOPE("Effects");
+				EffectSystem::Update(*this, deltaTime);
+			}
 			UpdateParticles(deltaTime);
 			UpdateTrails(deltaTime);
 			UpdateBeams(deltaTime);
@@ -1419,6 +1432,7 @@ namespace Bellows {
 		UpdateRuntimeCaches();
 		UpdateAnimators(timestep.GetSeconds());
 		UpdateSpriteAnimators(timestep.GetSeconds());
+		EffectSystem::Update(*this, timestep.GetSeconds());
 		UpdateParticles(timestep.GetSeconds());
 		m_TileClock += timestep.GetSeconds();
 		UpdateTrails(timestep.GetSeconds());
@@ -1542,12 +1556,12 @@ namespace Bellows {
 		}
 	}
 
-	Entity Scene::GetPathSpawnOwner(Entity entity)
+	Entity Scene::GetGeneratedOwner(Entity entity)
 	{
 		for (Entity at = entity; at; at = at.GetParent())
 		{
-			if (const PathSpawnedComponent* spawned = at.TryGetComponent<PathSpawnedComponent>())
-				return TryGetEntityByUUID(spawned->Spawner);
+			if (const GeneratedComponent* spawned = at.TryGetComponent<GeneratedComponent>())
+				return TryGetEntityByUUID(spawned->Owner);
 		}
 		return {};
 	}
@@ -1613,7 +1627,7 @@ namespace Bellows {
 			}
 			// A spawner inside a copy another spawner made doesn't place prefabs, so a prefab that places
 			// itself can't multiply without end.
-			if (GetPathSpawnOwner(entity))
+			if (GetGeneratedOwner(entity))
 			{
 				spawner.RuntimeError = "A spawner inside a copy another spawner placed doesn't place prefabs";
 				continue;
@@ -1630,7 +1644,7 @@ namespace Bellows {
 				// The prefab's own placing of its root (raised, turned, scaled) is kept, on top of the path's.
 				TransformComponent& transform = copy.GetTransform();
 				transform.SetTransform(placement * transform.GetTransform());
-				copy.AddOrReplaceComponent<PathSpawnedComponent>().Spawner = entity.GetUUID();
+				copy.AddOrReplaceComponent<GeneratedComponent>().Owner = entity.GetUUID();
 				spawner.RuntimeSpawned.push_back(copy.GetUUID());
 			}
 		}
@@ -1766,6 +1780,17 @@ namespace Bellows {
 			source.ID = landing.Emitter;
 			Scripting::EmitScriptEventAbout(source, "debris landed", { source, landing.Position, static_cast<double>(landing.Speed) });
 		}
+	}
+
+	float Scene::GetEffectFade(Entity entity)
+	{
+		// An effect's light is the layer itself or under it.
+		for (Entity at = entity; at; at = at.GetParent())
+		{
+			if (const auto* layer = at.TryGetComponent<EffectLayerComponent>())
+				return layer->RuntimeFade;
+		}
+		return 1.0f;
 	}
 
 	void Scene::SubmitDebris(SceneRenderer& renderer, const ParticleEmitterComponent& emitter, const glm::mat4& entityToWorld, uint32_t renderID) const
@@ -3250,7 +3275,7 @@ namespace Bellows {
 			PointLightData data;
 			data.Position = GetWorldPosition(Entity(entity, this));
 			data.Color = light.Color;
-			data.Intensity = light.Intensity;
+			data.Intensity = light.Intensity * GetEffectFade(Entity(entity, this));
 			data.Range = light.Range;
 			renderer.SubmitPointLight(data);
 		}
@@ -3266,7 +3291,7 @@ namespace Bellows {
 			data.Position = glm::vec3(world[3]);
 			data.Direction = -glm::normalize(glm::vec3(world[2]));
 			data.Color = light.Color;
-			data.Intensity = light.Intensity;
+			data.Intensity = light.Intensity * GetEffectFade(Entity(entity, this));
 			data.Range = light.Range;
 			data.InnerAngle = light.InnerAngle;
 			data.OuterAngle = light.OuterAngle;

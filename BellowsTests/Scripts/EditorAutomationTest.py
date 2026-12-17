@@ -451,6 +451,55 @@ editor.commit("Even bigger")
 editor.close_prefab(save=False)
 check((assets_root / "Prefabs" / "Player Variant.bprefab").read_text(encoding="utf-8") == variant_text, "close_prefab(save=False) leaves the file as it was")
 
+# The effect tab: a .beffect opens like a prefab, with its length and a looping preview of its layers.
+effects = assets_root / "Effects"
+effects.mkdir(parents=True, exist_ok=True)
+(effects / "Pop.beffect").write_text('{"Effect": 1, "Length": 1.0, "Entities": []}', encoding="utf-8")
+editor.open_prefab("Effects/Pop.beffect")
+check(editor.editing_prefab() == "Effects/Pop.beffect" and editor.effect_length() == 1.0, "open_prefab opens an effect in the effect tab")
+pop_root = bellows.find_entity("Pop")
+check(pop_root is not None and editor.effect_preview_time() is not None, "a new effect gets a root, and its preview plays")
+sparks_layer = editor.add_effect_layer("particles")
+flash_layer = editor.add_effect_layer("light", 0.2)
+shake_layer = editor.add_effect_layer("camera_shake", 0.5)
+check(sparks_layer.parent == pop_root and sparks_layer.name == "Particles" and sparks_layer.has_component(bellows.ParticleEmitter)
+      and flash_layer.has_component(bellows.PointLight) and abs(flash_layer.get_component(bellows.EffectLayer).start - 0.2) < 1e-5
+      and shake_layer.get_component(bellows.EffectLayer).shake_strength > 0.0,
+      "add_effect_layer adds each kind of layer under the root")
+check(editor.add_effect_layer("particles").name == "Particles 2", "a second layer of a kind gets the next name")
+try:
+    editor.add_effect_layer("smoke")
+    check(False, "an unknown layer kind raises ValueError")
+except ValueError:
+    check(True, "an unknown layer kind raises ValueError")
+editor.set_effect_length(0.8)
+check(abs(editor.effect_length() - 0.8) < 1e-5 and editor.is_dirty(), "set_effect_length changes the length as an unsaved change")
+editor.play_effect_preview()
+editor.run_frames(6)
+check(not bellows.find_entity("Light").active and bellows.find_entity("Particles").active,
+      "the preview keeps a layer off until its start")
+editor.run_frames(12)
+check(bellows.find_entity("Light").active, "the preview turns a layer on at its start")
+editor.undo()
+check(abs(editor.effect_length() - 1.0) < 1e-5, "undo puts the effect's length back")
+editor.redo()
+editor.save_open_prefab()
+saved_effect = json.loads((effects / "Pop.beffect").read_text(encoding="utf-8"))
+check(abs(saved_effect["Length"] - 0.8) < 1e-5 and len(saved_effect["Entities"]) == 5
+      and all(entity.get("Active", True) for entity in saved_effect["Entities"]),
+      "the effect is saved with its length and every layer on, whatever the preview showed")
+editor.stop_effect_preview()
+check(editor.effect_preview_time() is None and bellows.find_entity("Light").active, "stop_effect_preview turns every layer back on")
+editor.close_prefab(save=False)
+check(editor.editing_prefab() is None and editor.effect_length() is None, "back to the scene from the effect tab")
+pop_player = bellows.create_entity("Pop Player")
+pop_player.add_component(bellows.Effect).effect = "Effects/Pop.beffect"
+editor.run_frames(3)
+check(pop_player.get_component(bellows.Effect).playing and abs(pop_player.get_component(bellows.Effect).length - 0.8) < 1e-5,
+      "an Effect in the scene plays the saved effect in the editor")
+bellows.destroy(pop_player)
+editor.commit("Effect player gone")
+
 # Unlink and link again.
 big = bellows.find_entity("Big Player")
 check(abs(big.transform.scale.x - 2.0) < 1e-5, "the copy of the variant kept the saved variant, not the change let go")

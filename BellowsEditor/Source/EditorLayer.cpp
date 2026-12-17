@@ -13,6 +13,7 @@
 #include "Panels/ProfilerPanel.h"
 #include "Panels/StatisticsPanel.h"
 #include "Panels/StateMachinePanel.h"
+#include "Panels/EffectPanel.h"
 #include "Panels/TimelinePanel.h"
 #include "Panels/TilePalettePanel.h"
 #include "PathEditing.h"
@@ -38,6 +39,7 @@
 #include "Bellows/Renderer/RenderDevice.h"
 #include "Bellows/Renderer/Renderer.h"
 #include "Bellows/Scene/AnimatorSystem.h"
+#include "Bellows/Scene/EffectSystem.h"
 #include "Bellows/Scene/PathSystem.h"
 #include "Bellows/Scene/SceneSerializer.h"
 #include "Bellows/Scene/TileMapSystem.h"
@@ -137,6 +139,7 @@ namespace Bellows {
 		m_TilePalettePanel = CreateScope<TilePalettePanel>(*this);
 		m_StateMachinePanel = CreateScope<StateMachinePanel>(*this);
 		m_TimelinePanel = CreateScope<TimelinePanel>(*this);
+		m_EffectPanel = CreateScope<EffectPanel>(*this);
 		// Linear: the UI draws texture values as they are, so decoding sRGB here would darken the icons.
 		const std::filesystem::path iconFolder = Platform::GetExecutableDirectory() / "Resources" / "Icons";
 		if (FileSystem::Exists(iconFolder / "Bellows.png"))
@@ -224,6 +227,7 @@ namespace Bellows {
 		m_TilePalettePanel.reset();
 		m_StateMachinePanel.reset();
 		m_TimelinePanel.reset();
+		m_EffectPanel.reset();
 		m_Logo.reset();
 		m_ForgeScriptIcon.reset();
 		m_RuntimeScene.reset();
@@ -534,7 +538,23 @@ namespace Bellows {
 
 	std::string EditorLayer::SerializeEditorScene() const
 	{
-		return m_EditorScene ? SceneSerializer::SerializeToJson(*m_EditorScene).dump() : std::string();
+		if (!m_EditorScene)
+			return {};
+		Json json = SceneSerializer::SerializeToJson(*m_EditorScene);
+		if (IsInEffectMode())
+		{
+			// The preview turns layers on and off as it plays; as edited and saved, every layer is on.
+			if (json.contains("Entities"))
+			{
+				for (Json& entity : json["Entities"])
+				{
+					if (entity.contains("EffectLayer"))
+						entity.erase("Active");
+				}
+			}
+			json["EffectLength"] = m_PrefabMode->EffectLength;
+		}
+		return json.dump();
 	}
 
 	void EditorLayer::UpdateWindowTitle()
@@ -547,7 +567,7 @@ namespace Bellows {
 		{
 			title = m_Project->GetConfig().Name + "  -  ";
 			if (m_PrefabMode)
-				title += "Prefab " + m_PrefabMode->PrefabPath;
+				title += (m_PrefabMode->IsEffect ? "Effect " : "Prefab ") + m_PrefabMode->PrefabPath;
 			else
 				title += m_ScenePath.empty() ? std::string("Untitled scene") : m_ScenePath;
 			if (IsSceneDirty())
@@ -728,6 +748,8 @@ namespace Bellows {
 		scene->SetLightProbes(m_EditorScene ? m_EditorScene->GetLightProbes() : nullptr);
 		m_EditorScene = scene;
 		m_CurrentSnapshot = snapshot.SceneJson;
+		if (IsInEffectMode() && json.contains("EffectLength") && json["EffectLength"].is_number())
+			m_PrefabMode->EffectLength = json["EffectLength"].get<float>();
 		m_Selection.clear();
 		for (UUID uuid : snapshot.Selection)
 		{
@@ -743,6 +765,7 @@ namespace Bellows {
 		if (m_SceneState != SceneState::Edit)
 			return;
 		m_TimelinePanel->EndPreview(false);
+		StopEffectPreview();
 		FinishTerrainStroke();
 		const UndoHistory::Snapshot* previous = m_UndoHistory.PeekUndo();
 		if (!previous)
@@ -763,6 +786,7 @@ namespace Bellows {
 		if (m_SceneState != SceneState::Edit)
 			return;
 		m_TimelinePanel->EndPreview(false);
+		StopEffectPreview();
 		FinishTerrainStroke();
 		const UndoHistory::Snapshot* next = m_UndoHistory.PeekRedo();
 		if (!next)
@@ -1675,6 +1699,13 @@ namespace Bellows {
 			return false;
 		}
 		AssetDatabase::ResolveMovedAssets(file, assetPath);
+		const bool isEffect = AssetManager::GetAssetType(assetPath) == AssetType::Effect;
+		Ref<Effect> effect = isEffect ? Effect::FromJson(file) : nullptr;
+		if (isEffect && !effect)
+		{
+			error = "'" + assetPath + "' isn't an effect: it has no layers list.";
+			return false;
+		}
 		CancelGIBake();
 		if (m_SceneState != SceneState::Edit)
 			Stop();
@@ -1698,6 +1729,11 @@ namespace Bellows {
 			if (root && !root.GetComponent<PrefabComponent>().Unexpanded.empty())
 				root = {};
 		}
+		else if (effect && effect->GetEntities().empty())
+		{
+			// A new effect: a root to put layers under.
+			root = scene->CreateEntity(scene->GetName());
+		}
 		else if (file.contains("Entities"))
 		{
 			root = SceneSerializer::DeserializeEntityTree(*scene, file["Entities"], false);
@@ -1712,7 +1748,7 @@ namespace Bellows {
 		// they aren't saved with it.
 		std::vector<UUID> lighting;
 		{
-			const UUID group = scene->CreateGroup("Lighting (not saved)").ID;
+			const UUID group = scene->CreateGroup(isEffect ? "Stage (not saved)" : "Lighting (not saved)").ID;
 			Entity sky = scene->CreateEntity("Sky");
 			sky.AddComponent<SkyLightComponent>();
 			Entity sun = scene->CreateEntity("Sun");
@@ -1723,12 +1759,26 @@ namespace Bellows {
 				scene->SetEntityGroup(light, group);
 				lighting.push_back(light.GetUUID());
 			}
+			if (isEffect)
+			{
+				// Effects are judged against ground: where sparks fall, how high a flash reaches. A dark one,
+				// as glowing particles show against it the way they do at night or indoors.
+				Entity ground = scene->CreateEntity("Ground");
+				MeshRendererComponent& groundMesh = ground.AddComponent<MeshRendererComponent>();
+				groundMesh.MeshPath = "Builtin/Plane";
+				groundMesh.MaterialColors.push_back({ "Default", glm::vec4(0.14f, 0.14f, 0.15f, 1.0f) });
+				ground.GetTransform().Scale = glm::vec3(20.0f, 1.0f, 20.0f);
+				scene->SetEntityGroup(ground, group);
+				lighting.push_back(ground.GetUUID());
+			}
 		}
 
 		PrefabModeState aside;
 		aside.PrefabPath = assetPath;
 		aside.Lighting = std::move(lighting);
 		aside.Variant = variant;
+		aside.IsEffect = isEffect;
+		aside.EffectLength = effect ? effect->GetLength() : Effect::DefaultLength;
 		aside.SceneAside = m_EditorScene;
 		aside.ScenePath = m_ScenePath;
 		aside.History = std::move(m_UndoHistory);
@@ -1764,8 +1814,48 @@ namespace Bellows {
 		addBounds(root);
 		m_Camera.Focus(bounds.GetCenter(), glm::length(bounds.GetExtents()) * 2.0f);
 		UpdateWindowTitle();
-		BW_INFO("Editing prefab '{}'", assetPath);
+		BW_INFO("Editing {} '{}'", isEffect ? "effect" : "prefab", assetPath);
+		if (isEffect)
+			PlayEffectPreview();
 		return true;
+	}
+
+	Entity EditorLayer::GetEffectRoot() const
+	{
+		if (!IsInEffectMode() || !m_EditorScene)
+			return {};
+		std::vector<Entity> roots = m_EditorScene->GetRootEntities();
+		const std::vector<UUID>& lighting = m_PrefabMode->Lighting;
+		std::erase_if(roots, [&](Entity root) { return std::find(lighting.begin(), lighting.end(), root.GetUUID()) != lighting.end(); });
+		return roots.size() == 1 ? roots[0] : Entity();
+	}
+
+	void EditorLayer::SetEffectLength(float seconds)
+	{
+		if (!IsInEffectMode())
+			return;
+		m_PrefabMode->EffectLength = std::isfinite(seconds) ? std::clamp(seconds, Effect::MinLength, Effect::MaxLength) : Effect::DefaultLength;
+		CommitChange("Effect length");
+	}
+
+	void EditorLayer::PlayEffectPreview()
+	{
+		if (!IsInEffectMode() || m_SceneState != SceneState::Edit)
+			return;
+		if (Entity root = GetEffectRoot())
+			EffectSystem::PreviewStart(*m_EditorScene, root);
+		m_PrefabMode->PreviewTime = 0.0f;
+		m_PrefabMode->PreviewPlaying = true;
+	}
+
+	void EditorLayer::StopEffectPreview()
+	{
+		if (!IsInEffectMode() || !m_PrefabMode->PreviewPlaying)
+			return;
+		m_PrefabMode->PreviewPlaying = false;
+		m_PrefabMode->PreviewTime = 0.0f;
+		if (Entity root = GetEffectRoot())
+			EffectSystem::PreviewStop(*m_EditorScene, root);
 	}
 
 	bool EditorLayer::SavePrefabMode(std::string& error)
@@ -1785,6 +1875,8 @@ namespace Bellows {
 			return false;
 		}
 		m_TimelinePanel->EndPreview();
+		if (m_PrefabMode->IsEffect)
+			return SaveEffectMode(roots[0], error);
 		const std::filesystem::path file = AssetManager::GetAbsolutePath(m_PrefabMode->PrefabPath);
 		const bool saved = m_PrefabMode->Variant ? SceneSerializer::SavePrefabVariant(roots[0], file) : SceneSerializer::SavePrefab(roots[0], file);
 		if (!saved)
@@ -1799,6 +1891,35 @@ namespace Bellows {
 		return true;
 	}
 
+	bool EditorLayer::SaveEffectMode(Entity root, std::string& error)
+	{
+		// Saved as edited: with the preview stopped, every layer is on.
+		const bool previewing = m_PrefabMode->PreviewPlaying;
+		StopEffectPreview();
+		Json entities = SceneSerializer::SerializeEntityTree(root);
+		if (!entities.empty())
+		{
+			entities[0]["Parent"] = 0;
+			entities[0].erase("Prefab");
+		}
+		Ref<Effect> effect = CreateRef<Effect>();
+		effect->SetLength(m_PrefabMode->EffectLength);
+		effect->SetEntities(std::move(entities));
+		const bool saved = AssetManager::SaveEffect(effect, m_PrefabMode->PrefabPath);
+		if (previewing)
+			PlayEffectPreview();
+		if (!saved)
+		{
+			error = "'" + m_PrefabMode->PrefabPath + "' wasn't saved: see the Console.";
+			return false;
+		}
+		m_CurrentSnapshot = SerializeEditorScene();
+		m_SavedSnapshot = m_CurrentSnapshot;
+		UpdateWindowTitle();
+		BW_INFO("Saved effect '{}'", m_PrefabMode->PrefabPath);
+		return true;
+	}
+
 	bool EditorLayer::ClosePrefabMode(bool save, std::string& error)
 	{
 		if (!m_PrefabMode)
@@ -1806,6 +1927,7 @@ namespace Bellows {
 		if (save && IsSceneDirty() && !SavePrefabMode(error))
 			return false;
 		m_TimelinePanel->EndPreview(false);
+		StopEffectPreview();
 		FinishTerrainStroke();
 		PrefabModeState aside = std::move(*m_PrefabMode);
 		m_PrefabMode.reset();
@@ -1900,6 +2022,12 @@ namespace Bellows {
 
 		if (m_SceneState == SceneState::Edit)
 		{
+			// The open effect's preview steps its layers before the scene moves their particles.
+			if (IsEffectPreviewPlaying())
+			{
+				if (Entity root = GetEffectRoot())
+					EffectSystem::PreviewStep(*m_EditorScene, root, m_PrefabMode->EffectLength, m_PrefabMode->PreviewTime, timestep.GetSeconds());
+			}
 			if (m_EditorScene)
 				m_EditorScene->OnUpdateEditor(timestep);
 		}
@@ -2549,7 +2677,7 @@ namespace Bellows {
 		const uint32_t id = m_ViewportRenderer->ReadEntityID(static_cast<uint32_t>(scaled.x), static_cast<uint32_t>(scaled.y));
 		Entity entity = scene->GetEntityByRenderID(id);
 		// A Path Spawner's copy picks its spawner: the copies aren't edited one by one.
-		if (Entity owner = entity ? scene->GetPathSpawnOwner(entity) : Entity())
+		if (Entity owner = entity ? scene->GetGeneratedOwner(entity) : Entity())
 			entity = owner;
 		// A locked group's entities can't be picked here (they can still be selected in the Hierarchy).
 		if (entity && m_SceneState == SceneState::Edit && scene->IsLockedInEditor(entity))
@@ -3079,6 +3207,17 @@ namespace Bellows {
 			}
 			m_StateMachinePanel->OnImGuiRender(&m_ShowStateMachine);
 		}
+		if (IsInEffectMode())
+		{
+			// It joins the Content panel's tabs, at the front, the first time an effect opens.
+			if (!ImGui::FindWindowByName(EffectPanel::WindowName))
+			{
+				if (const ImGuiWindow* content = ImGui::FindWindowByName("Content"); content && content->DockId != 0)
+					ImGui::SetNextWindowDockID(content->DockId, ImGuiCond_FirstUseEver);
+				ImGui::SetNextWindowFocus();
+			}
+			m_EffectPanel->OnImGuiRender();
+		}
 		if (m_ShowTimeline)
 		{
 			// A layout saved before the panel existed has no place for it: it joins the Content panel's tabs.
@@ -3434,7 +3573,7 @@ namespace Bellows {
 		const float y = barTop + (barHeight - height) * 0.5f;
 		// Widths first, so the group can sit flush with the right edge.
 		const std::string project = m_Project->GetConfig().Name;
-		const std::string scene = m_PrefabMode ? std::filesystem::path(m_PrefabMode->PrefabPath).stem().string() + " (prefab)"
+		const std::string scene = m_PrefabMode ? std::filesystem::path(m_PrefabMode->PrefabPath).stem().string() + (m_PrefabMode->IsEffect ? " (effect)" : " (prefab)")
 			: m_ScenePath.empty() ? std::string("Untitled") : std::filesystem::path(m_ScenePath).stem().string();
 		const bool dirty = IsSceneDirty();
 		const float slashWidth = ImGui::CalcTextSize(" / ").x;
@@ -4016,7 +4155,7 @@ namespace Bellows {
 		ImGui::PopStyleColor();
 
 		ImGui::SameLine(0.0f, 18.0f * scale);
-		const std::string scene = (m_PrefabMode ? "Prefab " + m_PrefabMode->PrefabPath : m_ScenePath.empty() ? std::string("Untitled scene") : m_ScenePath)
+		const std::string scene = (m_PrefabMode ? (m_PrefabMode->IsEffect ? "Effect " : "Prefab ") + m_PrefabMode->PrefabPath : m_ScenePath.empty() ? std::string("Untitled scene") : m_ScenePath)
 			+ (IsSceneDirty() ? "  (unsaved)" : "");
 		UI::TextMuted(scene.c_str());
 
@@ -4486,7 +4625,7 @@ namespace Bellows {
 		if (m_PrefabMode)
 		{
 			const bool unsaved = IsSceneDirty();
-			const std::string label = std::string(ICON_PACKAGE "  Prefab  ") + m_PrefabMode->PrefabPath
+			const std::string label = std::string(m_PrefabMode->IsEffect ? ICON_SPARKLES "  Effect  " : ICON_PACKAGE "  Prefab  ") + m_PrefabMode->PrefabPath
 				+ (m_PrefabMode->Variant ? "  (variant)" : "") + (unsaved ? "  *" : "");
 			const char* saveLabel = ICON_SAVE "  Save";
 			const char* backLabel = ICON_ARROW_LEFT "  Back to Scene";
@@ -4511,7 +4650,8 @@ namespace Bellows {
 			}
 			UI::PopPrimaryButtonColors();
 			ImGui::EndDisabled();
-			UI::Tooltip("Saves the prefab (Ctrl+S). Every copy of it shows the change.");
+			UI::Tooltip(m_PrefabMode->IsEffect ? "Saves the effect (Ctrl+S). Every Effect playing it shows the change."
+				: "Saves the prefab (Ctrl+S). Every copy of it shows the change.");
 			ImGui::SameLine(0.0f, padding);
 			if (ImGui::Button(backLabel))
 			{
@@ -4520,7 +4660,7 @@ namespace Bellows {
 				else
 					Application::Get().SubmitToMainThread([this] { std::string error; ClosePrefabMode(false, error); });
 			}
-			UI::Tooltip("Back to the scene, as you left it, with its copies of this prefab updated.");
+			UI::Tooltip(m_PrefabMode->IsEffect ? "Back to the scene, as you left it." : "Back to the scene, as you left it, with its copies of this prefab updated.");
 			ImGui::PopID();
 		}
 	}

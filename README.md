@@ -60,6 +60,12 @@ can drive end to end.
   model's own parts flying apart, bouncing off colliders and settling (light collisions, hundreds at
   once) or piling up as rigid bodies that push things (full collisions), with a puff of dust, a sound
   and a script event where each lands.
+- **Effects editor**: build an effect (`.beffect`) from layers on a timeline (particles, mesh debris,
+  trails, beams, effect shapes, lights that flash and fade, sounds and camera shakes), each starting
+  and ending at its own time, with a looping preview in its own tab. Start from blank or one of 14
+  starters (explosion, hit sparks, muzzle flash, portal, healing aura, campfire, torch, rock smash,
+  crate break and more), then place it with an Effect component or play it from a script, at a place
+  or on an entity.
 * **Trails**: a **Trail** leaves a glowing or textured ribbon behind a moving entity (sword slashes,
   comet tails, spell streaks, tire marks), with width and color along it, turned to the camera, spread
   along the entity (a sword's swipe) or flat on the ground (tire tracks).

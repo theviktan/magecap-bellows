@@ -89,6 +89,7 @@ in both languages (Python's `on_event`, ForgeScript's `when <name> with ...`):
 | `link crossed` | `entity`, `link` | A [`NavAgent`](#navagent) has crossed a [`NavLink`](#navlink) and walks on. |
 | `path ended` | `entity`, `path` | A [`PathFollower`](#pathfollower) reached an end of its path: the follower and the path's entity. With `end_mode` `"loop"` it comes each lap, with `"ping_pong"` at each turn, and with `"stop"` once, as it stops. |
 | `debris landed` | `entity`, `position`, `speed` | A chunk of a [`ParticleEmitter`](#particleemitter) with `look` `"mesh"` and a collision hit something at least `min_impact_speed` hard for the first time: the emitter, where it hit (`Vec3`) and how fast it came in (m/s). Each chunk sends it once. |
+| `effect finished` | `entity` | An [`Effect`](#effect) that doesn't loop reached its end and its last particle died. One made by `play_effect` removes itself right after. |
 | `game quitting` | none | Once, just before a normal quit: the window closing, `quit()`, the end of a `--frames` run, and the editor's Stop. Never when `load_scene` changes the scene (`on_destroy` runs then too for what isn't kept, so it can't tell the two apart; `scene loaded` follows the change). Everything waits for the handlers to finish, so they can still save or use the network. A crash, or stopping a game window from the editor (which ends its program at once), sends nothing. |
 
 ```python
@@ -230,6 +231,8 @@ if bellows.is_action_pressed("jump") and self.on_ground:
 | `instantiate(prefab, position=None, parent=None)` | Spawns a `.bprefab` and returns its root entity. |
 | `primary_camera()` | The entity whose Camera is primary, or `None`. |
 | `shake_camera(strength=0.3, seconds=0.4)` | Shakes the game camera's view, fading out over `seconds` (at most 10). Strength 1 moves it up to 0.15 m and turns it up to 1.5 degrees (at most 10). Only the picture moves: the camera's Transform, physics, `screen_to_world_ray` and saved scenes don't see it. A stronger shake replaces a weaker one (or what's left of it); a paused game holds it, and it ends with play. Out-of-range values raise `ValueError`; play mode only. |
+| `play_effect(path, position)` | Plays a [`.beffect`](#effect) once at a world position, on an entity of its own (named after the file) that removes itself when the effect finishes; returns that entity. A missing or unreadable effect raises `ValueError`. |
+| `play_effect_on(entity, path)` | The same, on an entity of its own under `entity`, so it follows it (a torch's flame, a spell on a hand). |
 | `screen_to_world_ray(screen_position)` | `(origin, direction)` through a viewport pixel, or `None` without a camera. |
 | `world_to_screen(world_position)` | `Vec2` pixel position, or `None` if behind the camera. |
 | `scene_name()`, `is_playing()` | Current scene name; whether the game is running. |
@@ -1373,6 +1376,56 @@ wave = blast.add_component("EffectShape")
 wave.radius, wave.inner_radius, wave.duration, wave.loop = 4.0, 3.5, 0.6, False
 wave.size_curve = [[0.0, 0.05], [0.4, 0.8], [1.0, 1.0]]
 wave.color_gradient = [[0.0, 1.0, 1.0, 1.0, 1.0], [1.0, 1.0, 1.0, 1.0, 0.0]]
+```
+
+### `Effect`
+Plays a visual effect (`.beffect`, made in the editor: double-click one in the Content panel) at its
+entity. An effect is an entity tree saved like a prefab, a root and one entity per **layer**, plus its
+length in seconds. Each layer has an [`EffectLayer`](#effectlayer) and what it shows: a particle
+emitter (mesh debris too), trail, beam, effect shape, light or sound, or only a camera shake. The
+Effect makes the layers as entities under its own; they aren't saved with the scene, and the
+Hierarchy doesn't list them. It plays in the editor too.
+
+Before its start a layer is off. At its start it comes on: its emitters play, its trails start
+afresh, its sounds play and its camera shake starts. At its end (its `duration`, or the effect's
+end) its emitters stop sending, and it goes off once its last particle has died. An effect that
+doesn't loop sends `effect finished` once its last particle has died.
+
+| Member | Description |
+|--------|-------------|
+| `effect` | The `.beffect` asset path it plays (another extension raises `ValueError`). |
+| `play_on_start` | Plays when the game starts (default on). |
+| `looping` | Plays again from the start each time it reaches its end (particles already sent live on). |
+| `playing`, `time`, `length` | Read-only: whether it's playing (false once it reached its end), seconds into it, and its effect's length (0 before it's read). |
+| `play()` | Plays from the start: if it was playing, its layers start over and particles already sent are cleared. |
+| `stop(clear=False)` | Every layer ends now; with `clear=True` its particles go at once too. |
+
+An Effect among another effect's layers doesn't play (an effect can't hold itself).
+
+### `EffectLayer`
+One layer of an effect, on the entity that is the layer.
+
+| Member | Description |
+|--------|-------------|
+| `start` | Seconds into the effect it comes on, from 0 to 600. |
+| `duration` | Seconds it lasts, from 0 to 600; 0 lasts to the effect's end. |
+| `fade` | A light's brightness over the layer as up to 8 `[time, brightness]` keys (time 0 at its start, 1 at its end; brightness multiplies the light's intensity, 0 to 100), like `[[0, 1], [1, 0]]` to fade out. `[]` keeps it steady. A light under the layer fades with it. |
+| `shake_strength` | A camera shake when it starts, as strong as `shake_camera`'s (0 to 10; 0 for none). |
+| `shake_length` | Seconds the shake lasts, 0 to 10 (default 0.4). |
+| `shake_radius` | Meters from the layer where the shake fades to nothing, for the camera that draws the game; 0 (default) is felt everywhere. |
+
+Out-of-range values and NaN raise `ValueError`.
+
+```python
+# An explosion where the rocket hit, and a burning effect that follows the player
+bellows.play_effect("Effects/Explosion.beffect", rocket.position)
+bellows.play_effect_on(player, "Effects/OnFire.beffect")
+```
+
+```forge
+when effect finished with who
+	say "{who.name} is done"
+end
 ```
 
 ### `Decal`

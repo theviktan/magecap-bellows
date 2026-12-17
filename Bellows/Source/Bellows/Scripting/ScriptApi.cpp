@@ -367,6 +367,8 @@ namespace Bellows::Scripting {
 			MakeComponentInfo<PathMeshComponent>("PathMesh"),
 			MakeComponentInfo<PathSpawnerComponent>("PathSpawner"),
 			MakeComponentInfo<EffectShapeComponent>("EffectShape"),
+			MakeComponentInfo<EffectComponent>("Effect"),
+			MakeComponentInfo<EffectLayerComponent>("EffectLayer"),
 			MakeComponentInfo<DecalComponent>("Decal"),
 			MakeComponentInfo<UICanvasComponent>("UICanvas"),
 			MakeComponentInfo<UIRectComponent>("UIRect"),
@@ -445,6 +447,8 @@ namespace Bellows::Scripting {
 		if (type == typeid(PathMeshComponent)) return "Path Mesh";
 		if (type == typeid(PathSpawnerComponent)) return "Path Spawner";
 		if (type == typeid(EffectShapeComponent)) return "EffectShape";
+		if (type == typeid(EffectComponent)) return "Effect";
+		if (type == typeid(EffectLayerComponent)) return "EffectLayer";
 		if (type == typeid(DecalComponent)) return "Decal";
 		if (type == typeid(UICanvasComponent)) return "UICanvas";
 		if (type == typeid(UIRectComponent)) return "UIRect";

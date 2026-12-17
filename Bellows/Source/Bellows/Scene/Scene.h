@@ -169,8 +169,8 @@ namespace Bellows {
 		// Puts a Path Follower where it is on its path now (StartDistance before it has moved), turned
 		// by its Facing. Nothing happens without a path to follow.
 		void PlacePathFollower(Entity entity);
-		// The Path Spawner entity that made this entity or one above it, or nothing when it wasn't made by one.
-		Entity GetPathSpawnOwner(Entity entity);
+		// The entity whose component (a Path Spawner, an Effect) made this entity or one above it, or nothing.
+		Entity GetGeneratedOwner(Entity entity);
 		glm::vec3 GetWorldPosition(Entity entity);
 		// The space an entity's own Transform is in: its parent's world transform, times the parent's bone
 		// when a BoneAttachmentComponent puts it on one; identity for an entity with no parent.
@@ -305,6 +305,8 @@ namespace Bellows {
 		// The running tweens; null when the scene isn't playing.
 		SceneTweens* GetTweens() const { return m_Tweens.get(); }
 		// The game camera's shake (shake_camera); cleared when play starts and stops.
+		// How bright an effect layer's light is now (its fade), 1 for a light not in an effect.
+		float GetEffectFade(Entity entity);
 		CameraShake& GetCameraShake() { return m_CameraShake; }
 		const CameraShake& GetCameraShake() const { return m_CameraShake; }
 
@@ -407,7 +409,7 @@ namespace Bellows {
 		// its collider.
 		void UpdatePathMeshes();
 		// Places each Path Spawner's copies again when its path or settings changed since it last did:
-		// models as transforms drawn instanced, prefabs as child entities marked PathSpawnedComponent.
+		// models as transforms drawn instanced, prefabs as child entities marked GeneratedComponent.
 		void UpdatePathSpawners();
 		// Moves Path Followers along their paths, after scripts and agents, before physics.
 		void UpdatePathFollowers(float seconds);

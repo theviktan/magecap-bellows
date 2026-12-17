@@ -22,6 +22,8 @@ set(EDITOR_LOGIC_SOURCES
 	"${PROJECT_SOURCE_DIR}/BellowsEditor/Source/ForgeScriptAssist.h"
 	"${PROJECT_SOURCE_DIR}/BellowsEditor/Source/GameWindowSession.cpp"
 	"${PROJECT_SOURCE_DIR}/BellowsEditor/Source/GameWindowSession.h"
+	"${PROJECT_SOURCE_DIR}/BellowsEditor/Source/EffectLayers.cpp"
+	"${PROJECT_SOURCE_DIR}/BellowsEditor/Source/EffectLayers.h"
 	"${PROJECT_SOURCE_DIR}/BellowsEditor/Source/HierarchyLogic.cpp"
 	"${PROJECT_SOURCE_DIR}/BellowsEditor/Source/HierarchyLogic.h"
 	"${PROJECT_SOURCE_DIR}/BellowsEditor/Source/ScriptDebugger.cpp"

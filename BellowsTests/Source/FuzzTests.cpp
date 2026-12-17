@@ -1716,3 +1716,42 @@ TEST_CASE("Fuzz: damaged ForgeScript scripts are checked, formatted and served t
 		RunLanguageServerSession(sessionMutator, apiFile, scriptPath, text, editedText);
 	});
 }
+
+TEST_CASE("Fuzz: damaged effects are read or refused, and what's read plays without crashing")
+{
+	Scene maker("Maker");
+	Entity root = maker.CreateEntity("Burst");
+	Entity sparks = maker.CreateChildEntity(root, "Sparks");
+	sparks.AddComponent<EffectLayerComponent>().Duration = 0.3f;
+	sparks.AddComponent<ParticleEmitterComponent>().Burst = 4;
+	Entity glow = maker.CreateChildEntity(root, "Glow");
+	EffectLayerComponent& glowLayer = glow.AddComponent<EffectLayerComponent>();
+	glowLayer.Start = 0.1f;
+	glowLayer.Fade = { { 0.0f, 1.0f }, { 1.0f, 0.0f } };
+	glowLayer.ShakeStrength = 1.0f;
+	glow.AddComponent<PointLightComponent>();
+	Effect effect;
+	effect.SetLength(0.5f);
+	effect.SetEntities(SceneSerializer::SerializeEntityTree(root));
+	const Json json = effect.ToJson();
+
+	const std::filesystem::path folder = GetFuzzDirectory("Effect");
+	AssetManager::SetAssetDirectory(folder);
+	RunFuzzer(0xEFFEu, 400, 1, [&](Mutator& mutator, size_t)
+	{
+		const std::string text = mutator.MutateJson(json);
+		WriteInput(folder / "Input.beffect", text.data(), text.size());
+		AssetManager::Invalidate("Input.beffect");
+		const Ref<Effect> read = AssetManager::LoadEffectFile(folder / "Input.beffect");
+		if (!read)
+			return;
+		CHECK((read->GetLength() >= Effect::MinLength && read->GetLength() <= Effect::MaxLength));
+		Scene scene("Fuzz");
+		Entity player = scene.CreateEntity("Player");
+		player.AddComponent<EffectComponent>().EffectPath = "Input.beffect";
+		scene.OnRuntimeStart();
+		for (int frame = 0; frame < 8; frame++)
+			scene.OnUpdateRuntime(Timestep(0.1f));
+		scene.OnRuntimeStop();
+	});
+}

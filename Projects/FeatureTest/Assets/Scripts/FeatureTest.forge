@@ -742,6 +742,19 @@ function test_debris()
 	ground.destroy()
 end
 
+# A spark effect played at a place, which removes itself when it has finished.
+function test_effects()
+	set spark to play_effect("Effects/Spark.beffect", vector(-300, 5, 0))
+	check(spark.name is "Spark" and spark.get_component("Effect").playing, "play_effect plays an effect on an entity of its own")
+	wait_for(function() return events.count("Forge Spark finished") >= 1 end, 3)
+	check(events.count("Forge Spark finished") is 1, "when effect finished with who")
+	check(fails(function() play_effect("Effects/Missing.beffect", vector(0, 0, 0)) end), "a missing effect fails")
+end
+
+when effect finished with who
+	if who.valid and who.name is "Spark" and near(who.position.y, 5, 0.01) then add "Forge Spark finished" to events end
+end
+
 when debris landed with who, where, speed
 	if who.valid and who.name is "Forge Rocks" and near(where.y, 0, 0.02) and speed > 4 then add "Forge Rocks landed" to events end
 end
@@ -916,6 +929,7 @@ function run_tests()
 		test_navigation()
 		test_paths()
 		test_debris()
+		test_effects()
 		test_field_changed()
 	catch problem
 		add "unexpected error: {problem}" to failures

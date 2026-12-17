@@ -731,6 +731,72 @@ class DirectionalLight:
     def cast_shadows(self, value: bool) -> None: ...
 
 
+class Effect:
+    """Plays a visual effect (.beffect, made in the editor's effect tab) at its entity: its layers (particles, trails, beams, effect shapes, lights, sounds and camera shakes) start and end at their times. It plays in the editor too. When an effect that doesn't loop has ended and its last particle has died, scripts get 'effect finished' with the entity"""
+    @property
+    def effect(self) -> str:
+        """The effect it plays (a .beffect asset path); changing it makes the new one's layers, ready to play"""
+    @effect.setter
+    def effect(self, value: str) -> None: ...
+    @property
+    def play_on_start(self) -> bool:
+        """Off: it waits until a script plays it"""
+    @play_on_start.setter
+    def play_on_start(self, value: bool) -> None: ...
+    @property
+    def looping(self) -> bool:
+        """Plays again from the start each time it reaches its end"""
+    @looping.setter
+    def looping(self, value: bool) -> None: ...
+    @property
+    def playing(self) -> bool:
+        """Whether it's playing now (false once it reached its end, while its last particles live on)"""
+    @property
+    def time(self) -> float:
+        """Seconds into the effect"""
+    @property
+    def length(self) -> float:
+        """Its effect's length in seconds (0 before it's read)"""
+    def play(self) -> None:
+        """Plays from the start: if it was playing, its layers start over and particles already sent are cleared"""
+    def stop(self, clear: bool = False) -> None:
+        """Every layer ends now (emitters stop sending; their particles live out their lives), or with clear=True everything goes at once"""
+
+
+class EffectLayer:
+    """One layer of an effect, on the entity that is the layer: when it starts and how long it lasts, how a light on it fades, and a camera shake at its start"""
+    @property
+    def start(self) -> float:
+        """Seconds into the effect it starts, from 0 to 600"""
+    @start.setter
+    def start(self, value: float) -> None: ...
+    @property
+    def duration(self) -> float:
+        """Seconds it lasts, from 0 to 600; 0 lasts to the effect's end"""
+    @duration.setter
+    def duration(self, value: float) -> None: ...
+    @property
+    def fade(self) -> typing.Any:
+        """A light's brightness over the layer as up to 8 [time, brightness] keys (time 0 at its start, 1 at its end; brightness multiplies the light's intensity), like [[0, 1], [1, 0]] to fade out. [] keeps it steady"""
+    @fade.setter
+    def fade(self, value: typing.Any) -> None: ...
+    @property
+    def shake_strength(self) -> float:
+        """A camera shake at its start, as strong as shake_camera's (0 to 10; 0 for none)"""
+    @shake_strength.setter
+    def shake_strength(self, value: float) -> None: ...
+    @property
+    def shake_length(self) -> float:
+        """Seconds the shake lasts, from 0 to 10"""
+    @shake_length.setter
+    def shake_length(self, value: float) -> None: ...
+    @property
+    def shake_radius(self) -> float:
+        """Meters from the layer where the shake fades to nothing, for the camera that draws the game; 0 is felt everywhere"""
+    @shake_radius.setter
+    def shake_radius(self, value: float) -> None: ...
+
+
 class EffectShape:
     """A glowing or textured surface for effects: shockwave rings, magic circles, shields, light pillars, portals. It plays a cycle that changes its size, color and dissolve, and can spin, scroll its texture, fade at its edges and rim, and dissolve away"""
     @property
@@ -1080,6 +1146,10 @@ class Entity:
     @typing.overload
     def get_component(self, component: typing.Literal['EffectShape']) -> EffectShape | None: ...
     @typing.overload
+    def get_component(self, component: typing.Literal['Effect']) -> Effect | None: ...
+    @typing.overload
+    def get_component(self, component: typing.Literal['EffectLayer']) -> EffectLayer | None: ...
+    @typing.overload
     def get_component(self, component: typing.Literal['Decal']) -> Decal | None: ...
     @typing.overload
     def get_component(self, component: typing.Literal['UICanvas']) -> UICanvas | None: ...
@@ -1197,6 +1267,10 @@ class Entity:
     def add_component(self, component: typing.Literal['PathSpawner']) -> PathSpawner: ...
     @typing.overload
     def add_component(self, component: typing.Literal['EffectShape']) -> EffectShape: ...
+    @typing.overload
+    def add_component(self, component: typing.Literal['Effect']) -> Effect: ...
+    @typing.overload
+    def add_component(self, component: typing.Literal['EffectLayer']) -> EffectLayer: ...
     @typing.overload
     def add_component(self, component: typing.Literal['Decal']) -> Decal: ...
     @typing.overload
@@ -3947,6 +4021,12 @@ def overlap_capsule(center: Vec3 | typing.Sequence[float], radius: float, height
 
 def overlap_sphere(center: Vec3 | typing.Sequence[float], radius: float, ignore: Entity | None = None, triggers: bool = False) -> list[Entity]:
     """Every entity whose physics collider is inside or touching a ball of 'radius' at 'center'; a list, nearest first, empty when there are none. Play mode only. 'ignore' is an entity left out, usually the caller; triggers count only when 'triggers' is True"""
+
+def play_effect(path: str, position: Vec3 | typing.Sequence[float]) -> Entity:
+    """Plays a .beffect once at a place, on an entity of its own that removes itself when the effect finishes; returns that entity"""
+
+def play_effect_on(entity: Entity, path: str) -> Entity:
+    """Plays a .beffect once on an entity, following it (a torch's fire, a spell on a hand), on an entity of its own under it that removes itself when the effect finishes; returns that entity"""
 
 def play_sound(path: str, volume: float = 1.0, bus: str = 'Effects') -> bool:
     """Plays a one-shot 2D sound"""

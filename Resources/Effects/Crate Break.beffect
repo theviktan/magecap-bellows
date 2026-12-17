@@ -1,0 +1,350 @@
+{
+	"Effect": 1,
+	"Length": 3.0,
+	"Entities": [
+		{
+			"ID": 1116675430284481379,
+			"Name": "Crate Break",
+			"Parent": 0,
+			"Transform": {
+				"Translation": [
+					0.0,
+					0.0,
+					0.0
+				],
+				"RotationEuler": [
+					0.0,
+					0.0,
+					0.0
+				],
+				"Scale": [
+					1.0,
+					1.0,
+					1.0
+				]
+			}
+		},
+		{
+			"ID": 11323259983127769058,
+			"Name": "Boards",
+			"Parent": 1116675430284481379,
+			"Transform": {
+				"Translation": [
+					0.0,
+					0.0,
+					0.0
+				],
+				"RotationEuler": [
+					0.0,
+					0.0,
+					0.0
+				],
+				"Scale": [
+					1.0,
+					1.0,
+					1.0
+				]
+			},
+			"ParticleEmitter": {
+				"PlayOnStart": true,
+				"Looping": false,
+				"Duration": 5.0,
+				"Rate": 0.0,
+				"Burst": 15,
+				"MaxParticles": 200,
+				"Lifetime": 6.0,
+				"LifetimeVariation": 0.25,
+				"Speed": 3.200000047683716,
+				"SpeedVariation": 0.25,
+				"SpreadAngle": 60.0,
+				"Shape": "point",
+				"ShapeSize": [
+					0.5,
+					0.5,
+					0.5
+				],
+				"GravityScale": 1.0,
+				"Drag": 0.0,
+				"StartSize": 1.0,
+				"EndSize": 1.0,
+				"StartColor": [
+					1.0,
+					0.6000000238418579,
+					0.20000000298023224,
+					1.0
+				],
+				"EndColor": [
+					1.0,
+					0.20000000298023224,
+					0.05000000074505806,
+					0.0
+				],
+				"Intensity": 1.0,
+				"Blend": "additive",
+				"Texture": "",
+				"WorldSpace": true,
+				"SimulateOnGpu": false,
+				"Outward": true,
+				"NoiseStrength": 0.0,
+				"NoiseFrequency": 1.0,
+				"NoiseSpeed": 0.5,
+				"FlipbookColumns": 1,
+				"FlipbookRows": 1,
+				"FlipbookFps": 0.0,
+				"FlipbookRandomStart": false,
+				"Facing": "camera",
+				"StretchAmount": 0.10000000149011612,
+				"StartRotation": 0.0,
+				"RotationVariation": 0.0,
+				"SpinSpeed": 200.0,
+				"SpinVariation": 150.0,
+				"Look": "mesh",
+				"Meshes": [
+					"Effects/Models/Crate.glb"
+				],
+				"MeshParts": true,
+				"MeshMaterial": "",
+				"Collision": "full",
+				"Bounce": 0.30000001192092896,
+				"Friction": 0.5,
+				"MinImpactSpeed": 1.0,
+				"Dust": true,
+				"DustColor": [
+					0.6200000047683716,
+					0.5699999928474426,
+					0.5,
+					0.6000000238418579
+				],
+				"DustSize": 0.5,
+				"LandingSound": "",
+				"LandingVolume": 1.0,
+				"LandingPitchVariation": 0.15000000596046448
+			},
+			"EffectLayer": {
+				"Start": 0.0,
+				"Duration": 0.0,
+				"ShakeStrength": 0.0,
+				"ShakeLength": 0.4000000059604645,
+				"ShakeRadius": 0.0
+			}
+		},
+		{
+			"ID": 13195969615393305538,
+			"Name": "Splinters",
+			"Parent": 1116675430284481379,
+			"Transform": {
+				"Translation": [
+					0.0,
+					0.5,
+					0.0
+				],
+				"RotationEuler": [
+					0.0,
+					0.0,
+					0.0
+				],
+				"Scale": [
+					1.0,
+					1.0,
+					1.0
+				]
+			},
+			"ParticleEmitter": {
+				"PlayOnStart": true,
+				"Looping": false,
+				"Duration": 5.0,
+				"Rate": 0.0,
+				"Burst": 30,
+				"MaxParticles": 1000,
+				"Lifetime": 0.8999999761581421,
+				"LifetimeVariation": 0.25,
+				"Speed": 5.0,
+				"SpeedVariation": 0.25,
+				"SpreadAngle": 180.0,
+				"Shape": "box",
+				"ShapeSize": [
+					0.4000000059604645,
+					0.4000000059604645,
+					0.4000000059604645
+				],
+				"GravityScale": 1.0,
+				"Drag": 0.5,
+				"StartSize": 0.05000000074505806,
+				"EndSize": 0.029999999329447746,
+				"StartColor": [
+					0.550000011920929,
+					0.3799999952316284,
+					0.2199999988079071,
+					1.0
+				],
+				"EndColor": [
+					0.44999998807907104,
+					0.30000001192092896,
+					0.18000000715255737,
+					0.0
+				],
+				"Intensity": 1.0,
+				"Blend": "alpha",
+				"Texture": "",
+				"WorldSpace": true,
+				"SimulateOnGpu": false,
+				"Outward": true,
+				"NoiseStrength": 0.0,
+				"NoiseFrequency": 1.0,
+				"NoiseSpeed": 0.5,
+				"FlipbookColumns": 1,
+				"FlipbookRows": 1,
+				"FlipbookFps": 0.0,
+				"FlipbookRandomStart": false,
+				"Facing": "stretched",
+				"StretchAmount": 0.029999999329447746,
+				"StartRotation": 0.0,
+				"RotationVariation": 0.0,
+				"SpinSpeed": 0.0,
+				"SpinVariation": 0.0
+			},
+			"EffectLayer": {
+				"Start": 0.0,
+				"Duration": 0.05000000074505806,
+				"ShakeStrength": 0.0,
+				"ShakeLength": 0.4000000059604645,
+				"ShakeRadius": 0.0
+			}
+		},
+		{
+			"ID": 15269627089150740869,
+			"Name": "Dust",
+			"Parent": 1116675430284481379,
+			"Transform": {
+				"Translation": [
+					0.0,
+					0.5,
+					0.0
+				],
+				"RotationEuler": [
+					0.0,
+					0.0,
+					0.0
+				],
+				"Scale": [
+					1.0,
+					1.0,
+					1.0
+				]
+			},
+			"ParticleEmitter": {
+				"PlayOnStart": true,
+				"Looping": false,
+				"Duration": 5.0,
+				"Rate": 0.0,
+				"Burst": 14,
+				"MaxParticles": 1000,
+				"Lifetime": 1.399999976158142,
+				"LifetimeVariation": 0.25,
+				"Speed": 1.399999976158142,
+				"SpeedVariation": 0.25,
+				"SpreadAngle": 180.0,
+				"Shape": "box",
+				"ShapeSize": [
+					0.5,
+					0.5,
+					0.5
+				],
+				"GravityScale": 0.0,
+				"Drag": 3.0,
+				"StartSize": 0.5,
+				"EndSize": 1.600000023841858,
+				"StartColor": [
+					1.0,
+					0.6000000238418579,
+					0.20000000298023224,
+					1.0
+				],
+				"EndColor": [
+					1.0,
+					0.20000000298023224,
+					0.05000000074505806,
+					0.0
+				],
+				"Intensity": 1.0,
+				"Blend": "alpha",
+				"Texture": "",
+				"WorldSpace": true,
+				"SimulateOnGpu": false,
+				"Outward": true,
+				"NoiseStrength": 0.0,
+				"NoiseFrequency": 1.0,
+				"NoiseSpeed": 0.5,
+				"FlipbookColumns": 1,
+				"FlipbookRows": 1,
+				"FlipbookFps": 0.0,
+				"FlipbookRandomStart": false,
+				"Facing": "camera",
+				"StretchAmount": 0.10000000149011612,
+				"StartRotation": 0.0,
+				"RotationVariation": 180.0,
+				"SpinSpeed": 0.0,
+				"SpinVariation": 0.0,
+				"ColorGradient": [
+					[
+						0.0,
+						0.550000011920929,
+						0.49000000953674316,
+						0.4099999964237213,
+						0.0
+					],
+					[
+						0.15000000596046448,
+						0.550000011920929,
+						0.49000000953674316,
+						0.4099999964237213,
+						0.550000011920929
+					],
+					[
+						1.0,
+						0.6200000047683716,
+						0.5699999928474426,
+						0.5,
+						0.0
+					]
+				]
+			},
+			"EffectLayer": {
+				"Start": 0.0,
+				"Duration": 0.10000000149011612,
+				"ShakeStrength": 0.0,
+				"ShakeLength": 0.4000000059604645,
+				"ShakeRadius": 0.0
+			}
+		},
+		{
+			"ID": 7651489583780034312,
+			"Name": "Thump",
+			"Parent": 1116675430284481379,
+			"Transform": {
+				"Translation": [
+					0.0,
+					0.0,
+					0.0
+				],
+				"RotationEuler": [
+					0.0,
+					0.0,
+					0.0
+				],
+				"Scale": [
+					1.0,
+					1.0,
+					1.0
+				]
+			},
+			"EffectLayer": {
+				"Start": 0.0,
+				"Duration": 0.0,
+				"ShakeStrength": 0.4000000059604645,
+				"ShakeLength": 0.30000001192092896,
+				"ShakeRadius": 15.0
+			}
+		}
+	]
+}

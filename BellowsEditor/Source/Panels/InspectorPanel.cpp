@@ -20,6 +20,7 @@
 #include "Bellows/Renderer/GpuParticles.h"
 #include "Bellows/Scene/AnimatorSystem.h"
 #include "Bellows/Scene/EffectShapeSystem.h"
+#include "Bellows/Scene/EffectSystem.h"
 #include "Bellows/Scene/EntityTags.h"
 #include "Bellows/Scene/ParticleSystem.h"
 #include "Bellows/Scene/PathSystem.h"
@@ -463,6 +464,19 @@ namespace Bellows {
 				{ "Grow", { { 0.0f, 0.1f }, { 1.0f, 1.0f } } },
 				{ "Shrink", { { 0.0f, 1.0f }, { 1.0f, 0.0f } } },
 				{ "Steady", { { 0.0f, 1.0f }, { 1.0f, 1.0f } } },
+			};
+			return s_Presets;
+		}
+
+		const std::vector<CurvePreset>& FadePresets()
+		{
+			static const std::vector<CurvePreset> s_Presets = {
+				{ "Flash", { { 0.0f, 1.0f }, { 0.15f, 0.4f }, { 1.0f, 0.0f } } },
+				{ "Fade out", { { 0.0f, 1.0f }, { 1.0f, 0.0f } } },
+				{ "Fade in", { { 0.0f, 0.0f }, { 1.0f, 1.0f } } },
+				{ "In and out", { { 0.0f, 0.0f }, { 0.3f, 1.0f }, { 0.7f, 1.0f }, { 1.0f, 0.0f } } },
+				{ "Flicker", { { 0.0f, 1.0f }, { 0.15f, 0.7f }, { 0.3f, 1.0f }, { 0.45f, 0.75f }, { 0.6f, 1.0f }, { 0.75f, 0.7f }, { 1.0f, 0.9f } } },
+				{ "Steady", {} },
 			};
 			return s_Presets;
 		}
@@ -960,6 +974,74 @@ namespace Bellows {
 				m_Editor.SetWorkspace(Workspace::Animation);
 			if (ImGui::IsItemHovered())
 				UI::Tooltip("Opens the Animation workspace: its tracks and keys, previewed on the scene");
+		});
+
+		DrawComponent<EffectComponent>(m_Editor, entity, ICON_SPARKLES, "Effect", [&](EffectComponent& c)
+		{
+			if (UI::BeginPropertyGrid("Effect"))
+			{
+				UI::PropertyAsset("Effect", c.EffectPath, AssetType::Effect,
+					"The effect (.beffect) it plays here. Make one with the Content panel's + > Effect, and double-click it to edit its layers");
+				UI::Property("Play On Start", c.PlayOnStart, "Off: it waits until a script plays it");
+				UI::Property("Looping", c.Looping, "Plays again from the start each time it reaches its end");
+				if (c.RuntimeEffect)
+				{
+					const std::string time = fmt::format("{:.2f} of {:.2f} s{}", c.RuntimeTime, c.RuntimeEffect->GetLength(),
+						c.RuntimePlaying ? "" : (c.RuntimeFinishing ? ", last particles" : ", stopped"));
+					UI::PropertyText("Time", time.c_str());
+				}
+				UI::EndPropertyGrid();
+			}
+			if (!c.RuntimeError.empty())
+				UI::TextMuted(c.RuntimeError.c_str());
+			// It plays in the editor too; Restart plays it from the start.
+			if (ImGui::Button(ICON_REFRESH_CW "  Restart"))
+				EffectSystem::Play(entity);
+			ImGui::SameLine();
+			if (ImGui::Button(ICON_SQUARE "  Stop"))
+				EffectSystem::Stop(entity, true);
+		});
+
+		DrawComponent<EffectLayerComponent>(m_Editor, entity, ICON_CHART_GANTT, "Effect Layer", [&](EffectLayerComponent& c)
+		{
+			using Limits = EffectLayerComponent;
+			if (UI::BeginPropertyGrid("EffectLayer"))
+			{
+				UI::Property("Start", c.Start, 0.01f, 0.0f, Limits::MaxTime, "%.2f s", "Seconds into the effect this layer comes on");
+				UI::Property("Duration", c.Duration, 0.01f, 0.0f, Limits::MaxTime, "%.2f s",
+					"Seconds it lasts. 0 lasts to the effect's end. At its end an emitter stops sending (its particles live on) and the rest goes off");
+				UI::EndPropertyGrid();
+			}
+			// Only a layer with a light (on it or under it) has a fade to set.
+			bool hasLight = false;
+			std::function<void(Entity)> findLight = [&](Entity at)
+			{
+				hasLight = hasLight || at.HasComponent<PointLightComponent>() || at.HasComponent<SpotLightComponent>();
+				for (Entity child : at.GetChildren())
+					findLight(child);
+			};
+			findLight(entity);
+			if (hasLight || !c.Fade.empty())
+			{
+				UI::SectionHeader("Light Fade");
+				UI::TextMuted(c.Fade.empty() ? "The light shines steadily while the layer is on." : "The light's brightness over the layer:");
+				DrawCurveKeys({ "EffectFade", "Light Fade", "", "When, from 0 (the layer's start) to 1 (its end)" }, c.Fade,
+					"The light's brightness then, times its intensity", FadePresets(), 100.0f);
+			}
+			UI::SectionHeader("Camera Shake");
+			if (UI::BeginPropertyGrid("EffectLayerShake"))
+			{
+				UI::Property("Strength", c.ShakeStrength, 0.01f, 0.0f, CameraShake::MaxStrength, "%.2f",
+					"A shake of the game camera when the layer starts: 1 moves the view up to 0.15 m. 0 for none");
+				if (c.ShakeStrength > 0.0f)
+				{
+					UI::Property("Length", c.ShakeLength, 0.01f, 0.0f, CameraShake::MaxSeconds, "%.2f s", "Seconds the shake lasts, fading out");
+					UI::Property("Radius", c.ShakeRadius, 0.1f, 0.0f, 100000.0f, "%.1f m",
+						"Meters from the layer where the shake fades to nothing, for the camera that draws the game. 0 is felt everywhere");
+				}
+				UI::EndPropertyGrid();
+			}
+			EffectSystem::Clamp(c);
 		});
 
 		DrawComponent<NavAgentComponent>(m_Editor, entity, ICON_FOOTPRINTS, "Nav Agent", [&](NavAgentComponent& c)
@@ -4951,6 +5033,8 @@ namespace Bellows {
 		entry.operator()<TrailComponent>(ICON_SPLINE, "Trail", "Rendering");
 		entry.operator()<BeamComponent>(ICON_ZAP, "Beam", "Rendering");
 		entry.operator()<EffectShapeComponent>(ICON_CIRCLE_DASHED, "Effect Shape", "Rendering");
+		entry.operator()<EffectComponent>(ICON_SPARKLES, "Effect", "Rendering");
+		entry.operator()<EffectLayerComponent>(ICON_CHART_GANTT, "Effect Layer", "Rendering");
 		entry.operator()<DecalComponent>(ICON_STICKER, "Decal", "Rendering");
 		if (m_ComponentFilter.empty())
 			UI::SectionHeader("Physics");

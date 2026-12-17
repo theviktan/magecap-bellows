@@ -49,7 +49,7 @@ namespace {
 	{
 		size_t count = 0;
 		for (Entity child : entity.GetChildren())
-			count += child.HasComponent<PathSpawnedComponent>() ? 1 : 0;
+			count += child.HasComponent<GeneratedComponent>() ? 1 : 0;
 		return count;
 	}
 
@@ -220,8 +220,8 @@ TEST_CASE("Path Spawner: prefabs placed as child entities that are never saved")
 	CHECK(posts[1].HasComponent<PointLightComponent>());
 	CHECK(Near(scene->GetWorldPosition(posts[1]), { 5, 1, 5 }));
 	CHECK(glm::length(glm::vec3(scene->GetWorldTransform(posts[1])[1])) == doctest::Approx(2.0f));
-	CHECK(scene->GetPathSpawnOwner(posts[1]) == fence);
-	CHECK_FALSE(scene->GetPathSpawnOwner(fence));
+	CHECK(scene->GetGeneratedOwner(posts[1]) == fence);
+	CHECK_FALSE(scene->GetGeneratedOwner(fence));
 
 	// Saved, the scene has the fence but none of its posts; loaded, the spawner places them again.
 	const Json json = SceneSerializer::SerializeToJson(*scene);

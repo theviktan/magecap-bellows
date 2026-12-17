@@ -30,6 +30,7 @@
 #include "Bellows/Scene/AnimatorSystem.h"
 #include "Bellows/Scene/BeamSystem.h"
 #include "Bellows/Scene/EffectShapeSystem.h"
+#include "Bellows/Scene/EffectSystem.h"
 #include "Bellows/Scene/ParticleSystem.h"
 #include "Bellows/Scene/PathSpawner.h"
 #include "Bellows/Scene/PathSystem.h"
@@ -245,6 +246,16 @@ namespace Bellows::Scripting {
 				keys.push_back(ScriptValueList { static_cast<double>(key.Time), static_cast<double>(key.Color.r), static_cast<double>(key.Color.g),
 					static_cast<double>(key.Color.b), static_cast<double>(key.Color.a) });
 			return keys;
+		}
+
+		// An EffectLayer number, checked against its range.
+		inline float EffectLayerValue(const char* property, float value, float minimum, float maximum, const char* range)
+		{
+			if (!std::isfinite(value))
+				throw ScriptValueError(std::string("EffectLayer.") + property + " needs ordinary numbers, not NaN or infinity");
+			if (value < minimum || value > maximum)
+				throw ScriptValueError(std::string("An EffectLayer's ") + property + " is from " + range);
+			return value;
 		}
 
 		// A ParticleEmitter number, checked against its range ('range' says it the way people read it).
@@ -2689,6 +2700,55 @@ namespace Bellows::Scripting {
 		timeline.Method("stop", [](const TimelineRef& r) { TimelineSystem::Stop(r.Get()); },
 			"Stops it and goes back to its start for the next play; what it set stays as it is");
 
+		auto effectClass = api.template Class<EffectRef>("Effect",
+			"Plays a visual effect (.beffect, made in the editor's effect tab) at its entity: its layers (particles, trails, beams, "
+			"effect shapes, lights, sounds and camera shakes) start and end at their times. It plays in the editor too. When an "
+			"effect that doesn't loop has ended and its last particle has died, scripts get 'effect finished' with the entity");
+		effectClass.Property("effect", [](const EffectRef& r) { return r.Get().EffectPath; },
+			[](const EffectRef& r, const std::string& v)
+			{
+				if (!v.empty() && std::filesystem::path(v).extension() != ".beffect")
+					throw ScriptValueError("An Effect plays a .beffect file, not '" + v + "'");
+				r.Get().EffectPath = v;
+			}, "The effect it plays (a .beffect asset path); changing it makes the new one's layers, ready to play");
+		effectClass.Property("play_on_start", [](const EffectRef& r) { return r.Get().PlayOnStart; },
+			[](const EffectRef& r, bool v) { r.Get().PlayOnStart = v; }, "Off: it waits until a script plays it");
+		effectClass.Property("looping", [](const EffectRef& r) { return r.Get().Looping; },
+			[](const EffectRef& r, bool v) { r.Get().Looping = v; }, "Plays again from the start each time it reaches its end");
+		effectClass.ReadOnly("playing", [](const EffectRef& r) { return r.Get().RuntimePlaying; },
+			"Whether it's playing now (false once it reached its end, while its last particles live on)");
+		effectClass.ReadOnly("time", [](const EffectRef& r) { return r.Get().RuntimeTime; }, "Seconds into the effect");
+		effectClass.ReadOnly("length", [](const EffectRef& r) { const EffectComponent& c = r.Get(); return c.RuntimeEffect ? c.RuntimeEffect->GetLength() : 0.0f; },
+			"Its effect's length in seconds (0 before it's read)");
+		effectClass.Method("play", [](const EffectRef& r) { r.Get(); EffectSystem::Play(r.GetEntity()); },
+			"Plays from the start: if it was playing, its layers start over and particles already sent are cleared");
+		effectClass.Method("stop", [](const EffectRef& r, bool clear) { r.Get(); EffectSystem::Stop(r.GetEntity(), clear); },
+			"Every layer ends now (emitters stop sending; their particles live out their lives), or with clear=True everything goes at once",
+			Arg("clear", false));
+
+		auto effectLayer = api.template Class<EffectLayerRef>("EffectLayer",
+			"One layer of an effect, on the entity that is the layer: when it starts and how long it lasts, how a light on it fades, "
+			"and a camera shake at its start");
+		effectLayer.Property("start", [](const EffectLayerRef& r) { return r.Get().Start; },
+			[](const EffectLayerRef& r, float v) { r.Get().Start = Detail::EffectLayerValue("start", v, 0.0f, EffectLayerComponent::MaxTime, "0 to 600"); },
+			"Seconds into the effect it starts, from 0 to 600");
+		effectLayer.Property("duration", [](const EffectLayerRef& r) { return r.Get().Duration; },
+			[](const EffectLayerRef& r, float v) { r.Get().Duration = Detail::EffectLayerValue("duration", v, 0.0f, EffectLayerComponent::MaxTime, "0 to 600"); },
+			"Seconds it lasts, from 0 to 600; 0 lasts to the effect's end");
+		effectLayer.Property("fade", [](const EffectLayerRef& r) { return Detail::FromCurve(r.Get().Fade); },
+			[](const EffectLayerRef& r, const ScriptValue& v) { r.Get().Fade = Detail::ToCurve(v, "fade", "brightness", 100.0f, "0 to 100"); },
+			"A light's brightness over the layer as up to 8 [time, brightness] keys (time 0 at its start, 1 at its end; brightness "
+			"multiplies the light's intensity), like [[0, 1], [1, 0]] to fade out. [] keeps it steady");
+		effectLayer.Property("shake_strength", [](const EffectLayerRef& r) { return r.Get().ShakeStrength; },
+			[](const EffectLayerRef& r, float v) { r.Get().ShakeStrength = Detail::EffectLayerValue("shake_strength", v, 0.0f, CameraShake::MaxStrength, "0 to 10"); },
+			"A camera shake at its start, as strong as shake_camera's (0 to 10; 0 for none)");
+		effectLayer.Property("shake_length", [](const EffectLayerRef& r) { return r.Get().ShakeLength; },
+			[](const EffectLayerRef& r, float v) { r.Get().ShakeLength = Detail::EffectLayerValue("shake_length", v, 0.0f, CameraShake::MaxSeconds, "0 to 10"); },
+			"Seconds the shake lasts, from 0 to 10");
+		effectLayer.Property("shake_radius", [](const EffectLayerRef& r) { return r.Get().ShakeRadius; },
+			[](const EffectLayerRef& r, float v) { r.Get().ShakeRadius = Detail::EffectLayerValue("shake_radius", v, 0.0f, 100000.0f, "0 or more"); },
+			"Meters from the layer where the shake fades to nothing, for the camera that draws the game; 0 is felt everywhere");
+
 		auto navAgent = api.template Class<NavAgentRef>("NavAgent",
 			"Walks the entity over the scene's navmesh, steering around walls and other agents. It moves the transform, so the entity "
 			"has no rigid body or a kinematic one");
@@ -4851,6 +4911,26 @@ namespace Bellows::Scripting {
 				return ScriptEntity(root);
 			}, "Spawns a .bprefab and returns its root entity",
 			Arg("prefab"), Arg("position", std::optional<glm::vec3>()), Arg("parent", std::optional<ScriptEntity>()));
+		api.Function("play_effect", [](const std::string& path, const glm::vec3& position)
+			{
+				std::string error;
+				Entity played = EffectSystem::PlayAt(RequireContextScene(), path, position, {}, error);
+				if (!played)
+					throw ScriptValueError(error);
+				return ScriptEntity(played);
+			}, "Plays a .beffect once at a place, on an entity of its own that removes itself when the effect finishes; returns that entity",
+			Arg("path"), Arg("position"));
+		api.Function("play_effect_on", [](const ScriptEntity& target, const std::string& path)
+			{
+				Entity parent = target.Resolve();
+				std::string error;
+				Entity played = EffectSystem::PlayAt(*parent.GetScene(), path, glm::vec3(0.0f), parent, error);
+				if (!played)
+					throw ScriptValueError(error);
+				return ScriptEntity(played);
+			}, "Plays a .beffect once on an entity, following it (a torch's fire, a spell on a hand), on an entity of its own under it "
+			"that removes itself when the effect finishes; returns that entity",
+			Arg("entity"), Arg("path"));
 		api.Function("primary_camera", []() { return EntityOrNone(RequireContextScene().GetPrimaryCameraEntity()); }, "");
 		api.Function("screen_to_world_ray", [](const glm::vec2& screenPosition) -> std::optional<std::pair<glm::vec3, glm::vec3>>
 			{

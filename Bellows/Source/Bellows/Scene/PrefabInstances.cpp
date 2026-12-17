@@ -760,7 +760,7 @@ namespace Bellows::PrefabInstances {
 			std::function<void(Entity)> visitAdded = [&](Entity entity)
 			{
 				// A Path Spawner's copies are made again from its path, never saved.
-				if (entity.HasComponent<PathSpawnedComponent>())
+				if (entity.HasComponent<GeneratedComponent>())
 					return;
 				if (IsLinkedRoot(entity))
 				{

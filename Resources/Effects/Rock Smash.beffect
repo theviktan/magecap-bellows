@@ -1,0 +1,375 @@
+{
+	"Effect": 1,
+	"Length": 3.0,
+	"Entities": [
+		{
+			"ID": 5555037697116511788,
+			"Name": "Rock Smash",
+			"Parent": 0,
+			"Transform": {
+				"Translation": [
+					0.0,
+					0.0,
+					0.0
+				],
+				"RotationEuler": [
+					0.0,
+					0.0,
+					0.0
+				],
+				"Scale": [
+					1.0,
+					1.0,
+					1.0
+				]
+			}
+		},
+		{
+			"ID": 8321017099453965849,
+			"Name": "Rocks",
+			"Parent": 5555037697116511788,
+			"Transform": {
+				"Translation": [
+					0.0,
+					0.0,
+					0.0
+				],
+				"RotationEuler": [
+					0.0,
+					0.0,
+					0.0
+				],
+				"Scale": [
+					1.0,
+					1.0,
+					1.0
+				]
+			},
+			"ParticleEmitter": {
+				"PlayOnStart": true,
+				"Looping": false,
+				"Duration": 5.0,
+				"Rate": 0.0,
+				"Burst": 18,
+				"MaxParticles": 1000,
+				"Lifetime": 5.0,
+				"LifetimeVariation": 0.25,
+				"Speed": 6.0,
+				"SpeedVariation": 0.25,
+				"SpreadAngle": 75.0,
+				"Shape": "point",
+				"ShapeSize": [
+					0.5,
+					0.5,
+					0.5
+				],
+				"GravityScale": 1.0,
+				"Drag": 0.0,
+				"StartSize": 0.23999999463558197,
+				"EndSize": 0.23999999463558197,
+				"StartColor": [
+					1.0,
+					0.6000000238418579,
+					0.20000000298023224,
+					1.0
+				],
+				"EndColor": [
+					1.0,
+					0.20000000298023224,
+					0.05000000074505806,
+					0.0
+				],
+				"Intensity": 1.0,
+				"Blend": "additive",
+				"Texture": "",
+				"WorldSpace": true,
+				"SimulateOnGpu": false,
+				"Outward": false,
+				"NoiseStrength": 0.0,
+				"NoiseFrequency": 1.0,
+				"NoiseSpeed": 0.5,
+				"FlipbookColumns": 1,
+				"FlipbookRows": 1,
+				"FlipbookFps": 0.0,
+				"FlipbookRandomStart": false,
+				"Facing": "camera",
+				"StretchAmount": 0.10000000149011612,
+				"StartRotation": 0.0,
+				"RotationVariation": 0.0,
+				"SpinSpeed": 360.0,
+				"SpinVariation": 180.0,
+				"Look": "mesh",
+				"Meshes": [
+					"Effects/Models/Rock1.glb",
+					"Effects/Models/Rock2.glb",
+					"Effects/Models/Rock3.glb"
+				],
+				"MeshParts": false,
+				"MeshMaterial": "",
+				"Collision": "light",
+				"Bounce": 0.30000001192092896,
+				"Friction": 0.6499999761581421,
+				"MinImpactSpeed": 1.5,
+				"Dust": true,
+				"DustColor": [
+					0.6200000047683716,
+					0.5699999928474426,
+					0.5,
+					0.6000000238418579
+				],
+				"DustSize": 0.8999999761581421,
+				"LandingSound": "",
+				"LandingVolume": 1.0,
+				"LandingPitchVariation": 0.15000000596046448
+			},
+			"EffectLayer": {
+				"Start": 0.0,
+				"Duration": 0.0,
+				"ShakeStrength": 0.0,
+				"ShakeLength": 0.4000000059604645,
+				"ShakeRadius": 0.0
+			}
+		},
+		{
+			"ID": 10812605279560748096,
+			"Name": "Gravel",
+			"Parent": 5555037697116511788,
+			"Transform": {
+				"Translation": [
+					0.0,
+					0.0,
+					0.0
+				],
+				"RotationEuler": [
+					0.0,
+					0.0,
+					0.0
+				],
+				"Scale": [
+					1.0,
+					1.0,
+					1.0
+				]
+			},
+			"ParticleEmitter": {
+				"PlayOnStart": true,
+				"Looping": false,
+				"Duration": 5.0,
+				"Rate": 0.0,
+				"Burst": 20,
+				"MaxParticles": 1000,
+				"Lifetime": 4.0,
+				"LifetimeVariation": 0.25,
+				"Speed": 5.0,
+				"SpeedVariation": 0.25,
+				"SpreadAngle": 80.0,
+				"Shape": "point",
+				"ShapeSize": [
+					0.5,
+					0.5,
+					0.5
+				],
+				"GravityScale": 1.0,
+				"Drag": 0.0,
+				"StartSize": 0.07999999821186066,
+				"EndSize": 0.07999999821186066,
+				"StartColor": [
+					1.0,
+					0.6000000238418579,
+					0.20000000298023224,
+					1.0
+				],
+				"EndColor": [
+					1.0,
+					0.20000000298023224,
+					0.05000000074505806,
+					0.0
+				],
+				"Intensity": 1.0,
+				"Blend": "additive",
+				"Texture": "",
+				"WorldSpace": true,
+				"SimulateOnGpu": false,
+				"Outward": false,
+				"NoiseStrength": 0.0,
+				"NoiseFrequency": 1.0,
+				"NoiseSpeed": 0.5,
+				"FlipbookColumns": 1,
+				"FlipbookRows": 1,
+				"FlipbookFps": 0.0,
+				"FlipbookRandomStart": false,
+				"Facing": "camera",
+				"StretchAmount": 0.10000000149011612,
+				"StartRotation": 0.0,
+				"RotationVariation": 0.0,
+				"SpinSpeed": 360.0,
+				"SpinVariation": 180.0,
+				"Look": "mesh",
+				"Meshes": [
+					"Effects/Models/Rock1.glb",
+					"Effects/Models/Rock2.glb",
+					"Effects/Models/Rock3.glb"
+				],
+				"MeshParts": false,
+				"MeshMaterial": "",
+				"Collision": "light",
+				"Bounce": 0.30000001192092896,
+				"Friction": 0.5,
+				"MinImpactSpeed": 1.0,
+				"Dust": false,
+				"DustColor": [
+					0.6200000047683716,
+					0.5699999928474426,
+					0.5,
+					0.6000000238418579
+				],
+				"DustSize": 0.6000000238418579,
+				"LandingSound": "",
+				"LandingVolume": 1.0,
+				"LandingPitchVariation": 0.15000000596046448
+			},
+			"EffectLayer": {
+				"Start": 0.0,
+				"Duration": 0.0,
+				"ShakeStrength": 0.0,
+				"ShakeLength": 0.4000000059604645,
+				"ShakeRadius": 0.0
+			}
+		},
+		{
+			"ID": 8476572396032539285,
+			"Name": "Dust Cloud",
+			"Parent": 5555037697116511788,
+			"Transform": {
+				"Translation": [
+					0.0,
+					0.0,
+					0.0
+				],
+				"RotationEuler": [
+					0.0,
+					0.0,
+					0.0
+				],
+				"Scale": [
+					1.0,
+					1.0,
+					1.0
+				]
+			},
+			"ParticleEmitter": {
+				"PlayOnStart": true,
+				"Looping": false,
+				"Duration": 5.0,
+				"Rate": 0.0,
+				"Burst": 20,
+				"MaxParticles": 1000,
+				"Lifetime": 1.600000023841858,
+				"LifetimeVariation": 0.25,
+				"Speed": 2.0,
+				"SpeedVariation": 0.25,
+				"SpreadAngle": 75.0,
+				"Shape": "sphere",
+				"ShapeSize": [
+					0.4000000059604645,
+					0.20000000298023224,
+					0.4000000059604645
+				],
+				"GravityScale": 0.0,
+				"Drag": 3.0,
+				"StartSize": 0.6000000238418579,
+				"EndSize": 2.200000047683716,
+				"StartColor": [
+					1.0,
+					0.6000000238418579,
+					0.20000000298023224,
+					1.0
+				],
+				"EndColor": [
+					1.0,
+					0.20000000298023224,
+					0.05000000074505806,
+					0.0
+				],
+				"Intensity": 1.0,
+				"Blend": "alpha",
+				"Texture": "",
+				"WorldSpace": true,
+				"SimulateOnGpu": false,
+				"Outward": true,
+				"NoiseStrength": 0.0,
+				"NoiseFrequency": 1.0,
+				"NoiseSpeed": 0.5,
+				"FlipbookColumns": 1,
+				"FlipbookRows": 1,
+				"FlipbookFps": 0.0,
+				"FlipbookRandomStart": false,
+				"Facing": "camera",
+				"StretchAmount": 0.10000000149011612,
+				"StartRotation": 0.0,
+				"RotationVariation": 180.0,
+				"SpinSpeed": 12.0,
+				"SpinVariation": 20.0,
+				"ColorGradient": [
+					[
+						0.0,
+						0.550000011920929,
+						0.49000000953674316,
+						0.4099999964237213,
+						0.0
+					],
+					[
+						0.15000000596046448,
+						0.550000011920929,
+						0.49000000953674316,
+						0.4099999964237213,
+						0.550000011920929
+					],
+					[
+						1.0,
+						0.6200000047683716,
+						0.5699999928474426,
+						0.5,
+						0.0
+					]
+				]
+			},
+			"EffectLayer": {
+				"Start": 0.0,
+				"Duration": 0.10000000149011612,
+				"ShakeStrength": 0.0,
+				"ShakeLength": 0.4000000059604645,
+				"ShakeRadius": 0.0
+			}
+		},
+		{
+			"ID": 6152969250336868059,
+			"Name": "Shake",
+			"Parent": 5555037697116511788,
+			"Transform": {
+				"Translation": [
+					0.0,
+					0.0,
+					0.0
+				],
+				"RotationEuler": [
+					0.0,
+					0.0,
+					0.0
+				],
+				"Scale": [
+					1.0,
+					1.0,
+					1.0
+				]
+			},
+			"EffectLayer": {
+				"Start": 0.0,
+				"Duration": 0.0,
+				"ShakeStrength": 0.8999999761581421,
+				"ShakeLength": 0.44999998807907104,
+				"ShakeRadius": 25.0
+			}
+		}
+	]
+}

@@ -93,6 +93,7 @@ namespace Bellows {
 			add(entity.HasComponent<TrailComponent>(), ICON_SPLINE, "Trail");
 			add(entity.HasComponent<BeamComponent>(), ICON_ZAP, "Beam");
 			add(entity.HasComponent<EffectShapeComponent>(), ICON_CIRCLE_DASHED, "Effect shape");
+			add(entity.HasComponent<EffectComponent>(), ICON_SPARKLES, "Effect");
 			add(entity.HasComponent<DecalComponent>(), ICON_STICKER, "Decal");
 			add(entity.HasComponent<SpriteRendererComponent>(), ICON_IMAGE, "Sprite");
 			add(entity.HasComponent<SpriteAnimatorComponent>(), ICON_FILM, "Sprite animation");
@@ -155,6 +156,7 @@ namespace Bellows {
 		if (entity.HasComponent<TrailComponent>()) return ICON_SPLINE;
 		if (entity.HasComponent<BeamComponent>()) return ICON_ZAP;
 		if (entity.HasComponent<EffectShapeComponent>()) return ICON_CIRCLE_DASHED;
+		if (entity.HasComponent<EffectComponent>()) return ICON_SPARKLES;
 		if (entity.HasComponent<DecalComponent>()) return ICON_STICKER;
 		if (entity.HasComponent<AudioSourceComponent>()) return ICON_VOLUME_2;
 		if (entity.HasComponent<UICanvasComponent>()) return ICON_MONITOR;
@@ -604,7 +606,7 @@ namespace Bellows {
 		std::vector<Entity> ListedChildren(Entity entity)
 		{
 			std::vector<Entity> children = entity.GetChildren();
-			std::erase_if(children, [](Entity child) { return child && child.HasComponent<PathSpawnedComponent>(); });
+			std::erase_if(children, [](Entity child) { return child && child.HasComponent<GeneratedComponent>(); });
 			return children;
 		}
 

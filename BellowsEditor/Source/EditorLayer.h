@@ -50,6 +50,7 @@ namespace Bellows {
 	class DebuggerPanel;
 	class TilePalettePanel;
 	class StateMachinePanel;
+	class EffectPanel;
 	class TimelinePanel;
 	class ProjectManager;
 
@@ -219,6 +220,24 @@ namespace Bellows {
 		bool SavePrefabMode(std::string& error);
 		// Back to the scene, saving the prefab first when 'save', or letting its unsaved changes go.
 		bool ClosePrefabMode(bool save, std::string& error);
+
+		// The effect tab: OpenPrefab on a .beffect opens the effect the same way (its root and layers in
+		// place of the scene), and saving writes the .beffect with its length.
+		bool IsInEffectMode() const { return m_PrefabMode.has_value() && m_PrefabMode->IsEffect; }
+		// The effect's root: the one entity at the top that isn't the tab's lighting (null when there's
+		// none, or more than one).
+		Entity GetEffectRoot() const;
+		float GetEffectLength() const { return IsInEffectMode() ? m_PrefabMode->EffectLength : 0.0f; }
+		// Held to Effect::MinLength to MaxLength; an undo step.
+		void SetEffectLength(float seconds);
+		// The looping preview of the open effect's layers on its timeline.
+		bool IsEffectPreviewPlaying() const { return IsInEffectMode() && m_PrefabMode->PreviewPlaying; }
+		float GetEffectPreviewTime() const { return IsInEffectMode() ? m_PrefabMode->PreviewTime : 0.0f; }
+		void PlayEffectPreview();
+		// Stops the preview: every layer is back on, as it's edited, its particles cleared.
+		void StopEffectPreview();
+		// Writes the open effect (its root's tree and length) to its .beffect.
+		bool SaveEffectMode(Entity root, std::string& error);
 		// Gives the entity a Script component running 'scriptPath' (.forge or .py), replacing any script it had.
 		bool AttachScript(Entity entity, const std::string& scriptPath);
 		void DetachScript(Entity entity);
@@ -455,6 +474,11 @@ namespace Bellows {
 			glm::vec3 CameraFocus { 0.0f };
 			// The sun and sky that light the prefab while it's open (in their own group); never saved with it.
 			std::vector<UUID> Lighting;
+			// An effect (.beffect) open in the tab, its length and its preview.
+			bool IsEffect = false;
+			float EffectLength = 2.0f;
+			bool PreviewPlaying = false;
+			float PreviewTime = 0.0f;
 		};
 		std::optional<PrefabModeState> m_PrefabMode;
 		bool m_PrefabRefreshPending = false;
@@ -517,6 +541,7 @@ namespace Bellows {
 		Scope<TilePalettePanel> m_TilePalettePanel;
 		Scope<StateMachinePanel> m_StateMachinePanel;
 		Scope<TimelinePanel> m_TimelinePanel;
+		Scope<EffectPanel> m_EffectPanel;
 		Ref<Texture2D> m_Logo;
 		Ref<Texture2D> m_ForgeScriptIcon;
 		Scope<ProjectManager> m_ProjectManager;

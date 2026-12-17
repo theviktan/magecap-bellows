@@ -13,6 +13,7 @@
 #include "Bellows/Renderer/Environment.h"
 #include "Bellows/Renderer/Material.h"
 #include "Bellows/Renderer/Mesh.h"
+#include "Bellows/Scene/Effect.h"
 #include "Bellows/Scene/PathCurve.h"
 #include "Bellows/Scene/ScriptField.h"
 #include "Bellows/Scene/SpriteFrames.h"
@@ -1391,11 +1392,12 @@ namespace Bellows {
 		std::string RuntimeError;					// Why the last build placed nothing, for the Inspector
 	};
 
-	// Marks an entity a Path Spawner made (the root of a prefab's copy). Never saved: the spawner makes
-	// it again from its path.
-	struct PathSpawnedComponent
+	// Marks the root of entities a component on another entity made: a Path Spawner's prefab copy, or
+	// an Effect's layers. Never saved, duplicated, listed in the Hierarchy or picked: the owner makes
+	// them again.
+	struct GeneratedComponent
 	{
-		UUID Spawner = 0;
+		UUID Owner = 0;
 	};
 
 	// What a follower does when it reaches an end of its path.
@@ -1498,6 +1500,51 @@ namespace Bellows {
 	// pillars, portals, auras. It plays a cycle (its size, color and dissolve change over Duration),
 	// can spin, scroll its texture, fade at its edges and rim, and dissolve away. It is unlit and
 	// drawn with the particles (see EffectShapeSystem).
+	// Plays a visual effect (.beffect) at its entity: its layers are made as entities under it (not saved:
+	// the component makes them again) and each starts and ends at its time. It plays in the editor too,
+	// so the effect shows while you edit. bellows.play_effect makes one that removes itself when done.
+	struct EffectComponent
+	{
+		std::string EffectPath;
+		bool PlayOnStart = true;	// Off: it waits for a script to play it
+		bool Looping = false;		// Plays again from the start each time it reaches its end
+
+		// Runtime state (not serialized)
+		Ref<Effect> RuntimeEffect;
+		std::string LoadedEffectPath;
+		uint64_t RuntimeBuiltVersion = 0;	// RuntimeEffect's version its layers were made from (0: not made)
+		UUID RuntimeRoot = 0;				// The layers' root, under the entity
+		float RuntimeTime = 0.0f;			// Seconds into the effect
+		bool RuntimePlaying = false;
+		bool RuntimeFinishing = false;		// Reached its end; finished once its last particle has died
+		bool RuntimeStarted = false;		// PlayOnStart has started it (or a script played or stopped it)
+		bool RuntimeAutoDestroy = false;	// Made by play_effect: its entity goes when the effect finishes
+		std::string RuntimeError;			// Why it plays nothing, for the Inspector
+	};
+
+	// One layer of an effect, on the entity that is the layer: when it starts and how long it lasts on the
+	// effect's timeline, how a light's brightness fades over it, and an optional camera shake at its
+	// start. Before its start the layer is off; at its start its particle emitter, trail, beam, effect
+	// shape, light and sound come on (an emitter plays, a sound plays); at its end an emitter stops
+	// sending (its particles live out their lives) and the rest go off.
+	struct EffectLayerComponent
+	{
+		static constexpr float MaxTime = 600.0f;
+		static constexpr size_t MaxFadeKeys = 8;
+
+		float Start = 0.0f;				// Seconds into the effect
+		float Duration = 0.0f;			// Seconds it lasts; 0: to the effect's end
+		std::vector<ParticleCurveKey> Fade;	// A light's brightness over the layer, 0 (start) to 1 (end); empty: steady
+		float ShakeStrength = 0.0f;		// A camera shake at its start, 0 to CameraShake::MaxStrength (0: none)
+		float ShakeLength = 0.4f;		// Seconds the shake lasts
+		float ShakeRadius = 0.0f;		// Meters from the layer where the shake fades to nothing; 0: everywhere
+
+		// Runtime state (not serialized)
+		bool RuntimeStarted = false;
+		bool RuntimeEnded = false;
+		float RuntimeFade = 1.0f;		// What the light's brightness is multiplied by now
+	};
+
 	struct EffectShapeComponent
 	{
 		EffectShapeType Shape = EffectShapeType::Ring;
@@ -1786,7 +1833,7 @@ namespace Bellows {
 		SpriteRendererComponent, SpriteAnimatorComponent, TimelineComponent, TileMapComponent, DirectionalLightComponent, PointLightComponent, SpotLightComponent, AreaLightComponent, GIVolumeComponent, ReflectionProbeComponent, SkyLightComponent,
 		RigidBodyComponent, BoxColliderComponent, SphereColliderComponent, CapsuleColliderComponent, MeshColliderComponent, JointComponent, RagdollComponent, CharacterControllerComponent,
 		RigidBody2DComponent, BoxCollider2DComponent, CircleCollider2DComponent, CapsuleCollider2DComponent,
-		ScriptComponent, AudioSourceComponent, AudioListenerComponent, TextComponent, ParticleEmitterComponent, TrailComponent, BeamComponent, PathComponent, PathFollowerComponent, PathMeshComponent, PathSpawnerComponent, PathSpawnedComponent, EffectShapeComponent, DecalComponent,
+		ScriptComponent, AudioSourceComponent, AudioListenerComponent, TextComponent, ParticleEmitterComponent, TrailComponent, BeamComponent, PathComponent, PathFollowerComponent, PathMeshComponent, PathSpawnerComponent, GeneratedComponent, EffectComponent, EffectLayerComponent, EffectShapeComponent, DecalComponent,
 		UICanvasComponent, UIRectComponent, UIImageComponent, UILayoutComponent, UIScrollComponent,
 		UIButtonComponent, UIToggleComponent, UISliderComponent, UIDropdownComponent, UITextInputComponent, PrefabComponent>;
 

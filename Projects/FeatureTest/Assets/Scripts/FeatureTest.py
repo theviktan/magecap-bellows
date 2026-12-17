@@ -115,6 +115,7 @@ class FeatureTest(bellows.Script):
         yield from self.test_nav_agents()
         yield from self.test_paths()
         yield from self.test_debris()
+        yield from self.test_effects()
         yield from self.test_field_changed()
         yield from self.test_destruction()
         yield from self.test_prefabs()
@@ -786,6 +787,26 @@ class FeatureTest(bellows.Script):
         beam.target = None
         self.check(beam.target is None and not beam.is_hitting and beam.hit_entity is None, "Beam target cleared, no hit")
         other.destroy()
+        effect = entity.add_component(bellows.Effect)
+        self.check(effect.effect == "" and effect.play_on_start and not effect.looping and not effect.playing and close(effect.length, 0.0),
+                   "Effect defaults")
+        effect.play_on_start, effect.looping = False, True
+        effect.effect = "Effects/Spark.beffect"
+        self.check(effect.effect == "Effects/Spark.beffect" and not effect.play_on_start and effect.looping, "Effect properties")
+        self.check(raises(lambda: setattr(effect, "effect", "Prefabs/Crate.bprefab"), ValueError), "an Effect plays only .beffect files")
+        entity.remove_component(bellows.Effect)
+        layer = entity.add_component(bellows.EffectLayer)
+        self.check(close(layer.start, 0.0) and close(layer.duration, 0.0) and layer.fade == [] and close(layer.shake_strength, 0.0)
+                   and close(layer.shake_length, 0.4) and close(layer.shake_radius, 0.0), "EffectLayer defaults")
+        layer.start, layer.duration, layer.shake_strength, layer.shake_length, layer.shake_radius = 0.25, 1.5, 2.0, 0.6, 30.0
+        layer.fade = [[0.0, 1.0], [1.0, 0.0]]
+        self.check(close(layer.start, 0.25) and close(layer.duration, 1.5) and close(layer.shake_strength, 2.0) and close(layer.shake_length, 0.6)
+                   and close(layer.shake_radius, 30.0) and layer.fade == [[0.0, 1.0], [1.0, 0.0]], "EffectLayer properties")
+        self.check(raises(lambda: setattr(layer, "start", -1.0), ValueError) and raises(lambda: setattr(layer, "duration", 601.0), ValueError)
+                   and raises(lambda: setattr(layer, "shake_strength", 11.0), ValueError)
+                   and raises(lambda: setattr(layer, "shake_length", float("nan")), ValueError)
+                   and raises(lambda: setattr(layer, "fade", [[2.0, 1.0]]), ValueError), "EffectLayer limits")
+        entity.remove_component(bellows.EffectLayer)
         shape = entity.add_component(bellows.EffectShape)
         self.check(shape.shape == "ring" and close(shape.radius, 1.0) and close(shape.inner_radius, 0.8) and close(shape.arc, 360.0)
                    and shape.segments == 48 and shape.playing and shape.loop and close(shape.duration, 1.0) and shape.size_curve == []
@@ -2112,6 +2133,27 @@ class FeatureTest(bellows.Script):
         yield from self.wait_frames(60)
         self.check(agent.velocity.length() < 0.05 and not any(name == "destination reached" for name, _ in self.events),
                    "stopped, it comes to rest and sends no 'destination reached'")
+
+    def test_effects(self):
+        """Effects played by scripts: Spark.beffect is 0.4 s of sparks (0 to 0.2 s) and a light (0.1 to 0.3 s)."""
+        self.events.clear()
+        spark = bellows.play_effect("Effects/Spark.beffect", Vec3(300.0, 1.0, 0.0))
+        player = spark.get_component(bellows.Effect)
+        self.check(spark.name == "Spark" and close(spark.position, (300.0, 1.0, 0.0)) and player.playing and close(player.length, 0.4)
+                   and not player.play_on_start, "play_effect makes an entity of its own, playing the effect at the place")
+        yield from self.wait_until(lambda: any(name == "effect finished" for name, _ in self.events), 3.0)
+        finished = [values for name, values in self.events if name == "effect finished"]
+        self.check(len(finished) == 1 and finished[0][0] == spark, f"'effect finished' names the effect's entity ({finished})")
+        yield from self.wait_frames(2)
+        self.check(not spark.valid, "play_effect's entity removes itself when the effect has finished")
+        holder = bellows.create_entity("Effect Holder")
+        holder.position = Vec3(-300.0, 0.0, 0.0)
+        on_holder = bellows.play_effect_on(holder, "Effects/Spark.beffect")
+        self.check(on_holder.parent == holder and close(on_holder.position, (-300.0, 0.0, 0.0)),
+                   "play_effect_on puts the effect under the entity, following it")
+        self.check(raises(lambda: bellows.play_effect("Effects/Missing.beffect", Vec3(0.0, 0.0, 0.0)), ValueError),
+                   "play_effect of a missing effect raises ValueError")
+        bellows.destroy(holder)
 
     def test_debris(self):
         """Mesh debris made here, 200 m away from the rest of the scene: chunks land on a floor and say so."""
