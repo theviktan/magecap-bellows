@@ -52,7 +52,7 @@ namespace Bellows {
 		std::string SetUVs(std::vector<glm::vec2> uvs);
 		// One color per point, or none (an empty list).
 		std::string SetColors(std::vector<glm::vec4> colors);
-		// Empties it: nothing is drawn or collided with until it's set again.
+		// Empties it: nothing is drawn or collided with until it's built again.
 		void Clear();
 
 		// Writes it as a binary glTF (.glb): one mesh with its points, normals, UVs, colors and triangles, and a

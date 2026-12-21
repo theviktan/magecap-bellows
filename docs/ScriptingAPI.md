@@ -2036,16 +2036,16 @@ for z in range(size):
         a = z * (size + 1) + x          # This square's corner at the back left
         b, c, d = a + 1, a + size + 2, a + size + 1
         triangles += [a, d, c, a, c, b]  # Counter-clockwise seen from above
-wave.set(points, triangles, uvs=[(p[0] / size + 0.5, p[2] / size + 0.5, 0.0) for p in points])
+wave.build(points, triangles, uvs=[(p[0] / size + 0.5, p[2] / size + 0.5, 0.0) for p in points])
 pool.get_component(bellows.MeshRenderer).mesh = wave.path
 
 # Every frame: move the points, the triangles stay.
 wave.points = [(p.x, 0.3 * math.sin(p.x + bellows.time() * 2.0), p.z) for p in wave.points]
 ```
 
-`Mesh(name)` makes a mesh a script builds from points and triangles, empty until `set` builds it. Its
+`Mesh(name)` makes a mesh a script builds from points and triangles, empty until `build` builds it. Its
 `path`, `"Runtime/Meshes/<name>.glb"`, goes wherever a mesh path goes: a MeshRenderer's `mesh`, Mesh
-Instances, a Path Spawner. Points are in the entity's own space, like a model's. `set(points, triangles,
+Instances, a Path Spawner. Points are in the entity's own space, like a model's. `build(points, triangles,
 normals=[], uvs=[], colors=[])` builds it anew: `triangles` lists three point numbers (counted from 0) per triangle,
 counter-clockwise seen from its front. Without `normals` they're worked out from the triangles, smooth
 where triangles share a point (give a corner its own points to keep it sharp), and worked out again
@@ -2068,9 +2068,9 @@ model.
 | Member | |
 |--------|---|
 | `name`, `path`, `point_count`, `triangle_count` | Read-only |
-| `set(points, triangles, normals=[], uvs=[], colors=[])` | Builds it anew; mistakes (a triangle using a point that isn't there, a list of the wrong length) raise `ValueError` and change nothing |
+| `build(points, triangles, normals=[], uvs=[], colors=[])` | Builds it anew; mistakes (a triangle using a point that isn't there, a list of the wrong length) raise `ValueError` and change nothing |
 | `points` | Where its points are; setting it keeps how many there are |
-| `normals` | The way each point's surface faces; setting them stops working them out until the next `set` |
+| `normals` | The way each point's surface faces; setting them stops working them out until the next `build` |
 | `uvs` | Each point's texture position |
 | `colors` | Each point's color; `[]` for none |
 | `triangles` | Read-only: three point numbers per triangle |

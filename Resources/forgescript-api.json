@@ -2063,7 +2063,7 @@
 					"doc": ""
 				},
 				{
-					"name": "set",
+					"name": "build",
 					"kind": "method",
 					"params": [
 						{
@@ -2103,7 +2103,7 @@
 					"name": "normals",
 					"kind": "property",
 					"type": "list[Vec3]",
-					"doc": "The way each point's surface faces. Setting them stops working them out until the next set()"
+					"doc": "The way each point's surface faces. Setting them stops working them out until the next build()"
 				},
 				{
 					"name": "uvs",
@@ -2122,7 +2122,7 @@
 					"kind": "property",
 					"type": "list[int]",
 					"readonly": true,
-					"doc": "Three point numbers per triangle, as set() was given them"
+					"doc": "Three point numbers per triangle, as build() was given them"
 				},
 				{
 					"name": "save",

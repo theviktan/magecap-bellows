@@ -1954,7 +1954,7 @@ namespace Bellows::Scripting {
 			"\"Runtime/Meshes/<name>.glb\": give it wherever a mesh path goes");
 		meshClass.ReadOnly("point_count", [](const ScriptMesh& m) { return static_cast<int>(m.Instance->GetPoints().size()); }, "");
 		meshClass.ReadOnly("triangle_count", [](const ScriptMesh& m) { return static_cast<int>(m.Instance->GetTriangles().size() / 3); }, "");
-		meshClass.Method("set", [](const ScriptMesh& m, const std::vector<glm::vec3>& points, const std::vector<int>& triangles,
+		meshClass.Method("build", [](const ScriptMesh& m, const std::vector<glm::vec3>& points, const std::vector<int>& triangles,
 			const std::vector<glm::vec3>& normals, const std::vector<glm::vec3>& uvs, const std::vector<ColorValue>& colors)
 			{
 				std::vector<uint32_t> indices;
@@ -1995,7 +1995,7 @@ namespace Bellows::Scripting {
 				const std::string error = m.Instance->SetNormals(v);
 				if (!error.empty())
 					throw ScriptValueError(error);
-			}, "The way each point's surface faces. Setting them stops working them out until the next set()");
+			}, "The way each point's surface faces. Setting them stops working them out until the next build()");
 		meshClass.Property("uvs",
 			[](const ScriptMesh& m)
 			{
@@ -2042,7 +2042,7 @@ namespace Bellows::Scripting {
 				for (uint32_t index : m.Instance->GetTriangles())
 					triangles.push_back(static_cast<int>(index));
 				return triangles;
-			}, "Three point numbers per triangle, as set() was given them");
+			}, "Three point numbers per triangle, as build() was given them");
 		meshClass.Method("save", [](const ScriptMesh& m, const std::string& path)
 			{
 				if (!path.ends_with(".glb") || AssetManager::IsBuiltinPath(path) || path.starts_with("Runtime/"))

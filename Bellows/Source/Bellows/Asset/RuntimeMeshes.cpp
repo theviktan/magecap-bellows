@@ -112,7 +112,7 @@ namespace Bellows {
 	{
 		if (points.size() != m_Points.size())
 			return "Setting a mesh's points keeps how many there are (" + std::to_string(m_Points.size()) + ", not "
-				+ std::to_string(points.size()) + "). set() builds it with another number";
+				+ std::to_string(points.size()) + "). build() makes it with another number";
 		if (!AllFinite(points))
 			return "A mesh's points need ordinary numbers (not infinity or NaN)";
 		m_Points = std::move(points);

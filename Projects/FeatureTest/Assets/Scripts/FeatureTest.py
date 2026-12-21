@@ -1096,8 +1096,8 @@ class FeatureTest(bellows.Script):
         mesh = bellows.Mesh("FeatureTest Python")
         self.check(mesh.name == "FeatureTest Python" and mesh.path == "Runtime/Meshes/FeatureTest Python.glb", "Mesh name and path")
         self.check(mesh.point_count == 0 and mesh.triangle_count == 0 and "FeatureTest Python" in repr(mesh), "a new Mesh is empty")
-        mesh.set([(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (1.0, 0.0, -1.0), (0.0, 0.0, -1.0)], [0, 1, 2, 0, 2, 3])
-        self.check(mesh.point_count == 4 and mesh.triangle_count == 2 and mesh.triangles == [0, 1, 2, 0, 2, 3], "Mesh set")
+        mesh.build([(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (1.0, 0.0, -1.0), (0.0, 0.0, -1.0)], [0, 1, 2, 0, 2, 3])
+        self.check(mesh.point_count == 4 and mesh.triangle_count == 2 and mesh.triangles == [0, 1, 2, 0, 2, 3], "Mesh build")
         self.check(all(close(n, (0.0, 1.0, 0.0)) for n in mesh.normals), "a Mesh works its normals out from its triangles")
         self.check(all(close(uv, (0.0, 0.0, 0.0)) for uv in mesh.uvs), "a Mesh's UVs are 0 when left out")
         mesh.points = [(p.x, p.y + 2.0, p.z) for p in mesh.points]
@@ -1111,7 +1111,7 @@ class FeatureTest(bellows.Script):
         mesh.normals = [(0.0, 0.0, 1.0)] * 4
         self.check(close(mesh.normals[0], (0.0, 0.0, 1.0)), "Mesh normals of its own")
         self.check(raises(lambda: setattr(mesh, "points", [(0.0, 0.0, 0.0)]), ValueError), "moving a Mesh's points keeps how many there are")
-        self.check(raises(lambda: mesh.set([(0.0, 0.0, 0.0)], [0, 0, 1]), ValueError), "a triangle's points must exist")
+        self.check(raises(lambda: mesh.build([(0.0, 0.0, 0.0)], [0, 0, 1]), ValueError), "a triangle's points must exist")
         self.check(raises(lambda: mesh.save("Models/Built.fbx"), ValueError), "a Mesh saves as .glb only")
         self.check(bellows.Mesh.find("FeatureTest Python") == mesh and bellows.Mesh.find(mesh.path) == mesh
                    and bellows.Mesh.find("Nothing") is None, "Mesh.find")

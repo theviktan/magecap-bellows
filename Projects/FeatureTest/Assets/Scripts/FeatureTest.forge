@@ -302,7 +302,7 @@ end
 
 function test_meshes()
 	set built to Mesh("FeatureTest Forge")
-	built.set([[0, 0, 0], [1, 0, 0], [0, 0, -1]], [0, 1, 2])
+	built.build([[0, 0, 0], [1, 0, 0], [0, 0, -1]], [0, 1, 2])
 	check(built.path is "Runtime/Meshes/FeatureTest Forge.glb" and built.triangle_count is 1, "Mesh from ForgeScript")
 	check(close(built.normals[1], vector(0, 1, 0)), "Mesh normals worked out")
 	set built.points to [[0, 1, 0], [1, 1, 0], [0, 1, -1]]

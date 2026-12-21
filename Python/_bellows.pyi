@@ -1698,7 +1698,7 @@ class Mesh:
     def point_count(self) -> int: ...
     @property
     def triangle_count(self) -> int: ...
-    def set(self, points: typing.Sequence[Vec3], triangles: typing.Sequence[int], normals: typing.Sequence[Vec3] = [], uvs: typing.Sequence[Vec3] = [], colors: typing.Sequence[Vec4 | typing.Sequence[float]] = []) -> None:
+    def build(self, points: typing.Sequence[Vec3], triangles: typing.Sequence[int], normals: typing.Sequence[Vec3] = [], uvs: typing.Sequence[Vec3] = [], colors: typing.Sequence[Vec4 | typing.Sequence[float]] = []) -> None:
         """Builds it anew. triangles lists three point numbers (from 0) per triangle, counter-clockwise seen from its front. With no normals they're worked out from the triangles, smooth where triangles share a point, and again whenever the points move; uvs are each point's texture position (x and y; z is ignored), 0 when left out; colors, one per point, multiply the material's color (none when left out)"""
     @property
     def points(self) -> list[Vec3]:
@@ -1707,7 +1707,7 @@ class Mesh:
     def points(self, value: typing.Sequence[Vec3]) -> None: ...
     @property
     def normals(self) -> list[Vec3]:
-        """The way each point's surface faces. Setting them stops working them out until the next set()"""
+        """The way each point's surface faces. Setting them stops working them out until the next build()"""
     @normals.setter
     def normals(self, value: typing.Sequence[Vec3]) -> None: ...
     @property
@@ -1722,7 +1722,7 @@ class Mesh:
     def colors(self, value: typing.Sequence[Vec4 | typing.Sequence[float]]) -> None: ...
     @property
     def triangles(self) -> list[int]:
-        """Three point numbers per triangle, as set() was given them"""
+        """Three point numbers per triangle, as build() was given them"""
     def save(self, path: str) -> None:
         """Writes it to a .glb model in the project ("Models/Rock.glb"), which can be used like any model from then on"""
     def remove(self) -> None:

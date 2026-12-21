@@ -211,7 +211,7 @@ TEST_CASE("Python builds, changes, reads back and saves a mesh, which loads agai
 	std::string output;
 	REQUIRE(ScriptEngine::ExecuteSource(
 		"m = bellows.Mesh('Ramp')\n"
-		"m.set([(0, 0, 0), (2, 0, 0), (2, 1, -2), (0, 1, -2)], [0, 1, 2, 0, 2, 3], uvs=[(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)])\n"
+		"m.build([(0, 0, 0), (2, 0, 0), (2, 1, -2), (0, 1, -2)], [0, 1, 2, 0, 2, 3], uvs=[(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)])\n"
 		"print(m.name, m.path, m.point_count, m.triangle_count, repr(m))\n"
 		"print(m.triangles, [round(n.y, 3) for n in m.normals], [tuple(round(c, 3) for c in uv) for uv in m.uvs])\n"
 		"m.points = [(p.x, p.y + 1, p.z) for p in m.points]\n"
@@ -259,9 +259,9 @@ TEST_CASE("Python builds, changes, reads back and saves a mesh, which loads agai
 	// Mistakes are reported in words.
 	for (const char* bad : {
 		"m.points = [(0, 0, 0)]",
-		"m.set([(0, 0, 0)], [0, 0, 1])",
-		"m.set([(0, 0, 0)], [0, 0, -1])",
-		"m.set([(0, 0, 0)], [0, 0])",
+		"m.build([(0, 0, 0)], [0, 0, 1])",
+		"m.build([(0, 0, 0)], [0, 0, -1])",
+		"m.build([(0, 0, 0)], [0, 0])",
 		"m.normals = [(0, 1, 0)]",
 		"m.colors = [(1, 0, 0, 1)]",
 		"bellows.Mesh('')",
@@ -272,7 +272,7 @@ TEST_CASE("Python builds, changes, reads back and saves a mesh, which loads agai
 		REQUIRE(ScriptEngine::ExecuteSource(std::string("try:\n    ") + bad + "\nexcept ValueError as e:\n    print('REFUSED', e)\n", output));
 		CHECK(output.find("REFUSED") != std::string::npos);
 	}
-	REQUIRE(ScriptEngine::ExecuteSource("try:\n    m.set([(0, 0, 0)], [0, 0, 1])\nexcept ValueError as e:\n    print(e)\n", output));
+	REQUIRE(ScriptEngine::ExecuteSource("try:\n    m.build([(0, 0, 0)], [0, 0, 1])\nexcept ValueError as e:\n    print(e)\n", output));
 	CHECK(output.find("A triangle uses point 1, but there are only 1 points (numbered from 0)") != std::string::npos);
 
 	// An empty mesh has nothing to save; remove() frees the name.
