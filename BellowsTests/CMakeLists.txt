@@ -59,6 +59,17 @@ target_compile_definitions(BellowsTests PRIVATE BELLOWS_SOURCE_DIR="${PROJECT_SO
 add_test(NAME BellowsUnitTests COMMAND BellowsTests --test-case-exclude=*[gpu]* WORKING_DIRECTORY "${BELLOWS_OUTPUT_DIR}")
 add_test(NAME BellowsGpuTests COMMAND BellowsTests --test-case=*[gpu]* WORKING_DIRECTORY "${BELLOWS_OUTPUT_DIR}")
 
+# Windows only: GLFW must never read another program's window as its own (Bellows 0.10.1). The
+# program runs itself again as the other program, so it is a test of its own, not a unit test.
+if(WIN32)
+	add_executable(BellowsWin32WindowTests Win32/ForeignActiveWindowTest.cpp)
+	target_link_libraries(BellowsWin32WindowTests PRIVATE glfw)
+	target_compile_definitions(BellowsWin32WindowTests PRIVATE GLFW_INCLUDE_NONE)
+	bellows_set_compile_options(BellowsWin32WindowTests)
+	add_test(NAME BellowsWin32WindowTests COMMAND BellowsWin32WindowTests WORKING_DIRECTORY "${BELLOWS_OUTPUT_DIR}")
+	set_tests_properties(BellowsWin32WindowTests PROPERTIES PASS_REGULAR_EXPRESSION "WIN32 WINDOW TESTS PASSED" TIMEOUT 60)
+endif()
+
 # The editor's automation API, driven end to end by a Python script in a headless editor.
 if(TARGET BellowsEditor)
 	add_test(NAME BellowsEditorAutomationTests
