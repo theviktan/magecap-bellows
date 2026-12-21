@@ -14,6 +14,7 @@ layout(location = 5) flat in uint v_EntityID;
 layout(location = 6) in vec4 v_UVMaps[4];
 layout(location = 10) in vec4 v_CurrentClip;
 layout(location = 11) in vec4 v_PreviousClip;
+layout(location = 12) in vec4 v_Color;
 
 layout(location = 0) out vec4 o_Normal;
 layout(location = 1) out uint o_EntityID;
@@ -21,7 +22,7 @@ layout(location = 2) out vec2 o_Motion;
 
 void main()
 {
-	if (u_Material.Flags.x == 1u && SampleAlbedo(MaterialTextureUV(UV_ALBEDO, v_TexCoord, v_UVMaps)).a < u_Material.Params.w)
+	if (u_Material.Flags.x == 1u && SampleAlbedo(MaterialTextureUV(UV_ALBEDO, v_TexCoord, v_UVMaps)).a * v_Color.a < u_Material.Params.w)
 		discard;
 
 	vec3 N = normalize(v_Normal);

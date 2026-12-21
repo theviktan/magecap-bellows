@@ -2083,10 +2083,15 @@
 							"name": "uvs",
 							"type": "list[Vec3]",
 							"default": []
+						},
+						{
+							"name": "colors",
+							"type": "list[Vec4 | list[float]]",
+							"default": []
 						}
 					],
 					"returns": "None",
-					"doc": "Builds it anew. triangles lists three point numbers (from 0) per triangle, counter-clockwise seen from its front. With no normals they're worked out from the triangles, smooth where triangles share a point, and again whenever the points move; uvs are each point's texture position (x and y; z is ignored), 0 when left out"
+					"doc": "Builds it anew. triangles lists three point numbers (from 0) per triangle, counter-clockwise seen from its front. With no normals they're worked out from the triangles, smooth where triangles share a point, and again whenever the points move; uvs are each point's texture position (x and y; z is ignored), 0 when left out; colors, one per point, multiply the material's color (none when left out)"
 				},
 				{
 					"name": "points",
@@ -2105,6 +2110,12 @@
 					"kind": "property",
 					"type": "list[Vec3]",
 					"doc": "Each point's texture position (x and y; z is ignored)"
+				},
+				{
+					"name": "colors",
+					"kind": "property",
+					"type": "list[Vec4 | list[float]]",
+					"doc": "Each point's color, which multiplies the material's color; an empty list for none (white)"
 				},
 				{
 					"name": "triangles",

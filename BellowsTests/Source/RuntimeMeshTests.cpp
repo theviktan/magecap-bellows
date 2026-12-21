@@ -98,6 +98,16 @@ TEST_CASE("A script mesh is built from points and triangles, and found by its na
 	CHECK(built.GetVertices()[0].Normal == glm::vec3(0.0f, 0.0f, 1.0f));	// Normalized
 	REQUIRE(mesh->SetUVs({ { 0.0f, 0.0f }, { 1.0f, 0.0f }, { 1.0f, 1.0f }, { 0.0f, 1.0f } }).empty());
 	CHECK(built.GetVertices()[2].TexCoord == glm::vec2(1.0f, 1.0f));
+	// Point colors: one per point, or none.
+	CHECK(built.GetColors().empty());
+	const std::vector<glm::vec4> colors = { { 1, 0, 0, 1 }, { 0, 1, 0, 1 }, { 0, 0, 1, 1 }, { 1, 1, 1, 0.5f } };
+	REQUIRE(mesh->SetColors(colors).empty());
+	CHECK(built.GetColors() == colors);
+	CHECK(mesh->SetColors({ { 1, 0, 0, 1 } }).find("one color per point") != std::string::npos);
+	REQUIRE(mesh->SetPoints(SquarePoints(2.0f, 0.0f)).empty());
+	CHECK(built.GetColors() == colors);		// Moving the points keeps them
+	REQUIRE(mesh->SetColors({}).empty());
+	CHECK(built.GetColors().empty());
 
 	// Mistakes change nothing and say what's wrong.
 	const uint64_t before = built.GetVersion();
@@ -205,6 +215,8 @@ TEST_CASE("Python builds, changes, reads back and saves a mesh, which loads agai
 		"print(m.name, m.path, m.point_count, m.triangle_count, repr(m))\n"
 		"print(m.triangles, [round(n.y, 3) for n in m.normals], [tuple(round(c, 3) for c in uv) for uv in m.uvs])\n"
 		"m.points = [(p.x, p.y + 1, p.z) for p in m.points]\n"
+		"m.colors = [(1, 0, 0, 1), (0, 1, 0, 1), (0, 0, 1, 1), (1, 1, 1, 0.5)]\n"
+		"print('colors', [tuple(round(c, 3) for c in color) for color in m.colors])\n"
 		"print([round(p.y, 3) for p in m.points])\n"
 		"print(bellows.Mesh.find('Ramp').path, bellows.Mesh.find('Nothing'), bellows.Mesh.find('Ramp') == m, len({m, bellows.Mesh.find('Ramp')}))\n"
 		"m.save('Models/Ramp.glb')\n", output));
@@ -213,6 +225,7 @@ TEST_CASE("Python builds, changes, reads back and saves a mesh, which loads agai
 	// The ramp climbs 1 in 2 toward -Z, so its normals lean back: y = 2 / sqrt(5).
 	CHECK(output.find("[0, 1, 2, 0, 2, 3] [0.894, 0.894, 0.894, 0.894] [(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (1.0, 1.0, 0.0), (0.0, 1.0, 0.0)]") != std::string::npos);
 	CHECK(output.find("[1.0, 1.0, 2.0, 2.0]") != std::string::npos);
+	CHECK(output.find("colors [(1.0, 0.0, 0.0, 1.0), (0.0, 1.0, 0.0, 1.0), (0.0, 0.0, 1.0, 1.0), (1.0, 1.0, 1.0, 0.5)]") != std::string::npos);
 	CHECK(output.find("Runtime/Meshes/Ramp.glb None True 1") != std::string::npos);
 
 	// The saved model loads as any model does, with the same points, triangles and UVs.
@@ -235,6 +248,13 @@ TEST_CASE("Python builds, changes, reads back and saves a mesh, which loads agai
 		CHECK(glm::length(a.TexCoord - b.TexCoord) < 1e-5f);
 		CHECK(glm::length(glm::mat3(part.Transform) * a.Normal - b.Normal) < 1e-4f);
 	}
+	// Its point colors come back too, each point's own.
+	REQUIRE(loaded->GetColors().size() == loaded->GetVertices().size());
+	for (uint32_t i = 0; i < part.IndexCount; i++)
+	{
+		CAPTURE(i);
+		CHECK(loaded->GetColors()[part.BaseVertex + loaded->GetIndices()[part.BaseIndex + i]] == original.GetColors()[original.GetIndices()[i]]);
+	}
 
 	// Mistakes are reported in words.
 	for (const char* bad : {
@@ -243,6 +263,7 @@ TEST_CASE("Python builds, changes, reads back and saves a mesh, which loads agai
 		"m.set([(0, 0, 0)], [0, 0, -1])",
 		"m.set([(0, 0, 0)], [0, 0])",
 		"m.normals = [(0, 1, 0)]",
+		"m.colors = [(1, 0, 0, 1)]",
 		"bellows.Mesh('')",
 		"m.save('Models/Ramp.obj')",
 		"m.save('Runtime/Meshes/Other.glb')" })
@@ -331,6 +352,26 @@ TEST_CASE("[gpu] A Mesh Renderer draws a script mesh, and its changes from the n
 	CHECK(redAt(moved, right));
 	CHECK_FALSE(redAt(moved, high));
 	CHECK(shape->GetMesh()->GetVertexBuffer() == vertexBuffer);
+
+	// Point colors multiply the material's color: green points on the red material draw black, and on a
+	// white material green.
+	REQUIRE(shape->SetColors(std::vector<glm::vec4>(4, glm::vec4(0.0f, 1.0f, 0.0f, 1.0f))).empty());
+	const Image tinted = render();
+	const glm::vec4 dark = tinted.GetAverageColor(right.x - 2, right.y - 2, 5, 5);
+	INFO("on red ", dark.r, " ", dark.g, " ", dark.b);
+	CHECK(dark.r < 0.1f);
+	CHECK(dark.g < 0.1f);
+	material->EditProperties().AlbedoColor = glm::vec4(1.0f);
+	const Image green = render();
+	green.SavePNG(BellowsTests::GetTestOutputDirectory() / "RuntimeMeshColors.png");
+	const glm::vec4 bright = green.GetAverageColor(right.x - 2, right.y - 2, 5, 5);
+	INFO("on white ", bright.r, " ", bright.g, " ", bright.b);
+	CHECK(bright.g > 0.6f);
+	CHECK(bright.g > bright.r + 0.3f);	// Tone mapping lifts the other channels of a bright green a little
+	CHECK(bright.b < 0.2f);
+	material->EditProperties().AlbedoColor = glm::vec4(1.0f, 0.0f, 0.0f, 1.0f);
+	REQUIRE(shape->SetColors({}).empty());
+	CHECK(redAt(render(), right));
 
 	// Built again with more points (a second square above), it outgrows its buffers and is drawn whole.
 	std::vector<glm::vec3> points = square(0.1f, 1.0f, -0.5f, 0.5f);

@@ -1104,6 +1104,10 @@ class FeatureTest(bellows.Script):
         self.check(close(mesh.points[2], (1.0, 2.0, -1.0)), "Mesh points move")
         mesh.uvs = [(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (1.0, 1.0, 0.0), (0.0, 1.0, 0.0)]
         self.check(close(mesh.uvs[2], (1.0, 1.0, 0.0)), "Mesh uvs")
+        self.check(mesh.colors == [], "a Mesh has no point colors until given some")
+        mesh.colors = [(1.0, 0.0, 0.0, 1.0), (0.0, 1.0, 0.0, 1.0), (0.0, 0.0, 1.0, 1.0), (1.0, 1.0, 1.0, 0.5)]
+        self.check(close(mesh.colors[3], (1.0, 1.0, 1.0, 0.5)), "Mesh colors")
+        self.check(raises(lambda: setattr(mesh, "colors", [(1.0, 0.0, 0.0, 1.0)]), ValueError), "a Mesh needs one color per point")
         mesh.normals = [(0.0, 0.0, 1.0)] * 4
         self.check(close(mesh.normals[0], (0.0, 0.0, 1.0)), "Mesh normals of its own")
         self.check(raises(lambda: setattr(mesh, "points", [(0.0, 0.0, 0.0)]), ValueError), "moving a Mesh's points keeps how many there are")

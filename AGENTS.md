@@ -230,7 +230,8 @@ namespace Bellows {
   counter-clockwise. Fullscreen-pass UV (0,0) is the top-left (`UVToNDC`/`NDCToUV` in `Common.glsl`).
 * Descriptor set *n* = NVRHI `registerSpace` *n* (`setRegisterSpaceAndDescriptorSet`). Set 0 is
   per-frame scene data, set 1 is per-material, set 2 (skinned draws only) the frame's joint matrices, and set 3 (every mesh draw) the mesh's UV maps after
-  its first (`Shaders/Include/MeshUVMaps.glsl`; a mesh with one map binds the renderer's empty set).
+  its first and its point colors (`Shaders/Include/MeshUVMaps.glsl`; a mesh with one map and no colors binds
+  the renderer's empty set).
   Push constants are per-draw. Particles, whose set 0 is their texture, read the frame's data from set 1
   (`Renderer::GetFrameBindingLayout`), for the fog.
 * TAA (`SceneRendererSettings::TAAEnabled`) shifts the projection of every pass before its resolve by a
@@ -374,7 +375,9 @@ namespace Bellows {
   into one during play (`Scene::RenderCameraTextures`, a `SceneRenderer` per camera, before the game's view):
   the view is blitted into the texture's mip chain on the GPU (`RuntimeTexture::DrawFrom`, `Blitter::BlitMip`) and
   read back only when a script asks for its pixels.
-* Meshes scripts build (`Asset/RuntimeMeshes.h`): what the script gave (points, triangles, normals, UVs) is kept,
+* Point colors (`Mesh::GetColors`, glTF's COLOR_0, a script mesh's `colors`) ride in set 3 after the UV maps
+  (`MeshUVMaps.glsl`'s `LoadColor`) and multiply the material's color in the prepass and lighting pass.
+* Meshes scripts build (`Asset/RuntimeMeshes.h`): what the script gave (points, triangles, normals, UVs, colors) is kept,
   and each change replaces the geometry of one `Mesh` object that lives as long as the script's mesh
   (`Mesh::SetGeometry`: CPU data, bounds and `GetVersion` at once; the GPU at `RuntimeMeshes::UploadChanged`, at
   the start of `Scene::OnRender`, into the same buffers while it fits). Their paths, `"Runtime/Meshes/<name>.glb"`,

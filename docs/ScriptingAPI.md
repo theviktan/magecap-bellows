@@ -2046,10 +2046,12 @@ wave.points = [(p.x, 0.3 * math.sin(p.x + bellows.time() * 2.0), p.z) for p in w
 `Mesh(name)` makes a mesh a script builds from points and triangles, empty until `set` builds it. Its
 `path`, `"Runtime/Meshes/<name>.glb"`, goes wherever a mesh path goes: a MeshRenderer's `mesh`, Mesh
 Instances, a Path Spawner. Points are in the entity's own space, like a model's. `set(points, triangles,
-normals=[], uvs=[])` builds it anew: `triangles` lists three point numbers (counted from 0) per triangle,
+normals=[], uvs=[], colors=[])` builds it anew: `triangles` lists three point numbers (counted from 0) per triangle,
 counter-clockwise seen from its front. Without `normals` they're worked out from the triangles, smooth
 where triangles share a point (give a corner its own points to keep it sharp), and worked out again
 whenever the points move. Without `uvs`, every point's is 0. UVs are `Vec3`s whose `z` is ignored.
+`colors`, one per point, multiply the material's color (and its alpha), as a glTF model's point colors do;
+left out, the mesh has none and shows the material's color.
 
 Setting `points` moves the points, as many as before, and can be done every frame: the mesh is sent to
 the GPU once a frame, however many times it changed. With a `MeshCollider` on a static body whose
@@ -2066,12 +2068,13 @@ model.
 | Member | |
 |--------|---|
 | `name`, `path`, `point_count`, `triangle_count` | Read-only |
-| `set(points, triangles, normals=[], uvs=[])` | Builds it anew; mistakes (a triangle using a point that isn't there, a list of the wrong length) raise `ValueError` and change nothing |
+| `set(points, triangles, normals=[], uvs=[], colors=[])` | Builds it anew; mistakes (a triangle using a point that isn't there, a list of the wrong length) raise `ValueError` and change nothing |
 | `points` | Where its points are; setting it keeps how many there are |
 | `normals` | The way each point's surface faces; setting them stops working them out until the next `set` |
 | `uvs` | Each point's texture position |
+| `colors` | Each point's color; `[]` for none |
 | `triangles` | Read-only: three point numbers per triangle |
-| `save(path)` | Writes a `.glb` model in the project (`"Models/Rock.glb"`), with a plain white material, which can then be used like any model |
+| `save(path)` | Writes a `.glb` model in the project (`"Models/Rock.glb"`), with its point colors and a plain white material, which can then be used like any model |
 | `remove()` | Forgets it, so its name can be used again; what already shows it keeps its last shape |
 | `Mesh.find(name)` | The mesh with that name or path, or `None` |
 

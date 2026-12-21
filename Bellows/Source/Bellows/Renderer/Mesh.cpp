@@ -114,8 +114,17 @@ namespace Bellows {
 		}
 		m_UVMapsSet = nullptr;
 		m_UVMapsBuffer = nullptr;
-		if (m_UVMapCount == 1)
+		if (m_UVMapCount == 1 && m_Colors.empty())
 			return;
+		// Loading on a job system thread: the main thread makes the buffer, after the mesh's own.
+		if (DeferredGpuWork::Defer([this] { UploadUVMaps(); }))
+			return;
+		UploadUVMaps();
+	}
+
+	void Mesh::SetColors(std::vector<glm::vec4> colors)
+	{
+		m_Colors = colors.size() == m_Vertices.size() ? std::move(colors) : std::vector<glm::vec4>();
 		// Loading on a job system thread: the main thread makes the buffer, after the mesh's own.
 		if (DeferredGpuWork::Defer([this] { UploadUVMaps(); }))
 			return;
@@ -124,19 +133,33 @@ namespace Bellows {
 
 	void Mesh::UploadUVMaps()
 	{
-		if (!m_VertexBuffer || m_UVMapCount == 1)
+		if (!m_VertexBuffer || (m_UVMapCount == 1 && m_Colors.empty()))
+		{
+			m_UVMapsSet = nullptr;
+			m_UVMapsBuffer = nullptr;
 			return;
-		// A header (how many maps follow the first, as the first vec2's bits), then the maps.
-		std::vector<glm::vec2> data(m_ExtraUVMaps.size() + 1);
-		const uint32_t header[2] = { m_UVMapCount - 1, 0 };
+		}
+		// A header (how many maps follow the first, and 1 + where the colors start, or 0, as the first vec2's
+		// bits), then the maps, then the colors, two vec2s each.
+		std::vector<glm::vec2> data(1 + m_ExtraUVMaps.size() + m_Colors.size() * 2);
+		const uint32_t header[2] = { m_UVMapCount - 1, m_Colors.empty() ? 0u : static_cast<uint32_t>(m_ExtraUVMaps.size()) + 1u };
 		std::memcpy(&data[0], header, sizeof(header));
 		std::copy(m_ExtraUVMaps.begin(), m_ExtraUVMaps.end(), data.begin() + 1);
-		nvrhi::IDevice* device = Renderer::GetDevice();
-		m_UVMapsBuffer = device->createBuffer(nvrhi::BufferDesc().setByteSize(data.size() * sizeof(glm::vec2)).setStructStride(sizeof(glm::vec2))
-			.setInitialState(nvrhi::ResourceStates::ShaderResource).setKeepInitialState(true).setDebugName(m_Name + "_UVMaps"));
+		if (!m_Colors.empty())
+			std::memcpy(&data[1 + m_ExtraUVMaps.size()], m_Colors.data(), m_Colors.size() * sizeof(glm::vec4));
+		// A buffer big enough is written again (a script's mesh whose colors change every frame); frames still
+		// drawing with it come first on the queue.
+		const uint64_t bytes = data.size() * sizeof(glm::vec2);
+		if (!m_UVMapsBuffer || m_UVMapsBuffer->getDesc().byteSize < bytes)
+		{
+			nvrhi::IDevice* device = Renderer::GetDevice();
+			m_UVMapsBuffer = device->createBuffer(nvrhi::BufferDesc().setByteSize(bytes + bytes / 2).setStructStride(sizeof(glm::vec2))
+				.setInitialState(nvrhi::ResourceStates::ShaderResource).setKeepInitialState(true).setDebugName(m_Name + "_UVMaps"));
+			m_UVMapsSet = nullptr;
+		}
 		Renderer::ExecuteImmediate([&](nvrhi::ICommandList* commandList)
 		{
-			commandList->writeBuffer(m_UVMapsBuffer, data.data(), data.size() * sizeof(glm::vec2));
+			commandList->writeBuffer(m_UVMapsBuffer, data.data(), bytes);
 		});
 	}
 
@@ -216,11 +239,12 @@ namespace Bellows {
 		});
 	}
 
-	void Mesh::SetGeometry(std::vector<Vertex> vertices, std::vector<uint32_t> indices)
+	void Mesh::SetGeometry(std::vector<Vertex> vertices, std::vector<uint32_t> indices, std::vector<glm::vec4> colors)
 	{
 		BW_CORE_ASSERT(!m_Skin && m_UVMapCount == 1, "SetGeometry is for meshes with no skin and one UV map");
 		m_Vertices = std::move(vertices);
 		m_Indices = std::move(indices);
+		m_Colors = colors.size() == m_Vertices.size() ? std::move(colors) : std::vector<glm::vec4>();
 		Submesh submesh;
 		submesh.IndexCount = static_cast<uint32_t>(m_Indices.size());
 		submesh.VertexCount = static_cast<uint32_t>(m_Vertices.size());
@@ -243,6 +267,7 @@ namespace Bellows {
 		{
 			m_VertexBuffer = nullptr;
 			m_IndexBuffer = nullptr;
+			UploadUVMaps();
 			return;
 		}
 
@@ -277,6 +302,7 @@ namespace Bellows {
 			commandList->writeBuffer(m_VertexBuffer, m_Vertices.data(), vertexBytes);
 			commandList->writeBuffer(m_IndexBuffer, m_Indices.data(), indexBytes);
 		});
+		UploadUVMaps();
 	}
 
 	void Mesh::GenerateTangents(std::vector<Vertex>& vertices, const std::vector<uint32_t>& indices)

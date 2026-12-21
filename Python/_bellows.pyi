@@ -1698,8 +1698,8 @@ class Mesh:
     def point_count(self) -> int: ...
     @property
     def triangle_count(self) -> int: ...
-    def set(self, points: typing.Sequence[Vec3], triangles: typing.Sequence[int], normals: typing.Sequence[Vec3] = [], uvs: typing.Sequence[Vec3] = []) -> None:
-        """Builds it anew. triangles lists three point numbers (from 0) per triangle, counter-clockwise seen from its front. With no normals they're worked out from the triangles, smooth where triangles share a point, and again whenever the points move; uvs are each point's texture position (x and y; z is ignored), 0 when left out"""
+    def set(self, points: typing.Sequence[Vec3], triangles: typing.Sequence[int], normals: typing.Sequence[Vec3] = [], uvs: typing.Sequence[Vec3] = [], colors: typing.Sequence[Vec4 | typing.Sequence[float]] = []) -> None:
+        """Builds it anew. triangles lists three point numbers (from 0) per triangle, counter-clockwise seen from its front. With no normals they're worked out from the triangles, smooth where triangles share a point, and again whenever the points move; uvs are each point's texture position (x and y; z is ignored), 0 when left out; colors, one per point, multiply the material's color (none when left out)"""
     @property
     def points(self) -> list[Vec3]:
         """Where its points are. Setting it moves them (as many as before; the triangles stay), as often as every frame"""
@@ -1715,6 +1715,11 @@ class Mesh:
         """Each point's texture position (x and y; z is ignored)"""
     @uvs.setter
     def uvs(self, value: typing.Sequence[Vec3]) -> None: ...
+    @property
+    def colors(self) -> list[Vec4 | typing.Sequence[float]]:
+        """Each point's color, which multiplies the material's color; an empty list for none (white)"""
+    @colors.setter
+    def colors(self, value: typing.Sequence[Vec4 | typing.Sequence[float]]) -> None: ...
     @property
     def triangles(self) -> list[int]:
         """Three point numbers per triangle, as set() was given them"""

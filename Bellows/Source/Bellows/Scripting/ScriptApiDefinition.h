@@ -1955,7 +1955,7 @@ namespace Bellows::Scripting {
 		meshClass.ReadOnly("point_count", [](const ScriptMesh& m) { return static_cast<int>(m.Instance->GetPoints().size()); }, "");
 		meshClass.ReadOnly("triangle_count", [](const ScriptMesh& m) { return static_cast<int>(m.Instance->GetTriangles().size() / 3); }, "");
 		meshClass.Method("set", [](const ScriptMesh& m, const std::vector<glm::vec3>& points, const std::vector<int>& triangles,
-			const std::vector<glm::vec3>& normals, const std::vector<glm::vec3>& uvs)
+			const std::vector<glm::vec3>& normals, const std::vector<glm::vec3>& uvs, const std::vector<ColorValue>& colors)
 			{
 				std::vector<uint32_t> indices;
 				indices.reserve(triangles.size());
@@ -1969,13 +1969,19 @@ namespace Bellows::Scripting {
 				textureCoordinates.reserve(uvs.size());
 				for (const glm::vec3& uv : uvs)
 					textureCoordinates.emplace_back(uv.x, uv.y);
-				const std::string error = m.Instance->Set(points, std::move(indices), normals, std::move(textureCoordinates));
+				std::vector<glm::vec4> pointColors;
+				pointColors.reserve(colors.size());
+				for (const ColorValue& color : colors)
+					pointColors.push_back(color.Value);
+				const std::string error = m.Instance->Set(points, std::move(indices), normals, std::move(textureCoordinates), std::move(pointColors));
 				if (!error.empty())
 					throw ScriptValueError(error);
 			}, "Builds it anew. triangles lists three point numbers (from 0) per triangle, counter-clockwise seen from its front. "
 			"With no normals they're worked out from the triangles, smooth where triangles share a point, and again whenever "
-			"the points move; uvs are each point's texture position (x and y; z is ignored), 0 when left out",
-			Arg("points"), Arg("triangles"), Arg("normals", std::vector<glm::vec3>()), Arg("uvs", std::vector<glm::vec3>()));
+			"the points move; uvs are each point's texture position (x and y; z is ignored), 0 when left out; colors, one per "
+			"point, multiply the material's color (none when left out)",
+			Arg("points"), Arg("triangles"), Arg("normals", std::vector<glm::vec3>()), Arg("uvs", std::vector<glm::vec3>()),
+			Arg("colors", std::vector<ColorValue>()));
 		meshClass.Property("points", [](const ScriptMesh& m) { return m.Instance->GetPoints(); },
 			[](const ScriptMesh& m, const std::vector<glm::vec3>& v)
 			{
@@ -2009,6 +2015,25 @@ namespace Bellows::Scripting {
 				if (!error.empty())
 					throw ScriptValueError(error);
 			}, "Each point's texture position (x and y; z is ignored)");
+		meshClass.Property("colors",
+			[](const ScriptMesh& m)
+			{
+				std::vector<ColorValue> colors;
+				colors.reserve(m.Instance->GetColors().size());
+				for (const glm::vec4& color : m.Instance->GetColors())
+					colors.push_back(ColorValue { color });
+				return colors;
+			},
+			[](const ScriptMesh& m, const std::vector<ColorValue>& v)
+			{
+				std::vector<glm::vec4> colors;
+				colors.reserve(v.size());
+				for (const ColorValue& color : v)
+					colors.push_back(color.Value);
+				const std::string error = m.Instance->SetColors(std::move(colors));
+				if (!error.empty())
+					throw ScriptValueError(error);
+			}, "Each point's color, which multiplies the material's color; an empty list for none (white)");
 		meshClass.ReadOnly("triangles",
 			[](const ScriptMesh& m)
 			{

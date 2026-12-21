@@ -45,6 +45,11 @@ namespace Bellows {
 			return std::all_of(values.begin(), values.end(), [](const glm::vec2& v) { return std::isfinite(v.x) && std::isfinite(v.y); });
 		}
 
+		bool AllFinite(const std::vector<glm::vec4>& values)
+		{
+			return std::all_of(values.begin(), values.end(), [](const glm::vec4& v) { return std::isfinite(v.x + v.y + v.z + v.w); });
+		}
+
 		std::string CountError(const char* what, size_t count, size_t points)
 		{
 			return std::string("A mesh needs one ") + what + " per point: " + std::to_string(points) + " points, but "
@@ -70,7 +75,7 @@ namespace Bellows {
 	}
 
 	std::string RuntimeMesh::Set(std::vector<glm::vec3> points, std::vector<uint32_t> triangles,
-		std::vector<glm::vec3> normals, std::vector<glm::vec2> uvs)
+		std::vector<glm::vec3> normals, std::vector<glm::vec2> uvs, std::vector<glm::vec4> colors)
 	{
 		if (points.size() > MaxPoints)
 			return "A mesh has at most " + std::to_string(MaxPoints) + " points, not " + std::to_string(points.size());
@@ -88,14 +93,17 @@ namespace Bellows {
 			return CountError("normal", normals.size(), points.size());
 		if (!uvs.empty() && uvs.size() != points.size())
 			return CountError("UV", uvs.size(), points.size());
-		if (!AllFinite(points) || !AllFinite(normals) || !AllFinite(uvs))
-			return "A mesh's points, normals and UVs need ordinary numbers (not infinity or NaN)";
+		if (!colors.empty() && colors.size() != points.size())
+			return CountError("color", colors.size(), points.size());
+		if (!AllFinite(points) || !AllFinite(normals) || !AllFinite(uvs) || !AllFinite(colors))
+			return "A mesh's points, normals, UVs and colors need ordinary numbers (not infinity or NaN)";
 
 		m_Points = std::move(points);
 		m_Triangles = std::move(triangles);
 		m_AutoNormals = normals.empty();
 		m_Normals = std::move(normals);
 		m_UVs = uvs.empty() ? std::vector<glm::vec2>(m_Points.size(), glm::vec2(0.0f)) : std::move(uvs);
+		m_Colors = std::move(colors);
 		Rebuild();
 		return {};
 	}
@@ -135,11 +143,23 @@ namespace Bellows {
 		return {};
 	}
 
+	std::string RuntimeMesh::SetColors(std::vector<glm::vec4> colors)
+	{
+		if (!colors.empty() && colors.size() != m_Points.size())
+			return CountError("color", colors.size(), m_Points.size());
+		if (!AllFinite(colors))
+			return "A mesh's colors need ordinary numbers (not infinity or NaN)";
+		m_Colors = std::move(colors);
+		Rebuild();
+		return {};
+	}
+
 	void RuntimeMesh::Clear()
 	{
 		m_Points.clear();
 		m_Normals.clear();
 		m_UVs.clear();
+		m_Colors.clear();
 		m_Triangles.clear();
 		m_AutoNormals = true;
 		Rebuild();
@@ -178,7 +198,7 @@ namespace Bellows {
 			vertices[i].TexCoord = m_UVs[i];
 		}
 		Mesh::GenerateTangents(vertices, m_Triangles);
-		m_Mesh->SetGeometry(std::move(vertices), m_Triangles);
+		m_Mesh->SetGeometry(std::move(vertices), m_Triangles, m_Colors);
 	}
 
 	std::string RuntimeMesh::SaveGLB(const std::filesystem::path& file) const
@@ -204,6 +224,7 @@ namespace Bellows {
 		const size_t normalOffset = AppendAligned(binary, normals.data(), normals.size() * sizeof(glm::vec3));
 		const size_t uvOffset = AppendAligned(binary, uvs.data(), uvs.size() * sizeof(glm::vec2));
 		const size_t indexOffset = AppendAligned(binary, m_Triangles.data(), m_Triangles.size() * sizeof(uint32_t));
+		const size_t colorOffset = m_Colors.empty() ? 0 : AppendAligned(binary, m_Colors.data(), m_Colors.size() * sizeof(glm::vec4));
 		binary.resize((binary.size() + 3) & ~size_t(3), 0);
 
 		constexpr int c_Float = 5126, c_UnsignedInt = 5125, c_ArrayBuffer = 34962, c_ElementArrayBuffer = 34963;
@@ -229,6 +250,13 @@ namespace Bellows {
 			{ { "bufferView", 1 }, { "componentType", c_Float }, { "count", count }, { "type", "VEC3" } },
 			{ { "bufferView", 2 }, { "componentType", c_Float }, { "count", count }, { "type", "VEC2" } },
 			{ { "bufferView", 3 }, { "componentType", c_UnsignedInt }, { "count", m_Triangles.size() }, { "type", "SCALAR" } } });
+		if (!m_Colors.empty())
+		{
+			json["meshes"][0]["primitives"][0]["attributes"]["COLOR_0"] = 4;
+			json["bufferViews"].push_back({ { "buffer", 0 }, { "byteOffset", colorOffset }, { "byteLength", count * sizeof(glm::vec4) },
+				{ "target", c_ArrayBuffer } });
+			json["accessors"].push_back({ { "bufferView", 4 }, { "componentType", c_Float }, { "count", count }, { "type", "VEC4" } });
+		}
 
 		std::string text = json.dump();
 		text.resize((text.size() + 3) & ~size_t(3), ' ');

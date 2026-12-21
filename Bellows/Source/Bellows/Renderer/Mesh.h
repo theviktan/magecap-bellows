@@ -110,14 +110,19 @@ namespace Bellows {
 		// Sets the maps after the first: (count - 1) per vertex, vertex by vertex. Count is held to 1 to
 		// MaxUVMaps, and a list of the wrong size leaves the mesh with its first map only.
 		void SetUVMaps(uint32_t count, std::vector<glm::vec2> extraMaps);
-		// Set 3 of the mesh passes: the maps after the first, for the vertex shaders (MeshUVMaps.glsl). A
-		// mesh with one map shares the renderer's empty set.
+		// Point colors, one per vertex (linear RGBA), which multiply the material's color, as glTF's COLOR_0
+		// does; empty for none (white). A list of the wrong size leaves the mesh without colors.
+		const std::vector<glm::vec4>& GetColors() const { return m_Colors; }
+		void SetColors(std::vector<glm::vec4> colors);
+		// Set 3 of the mesh passes: the maps after the first and the point colors, for the vertex shaders
+		// (MeshUVMaps.glsl). A mesh with one map and no colors shares the renderer's empty set.
 		nvrhi::IBindingSet* GetUVMapsBindingSet() const;
 
-		// Replaces the geometry with one submesh of these vertices and triangles (a mesh a script builds). The
-		// CPU copy, bounds and GetVersion change at once; the GPU gets them at the next UploadChanges, so a
-		// mesh changed many times in a frame is sent once. Not for skinned meshes, or ones with more UV maps.
-		void SetGeometry(std::vector<Vertex> vertices, std::vector<uint32_t> indices);
+		// Replaces the geometry with one submesh of these vertices and triangles, and their colors (empty for
+		// none), for a mesh a script builds. The CPU copy, bounds and GetVersion change at once; the GPU gets
+		// them at the next UploadChanges, so a mesh changed many times in a frame is sent once. Not for skinned
+		// meshes, or ones with more UV maps.
+		void SetGeometry(std::vector<Vertex> vertices, std::vector<uint32_t> indices, std::vector<glm::vec4> colors = {});
 		// Sends what SetGeometry changed to the GPU, reusing the buffers while the new geometry fits in them.
 		void UploadChanges();
 		// Counts the SetGeometry calls, so a collider built from the mesh knows when it's out of date.
@@ -150,6 +155,7 @@ namespace Bellows {
 
 		uint32_t m_UVMapCount = 1;
 		std::vector<glm::vec2> m_ExtraUVMaps;
+		std::vector<glm::vec4> m_Colors;
 		nvrhi::BufferHandle m_UVMapsBuffer;
 		mutable nvrhi::BindingSetHandle m_UVMapsSet;	// Made on first draw
 	};
