@@ -143,9 +143,10 @@ jobs:
       - name: List runtime files
         run: Get-ChildItem build/windows/bin -Filter *.dll | Select-Object Name, Length
 
-      # Hosted Windows runners have no Vulkan driver, so only the GPU-free suites run here.
+      # Hosted Windows runners have no Vulkan driver, so only the GPU-free suites run here, and the
+      # Windows window tests.
       - name: Test
-        run: ctest --test-dir build/windows -C Release -R "BellowsUnitTests|ForgeScript" --output-on-failure
+        run: ctest --test-dir build/windows -C Release -R "BellowsUnitTests|ForgeScript|BellowsWin32WindowTests" --output-on-failure
 
       # A ready-to-run editor: engine, sample project, bundled Python and the C++ runtime DLLs.
       - name: Package
