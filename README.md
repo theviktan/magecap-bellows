@@ -66,6 +66,9 @@ can drive end to end.
   starters (explosion, hit sparks, muzzle flash, portal, healing aura, campfire, torch, rock smash,
   crate break and more), then place it with an Effect component or play it from a script, at a place
   or on an entity.
+- **Textures scripts draw on**: a script makes a texture, sets and reads its pixels and saves it as a
+  PNG, and it shows wherever an image goes (materials, sprites, UI images, particles). A camera can draw
+  its view into one every frame, for a minimap, a security screen or a mirror.
 * **Trails**: a **Trail** leaves a glowing or textured ribbon behind a moving entity (sword slashes,
   comet tails, spell streaks, tire marks), with width and color along it, turned to the camera, spread
   along the entity (a sword's swipe) or flat on the ground (tire tracks).

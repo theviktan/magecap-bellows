@@ -104,6 +104,7 @@ class FeatureTest(bellows.Script):
         self.test_groups()
         self.test_components()
         self.test_materials()
+        self.test_textures()
         self.test_scripts()
         self.test_camera_projection()
         self.test_audio()
@@ -1051,6 +1052,44 @@ class FeatureTest(bellows.Script):
             entity.remove_component(name)
         self.check(entity.components == ["Transform"], "remove_component")
         entity.destroy()
+
+    def test_textures(self):
+        texture = bellows.Texture("FeatureTest Python", 8, 4, (0.0, 0.0, 0.0, 1.0))
+        self.check(texture.name == "FeatureTest Python" and texture.path == "Runtime/Textures/FeatureTest Python.png", "Texture name and path")
+        self.check(texture.width == 8 and texture.height == 4 and "FeatureTest Python" in repr(texture), "Texture size")
+        texture.set_pixel(7, 3, (1.0, 0.5, 0.0, 1.0))
+        self.check(close(texture.get_pixel(7, 3), (1.0, 128 / 255, 0.0, 1.0)), "Texture set_pixel and get_pixel (8 bits a channel)")
+        texture.fill_rect(-1, -1, 3, 3, (0.0, 0.0, 1.0, 1.0))
+        self.check(close(texture.get_pixel(1, 1), (0.0, 0.0, 1.0, 1.0)) and close(texture.get_pixel(2, 2), (0.0, 0.0, 0.0, 1.0)),
+                   "Texture fill_rect keeps to the texture")
+        texture.fill((1.0, 1.0, 1.0, 1.0))
+        self.check(close(texture.get_pixel(0, 3), (1.0, 1.0, 1.0, 1.0)), "Texture fill")
+        self.check(raises(lambda: texture.set_pixel(8, 0, (1.0, 0.0, 0.0, 1.0)), ValueError)
+                   and raises(lambda: texture.get_pixel(0, 4), ValueError), "pixels outside a Texture are refused")
+        self.check(raises(lambda: bellows.Texture("FeatureTest Python", 9, 4), ValueError), "a Texture name in use at another size is refused")
+        self.check(bellows.Texture.find("FeatureTest Python") == texture and bellows.Texture.find(texture.path) == texture
+                   and bellows.Texture.find("Nothing") is None, "Texture.find")
+        self.check(raises(lambda: texture.save("Textures/Painted.jpg"), ValueError), "a Texture saves as .png only")
+
+        material = bellows.Material("Texture Test")
+        material.albedo_map = texture.path
+        self.check(material.albedo_map == texture.path, "a material shows a script Texture")
+        screen = bellows.create_entity("Texture Screen")
+        sprite = screen.add_component(bellows.SpriteRenderer)
+        sprite.texture = texture.path
+        self.check(sprite.texture == texture.path, "a Sprite shows a script Texture")
+        camera_entity = bellows.create_entity("Texture Camera")
+        camera = camera_entity.add_component(bellows.Camera)
+        camera.primary = False          # Until it's gone at the frame's end, the scene's own camera stays the game's
+        self.check(camera.target_texture == "", "a Camera draws into the game's view by default")
+        camera.target_texture = texture.path
+        self.check(camera.target_texture == texture.path, "Camera target_texture")
+        self.check(raises(lambda: setattr(camera, "target_texture", "Textures/a/b.png"), ValueError), "a Camera's target_texture is a Texture's name or path")
+        camera.target_texture = ""
+        bellows.destroy(camera_entity)
+        bellows.destroy(screen)
+        texture.remove()
+        self.check(bellows.Texture.find("FeatureTest Python") is None, "Texture remove")
 
     def test_materials(self):
         material = bellows.Material("Test Gold", Vec4(1.0, 0.8, 0.3, 1.0), 1.0, 0.25)

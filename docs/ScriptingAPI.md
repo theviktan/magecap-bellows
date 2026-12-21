@@ -868,7 +868,21 @@ sword.add_component(bellows.BoneAttachment).bone = "RightHand"
 
 ### `Camera`
 `projection` (`"Perspective"`/`"Orthographic"`), `fov` (vertical, degrees), `orthographic_size`
-(visible height in meters), `near_clip`, `far_clip`, `primary`.
+(visible height in meters), `near_clip`, `far_clip`, `primary`, `target_texture`.
+
+`target_texture` is a [Texture](#textures-scripts-draw-on)'s name or path: during play the camera draws its
+view into that texture every frame (a minimap, a security screen, a mirror) instead of into the game's view,
+so it's never the primary camera. What it draws has the scene's look (sky, lights, fog, post effects) but
+not the game's UI. A texture a camera draws into is read back from the GPU only when a script asks for
+its pixels (`get_pixel`, `save`), so reading it every frame slows the game. In the Inspector it's
+**Draws Into**.
+
+```python
+minimap = bellows.Texture("Minimap", 256, 256)
+overhead = bellows.find_entity("Minimap Camera").get_component(bellows.Camera)
+overhead.target_texture = minimap.path
+bellows.find_entity("Minimap").get_component(bellows.UIImage).texture = minimap.path
+```
 
 ### `Camera2D`
 Makes the entity's `Camera` a 2D camera (adding a `Camera2D` adds a `Camera` too, and removing the
@@ -1976,6 +1990,38 @@ raises `ValueError`. Texture files can be PNG, JPG, TGA,
 BMP or OpenEXR (`.exr`); a `.hdr` image works too. As material maps, EXR and HDR images are stored
 at 8 bits per channel (values above 1 are clipped). Sky Light environments take `.hdr` or `.exr`. `save(path)` writes
 a `.bmat`.
+
+## Textures scripts draw on
+
+```python
+minimap = bellows.Texture("Minimap", 128, 128, (0.1, 0.1, 0.1, 1.0))
+minimap.fill_rect(60, 60, 8, 8, (1.0, 0.8, 0.0, 1.0))     # The player
+screen.get_component(bellows.SpriteRenderer).texture = minimap.path
+minimap.save("Textures/Minimap.png")      # Optional: write it into the project
+```
+
+`Texture(name, width, height, color=None)` makes a picture a script draws on, or a camera draws its view into (`Camera.target_texture`), 1 to 4096 pixels wide
+and high, filled with `color` (clear when it's `None`). Its `path`, `"Runtime/Textures/<name>.png"`,
+goes wherever an image path goes: a material's `albedo_map` and other texture slots, a SpriteRenderer's
+or UI Image's `texture`, a particle emitter's, trail's, beam's, effect shape's or decal's. What's drawn
+shows from the next frame, however many pixels changed. Pixels count from (0, 0) at the top left; `x`
+goes right and `y` down, as in an image file. Each channel is kept to 8 bits, as in an image file, so
+`get_pixel` gives back the color set, to the nearest of 256 steps.
+
+Making a texture with a name already in use gives that texture, filled again, when it's the same size
+(so a game that makes its textures when it starts can be played again in the editor); another size
+raises `ValueError`. Textures last until the project closes, from one scene to the next, as script-made
+materials do. Like those, they aren't saved in scenes: to keep one, `save` it and use the file.
+
+| Member | |
+|--------|---|
+| `name`, `path`, `width`, `height` | Read-only |
+| `set_pixel(x, y, color)`, `get_pixel(x, y)` | One pixel; one outside the texture raises `ValueError` |
+| `fill(color)` | Every pixel |
+| `fill_rect(x, y, width, height, color)` | A rectangle from (x, y) at its top left; the part outside the texture is left out |
+| `save(path)` | Writes a `.png` file in the project, which can then be used like any image |
+| `remove()` | Forgets it, so its name can be used again; what already shows it keeps its last pixels |
+| `Texture.find(name)` | The texture with that name or path, or `None` |
 
 ## Tilesets
 

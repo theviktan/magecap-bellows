@@ -444,6 +444,7 @@ namespace Bellows {
 				JsonRead(*it, "OrthographicSize", component.OrthographicSize);
 				JsonRead(*it, "NearClip", component.NearClip);
 				JsonRead(*it, "FarClip", component.FarClip);
+				JsonRead(*it, "TargetTexture", component.TargetTexture);
 				JsonRead(*it, "Primary", component.Primary);
 			}
 
@@ -1794,6 +1795,8 @@ namespace Bellows {
 			j["NearClip"] = c->NearClip;
 			j["FarClip"] = c->FarClip;
 			j["Primary"] = c->Primary;
+			if (!c->TargetTexture.empty())
+				j["TargetTexture"] = c->TargetTexture;
 		}
 
 		if (const auto* c = entity.TryGetComponent<Camera2DComponent>())

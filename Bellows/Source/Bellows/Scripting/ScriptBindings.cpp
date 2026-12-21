@@ -560,6 +560,14 @@ namespace Bellows::Scripting {
 		// --- Python-only extras -----------------------------------------------
 		api.Get<ScriptMaterial>()
 			.def("__repr__", [](const ScriptMaterial& material) { return "Material('" + material.Instance->GetName() + "')"; });
+		// Texture.find gives a new handle each time: two handles are equal when they are the same texture.
+		api.Get<ScriptTexture>()
+			.def("__repr__", [](const ScriptTexture& texture) { return "Texture('" + texture.Instance->GetName() + "')"; })
+			.def("__eq__", [](const ScriptTexture& a, const py::object& b)
+			{
+				return py::isinstance<ScriptTexture>(b) && b.cast<const ScriptTexture&>().Instance == a.Instance;
+			})
+			.def("__hash__", [](const ScriptTexture& texture) { return std::hash<const void*>()(texture.Instance.get()); });
 		api.Get<ScriptTileSet>()
 			.def("__repr__", [](const ScriptTileSet& tileSet) { return tileSet.Path.empty() ? std::string("TileSet(<not saved>)") : "TileSet('" + tileSet.Path + "')"; });
 

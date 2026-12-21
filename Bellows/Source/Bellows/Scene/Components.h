@@ -454,6 +454,10 @@ namespace Bellows {
 		float NearClip = 0.1f;
 		float FarClip = 1000.0f;
 		bool Primary = true;
+		// A texture a script made (its name or "Runtime/Textures/<name>.png"): during play the camera draws
+		// its view into it every frame (a minimap, a security screen, a mirror) and never into the game's
+		// view, so it's never the primary camera. Empty: an ordinary camera.
+		std::string TargetTexture;
 
 		glm::mat4 GetProjection(float aspectRatio) const;
 	};

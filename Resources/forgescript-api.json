@@ -1857,6 +1857,168 @@
 			}
 		},
 		{
+			"name": "Texture",
+			"doc": "A picture a script makes and draws on, pixel by pixel. Anything that takes an image takes its path: a material's albedo_texture, a Sprite's or UI Image's texture, a particle emitter's. Changes show from the next frame. x counts from the left and y from the top, from 0",
+			"members": [
+				{
+					"name": "find",
+					"kind": "static",
+					"params": [
+						{
+							"name": "name",
+							"type": "str"
+						}
+					],
+					"returns": "Texture | None",
+					"doc": "The texture a script made with this name (or path), or None"
+				},
+				{
+					"name": "name",
+					"kind": "property",
+					"type": "str",
+					"readonly": true,
+					"doc": ""
+				},
+				{
+					"name": "path",
+					"kind": "property",
+					"type": "str",
+					"readonly": true,
+					"doc": "\"Runtime/Textures/<name>.png\": give it wherever an image path goes"
+				},
+				{
+					"name": "width",
+					"kind": "property",
+					"type": "int",
+					"readonly": true,
+					"doc": ""
+				},
+				{
+					"name": "height",
+					"kind": "property",
+					"type": "int",
+					"readonly": true,
+					"doc": ""
+				},
+				{
+					"name": "set_pixel",
+					"kind": "method",
+					"params": [
+						{
+							"name": "x",
+							"type": "int"
+						},
+						{
+							"name": "y",
+							"type": "int"
+						},
+						{
+							"name": "color",
+							"type": "Vec4 | list[float]"
+						}
+					],
+					"returns": "None",
+					"doc": "Sets one pixel. Each channel is kept to 8 bits (256 steps), as in an image file"
+				},
+				{
+					"name": "get_pixel",
+					"kind": "method",
+					"params": [
+						{
+							"name": "x",
+							"type": "int"
+						},
+						{
+							"name": "y",
+							"type": "int"
+						}
+					],
+					"returns": "Vec4 | list[float]",
+					"doc": "One pixel's color"
+				},
+				{
+					"name": "fill",
+					"kind": "method",
+					"params": [
+						{
+							"name": "color",
+							"type": "Vec4 | list[float]"
+						}
+					],
+					"returns": "None",
+					"doc": "Sets every pixel"
+				},
+				{
+					"name": "fill_rect",
+					"kind": "method",
+					"params": [
+						{
+							"name": "x",
+							"type": "int"
+						},
+						{
+							"name": "y",
+							"type": "int"
+						},
+						{
+							"name": "width",
+							"type": "int"
+						},
+						{
+							"name": "height",
+							"type": "int"
+						},
+						{
+							"name": "color",
+							"type": "Vec4 | list[float]"
+						}
+					],
+					"returns": "None",
+					"doc": "Sets a rectangle of pixels, from (x, y) at its top left; the part outside the texture is left out"
+				},
+				{
+					"name": "save",
+					"kind": "method",
+					"params": [
+						{
+							"name": "path",
+							"type": "str"
+						}
+					],
+					"returns": "None",
+					"doc": "Writes it to a .png file in the project (\"Textures/Painting.png\"), which can be used like any image from then on"
+				},
+				{
+					"name": "remove",
+					"kind": "method",
+					"params": [],
+					"returns": "None",
+					"doc": "Forgets it, so its name can be used again. What already shows it keeps its last pixels"
+				}
+			],
+			"constructor": {
+				"params": [
+					{
+						"name": "name",
+						"type": "str"
+					},
+					{
+						"name": "width",
+						"type": "int"
+					},
+					{
+						"name": "height",
+						"type": "int"
+					},
+					{
+						"name": "color",
+						"type": "Vec4 | list[float] | None",
+						"default": null
+					}
+				]
+			}
+		},
+		{
 			"name": "Transform",
 			"doc": "Position, rotation and scale relative to the parent",
 			"members": [
@@ -2598,6 +2760,12 @@
 					"kind": "property",
 					"type": "bool",
 					"doc": ""
+				},
+				{
+					"name": "target_texture",
+					"kind": "property",
+					"type": "str",
+					"doc": "A Texture's name or path: the camera draws its view into it every frame from the next one (a minimap, a screen, a mirror) instead of into the game's view. Empty for an ordinary camera"
 				}
 			]
 		},

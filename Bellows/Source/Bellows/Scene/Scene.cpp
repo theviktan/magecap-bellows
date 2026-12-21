@@ -2,6 +2,7 @@
 #include "Bellows/Scene/Scene.h"
 
 #include "Bellows/Asset/AssetManager.h"
+#include "Bellows/Asset/RuntimeTextures.h"
 #include "Bellows/Audio/AudioEngine.h"
 #include "Bellows/Core/JobSystem.h"
 #include "Bellows/Core/Profiler.h"
@@ -942,6 +943,8 @@ namespace Bellows {
 			ScriptEngine::OnRuntimeStop(*this);
 
 		m_PendingDestroy.clear();
+		m_CameraTextureRenderers.clear();
+		m_MissingCameraTextures.clear();
 		Scripting::ClearQueuedScriptEvents();
 		// After the scripts stopped, so a tween started in on_destroy goes too.
 		m_Tweens.reset();
@@ -3083,6 +3086,9 @@ namespace Bellows {
 		Entity fallback;
 		for (entt::entity entity : view)
 		{
+			// A camera drawing into a texture never draws the game's view.
+			if (!view.get<CameraComponent>(entity).TargetTexture.empty())
+				continue;
 			if (view.get<CameraComponent>(entity).Primary)
 				return Entity(entity, this);
 			if (!fallback)
@@ -3109,6 +3115,53 @@ namespace Bellows {
 			outCamera.Position = glm::vec3(cameraTransform[3]);
 		}
 		return true;
+	}
+
+	void Scene::RenderCameraTextures(const SceneRendererSettings& viewSettings)
+	{
+		BW_PROFILE_SCOPE("Camera Textures");
+		RefreshActiveStates();
+		std::unordered_set<UUID> drawn;
+		auto view = m_Registry.view<CameraComponent>(entt::exclude<InactiveComponent>);
+		for (entt::entity handle : view)
+		{
+			const std::string& target = view.get<CameraComponent>(handle).TargetTexture;
+			if (target.empty())
+				continue;
+			Entity cameraEntity(handle, this);
+			const Ref<RuntimeTexture> texture = RuntimeTextures::Find(target);
+			if (!texture)
+			{
+				// Said once: a script usually makes the texture in its first frame.
+				if (m_MissingCameraTextures.insert(cameraEntity.GetUUID()).second)
+					BW_CORE_WARN("The camera '{}' draws into the texture '{}', which no script has made (Texture(\"{}\", width, height) "
+						"makes it), so it draws nothing", cameraEntity.GetName(), target, target);
+				continue;
+			}
+			m_MissingCameraTextures.erase(cameraEntity.GetUUID());
+
+			Scope<SceneRenderer>& renderer = m_CameraTextureRenderers[cameraEntity.GetUUID()];
+			if (!renderer)
+				renderer = CreateScope<SceneRenderer>();
+			// Drawn as the game's view is, at the texture's size, without the editor's grid or outlines, and
+			// without the game's UI, which goes over the game's view only.
+			renderer->GetSettings() = viewSettings;
+			renderer->GetSettings().ShowGrid = false;
+			renderer->GetSettings().ShowSelectionOutline = false;
+			renderer->GetSettings().ShowSelectionGlow = false;
+			renderer->GetSettings().ShowUI = false;
+			renderer->SetViewportSize(texture->GetWidth(), texture->GetHeight());
+			RenderCamera camera;
+			if (!GetCameraView(cameraEntity, glm::vec2(static_cast<float>(texture->GetWidth()), static_cast<float>(texture->GetHeight())), camera))
+				continue;
+			m_RenderingCameraTextures = true;
+			OnRender(*renderer, camera);
+			m_RenderingCameraTextures = false;
+			texture->DrawFrom(renderer->GetFinalImage());
+			drawn.insert(cameraEntity.GetUUID());
+		}
+		// Cameras that stopped drawing into a texture let their renderers go.
+		std::erase_if(m_CameraTextureRenderers, [&](const auto& entry) { return !drawn.contains(entry.first); });
 	}
 
 	bool Scene::GetCameraView(Entity cameraEntity, glm::vec2 viewportSize, RenderCamera& outCamera)
@@ -3192,6 +3245,11 @@ namespace Bellows {
 	void Scene::OnRender(SceneRenderer& renderer, const RenderCamera& camera, const std::function<void(SceneRenderer&)>& submitExtras, bool editorView)
 	{
 		BW_PROFILE_SCOPE("Scene Render");
+		// Script-made textures changed since the last frame reach the GPU before anything draws them, and
+		// cameras that draw into textures draw before the view that may show them.
+		RuntimeTextures::UploadChanged();
+		if (m_IsRunning && !editorView && !m_RenderingCameraTextures)
+			RenderCameraTextures(renderer.GetSettings());
 		RefreshActiveStates();
 		UpdateRuntimeCaches();
 		UpdateHiddenParts();

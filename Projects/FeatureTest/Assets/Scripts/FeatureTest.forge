@@ -284,6 +284,22 @@ function test_materials()
 	check(bus_effects("Effects").length is 0, "remove_bus_effect")
 end
 
+function test_textures()
+	set canvas to Texture("FeatureTest Forge", 4, 4, [0, 0, 0, 1])
+	check(canvas.path is "Runtime/Textures/FeatureTest Forge.png" and canvas.width is 4, "Texture from ForgeScript")
+	canvas.set_pixel(3, 0, [1, 0, 0, 1])
+	check(close(canvas.get_pixel(3, 0), [1, 0, 0, 1]), "Texture set_pixel and get_pixel")
+	canvas.fill_rect(0, 2, 10, 10, [0, 1, 0, 1])
+	check(close(canvas.get_pixel(3, 3), [0, 1, 0, 1]) and close(canvas.get_pixel(0, 1), [0, 0, 0, 1]), "Texture fill_rect")
+	check(fails(function() canvas.set_pixel(0, 4, [1, 1, 1, 1]) end), "pixels outside a Texture are refused")
+	check(Texture.find("FeatureTest Forge") is canvas, "Texture.find")
+	set painted to Material("Forge Painted")
+	set painted.albedo_map to canvas.path
+	check(painted.albedo_map is canvas.path, "a material shows a script Texture")
+	canvas.remove()
+	check(Texture.find("FeatureTest Forge") is nothing, "Texture remove")
+end
+
 function test_screenshots()
 	set folder to user folder
 	check(folder is user_folder() and folder.ends_with("Feature Test"), "user folder ({folder})")
@@ -905,6 +921,7 @@ function run_tests()
 		test_entities()
 		test_components()
 		test_materials()
+		test_textures()
 		test_screenshots()
 		test_pause()
 		test_display_phrases()

@@ -523,6 +523,11 @@ class Camera:
     def primary(self) -> bool: ...
     @primary.setter
     def primary(self, value: bool) -> None: ...
+    @property
+    def target_texture(self) -> str:
+        """A Texture's name or path: the camera draws its view into it every frame from the next one (a minimap, a screen, a mirror) instead of into the game's view. Empty for an ordinary camera"""
+    @target_texture.setter
+    def target_texture(self, value: str) -> None: ...
 
 
 class Camera2D:
@@ -3017,6 +3022,38 @@ class Text:
     @property
     def measured_size(self) -> Vec3:
         """The size the text takes up (x width, y height; meters, or reference pixels on a UI), for fitting boxes and backgrounds to it"""
+
+
+class Texture:
+    """A picture a script makes and draws on, pixel by pixel. Anything that takes an image takes its path: a material's albedo_texture, a Sprite's or UI Image's texture, a particle emitter's. Changes show from the next frame. x counts from the left and y from the top, from 0"""
+    def __init__(self, name: str, width: int, height: int, color: Vec4 | typing.Sequence[float] | None = None) -> None: ...
+    @staticmethod
+    def find(name: str) -> Texture | None:
+        """The texture a script made with this name (or path), or None"""
+    @property
+    def name(self) -> str: ...
+    @property
+    def path(self) -> str:
+        """"Runtime/Textures/<name>.png": give it wherever an image path goes"""
+    @property
+    def width(self) -> int: ...
+    @property
+    def height(self) -> int: ...
+    def set_pixel(self, x: int, y: int, color: Vec4 | typing.Sequence[float]) -> None:
+        """Sets one pixel. Each channel is kept to 8 bits (256 steps), as in an image file"""
+    def get_pixel(self, x: int, y: int) -> Vec4 | typing.Sequence[float]:
+        """One pixel's color"""
+    def fill(self, color: Vec4 | typing.Sequence[float]) -> None:
+        """Sets every pixel"""
+    def fill_rect(self, x: int, y: int, width: int, height: int, color: Vec4 | typing.Sequence[float]) -> None:
+        """Sets a rectangle of pixels, from (x, y) at its top left; the part outside the texture is left out"""
+    def save(self, path: str) -> None:
+        """Writes it to a .png file in the project ("Textures/Painting.png"), which can be used like any image from then on"""
+    def remove(self) -> None:
+        """Forgets it, so its name can be used again. What already shows it keeps its last pixels"""
+    def __repr__(self) -> str: ...
+    def __eq__(self, arg0: object) -> bool: ...
+    def __hash__(self) -> int: ...
 
 
 class TileMap:

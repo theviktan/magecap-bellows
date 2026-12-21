@@ -3,6 +3,7 @@
 
 #include "Bellows/Asset/AssetDatabase.h"
 #include "Bellows/Asset/MeshImporter.h"
+#include "Bellows/Asset/RuntimeTextures.h"
 #include "Bellows/Asset/TextureImport.h"
 #include "Bellows/Core/FileSystem.h"
 #include "Bellows/Core/JobSystem.h"
@@ -299,7 +300,9 @@ namespace Bellows {
 		for (const auto& [path, use] : materialTextures)
 		{
 			const std::string key = MaterialTextureKey(path, use);
-			if (path.empty() || cache.Textures.contains(key) || cache.FailedPreloads.contains(key) || !queued.insert(key).second)
+			// A script's texture has no file; it's made in memory when asked for.
+			if (path.empty() || RuntimeTextures::IsPath(path) || cache.Textures.contains(key) || cache.FailedPreloads.contains(key)
+				|| !queued.insert(key).second)
 				continue;
 			Job& job = jobs.emplace_back();
 			job.Key = key;
@@ -309,7 +312,9 @@ namespace Bellows {
 		for (const auto& [path, colorSpace] : textures)
 		{
 			const std::string key = TextureKey(path, colorSpace);
-			if (path.empty() || cache.Textures.contains(key) || cache.FailedPreloads.contains(key) || !queued.insert(key).second)
+			// A script's texture has no file; it's made in memory when asked for.
+			if (path.empty() || RuntimeTextures::IsPath(path) || cache.Textures.contains(key) || cache.FailedPreloads.contains(key)
+				|| !queued.insert(key).second)
 				continue;
 			Job& job = jobs.emplace_back();
 			job.Key = key;
@@ -416,10 +421,25 @@ namespace Bellows {
 		return material;
 	}
 
+	Ref<Texture2D> AssetManager::GetRuntimeTexture(const std::string& assetPath, TextureColorSpace colorSpace)
+	{
+		const Ref<RuntimeTexture> runtime = RuntimeTextures::Find(assetPath);
+		if (!runtime)
+		{
+			if (GetCache().ReportedMissing.insert(assetPath).second)
+				BW_CORE_ERROR("No script has made the texture '{}' (Texture(\"{}\", width, height) makes it), or it was removed",
+					assetPath, assetPath.substr(RuntimeTextures::PathPrefix.size(), assetPath.size() - RuntimeTextures::PathPrefix.size() - 4));
+			return nullptr;
+		}
+		return runtime->GetTexture(colorSpace);
+	}
+
 	Ref<Texture2D> AssetManager::GetTexture(const std::string& assetPath, TextureColorSpace colorSpace)
 	{
 		if (assetPath.empty())
 			return nullptr;
+		if (RuntimeTextures::IsPath(assetPath))
+			return GetRuntimeTexture(assetPath, colorSpace);
 
 		AssetCache& cache = GetCache();
 		const std::string key = TextureKey(assetPath, colorSpace);
@@ -441,6 +461,9 @@ namespace Bellows {
 	{
 		if (assetPath.empty())
 			return nullptr;
+		// A script's texture changes as the game runs, so it's never imported: it's used as it is.
+		if (RuntimeTextures::IsPath(assetPath))
+			return GetRuntimeTexture(assetPath, TextureImport::GetColorSpace(use));
 		AssetCache& cache = GetCache();
 		const std::string key = MaterialTextureKey(assetPath, use);
 		if (auto it = cache.Textures.find(key); it != cache.Textures.end())
@@ -1016,6 +1039,7 @@ namespace Bellows {
 		cache.Effects.clear();
 		cache.ReportedMissing.clear();
 		cache.FailedPreloads.clear();
+		RuntimeTextures::Clear();
 	}
 
 }

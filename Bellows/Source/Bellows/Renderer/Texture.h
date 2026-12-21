@@ -57,7 +57,8 @@ namespace Bellows {
 		}
 	};
 
-	// Immutable 2D GPU texture with a full mip chain.
+	// 2D GPU texture with a full mip chain. Only a texture made from RGBA8 pixels can be given new ones
+	// (Update), as script-made textures are (Asset/RuntimeTextures.h).
 	class Texture2D
 	{
 	public:
@@ -75,8 +76,13 @@ namespace Bellows {
 		static Ref<Texture2D> CreateFromDecoded(const DecodedImage& image, TextureColorSpace colorSpace, const std::string& debugName,
 			bool keepHighDynamicRange = false);
 		// Creates a texture from tightly packed RGBA8 pixels.
+		// 'renderTarget': it can also be drawn into, a mip at a time (a camera's view, its mip chain).
 		static Ref<Texture2D> CreateFromRGBA8(uint32_t width, uint32_t height, const void* pixels, TextureColorSpace colorSpace,
-			const std::string& debugName, bool generateMips = true);
+			const std::string& debugName, bool generateMips = true, bool renderTarget = false);
+		// Sends new pixels to a texture made by CreateFromRGBA8 (the same size, tightly packed), mips and all.
+		// The draws already recorded keep what they had; the next ones see the new pixels. False when the
+		// texture isn't an RGBA8 one of that size, or has no GPU texture.
+		bool Update(const void* pixels);
 		// Creates a texture from tightly packed RGBA32F pixels (no mips).
 		static Ref<Texture2D> CreateFromRGBA32F(uint32_t width, uint32_t height, const float* pixels, const std::string& debugName);
 		// Creates a texture from a compressed image and its mips, as they are.
@@ -99,6 +105,8 @@ namespace Bellows {
 		uint32_t m_Height = 0;
 		uint32_t m_MipCount = 1;
 		bool m_IsHDR = false;
+		bool m_IsRGBA8 = false;
+		bool m_IsSRGB = false;
 		std::string m_DebugName;
 	};
 
