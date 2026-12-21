@@ -72,6 +72,8 @@ namespace Bellows {
 		static bool IsBuiltinPath(std::string_view assetPath);
 		static const std::vector<std::string>& GetBuiltinMeshPaths();
 
+		// A path "Runtime/Meshes/<name>.glb" is a mesh a script built (RuntimeMeshes.h), never cached here: the
+		// script's mesh is looked up each time, and reported once when there's none.
 		static Ref<Mesh> GetMesh(const std::string& assetPath);
 		// Loads the models and textures that aren't loaded yet on the job system's threads, all at once,
 		// so a scene with many assets opens faster; GetMesh, GetMaterial and GetTexture then find them
@@ -83,10 +85,14 @@ namespace Bellows {
 		static void SetDefaultModelFront(ModelFront front);
 		static ModelFront GetDefaultModelFront();
 		static Ref<Material> GetMaterial(const std::string& assetPath);
+		// A path "Runtime/Textures/<name>.png" is a texture a script made (RuntimeTextures.h), here as for
+		// GetMaterialTexture.
 		static Ref<Texture2D> GetTexture(const std::string& assetPath, TextureColorSpace colorSpace);
 		// A texture for a material's map: imported (compressed, from the project's import cache) where it
 		// can be (TextureImport.h), kept apart from the same file loaded with GetTexture.
 		static Ref<Texture2D> GetMaterialTexture(const std::string& assetPath, MaterialTextureUse use);
+		// A script-made texture's GPU texture; reported once and null when no texture has that path.
+		static Ref<Texture2D> GetRuntimeTexture(const std::string& assetPath, TextureColorSpace colorSpace);
 		// A material file's maps (each texture's asset path and use), as loading it reads them; a file that
 		// can't be read adds nothing. Preloading and exporting use it.
 		static void AddMaterialFileTextures(const std::filesystem::path& absolutePath, std::vector<std::pair<std::string, MaterialTextureUse>>& textures);

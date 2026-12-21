@@ -5,6 +5,7 @@
 #include "Bellows/Renderer/Renderer.h"
 #include "Bellows/Serialization/BinaryStream.h"
 
+#include <algorithm>
 #include <cmath>
 #include <map>
 #include <utility>
@@ -273,6 +274,7 @@ namespace Bellows {
 
 			writer.Write(mesh.GetUVMapCount());
 			writer.WriteArray(mesh.GetExtraUVMaps());
+			writer.WriteArray(mesh.GetColors());
 
 			const MeshSkin* skin = mesh.GetSkin();
 			writer.Write(static_cast<uint8_t>(skin ? 1 : 0));
@@ -373,6 +375,9 @@ namespace Bellows {
 			if (!reader.ReadArray(model.ExtraUVMaps, c_MaxVertices * (Mesh::MaxUVMaps - 1)) || model.UVMapCount < 1 || model.UVMapCount > Mesh::MaxUVMaps
 				|| model.ExtraUVMaps.size() != model.Vertices.size() * (model.UVMapCount - 1))
 				return std::nullopt;
+			if (!reader.ReadArray(model.Colors, c_MaxVertices) || (!model.Colors.empty() && model.Colors.size() != model.Vertices.size())
+				|| !std::all_of(model.Colors.begin(), model.Colors.end(), [](const glm::vec4& c) { return std::isfinite(c.x + c.y + c.z + c.w); }))
+				return std::nullopt;
 
 			uint8_t hasSkin = 0;
 			if (!reader.Read(hasSkin) || hasSkin > 1)
@@ -440,6 +445,8 @@ namespace Bellows {
 				std::move(model.Submeshes), std::move(materials));
 			if (model.UVMapCount > 1)
 				mesh->SetUVMaps(model.UVMapCount, std::move(model.ExtraUVMaps));
+			if (!model.Colors.empty())
+				mesh->SetColors(std::move(model.Colors));
 			if (model.Skin)
 			{
 				MeshSkin skin;

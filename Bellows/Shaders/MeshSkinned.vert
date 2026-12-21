@@ -24,6 +24,7 @@ layout(location = 5) flat out uint v_EntityID;
 layout(location = 6) out vec4 v_UVMaps[UV_MAP_VECTORS];	// UV maps 1 to 7 (locations 6 to 9)
 layout(location = 10) out vec4 v_CurrentClip;	// Unshifted, now and in last frame's pose: motion vectors
 layout(location = 11) out vec4 v_PreviousClip;
+layout(location = 12) out vec4 v_Color;		// The point color (white for none)
 
 // The prepass and lighting pass must produce bit-identical depth for EQUAL depth testing.
 invariant gl_Position;
@@ -39,6 +40,7 @@ void main()
 	v_Tangent = vec4(normalize(mat3(skin) * a_Tangent.xyz), determinant(mat3(skin)) < 0.0 ? -a_Tangent.w : a_Tangent.w);
 	v_TexCoord = a_TexCoord;
 	LoadUVMaps(a_TexCoord, v_UVMaps);
+	v_Color = LoadColor();
 	v_ViewDepth = -(u_Frame.View * worldPosition).z;
 	v_EntityID = u_Object.EntityID;
 

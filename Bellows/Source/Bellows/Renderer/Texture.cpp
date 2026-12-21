@@ -239,7 +239,7 @@ namespace Bellows {
 	}
 
 	Ref<Texture2D> Texture2D::CreateFromRGBA8(uint32_t width, uint32_t height, const void* pixels, TextureColorSpace colorSpace,
-		const std::string& debugName, bool generateMips)
+		const std::string& debugName, bool generateMips, bool renderTarget)
 	{
 		// Without the renderer (tools, tests, exporting without a window) there's no GPU to make it on.
 		if (width == 0 || height == 0 || !pixels || !Renderer::IsInitialized())
@@ -254,8 +254,10 @@ namespace Bellows {
 		texture->m_Height = height;
 		texture->m_MipCount = mipCount;
 		texture->m_DebugName = debugName;
+		texture->m_IsRGBA8 = true;
+		texture->m_IsSRGB = srgb;
 
-		auto upload = [texture, levels = std::move(levels), srgb]
+		auto upload = [texture, levels = std::move(levels), srgb, renderTarget]
 		{
 			nvrhi::TextureDesc desc;
 			desc.width = texture->m_Width;
@@ -263,6 +265,7 @@ namespace Bellows {
 			desc.mipLevels = texture->m_MipCount;
 			desc.format = srgb ? nvrhi::Format::SRGBA8_UNORM : nvrhi::Format::RGBA8_UNORM;
 			desc.debugName = texture->m_DebugName;
+			desc.isRenderTarget = renderTarget;
 			desc.initialState = nvrhi::ResourceStates::ShaderResource;
 			desc.keepInitialState = true;
 
@@ -293,6 +296,24 @@ namespace Bellows {
 			return texture;
 		}
 		return upload() ? texture : nullptr;
+	}
+
+	bool Texture2D::Update(const void* pixels)
+	{
+		if (!pixels || !m_IsRGBA8 || !m_Texture || !Renderer::IsInitialized())
+			return false;
+		const std::vector<std::vector<uint8_t>> levels = BuildMipLevels(m_Width, m_Height, pixels, m_MipCount, m_IsSRGB);
+		// A later submission on the same queue: its barriers wait for the frames that read the old pixels.
+		Renderer::ExecuteImmediate([&](nvrhi::ICommandList* commandList)
+		{
+			uint32_t levelWidth = m_Width;
+			for (uint32_t mip = 0; mip < levels.size(); mip++)
+			{
+				commandList->writeTexture(m_Texture, 0, mip, levels[mip].data(), static_cast<size_t>(levelWidth) * 4);
+				levelWidth = std::max(levelWidth / 2, 1u);
+			}
+		});
+		return true;
 	}
 
 	Ref<Texture2D> Texture2D::CreateCompressed(const CompressedImage& image, const std::string& debugName)

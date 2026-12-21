@@ -15,6 +15,7 @@ layout(location = 2) in vec4 v_Tangent;
 layout(location = 3) in vec2 v_TexCoord;
 layout(location = 4) in float v_ViewDepth;
 layout(location = 6) in vec4 v_UVMaps[4];
+layout(location = 12) in vec4 v_Color;
 
 layout(location = 0) out vec4 o_Color;
 layout(location = 1) out vec4 o_EnvironmentReflection;	// For screen-space reflections (the opaque pass only)
@@ -68,7 +69,7 @@ vec2 TextureUV(uint texture)
 
 void main()
 {
-	vec4 albedoSample = SampleAlbedo(TextureUV(UV_ALBEDO));
+	vec4 albedoSample = SampleAlbedo(TextureUV(UV_ALBEDO)) * v_Color;
 	uint alphaMode = u_Material.Flags.x;
 	if (alphaMode == 1u && albedoSample.a < u_Material.Params.w)
 		discard;

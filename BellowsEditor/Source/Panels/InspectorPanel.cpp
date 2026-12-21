@@ -1164,6 +1164,9 @@ namespace Bellows {
 					UI::Property("Far Clip", c.FarClip, 1.0f, 1.0f, 100000.0f, "%.1f");
 				}
 				UI::Property("Primary", c.Primary, "The primary camera renders the game");
+				UI::Property("Draws Into", c.TargetTexture,
+					"The name of a texture a script made (Texture(\"Minimap\", 256, 256)). During play this camera draws its view into it "
+					"every frame, for a minimap, a screen or a mirror, and never into the game's view");
 				UI::EndPropertyGrid();
 			}
 		});

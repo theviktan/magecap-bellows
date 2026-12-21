@@ -560,6 +560,22 @@ namespace Bellows::Scripting {
 		// --- Python-only extras -----------------------------------------------
 		api.Get<ScriptMaterial>()
 			.def("__repr__", [](const ScriptMaterial& material) { return "Material('" + material.Instance->GetName() + "')"; });
+		// Texture.find gives a new handle each time: two handles are equal when they are the same texture.
+		api.Get<ScriptTexture>()
+			.def("__repr__", [](const ScriptTexture& texture) { return "Texture('" + texture.Instance->GetName() + "')"; })
+			.def("__eq__", [](const ScriptTexture& a, const py::object& b)
+			{
+				return py::isinstance<ScriptTexture>(b) && b.cast<const ScriptTexture&>().Instance == a.Instance;
+			})
+			.def("__hash__", [](const ScriptTexture& texture) { return std::hash<const void*>()(texture.Instance.get()); });
+		// Mesh.find likewise.
+		api.Get<ScriptMesh>()
+			.def("__repr__", [](const ScriptMesh& mesh) { return "Mesh('" + mesh.Instance->GetName() + "')"; })
+			.def("__eq__", [](const ScriptMesh& a, const py::object& b)
+			{
+				return py::isinstance<ScriptMesh>(b) && b.cast<const ScriptMesh&>().Instance == a.Instance;
+			})
+			.def("__hash__", [](const ScriptMesh& mesh) { return std::hash<const void*>()(mesh.Instance.get()); });
 		api.Get<ScriptTileSet>()
 			.def("__repr__", [](const ScriptTileSet& tileSet) { return tileSet.Path.empty() ? std::string("TileSet(<not saved>)") : "TileSet('" + tileSet.Path + "')"; });
 

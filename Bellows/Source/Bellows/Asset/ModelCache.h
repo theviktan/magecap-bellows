@@ -19,15 +19,15 @@
 namespace Bellows {
 
 	// Imported models, kept in the project's import cache (ImportCache.h) as .bmodel files: everything
-	// MeshImporter makes from a glTF file (vertices, triangles, LODs, UV maps, materials, skeleton,
-	// skin and clips), so a model loads without parsing the file or simplifying its parts again. A
+	// MeshImporter makes from a glTF file (vertices, triangles, LODs, UV maps, point colors, materials,
+	// skeleton, skin and clips), so a model loads without parsing the file or simplifying its parts again. A
 	// material's textures are named by the model's image they came from and found in the same cache
 	// (TextureImport::LoadCached). Clip events aren't kept: they come from the model's .bimport, which
 	// can change without the model, so they're applied after loading as after importing.
 	namespace ModelCache {
 
 		// Bump when what an import makes changes, so models are imported again.
-		constexpr uint32_t c_Version = 1;
+		constexpr uint32_t c_Version = 2;
 
 		// Where one of a model material's textures came from: which of the file's images (-1: none, or
 		// one that couldn't be read) and the texture's name.
@@ -86,6 +86,7 @@ namespace Bellows {
 			std::vector<CachedMaterial> Materials;
 			uint32_t UVMapCount = 1;
 			std::vector<glm::vec2> ExtraUVMaps;
+			std::vector<glm::vec4> Colors;				// Point colors, one per vertex, or none
 			std::optional<CachedSkin> Skin;
 			std::vector<Message> Messages;
 		};

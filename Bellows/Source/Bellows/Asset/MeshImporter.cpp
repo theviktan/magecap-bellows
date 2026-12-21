@@ -784,6 +784,8 @@ namespace Bellows {
 			uint32_t Count = 1;							// Maps the model has: the highest used, plus one
 			std::vector<std::string> DroppedMaps;		// Attribute names past the last map Bellows reads
 			size_t DroppedAttributes = 0;				// How many attributes those names cover
+			std::vector<glm::vec4> Colors;				// COLOR_0 vertex by vertex, white where a primitive has none
+			bool HasColors = false;						// Some primitive has COLOR_0
 		};
 
 		bool ImportPrimitive(const cgltf_primitive& primitive, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, Submesh& submesh,
@@ -795,6 +797,7 @@ namespace Bellows {
 			const cgltf_accessor* positions = nullptr;
 			const cgltf_accessor* normals = nullptr;
 			const cgltf_accessor* tangents = nullptr;
+			const cgltf_accessor* colors = nullptr;
 			std::array<const cgltf_accessor*, Mesh::MaxUVMaps> texCoordSets {};
 			for (cgltf_size i = 0; i < primitive.attributes_count; i++)
 			{
@@ -804,6 +807,10 @@ namespace Bellows {
 					case cgltf_attribute_type_position:	positions = attribute.data; break;
 					case cgltf_attribute_type_normal:	normals = attribute.data; break;
 					case cgltf_attribute_type_tangent:	tangents = attribute.data; break;
+					case cgltf_attribute_type_color:
+						if (attribute.index == 0)
+							colors = attribute.data;
+						break;
 					case cgltf_attribute_type_texcoord:
 						if (attribute.index >= 0 && attribute.index < static_cast<cgltf_int>(Mesh::MaxUVMaps))
 							texCoordSets[static_cast<size_t>(attribute.index)] = attribute.data;
@@ -833,6 +840,15 @@ namespace Bellows {
 			const size_t vertexCount = positions->count;
 			std::vector<Vertex> primitiveVertices(vertexCount);
 			std::vector<ImportedUVMaps::ExtraMaps> primitiveExtraMaps(vertexCount);
+			// glTF's point colors multiply the material's base color: RGB (alpha 1) or RGBA, linear.
+			std::vector<glm::vec4> primitiveColors(vertexCount, glm::vec4(1.0f));
+			if (colors && (colors->type == cgltf_type_vec3 || colors->type == cgltf_type_vec4))
+			{
+				const cgltf_size components = colors->type == cgltf_type_vec4 ? 4 : 3;
+				for (size_t i = 0; i < vertexCount; i++)
+					cgltf_accessor_read_float(colors, i, glm::value_ptr(primitiveColors[i]), components);
+				uvMaps.HasColors = true;
+			}
 			uint32_t primitiveMapCount = 1;
 			for (uint32_t map = 1; map < Mesh::MaxUVMaps; map++)
 			{
@@ -941,6 +957,7 @@ namespace Bellows {
 			vertices.insert(vertices.end(), primitiveVertices.begin(), primitiveVertices.end());
 			indices.insert(indices.end(), primitiveIndices.begin(), primitiveIndices.end());
 			uvMaps.Extra.insert(uvMaps.Extra.end(), primitiveExtraMaps.begin(), primitiveExtraMaps.end());
+			uvMaps.Colors.insert(uvMaps.Colors.end(), primitiveColors.begin(), primitiveColors.end());
 			uvMaps.Count = std::max(uvMaps.Count, primitiveMapCount);
 			return true;
 		}
@@ -1278,6 +1295,11 @@ namespace Bellows {
 				extraMaps.insert(extraMaps.end(), vertexMaps.begin(), vertexMaps.begin() + (uvMaps.Count - 1));
 			mesh->SetUVMaps(uvMaps.Count, std::move(extraMaps));
 			ImportInfo("'{}' has {} UV maps", path.filename().string(), uvMaps.Count);
+		}
+		if (uvMaps.HasColors)
+		{
+			mesh->SetColors(std::move(uvMaps.Colors));
+			ImportInfo("'{}' has point colors", path.filename().string());
 		}
 		if (skin && std::any_of(mesh->GetSubmeshes().begin(), mesh->GetSubmeshes().end(), [](const Submesh& submesh) { return submesh.Skinned; }))
 		{

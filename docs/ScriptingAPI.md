@@ -868,7 +868,21 @@ sword.add_component(bellows.BoneAttachment).bone = "RightHand"
 
 ### `Camera`
 `projection` (`"Perspective"`/`"Orthographic"`), `fov` (vertical, degrees), `orthographic_size`
-(visible height in meters), `near_clip`, `far_clip`, `primary`.
+(visible height in meters), `near_clip`, `far_clip`, `primary`, `target_texture`.
+
+`target_texture` is a [Texture](#textures-scripts-draw-on)'s name or path: during play the camera draws its
+view into that texture every frame (a minimap, a security screen, a mirror) instead of into the game's view,
+so it's never the primary camera. What it draws has the scene's look (sky, lights, fog, post effects) but
+not the game's UI. A texture a camera draws into is read back from the GPU only when a script asks for
+its pixels (`get_pixel`, `save`), so reading it every frame slows the game. In the Inspector it's
+**Draws Into**.
+
+```python
+minimap = bellows.Texture("Minimap", 256, 256)
+overhead = bellows.find_entity("Minimap Camera").get_component(bellows.Camera)
+overhead.target_texture = minimap.path
+bellows.find_entity("Minimap").get_component(bellows.UIImage).texture = minimap.path
+```
 
 ### `Camera2D`
 Makes the entity's `Camera` a 2D camera (adding a `Camera2D` adds a `Camera` too, and removing the
@@ -1647,7 +1661,8 @@ label.text, label.size, label.alignment = "Score: 0", 32.0, "right"
   platform carries what rests on it. `teleport(position)` jumps any body, kinematic too.
 * `BoxCollider`: `half_extents`, `offset`. `SphereCollider`: `radius`, `offset`.
   `CapsuleCollider`: `radius`, `half_height` (cylinder part), `offset` (Y-up capsule).
-  `MeshCollider`: `use_mesh_renderer` (triangle mesh from the MeshRenderer; static bodies only).
+  `MeshCollider`: `use_mesh_renderer` (triangle mesh from the MeshRenderer; static bodies only; built again
+  when the MeshRenderer's mesh changes, as a script's `Mesh` does).
   Collider sizes are multiplied by the entity's scale. Several colliders on one entity form a
   compound shape.
 * `Joint` joins its entity's RigidBody to another entity's (`connected_entity`) or, with none, to
@@ -1976,6 +1991,92 @@ raises `ValueError`. Texture files can be PNG, JPG, TGA,
 BMP or OpenEXR (`.exr`); a `.hdr` image works too. As material maps, EXR and HDR images are stored
 at 8 bits per channel (values above 1 are clipped). Sky Light environments take `.hdr` or `.exr`. `save(path)` writes
 a `.bmat`.
+
+## Textures scripts draw on
+
+```python
+minimap = bellows.Texture("Minimap", 128, 128, (0.1, 0.1, 0.1, 1.0))
+minimap.fill_rect(60, 60, 8, 8, (1.0, 0.8, 0.0, 1.0))     # The player
+screen.get_component(bellows.SpriteRenderer).texture = minimap.path
+minimap.save("Textures/Minimap.png")      # Optional: write it into the project
+```
+
+`Texture(name, width, height, color=None)` makes a picture a script draws on, or a camera draws its view into (`Camera.target_texture`), 1 to 4096 pixels wide
+and high, filled with `color` (clear when it's `None`). Its `path`, `"Runtime/Textures/<name>.png"`,
+goes wherever an image path goes: a material's `albedo_map` and other texture slots, a SpriteRenderer's
+or UI Image's `texture`, a particle emitter's, trail's, beam's, effect shape's or decal's. What's drawn
+shows from the next frame, however many pixels changed. Pixels count from (0, 0) at the top left; `x`
+goes right and `y` down, as in an image file. Each channel is kept to 8 bits, as in an image file, so
+`get_pixel` gives back the color set, to the nearest of 256 steps.
+
+Making a texture with a name already in use gives that texture, filled again, when it's the same size
+(so a game that makes its textures when it starts can be played again in the editor); another size
+raises `ValueError`. Textures last until the project closes, from one scene to the next, as script-made
+materials do. Like those, they aren't saved in scenes: to keep one, `save` it and use the file.
+
+| Member | |
+|--------|---|
+| `name`, `path`, `width`, `height` | Read-only |
+| `set_pixel(x, y, color)`, `get_pixel(x, y)` | One pixel; one outside the texture raises `ValueError` |
+| `fill(color)` | Every pixel |
+| `fill_rect(x, y, width, height, color)` | A rectangle from (x, y) at its top left; the part outside the texture is left out |
+| `save(path)` | Writes a `.png` file in the project, which can then be used like any image |
+| `remove()` | Forgets it, so its name can be used again; what already shows it keeps its last pixels |
+| `Texture.find(name)` | The texture with that name or path, or `None` |
+
+## Meshes scripts build
+
+```python
+wave = bellows.Mesh("Wave")
+size = 20
+points = [(x - size / 2, 0.0, z - size / 2) for z in range(size + 1) for x in range(size + 1)]
+triangles = []
+for z in range(size):
+    for x in range(size):
+        a = z * (size + 1) + x          # This square's corner at the back left
+        b, c, d = a + 1, a + size + 2, a + size + 1
+        triangles += [a, d, c, a, c, b]  # Counter-clockwise seen from above
+wave.build(points, triangles, uvs=[(p[0] / size + 0.5, p[2] / size + 0.5, 0.0) for p in points])
+pool.get_component(bellows.MeshRenderer).mesh = wave.path
+
+# Every frame: move the points, the triangles stay.
+wave.points = [(p.x, 0.3 * math.sin(p.x + bellows.time() * 2.0), p.z) for p in wave.points]
+```
+
+`Mesh(name)` makes a mesh a script builds from points and triangles, empty until `build` builds it. Its
+`path`, `"Runtime/Meshes/<name>.glb"`, goes wherever a mesh path goes: a MeshRenderer's `mesh`, Mesh
+Instances, a Path Spawner. Points are in the entity's own space, like a model's. `build(points, triangles,
+normals=[], uvs=[], colors=[])` builds it anew: `triangles` lists three point numbers (counted from 0) per triangle,
+counter-clockwise seen from its front. Without `normals` they're worked out from the triangles, smooth
+where triangles share a point (give a corner its own points to keep it sharp), and worked out again
+whenever the points move. Without `uvs`, every point's is 0. UVs are `Vec3`s whose `z` is ignored.
+`colors`, one per point, multiply the material's color (and its alpha), as a glTF model's point colors do;
+left out, the mesh has none and shows the material's color.
+
+Setting `points` moves the points, as many as before, and can be done every frame: the mesh is sent to
+the GPU once a frame, however many times it changed. With a `MeshCollider` on a static body whose
+MeshRenderer shows the mesh, the body collides with the mesh as it is at each physics step: bodies
+resting on it ride it as it moves, and wake when it moves away from under them. Building the collider
+costs more than drawing, so a mesh that changes every frame and collides is best kept to a few thousand
+triangles.
+
+Making a mesh with a name already in use gives that mesh, emptied (so a game that builds its meshes when
+it starts can be played again in the editor). Meshes last until the project closes, from one scene to
+the next, as script-made textures do. They aren't saved in scenes: to keep one, `save` it and use the
+model.
+
+| Member | |
+|--------|---|
+| `name`, `path`, `point_count`, `triangle_count` | Read-only |
+| `build(points, triangles, normals=[], uvs=[], colors=[])` | Builds it anew; mistakes (a triangle using a point that isn't there, a list of the wrong length) raise `ValueError` and change nothing |
+| `points` | Where its points are; setting it keeps how many there are |
+| `normals` | The way each point's surface faces; setting them stops working them out until the next `build` |
+| `uvs` | Each point's texture position |
+| `colors` | Each point's color; `[]` for none |
+| `triangles` | Read-only: three point numbers per triangle |
+| `save(path)` | Writes a `.glb` model in the project (`"Models/Rock.glb"`), with its point colors and a plain white material, which can then be used like any model |
+| `remove()` | Forgets it, so its name can be used again; what already shows it keeps its last shape |
+| `Mesh.find(name)` | The mesh with that name or path, or `None` |
 
 ## Tilesets
 

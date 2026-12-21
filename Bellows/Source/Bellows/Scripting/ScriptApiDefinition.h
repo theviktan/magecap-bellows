@@ -786,6 +786,21 @@ namespace Bellows::Scripting {
 			return tile;
 		}
 
+		// A color as an 8-bit pixel: each channel from 0 to 1, rounded to the nearest of 256 steps.
+		inline glm::u8vec4 ToPixel(const ColorValue& color)
+		{
+			const glm::vec4 clamped = glm::clamp(color.Value, glm::vec4(0.0f), glm::vec4(1.0f));
+			return glm::u8vec4(glm::round(clamped * 255.0f));
+		}
+
+		inline void RequirePixel(const RuntimeTexture& texture, int x, int y)
+		{
+			if (x < 0 || y < 0 || x >= static_cast<int>(texture.GetWidth()) || y >= static_cast<int>(texture.GetHeight()))
+				throw ScriptValueError("(" + std::to_string(x) + ", " + std::to_string(y) + ") is outside the texture '" + texture.GetName()
+					+ "', whose pixels go from (0, 0) to (" + std::to_string(texture.GetWidth() - 1) + ", "
+					+ std::to_string(texture.GetHeight() - 1) + ")");
+		}
+
 		inline std::string RequireTexturePath(const std::string& path, const char* what)
 		{
 			if (!path.empty() && AssetManager::GetAssetType(path) != AssetType::Texture)
@@ -1856,6 +1871,191 @@ namespace Bellows::Scripting {
 				t.Path = path;
 			}, "Writes it to a .btileset file in the project; TileMaps naming that path use it from then on", Arg("path"));
 
+		// --- Textures scripts draw on -------------------------------------------
+		auto texture = api.template Class<ScriptTexture>("Texture",
+			"A picture a script makes and draws on, pixel by pixel. Anything that takes an image takes its path: a material's "
+			"albedo_texture, a Sprite's or UI Image's texture, a particle emitter's. Changes show from the next frame. "
+			"x counts from the left and y from the top, from 0");
+		texture.Constructor([](const std::string& name, int width, int height, const std::optional<ColorValue>& color)
+			{
+				const int maximum = static_cast<int>(RuntimeTexture::MaxSize);
+				if (width < 1 || height < 1 || width > maximum || height > maximum)
+					throw ScriptValueError("A Texture is 1 to " + std::to_string(maximum) + " pixels wide and high, not "
+						+ std::to_string(width) + " by " + std::to_string(height));
+				std::string error;
+				Ref<RuntimeTexture> made = RuntimeTextures::Create(name, static_cast<uint32_t>(width), static_cast<uint32_t>(height),
+					Detail::ToPixel(color.value_or(ColorValue { glm::vec4(0.0f) })), error);
+				if (!made)
+					throw ScriptValueError(error);
+				return ScriptTexture { made };
+			}, Arg("name"), Arg("width"), Arg("height"), Arg("color", std::optional<ColorValue>()));
+		texture.Static("find", [](const std::string& name) -> std::optional<ScriptTexture>
+			{
+				Ref<RuntimeTexture> found = RuntimeTextures::Find(name);
+				if (!found)
+					return std::nullopt;
+				return ScriptTexture { found };
+			}, "The texture a script made with this name (or path), or None", Arg("name"));
+		texture.ReadOnly("name", [](const ScriptTexture& t) { return t.Instance->GetName(); }, "");
+		texture.ReadOnly("path", [](const ScriptTexture& t) { return t.Instance->GetPath(); },
+			"\"Runtime/Textures/<name>.png\": give it wherever an image path goes");
+		texture.ReadOnly("width", [](const ScriptTexture& t) { return static_cast<int>(t.Instance->GetWidth()); }, "");
+		texture.ReadOnly("height", [](const ScriptTexture& t) { return static_cast<int>(t.Instance->GetHeight()); }, "");
+		texture.Method("set_pixel", [](const ScriptTexture& t, int x, int y, const ColorValue& color)
+			{
+				Detail::RequirePixel(*t.Instance, x, y);
+				t.Instance->SetPixel(static_cast<uint32_t>(x), static_cast<uint32_t>(y), Detail::ToPixel(color));
+			}, "Sets one pixel. Each channel is kept to 8 bits (256 steps), as in an image file", Arg("x"), Arg("y"), Arg("color"));
+		texture.Method("get_pixel", [](const ScriptTexture& t, int x, int y)
+			{
+				Detail::RequirePixel(*t.Instance, x, y);
+				return ColorValue { glm::vec4(t.Instance->GetPixel(static_cast<uint32_t>(x), static_cast<uint32_t>(y))) / 255.0f };
+			}, "One pixel's color", Arg("x"), Arg("y"));
+		texture.Method("fill", [](const ScriptTexture& t, const ColorValue& color) { t.Instance->Fill(Detail::ToPixel(color)); },
+			"Sets every pixel", Arg("color"));
+		texture.Method("fill_rect", [](const ScriptTexture& t, int x, int y, int width, int height, const ColorValue& color)
+			{
+				t.Instance->FillRect(x, y, width, height, Detail::ToPixel(color));
+			}, "Sets a rectangle of pixels, from (x, y) at its top left; the part outside the texture is left out",
+			Arg("x"), Arg("y"), Arg("width"), Arg("height"), Arg("color"));
+		texture.Method("save", [](const ScriptTexture& t, const std::string& path)
+			{
+				if (!path.ends_with(".png") || AssetManager::IsBuiltinPath(path) || RuntimeTextures::IsPath(path) || path.starts_with("Runtime/"))
+					throw ScriptValueError("A Texture is saved as a .png file in the project's assets, not '" + path + "'");
+				if (!t.Instance->ToImage().SavePNG(AssetManager::GetAbsolutePath(path)))
+					throw std::runtime_error("Could not save the texture to '" + path + "'");
+				AssetManager::Invalidate(path);
+			}, "Writes it to a .png file in the project (\"Textures/Painting.png\"), which can be used like any image from then on",
+			Arg("path"));
+		texture.Method("remove", [](const ScriptTexture& t) { RuntimeTextures::Remove(t.Instance->GetName()); },
+			"Forgets it, so its name can be used again. What already shows it keeps its last pixels");
+
+		auto meshClass = api.template Class<ScriptMesh>("Mesh",
+			"A mesh a script builds from points and triangles, and may change every frame. Give its path to a Mesh "
+			"Renderer's mesh_path (with a Mesh Collider on a static body, it collides as it is each frame), Mesh "
+			"Instances or a Path Spawner. Points are in the entity's own space; changes show from the next frame");
+		meshClass.Constructor([](const std::string& name)
+			{
+				std::string error;
+				Ref<RuntimeMesh> made = RuntimeMeshes::Create(name, error);
+				if (!made)
+					throw ScriptValueError(error);
+				return ScriptMesh { made };
+			}, Arg("name"));
+		meshClass.Static("find", [](const std::string& name) -> std::optional<ScriptMesh>
+			{
+				Ref<RuntimeMesh> found = RuntimeMeshes::Find(name);
+				if (!found)
+					return std::nullopt;
+				return ScriptMesh { found };
+			}, "The mesh a script made with this name (or path), or None", Arg("name"));
+		meshClass.ReadOnly("name", [](const ScriptMesh& m) { return m.Instance->GetName(); }, "");
+		meshClass.ReadOnly("path", [](const ScriptMesh& m) { return m.Instance->GetPath(); },
+			"\"Runtime/Meshes/<name>.glb\": give it wherever a mesh path goes");
+		meshClass.ReadOnly("point_count", [](const ScriptMesh& m) { return static_cast<int>(m.Instance->GetPoints().size()); }, "");
+		meshClass.ReadOnly("triangle_count", [](const ScriptMesh& m) { return static_cast<int>(m.Instance->GetTriangles().size() / 3); }, "");
+		meshClass.Method("build", [](const ScriptMesh& m, const std::vector<glm::vec3>& points, const std::vector<int>& triangles,
+			const std::vector<glm::vec3>& normals, const std::vector<glm::vec3>& uvs, const std::vector<ColorValue>& colors)
+			{
+				std::vector<uint32_t> indices;
+				indices.reserve(triangles.size());
+				for (int index : triangles)
+				{
+					if (index < 0)
+						throw ScriptValueError("A triangle's points are numbered from 0, not " + std::to_string(index));
+					indices.push_back(static_cast<uint32_t>(index));
+				}
+				std::vector<glm::vec2> textureCoordinates;
+				textureCoordinates.reserve(uvs.size());
+				for (const glm::vec3& uv : uvs)
+					textureCoordinates.emplace_back(uv.x, uv.y);
+				std::vector<glm::vec4> pointColors;
+				pointColors.reserve(colors.size());
+				for (const ColorValue& color : colors)
+					pointColors.push_back(color.Value);
+				const std::string error = m.Instance->Set(points, std::move(indices), normals, std::move(textureCoordinates), std::move(pointColors));
+				if (!error.empty())
+					throw ScriptValueError(error);
+			}, "Builds it anew. triangles lists three point numbers (from 0) per triangle, counter-clockwise seen from its front. "
+			"With no normals they're worked out from the triangles, smooth where triangles share a point, and again whenever "
+			"the points move; uvs are each point's texture position (x and y; z is ignored), 0 when left out; colors, one per "
+			"point, multiply the material's color (none when left out)",
+			Arg("points"), Arg("triangles"), Arg("normals", std::vector<glm::vec3>()), Arg("uvs", std::vector<glm::vec3>()),
+			Arg("colors", std::vector<ColorValue>()));
+		meshClass.Property("points", [](const ScriptMesh& m) { return m.Instance->GetPoints(); },
+			[](const ScriptMesh& m, const std::vector<glm::vec3>& v)
+			{
+				const std::string error = m.Instance->SetPoints(v);
+				if (!error.empty())
+					throw ScriptValueError(error);
+			}, "Where its points are. Setting it moves them (as many as before; the triangles stay), as often as every frame");
+		meshClass.Property("normals", [](const ScriptMesh& m) { return m.Instance->GetNormals(); },
+			[](const ScriptMesh& m, const std::vector<glm::vec3>& v)
+			{
+				const std::string error = m.Instance->SetNormals(v);
+				if (!error.empty())
+					throw ScriptValueError(error);
+			}, "The way each point's surface faces. Setting them stops working them out until the next build()");
+		meshClass.Property("uvs",
+			[](const ScriptMesh& m)
+			{
+				std::vector<glm::vec3> uvs;
+				uvs.reserve(m.Instance->GetUVs().size());
+				for (const glm::vec2& uv : m.Instance->GetUVs())
+					uvs.push_back(Detail::ToScriptVector(uv));
+				return uvs;
+			},
+			[](const ScriptMesh& m, const std::vector<glm::vec3>& v)
+			{
+				std::vector<glm::vec2> uvs;
+				uvs.reserve(v.size());
+				for (const glm::vec3& uv : v)
+					uvs.emplace_back(uv.x, uv.y);
+				const std::string error = m.Instance->SetUVs(std::move(uvs));
+				if (!error.empty())
+					throw ScriptValueError(error);
+			}, "Each point's texture position (x and y; z is ignored)");
+		meshClass.Property("colors",
+			[](const ScriptMesh& m)
+			{
+				std::vector<ColorValue> colors;
+				colors.reserve(m.Instance->GetColors().size());
+				for (const glm::vec4& color : m.Instance->GetColors())
+					colors.push_back(ColorValue { color });
+				return colors;
+			},
+			[](const ScriptMesh& m, const std::vector<ColorValue>& v)
+			{
+				std::vector<glm::vec4> colors;
+				colors.reserve(v.size());
+				for (const ColorValue& color : v)
+					colors.push_back(color.Value);
+				const std::string error = m.Instance->SetColors(std::move(colors));
+				if (!error.empty())
+					throw ScriptValueError(error);
+			}, "Each point's color, which multiplies the material's color; an empty list for none (white)");
+		meshClass.ReadOnly("triangles",
+			[](const ScriptMesh& m)
+			{
+				std::vector<int> triangles;
+				triangles.reserve(m.Instance->GetTriangles().size());
+				for (uint32_t index : m.Instance->GetTriangles())
+					triangles.push_back(static_cast<int>(index));
+				return triangles;
+			}, "Three point numbers per triangle, as build() was given them");
+		meshClass.Method("save", [](const ScriptMesh& m, const std::string& path)
+			{
+				if (!path.ends_with(".glb") || AssetManager::IsBuiltinPath(path) || path.starts_with("Runtime/"))
+					throw ScriptValueError("A Mesh is saved as a .glb model in the project's assets, not '" + path + "'");
+				const std::string error = m.Instance->SaveGLB(AssetManager::GetAbsolutePath(path));
+				if (!error.empty())
+					throw std::runtime_error(error);
+				AssetManager::Invalidate(path);
+			}, "Writes it to a .glb model in the project (\"Models/Rock.glb\"), which can be used like any model from then on",
+			Arg("path"));
+		meshClass.Method("remove", [](const ScriptMesh& m) { RuntimeMeshes::Remove(m.Instance->GetName()); },
+			"Forgets it, so its name can be used again. What already shows it keeps its last shape");
+
 		// --- Components -------------------------------------------------------
 		auto transform = api.template Class<TransformRef>("Transform", "Position, rotation and scale relative to the parent");
 		transform.Property("translation", [](const TransformRef& r) { return r.Get().Translation; },
@@ -2181,6 +2381,15 @@ namespace Bellows::Scripting {
 		camera.Property("near_clip", [](const CameraRef& r) { return r.Get().NearClip; }, [](const CameraRef& r, float v) { r.Get().NearClip = std::max(v, 0.0001f); }, "");
 		camera.Property("far_clip", [](const CameraRef& r) { return r.Get().FarClip; }, [](const CameraRef& r, float v) { r.Get().FarClip = v; }, "");
 		camera.Property("primary", [](const CameraRef& r) { return r.Get().Primary; }, [](const CameraRef& r, bool v) { r.Get().Primary = v; }, "");
+		camera.Property("target_texture", [](const CameraRef& r) { return r.Get().TargetTexture; },
+			[](const CameraRef& r, const std::string& v)
+			{
+				if (!v.empty() && !RuntimeTextures::CheckName(v).empty() && !RuntimeTextures::IsPath(v))
+					throw ScriptValueError("A Camera's target_texture is a Texture's name or path (\"Runtime/Textures/Minimap.png\"), not '" + v + "'");
+				r.Get().TargetTexture = v;
+			},
+			"A Texture's name or path: the camera draws its view into it every frame from the next one (a minimap, a screen, a "
+			"mirror) instead of into the game's view. Empty for an ordinary camera");
 
 		auto directionalLight = api.template Class<DirectionalLightRef>("DirectionalLight", "Sun-like light shining along the entity's forward (-Z)");
 		directionalLight.Property("color", [](const DirectionalLightRef& r) { return r.Get().Color; }, [](const DirectionalLightRef& r, const glm::vec3& v) { r.Get().Color = v; }, "");

@@ -5,6 +5,7 @@
 #include "Bellows/Asset/ImportCache.h"
 #include "Bellows/Asset/MeshImporter.h"
 #include "Bellows/Asset/ModelCache.h"
+#include "Bellows/Asset/RuntimeMeshes.h"
 #include "Bellows/Core/FileSystem.h"
 #include "Bellows/Core/Log.h"
 #include "Bellows/Math/Math.h"
@@ -88,6 +89,7 @@ namespace {
 		CHECK(actual.GetIndices() == expected.GetIndices());
 		CHECK(actual.GetUVMapCount() == expected.GetUVMapCount());
 		CHECK(SameBytes(actual.GetExtraUVMaps(), expected.GetExtraUVMaps()));
+		CHECK(SameBytes(actual.GetColors(), expected.GetColors()));
 		CHECK(actual.GetBoundingBox().Min == expected.GetBoundingBox().Min);
 		CHECK(actual.GetBoundingBox().Max == expected.GetBoundingBox().Max);
 
@@ -201,6 +203,34 @@ TEST_CASE("Models load from the import cache exactly as they import")
 	}
 	// One cached copy per model.
 	CHECK(cache.GetFiles(".bmodel").size() == std::size(c_Models));
+}
+
+TEST_CASE("A model's point colors import, and load from the import cache the same")
+{
+	// A model with COLOR_0 on its points, written by a script mesh's save.
+	const std::filesystem::path file = BellowsTests::GetTestOutputDirectory() / "PointColors" / "Colored.glb";
+	std::filesystem::remove_all(file.parent_path());
+	RuntimeMesh triangle("Colored");
+	const std::vector<glm::vec4> colors = { { 1.0f, 0.0f, 0.0f, 1.0f }, { 0.0f, 1.0f, 0.0f, 0.5f }, { 0.0f, 0.0f, 1.0f, 1.0f } };
+	REQUIRE(triangle.Set({ { 0.0f, 0.0f, 0.0f }, { 1.0f, 0.0f, 0.0f }, { 0.0f, 1.0f, 0.0f } }, { 0, 1, 2 }, {}, {}, colors).empty());
+	REQUIRE(triangle.SaveGLB(file).empty());
+
+	const Ref<Mesh> expected = ImportWithoutCache(file);
+	REQUIRE(expected);
+	CHECK(expected->GetColors() == colors);
+	CacheFolder cache("ModelCachePointColors");
+	const Ref<Mesh> first = MeshImporter::ImportGLTF(file);
+	REQUIRE(first);
+	CheckSameMesh(*expected, *first);
+	const Ref<Mesh> cached = MeshImporter::ImportGLTF(file);
+	REQUIRE(cached);
+	CheckSameMesh(*expected, *cached);
+	CHECK(cache.GetFiles(".bmodel").size() == 1);
+
+	// Models without point colors have none, not white ones.
+	const Ref<Mesh> plain = ImportWithoutCache(GetModel("TwoMaterials.glb"));
+	REQUIRE(plain);
+	CHECK(plain->GetColors().empty());
 }
 
 TEST_CASE("A model loads from its cached copy, and says what its import said")

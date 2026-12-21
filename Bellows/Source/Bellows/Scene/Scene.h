@@ -283,6 +283,9 @@ namespace Bellows {
 		// What a camera entity sees on a viewport of 'viewportSize' pixels (without a camera shake); a 2D
 		// camera's view is worked out from its Camera2D. False without a Camera.
 		bool GetCameraView(Entity cameraEntity, glm::vec2 viewportSize, RenderCamera& outCamera);
+		// During play, each active camera with a TargetTexture draws its view into that texture, with the
+		// view's settings and without the game's UI. OnRender does it first, once for the game's view.
+		void RenderCameraTextures(const SceneRendererSettings& viewSettings);
 		Entity GetPrimaryCameraEntity();
 
 		void OnViewportResize(uint32_t width, uint32_t height);
@@ -408,6 +411,8 @@ namespace Bellows {
 		// its model and material when there's a GPU). Without a GPU an extruded mesh is still built, for
 		// its collider.
 		void UpdatePathMeshes();
+		// Points Mesh Renderers and Mesh Instances with a script-made mesh's path at that mesh (RuntimeMeshes.h).
+		void UpdateScriptMeshes();
 		// Places each Path Spawner's copies again when its path or settings changed since it last did:
 		// models as transforms drawn instanced, prefabs as child entities marked GeneratedComponent.
 		void UpdatePathSpawners();
@@ -500,6 +505,10 @@ namespace Bellows {
 		InputCapture m_UICapture;
 
 		bool m_IsRunning = false;
+		// Cameras drawing into textures (RenderCameraTextures): a renderer each, by camera, while it draws.
+		std::unordered_map<UUID, Scope<SceneRenderer>> m_CameraTextureRenderers;
+		std::unordered_set<UUID> m_MissingCameraTextures;
+		bool m_RenderingCameraTextures = false;
 		bool m_IsPaused = false;
 		bool m_GamePaused = false;
 		bool m_GameStepping = false;			// This frame runs as one step of a paused game
