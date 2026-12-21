@@ -367,6 +367,13 @@ namespace Bellows {
   `PhysicsWorld` keeps per emitter (`AddDebrisBody`, `KeepDebrisBodies`), with landings from their first
   touches (`TakeDebrisImpacts`). Scripts hear `debris landed` after every emitter has moved
   (`Scene::UpdateParticles`), so one that adds or removes an emitter can't disturb the walk.
+* Textures scripts draw on (`Asset/RuntimeTextures.h`): pixels kept on the CPU (8-bit RGBA, top row first) and
+  sent to the GPU once a frame when changed (`RuntimeTextures::UploadChanged`, at the start of `Scene::OnRender`).
+  Their paths, `"Runtime/Textures/<name>.png"`, are answered by `AssetManager::GetTexture` and `GetMaterialTexture`
+  without a file, so code that loads a texture by path takes them as it is. A Camera with a `TargetTexture` draws
+  into one during play (`Scene::RenderCameraTextures`, a `SceneRenderer` per camera, before the game's view):
+  the view is blitted into the texture's mip chain on the GPU (`RuntimeTexture::DrawFrom`, `Blitter::BlitMip`) and
+  read back only when a script asks for its pixels.
 * Effects (`.beffect`, `Scene/Effect.h`): an entity tree saved like a prefab's, and a length. An Effect
   component (`Scene/EffectSystem.h`) makes the tree under its entity as generated entities (`GeneratedComponent`,
   so saving, duplicating and the Hierarchy pass over them), made again when the effect's version changes, and
