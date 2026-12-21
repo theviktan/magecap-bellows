@@ -8,7 +8,7 @@ Exported games include the runtime libraries marked with *.
 
 | Library | Version | Used for | License |
 |---------|---------|----------|---------|
-| [GLFW](https://www.glfw.org) * | 3.4 | Windows and input | zlib/libpng |
+| [GLFW](https://www.glfw.org) * | 3.4, changed on Windows (below) | Windows and input | zlib/libpng |
 | [NVRHI](https://github.com/NVIDIA-RTX/NVRHI) * | main | Rendering abstraction over Vulkan | MIT |
 | [Vulkan-Headers](https://github.com/KhronosGroup/Vulkan-Headers) | 1.4.352 | Vulkan API headers | Apache-2.0 / MIT |
 | [GLM](https://github.com/g-truc/glm) * | 1.0.3 | Math | MIT (Happy Bunny or MIT) |
@@ -33,6 +33,11 @@ Exported games include the runtime libraries marked with *.
 | [portable-file-dialogs](https://github.com/samhocevar/portable-file-dialogs) | master | Native file dialogs in the editor | WTFPL / public domain |
 | [doctest](https://github.com/doctest/doctest) | 2.5.3 | Unit tests (not shipped) | MIT |
 | [Inno Setup](https://jrsoftware.org/isinfo.php) | 6 | Builds the Windows setup program (its setup and uninstall code is in the setup program, not in Bellows) | Inno Setup License (zlib-style: use for any purpose, commercial included; since 6.5 its authors ask commercial users to buy a license) |
+
+**GLFW is changed on Windows.** The build compiles a copy of `src/win32_window.c` in which the
+check for stuck Shift and Windows keys skips a window another program owns, instead of reading that
+window's data as its own (which crashed two copies of a game whose input Windows had linked).
+`vendor/CMakeLists.txt` makes the copy and marks the changed lines; the submodule is unchanged.
 
 ## Fonts and icons (editor)
 

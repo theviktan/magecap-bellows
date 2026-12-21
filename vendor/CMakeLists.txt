@@ -26,6 +26,38 @@ set(GLFW_BUILD_DOCS OFF CACHE BOOL "" FORCE)
 set(GLFW_INSTALL OFF CACHE BOOL "" FORCE)
 add_subdirectory(glfw EXCLUDE_FROM_ALL)
 
+# GLFW 3.4 (and its master as of Aug 2026), after each frame's messages, reads the active window's
+# "GLFW" property as a pointer to its own window data, to let go of Shift and Windows keys Windows
+# didn't report released. When two programs' input is linked, the active window can be the other
+# program's, whose pointer means nothing here: two copies of an exported game crashed that way
+# (Bellows 0.10.0). The submodule stays as it is; the build compiles a copy of win32_window.c that
+# skips a window another program owns. BellowsWin32WindowTests checks it.
+if(WIN32)
+	set(_glfwWindowSource "${CMAKE_CURRENT_SOURCE_DIR}/glfw/src/win32_window.c")
+	file(READ "${_glfwWindowSource}" _glfwWindowCode)
+	string(REPLACE "\r\n" "\n" _glfwWindowCode "${_glfwWindowCode}")
+	set(_glfwActiveWindowCode "    handle = GetActiveWindow();\n    if (handle)\n    {\n        window = GetPropW(handle, L\"GLFW\");\n")
+	set(_glfwOwnWindowCode "    handle = GetActiveWindow();\n    if (handle)\n    {\n        // Changed by MageCap Bellows (vendor/CMakeLists.txt): skip another program's window.\n        DWORD owner = 0;\n        GetWindowThreadProcessId(handle, &owner);\n        window = owner == GetCurrentProcessId() ? GetPropW(handle, L\"GLFW\") : NULL;\n")
+	string(FIND "${_glfwWindowCode}" "${_glfwActiveWindowCode}" _glfwActiveWindowAt)
+	if(_glfwActiveWindowAt EQUAL -1)
+		message(FATAL_ERROR "vendor/glfw/src/win32_window.c changed: its active-window code isn't where "
+			"vendor/CMakeLists.txt expects it. Check whether GLFW now skips other programs' windows itself, "
+			"and update or remove the copy made here.")
+	endif()
+	string(REPLACE "${_glfwActiveWindowCode}" "${_glfwOwnWindowCode}" _glfwWindowCode "${_glfwWindowCode}")
+	# Written to a scratch file and copied only when it differs, so configuring again rebuilds nothing.
+	set(_glfwPatchedFolder "${CMAKE_CURRENT_BINARY_DIR}/glfw-patched")
+	file(WRITE "${_glfwPatchedFolder}/win32_window.c.new" "${_glfwWindowCode}")
+	configure_file("${_glfwPatchedFolder}/win32_window.c.new" "${_glfwPatchedFolder}/win32_window.c" COPYONLY)
+	set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_glfwWindowSource}")
+	get_target_property(_glfwSources glfw SOURCES)
+	list(TRANSFORM _glfwSources REPLACE "^win32_window\\.c$" "${_glfwPatchedFolder}/win32_window.c")
+	set_property(TARGET glfw PROPERTY SOURCES ${_glfwSources})
+	if(NOT "${_glfwPatchedFolder}/win32_window.c" IN_LIST _glfwSources)
+		message(FATAL_ERROR "GLFW's target no longer lists win32_window.c; update vendor/CMakeLists.txt")
+	endif()
+endif()
+
 # --- NVRHI --------------------------------------------------------------------
 set(NVRHI_WITH_VULKAN ON CACHE BOOL "" FORCE)
 set(NVRHI_WITH_DX11 OFF CACHE BOOL "" FORCE)
