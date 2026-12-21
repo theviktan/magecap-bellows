@@ -11,7 +11,6 @@
 // helper's window the active one, and polls GLFW's events. Before the fix this crashes reading
 // that pointer; with it, the foreign window is skipped.
 
-#define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 
 #include <GLFW/glfw3.h>
