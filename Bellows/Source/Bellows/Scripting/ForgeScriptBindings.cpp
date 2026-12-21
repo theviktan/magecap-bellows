@@ -626,6 +626,11 @@ namespace Bellows::Scripting {
 			return { static_cast<uint64_t>(reinterpret_cast<uintptr_t>(texture.Instance.get())), 0 };
 		}
 
+		inline std::pair<uint64_t, uint64_t> IdentityOf(const ScriptMesh& mesh)
+		{
+			return { static_cast<uint64_t>(reinterpret_cast<uintptr_t>(mesh.Instance.get())), 0 };
+		}
+
 		inline std::pair<uint64_t, uint64_t> IdentityOf(const ScriptGroup& group) { return { group.SceneID, static_cast<uint64_t>(group.ID) }; }
 
 		template<typename T>
@@ -654,6 +659,7 @@ namespace Bellows::Scripting {
 			return tileSet.Path.empty() ? std::string("TileSet(<not saved>)") : "TileSet('" + tileSet.Path + "')";
 		}
 		inline std::string TextOf(const ScriptTexture& texture, const std::string&) { return "Texture('" + texture.Instance->GetName() + "')"; }
+		inline std::string TextOf(const ScriptMesh& mesh, const std::string&) { return "Mesh('" + mesh.Instance->GetName() + "')"; }
 		inline std::string TextOf(const RaycastHit& hit, const std::string&) { return fmt::format("RaycastHit(distance={:.3f})", hit.Distance); }
 
 		// -------------------------------------------------------------------------

@@ -411,6 +411,8 @@ namespace Bellows {
 		// its model and material when there's a GPU). Without a GPU an extruded mesh is still built, for
 		// its collider.
 		void UpdatePathMeshes();
+		// Points Mesh Renderers and Mesh Instances with a script-made mesh's path at that mesh (RuntimeMeshes.h).
+		void UpdateScriptMeshes();
 		// Places each Path Spawner's copies again when its path or settings changed since it last did:
 		// models as transforms drawn instanced, prefabs as child entities marked GeneratedComponent.
 		void UpdatePathSpawners();

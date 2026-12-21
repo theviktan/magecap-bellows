@@ -1,6 +1,7 @@
 #include "bwpch.h"
 #include "Bellows/Physics/PhysicsWorld.h"
 
+#include "Bellows/Asset/RuntimeMeshes.h"
 #include "Bellows/Math/Math.h"
 #include "Bellows/Scene/Entity.h"
 #include "Bellows/Scene/Scene.h"
@@ -384,6 +385,118 @@ namespace Bellows {
 
 		int s_GlobalReferenceCount = 0;
 
+		// What a body with a mesh collider holds while its script-made mesh has no triangles: a tiny sphere far
+		// below everything, as Jolt has no empty shape.
+		JPH::ShapeRefC MakeStandInShape()
+		{
+			return JPH::RotatedTranslatedShapeSettings(JPH::Vec3(0.0f, -1.0e5f, 0.0f), JPH::Quat::sIdentity(),
+				new JPH::SphereShape(0.001f)).Create().Get();
+		}
+
+		// The shape of an entity's colliders, at its world scale: one, or several in a compound. A mesh collider
+		// takes its Mesh Renderer's mesh as it is now ('outMesh' says which, null when it has none). Null when
+		// there are no colliders (said with warnIfNone) or Jolt refuses the shape.
+		JPH::ShapeRefC BuildBodyShape(Entity entity, const RigidBodyComponent& rigidBody, const glm::vec3& scale, bool warnIfNone, const Mesh*& outMesh)
+		{
+			outMesh = nullptr;
+			struct ShapePart
+			{
+				JPH::ShapeRefC Shape;
+				glm::vec3 Offset;
+			};
+			std::vector<ShapePart> parts;
+
+			auto addShape = [&](const JPH::ShapeSettings& settings, const glm::vec3& offset)
+			{
+				JPH::ShapeSettings::ShapeResult result = settings.Create();
+				if (result.HasError())
+				{
+					BW_CORE_ERROR("Physics: failed to create a shape for '{}': {}", entity.GetName(), result.GetError().c_str());
+					return;
+				}
+				parts.push_back({ result.Get(), offset * scale });
+			};
+
+			if (auto* box = entity.TryGetComponent<BoxColliderComponent>())
+			{
+				const glm::vec3 halfExtents = glm::max(box->HalfExtents * scale, glm::vec3(0.001f));
+				const float convexRadius = std::min(0.05f, std::min({ halfExtents.x, halfExtents.y, halfExtents.z }) * 0.5f);
+				addShape(JPH::BoxShapeSettings(ToJolt(halfExtents), convexRadius), box->Offset);
+			}
+			if (auto* sphere = entity.TryGetComponent<SphereColliderComponent>())
+			{
+				const float radius = std::max(sphere->Radius * std::max({ scale.x, scale.y, scale.z }), 0.001f);
+				addShape(JPH::SphereShapeSettings(radius), sphere->Offset);
+			}
+			if (auto* capsule = entity.TryGetComponent<CapsuleColliderComponent>())
+			{
+				const float radius = std::max(capsule->Radius * std::max(scale.x, scale.z), 0.001f);
+				const float halfHeight = std::max(capsule->HalfHeight * scale.y, 0.001f);
+				addShape(JPH::CapsuleShapeSettings(halfHeight, radius), capsule->Offset);
+			}
+			if (entity.HasComponent<MeshColliderComponent>())
+			{
+				if (rigidBody.Type != RigidBodyType::Static)
+				{
+					BW_CORE_WARN("Physics: mesh colliders only work on static bodies ('{}')", entity.GetName());
+				}
+				else if (auto* meshRenderer = entity.TryGetComponent<MeshRendererComponent>(); meshRenderer && meshRenderer->RuntimeMesh)
+				{
+					const Ref<Mesh>& mesh = meshRenderer->RuntimeMesh;
+					outMesh = mesh.get();
+					JPH::VertexList vertices;
+					JPH::IndexedTriangleList triangles;
+					for (const Submesh& submesh : mesh->GetSubmeshes())
+					{
+						const glm::mat4 vertexTransform = glm::scale(glm::mat4(1.0f), scale) * submesh.Transform;
+						const JPH::uint32 baseVertex = static_cast<JPH::uint32>(vertices.size());
+						for (uint32_t i = 0; i < submesh.VertexCount; i++)
+						{
+							const glm::vec3 position = glm::vec3(vertexTransform * glm::vec4(mesh->GetVertices()[submesh.BaseVertex + i].Position, 1.0f));
+							vertices.push_back(JPH::Float3(position.x, position.y, position.z));
+						}
+						for (uint32_t i = 0; i + 2 < submesh.IndexCount; i += 3)
+						{
+							const auto& indices = mesh->GetIndices();
+							triangles.push_back(JPH::IndexedTriangle(baseVertex + indices[submesh.BaseIndex + i],
+								baseVertex + indices[submesh.BaseIndex + i + 1], baseVertex + indices[submesh.BaseIndex + i + 2]));
+						}
+					}
+					if (!triangles.empty())
+						addShape(JPH::MeshShapeSettings(std::move(vertices), std::move(triangles)), glm::vec3(0.0f));
+				}
+			}
+
+			if (parts.empty())
+			{
+				if (warnIfNone)
+					BW_CORE_WARN("Physics: '{}' has a RigidBody but no collider; it will not simulate", entity.GetName());
+				return nullptr;
+			}
+
+			JPH::ShapeRefC shape;
+			if (parts.size() == 1)
+			{
+				if (glm::length(parts[0].Offset) > 1e-6f)
+					shape = JPH::RotatedTranslatedShapeSettings(ToJolt(parts[0].Offset), JPH::Quat::sIdentity(), parts[0].Shape).Create().Get();
+				else
+					shape = parts[0].Shape;
+			}
+			else
+			{
+				JPH::StaticCompoundShapeSettings compound;
+				for (const ShapePart& part : parts)
+					compound.AddShape(ToJolt(part.Offset), JPH::Quat::sIdentity(), part.Shape);
+				JPH::ShapeSettings::ShapeResult result = compound.Create();
+				if (result.HasError())
+				{
+					BW_CORE_ERROR("Physics: failed to build compound shape for '{}': {}", entity.GetName(), result.GetError().c_str());
+					return nullptr;
+				}
+				shape = result.Get();
+			}
+			return shape;
+		}
 	}
 
 	struct PhysicsWorld::JoltState
@@ -414,6 +527,14 @@ namespace Bellows {
 			glm::mat4 Transform { 1.0f };
 		};
 		std::unordered_map<UUID, PathMeshBody> PathMeshBodies;
+		// Bodies with a mesh collider: the mesh and its version their shape was built from, so a mesh a script
+		// changes (RuntimeMeshes.h), or a Mesh Renderer given another mesh, gets its shape built again.
+		struct MeshColliderSource
+		{
+			const Mesh* Source = nullptr;
+			uint64_t Version = 0;
+		};
+		std::unordered_map<UUID, MeshColliderSource> MeshColliderSources;
 		std::unordered_map<UUID, glm::mat4> LastStaticTransforms;
 		// A dynamic body's world pose before its last step and after it. While they differ it moved in the
 		// last step, and InterpolatePoses shows it between them.
@@ -607,6 +728,7 @@ namespace Bellows {
 			CreateBody(entity);
 		if (!pending.empty())
 			m_Jolt->System.OptimizeBroadPhase();
+		SyncMeshColliders();
 		SyncJoints();
 
 		// Character controllers, like bodies: none while turned off, made afresh when turned on.
@@ -631,6 +753,48 @@ namespace Bellows {
 
 		SyncTerrains();
 		SyncPathMeshes();
+	}
+
+	void PhysicsWorld::SyncMeshColliders()
+	{
+		JPH::BodyInterface& bodies = m_Jolt->System.GetBodyInterface();
+		for (auto& [owner, source] : m_Jolt->MeshColliderSources)
+		{
+			Entity entity = m_Scene.TryGetEntityByUUID(owner);
+			const auto* meshRenderer = entity ? entity.TryGetComponent<MeshRendererComponent>() : nullptr;
+			const Mesh* mesh = meshRenderer ? meshRenderer->RuntimeMesh.get() : nullptr;
+			if (mesh == source.Source && (!mesh || mesh->GetVersion() == source.Version))
+				continue;
+			const auto body = m_Jolt->Bodies.find(owner);
+			if (body == m_Jolt->Bodies.end())
+				continue;
+
+			glm::vec3 translation(0.0f), scale(1.0f);
+			glm::quat rotation(1.0f, 0.0f, 0.0f, 0.0f);
+			if (!Math::DecomposeTransform(m_Scene.GetWorldTransform(entity), translation, rotation, scale))
+				continue;
+			const RigidBodyComponent& rigidBody = entity.GetComponent<RigidBodyComponent>();
+			// Mesh colliders are for static bodies only, which CreateBody already said.
+			if (rigidBody.Type != RigidBodyType::Static)
+			{
+				source = { mesh, mesh ? mesh->GetVersion() : 0 };
+				continue;
+			}
+			const Mesh* built = nullptr;
+			JPH::ShapeRefC shape = BuildBodyShape(entity, rigidBody, glm::abs(scale), false, built);
+			// The body stays, so what touches it keeps touching (no exit and enter again). With no triangles
+			// left it gets the stand-in until the mesh has some again.
+			if (!shape)
+				shape = MakeStandInShape();
+			const JPH::AABox before = bodies.GetTransformedShape(body->second).GetWorldSpaceBounds();
+			bodies.SetShape(body->second, shape, false, JPH::EActivation::DontActivate);
+			// A sleeping body resting on the old shape, or in the way of the new one, wakes to find out.
+			JPH::AABox around = bodies.GetTransformedShape(body->second).GetWorldSpaceBounds();
+			around.Encapsulate(before);
+			around.ExpandBy(JPH::Vec3::sReplicate(0.1f));
+			bodies.ActivateBodiesInAABox(around, {}, {});
+			source = { built, built ? built->GetVersion() : 0 };
+		}
 	}
 
 	void PhysicsWorld::SyncPathMeshes()
@@ -891,100 +1055,17 @@ namespace Bellows {
 		}
 		scale = glm::abs(scale);
 
-		struct ShapePart
-		{
-			JPH::ShapeRefC Shape;
-			glm::vec3 Offset;
-		};
-		std::vector<ShapePart> parts;
-
-		auto addShape = [&](const JPH::ShapeSettings& settings, const glm::vec3& offset)
-		{
-			JPH::ShapeSettings::ShapeResult result = settings.Create();
-			if (result.HasError())
-			{
-				BW_CORE_ERROR("Physics: failed to create a shape for '{}': {}", entity.GetName(), result.GetError().c_str());
-				return;
-			}
-			parts.push_back({ result.Get(), offset * scale });
-		};
-
-		if (auto* box = entity.TryGetComponent<BoxColliderComponent>())
-		{
-			const glm::vec3 halfExtents = glm::max(box->HalfExtents * scale, glm::vec3(0.001f));
-			const float convexRadius = std::min(0.05f, std::min({ halfExtents.x, halfExtents.y, halfExtents.z }) * 0.5f);
-			addShape(JPH::BoxShapeSettings(ToJolt(halfExtents), convexRadius), box->Offset);
-		}
-		if (auto* sphere = entity.TryGetComponent<SphereColliderComponent>())
-		{
-			const float radius = std::max(sphere->Radius * std::max({ scale.x, scale.y, scale.z }), 0.001f);
-			addShape(JPH::SphereShapeSettings(radius), sphere->Offset);
-		}
-		if (auto* capsule = entity.TryGetComponent<CapsuleColliderComponent>())
-		{
-			const float radius = std::max(capsule->Radius * std::max(scale.x, scale.z), 0.001f);
-			const float halfHeight = std::max(capsule->HalfHeight * scale.y, 0.001f);
-			addShape(JPH::CapsuleShapeSettings(halfHeight, radius), capsule->Offset);
-		}
-		if (entity.HasComponent<MeshColliderComponent>())
-		{
-			if (rigidBody.Type != RigidBodyType::Static)
-			{
-				BW_CORE_WARN("Physics: mesh colliders only work on static bodies ('{}')", entity.GetName());
-			}
-			else if (auto* meshRenderer = entity.TryGetComponent<MeshRendererComponent>(); meshRenderer && meshRenderer->RuntimeMesh)
-			{
-				const Ref<Mesh>& mesh = meshRenderer->RuntimeMesh;
-				JPH::VertexList vertices;
-				JPH::IndexedTriangleList triangles;
-				for (const Submesh& submesh : mesh->GetSubmeshes())
-				{
-					const glm::mat4 vertexTransform = glm::scale(glm::mat4(1.0f), scale) * submesh.Transform;
-					const JPH::uint32 baseVertex = static_cast<JPH::uint32>(vertices.size());
-					for (uint32_t i = 0; i < submesh.VertexCount; i++)
-					{
-						const glm::vec3 position = glm::vec3(vertexTransform * glm::vec4(mesh->GetVertices()[submesh.BaseVertex + i].Position, 1.0f));
-						vertices.push_back(JPH::Float3(position.x, position.y, position.z));
-					}
-					for (uint32_t i = 0; i + 2 < submesh.IndexCount; i += 3)
-					{
-						const auto& indices = mesh->GetIndices();
-						triangles.push_back(JPH::IndexedTriangle(baseVertex + indices[submesh.BaseIndex + i],
-							baseVertex + indices[submesh.BaseIndex + i + 1], baseVertex + indices[submesh.BaseIndex + i + 2]));
-					}
-				}
-				if (!triangles.empty())
-					addShape(JPH::MeshShapeSettings(std::move(vertices), std::move(triangles)), glm::vec3(0.0f));
-			}
-		}
-
-		if (parts.empty())
-		{
-			BW_CORE_WARN("Physics: '{}' has a RigidBody but no collider; it will not simulate", entity.GetName());
+		// A script's mesh may have no triangles yet: its body waits with a stand-in shape, and gets the mesh's
+		// shape when the script builds it (SyncMeshColliders).
+		const auto* meshRenderer = entity.TryGetComponent<MeshRendererComponent>();
+		const bool scriptMesh = rigidBody.Type == RigidBodyType::Static && entity.HasComponent<MeshColliderComponent>()
+			&& meshRenderer && RuntimeMeshes::IsPath(meshRenderer->MeshPath);
+		const Mesh* collisionMesh = nullptr;
+		JPH::ShapeRefC shape = BuildBodyShape(entity, rigidBody, scale, !scriptMesh, collisionMesh);
+		if (!shape && scriptMesh)
+			shape = MakeStandInShape();
+		if (!shape)
 			return;
-		}
-
-		JPH::ShapeRefC shape;
-		if (parts.size() == 1)
-		{
-			if (glm::length(parts[0].Offset) > 1e-6f)
-				shape = JPH::RotatedTranslatedShapeSettings(ToJolt(parts[0].Offset), JPH::Quat::sIdentity(), parts[0].Shape).Create().Get();
-			else
-				shape = parts[0].Shape;
-		}
-		else
-		{
-			JPH::StaticCompoundShapeSettings compound;
-			for (const ShapePart& part : parts)
-				compound.AddShape(ToJolt(part.Offset), JPH::Quat::sIdentity(), part.Shape);
-			JPH::ShapeSettings::ShapeResult result = compound.Create();
-			if (result.HasError())
-			{
-				BW_CORE_ERROR("Physics: failed to build compound shape for '{}': {}", entity.GetName(), result.GetError().c_str());
-				return;
-			}
-			shape = result.Get();
-		}
 
 		JPH::EMotionType motionType = JPH::EMotionType::Dynamic;
 		if (rigidBody.Type == RigidBodyType::Static)
@@ -1033,6 +1114,8 @@ namespace Bellows {
 
 		rigidBody.RuntimeBodyID = bodyID.GetIndexAndSequenceNumber();
 		m_Jolt->Bodies[entity.GetUUID()] = bodyID;
+		if (entity.HasComponent<MeshColliderComponent>())
+			m_Jolt->MeshColliderSources[entity.GetUUID()] = { collisionMesh, collisionMesh ? collisionMesh->GetVersion() : 0 };
 		// A joint that waited for this body (a script added the RigidBody during play) is tried again.
 		std::erase_if(m_Jolt->FailedJoints, [&](UUID owner)
 		{
@@ -1069,6 +1152,7 @@ namespace Bellows {
 		bodies.DestroyBody(it->second);
 		m_Jolt->LastStaticTransforms.erase(it->first);
 		m_Jolt->Interpolations.erase(it->first);
+		m_Jolt->MeshColliderSources.erase(it->first);
 		m_Jolt->Bodies.erase(it);
 
 		if (auto* rigidBody = entity.TryGetComponent<RigidBodyComponent>())

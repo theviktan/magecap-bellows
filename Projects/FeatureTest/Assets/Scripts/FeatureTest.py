@@ -105,6 +105,7 @@ class FeatureTest(bellows.Script):
         self.test_components()
         self.test_materials()
         self.test_textures()
+        self.test_meshes()
         self.test_scripts()
         self.test_camera_projection()
         self.test_audio()
@@ -1090,6 +1091,34 @@ class FeatureTest(bellows.Script):
         bellows.destroy(screen)
         texture.remove()
         self.check(bellows.Texture.find("FeatureTest Python") is None, "Texture remove")
+
+    def test_meshes(self):
+        mesh = bellows.Mesh("FeatureTest Python")
+        self.check(mesh.name == "FeatureTest Python" and mesh.path == "Runtime/Meshes/FeatureTest Python.glb", "Mesh name and path")
+        self.check(mesh.point_count == 0 and mesh.triangle_count == 0 and "FeatureTest Python" in repr(mesh), "a new Mesh is empty")
+        mesh.set([(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (1.0, 0.0, -1.0), (0.0, 0.0, -1.0)], [0, 1, 2, 0, 2, 3])
+        self.check(mesh.point_count == 4 and mesh.triangle_count == 2 and mesh.triangles == [0, 1, 2, 0, 2, 3], "Mesh set")
+        self.check(all(close(n, (0.0, 1.0, 0.0)) for n in mesh.normals), "a Mesh works its normals out from its triangles")
+        self.check(all(close(uv, (0.0, 0.0, 0.0)) for uv in mesh.uvs), "a Mesh's UVs are 0 when left out")
+        mesh.points = [(p.x, p.y + 2.0, p.z) for p in mesh.points]
+        self.check(close(mesh.points[2], (1.0, 2.0, -1.0)), "Mesh points move")
+        mesh.uvs = [(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (1.0, 1.0, 0.0), (0.0, 1.0, 0.0)]
+        self.check(close(mesh.uvs[2], (1.0, 1.0, 0.0)), "Mesh uvs")
+        mesh.normals = [(0.0, 0.0, 1.0)] * 4
+        self.check(close(mesh.normals[0], (0.0, 0.0, 1.0)), "Mesh normals of its own")
+        self.check(raises(lambda: setattr(mesh, "points", [(0.0, 0.0, 0.0)]), ValueError), "moving a Mesh's points keeps how many there are")
+        self.check(raises(lambda: mesh.set([(0.0, 0.0, 0.0)], [0, 0, 1]), ValueError), "a triangle's points must exist")
+        self.check(raises(lambda: mesh.save("Models/Built.fbx"), ValueError), "a Mesh saves as .glb only")
+        self.check(bellows.Mesh.find("FeatureTest Python") == mesh and bellows.Mesh.find(mesh.path) == mesh
+                   and bellows.Mesh.find("Nothing") is None, "Mesh.find")
+
+        holder = bellows.create_entity("Mesh Holder")
+        renderer = holder.add_component(bellows.MeshRenderer)
+        renderer.mesh = mesh.path
+        self.check(renderer.mesh == mesh.path, "a Mesh Renderer shows a script Mesh")
+        bellows.destroy(holder)
+        mesh.remove()
+        self.check(bellows.Mesh.find("FeatureTest Python") is None, "Mesh remove")
 
     def test_materials(self):
         material = bellows.Material("Test Gold", Vec4(1.0, 0.8, 0.3, 1.0), 1.0, 0.25)

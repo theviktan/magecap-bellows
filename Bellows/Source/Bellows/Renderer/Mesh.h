@@ -114,6 +114,15 @@ namespace Bellows {
 		// mesh with one map shares the renderer's empty set.
 		nvrhi::IBindingSet* GetUVMapsBindingSet() const;
 
+		// Replaces the geometry with one submesh of these vertices and triangles (a mesh a script builds). The
+		// CPU copy, bounds and GetVersion change at once; the GPU gets them at the next UploadChanges, so a
+		// mesh changed many times in a frame is sent once. Not for skinned meshes, or ones with more UV maps.
+		void SetGeometry(std::vector<Vertex> vertices, std::vector<uint32_t> indices);
+		// Sends what SetGeometry changed to the GPU, reusing the buffers while the new geometry fits in them.
+		void UploadChanges();
+		// Counts the SetGeometry calls, so a collider built from the mesh knows when it's out of date.
+		uint64_t GetVersion() const { return m_Version; }
+
 		nvrhi::IBuffer* GetVertexBuffer() const { return m_VertexBuffer; }
 		nvrhi::IBuffer* GetIndexBuffer() const { return m_IndexBuffer; }
 
@@ -135,6 +144,9 @@ namespace Bellows {
 		nvrhi::BufferHandle m_VertexBuffer;
 		nvrhi::BufferHandle m_SkinVertexBuffer;
 		nvrhi::BufferHandle m_IndexBuffer;
+
+		uint64_t m_Version = 0;
+		bool m_GeometryChanged = false;		// SetGeometry ran since the GPU last got the geometry
 
 		uint32_t m_UVMapCount = 1;
 		std::vector<glm::vec2> m_ExtraUVMaps;

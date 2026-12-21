@@ -1930,6 +1930,107 @@ namespace Bellows::Scripting {
 		texture.Method("remove", [](const ScriptTexture& t) { RuntimeTextures::Remove(t.Instance->GetName()); },
 			"Forgets it, so its name can be used again. What already shows it keeps its last pixels");
 
+		auto meshClass = api.template Class<ScriptMesh>("Mesh",
+			"A mesh a script builds from points and triangles, and may change every frame. Give its path to a Mesh "
+			"Renderer's mesh_path (with a Mesh Collider on a static body, it collides as it is each frame), Mesh "
+			"Instances or a Path Spawner. Points are in the entity's own space; changes show from the next frame");
+		meshClass.Constructor([](const std::string& name)
+			{
+				std::string error;
+				Ref<RuntimeMesh> made = RuntimeMeshes::Create(name, error);
+				if (!made)
+					throw ScriptValueError(error);
+				return ScriptMesh { made };
+			}, Arg("name"));
+		meshClass.Static("find", [](const std::string& name) -> std::optional<ScriptMesh>
+			{
+				Ref<RuntimeMesh> found = RuntimeMeshes::Find(name);
+				if (!found)
+					return std::nullopt;
+				return ScriptMesh { found };
+			}, "The mesh a script made with this name (or path), or None", Arg("name"));
+		meshClass.ReadOnly("name", [](const ScriptMesh& m) { return m.Instance->GetName(); }, "");
+		meshClass.ReadOnly("path", [](const ScriptMesh& m) { return m.Instance->GetPath(); },
+			"\"Runtime/Meshes/<name>.glb\": give it wherever a mesh path goes");
+		meshClass.ReadOnly("point_count", [](const ScriptMesh& m) { return static_cast<int>(m.Instance->GetPoints().size()); }, "");
+		meshClass.ReadOnly("triangle_count", [](const ScriptMesh& m) { return static_cast<int>(m.Instance->GetTriangles().size() / 3); }, "");
+		meshClass.Method("set", [](const ScriptMesh& m, const std::vector<glm::vec3>& points, const std::vector<int>& triangles,
+			const std::vector<glm::vec3>& normals, const std::vector<glm::vec3>& uvs)
+			{
+				std::vector<uint32_t> indices;
+				indices.reserve(triangles.size());
+				for (int index : triangles)
+				{
+					if (index < 0)
+						throw ScriptValueError("A triangle's points are numbered from 0, not " + std::to_string(index));
+					indices.push_back(static_cast<uint32_t>(index));
+				}
+				std::vector<glm::vec2> textureCoordinates;
+				textureCoordinates.reserve(uvs.size());
+				for (const glm::vec3& uv : uvs)
+					textureCoordinates.emplace_back(uv.x, uv.y);
+				const std::string error = m.Instance->Set(points, std::move(indices), normals, std::move(textureCoordinates));
+				if (!error.empty())
+					throw ScriptValueError(error);
+			}, "Builds it anew. triangles lists three point numbers (from 0) per triangle, counter-clockwise seen from its front. "
+			"With no normals they're worked out from the triangles, smooth where triangles share a point, and again whenever "
+			"the points move; uvs are each point's texture position (x and y; z is ignored), 0 when left out",
+			Arg("points"), Arg("triangles"), Arg("normals", std::vector<glm::vec3>()), Arg("uvs", std::vector<glm::vec3>()));
+		meshClass.Property("points", [](const ScriptMesh& m) { return m.Instance->GetPoints(); },
+			[](const ScriptMesh& m, const std::vector<glm::vec3>& v)
+			{
+				const std::string error = m.Instance->SetPoints(v);
+				if (!error.empty())
+					throw ScriptValueError(error);
+			}, "Where its points are. Setting it moves them (as many as before; the triangles stay), as often as every frame");
+		meshClass.Property("normals", [](const ScriptMesh& m) { return m.Instance->GetNormals(); },
+			[](const ScriptMesh& m, const std::vector<glm::vec3>& v)
+			{
+				const std::string error = m.Instance->SetNormals(v);
+				if (!error.empty())
+					throw ScriptValueError(error);
+			}, "The way each point's surface faces. Setting them stops working them out until the next set()");
+		meshClass.Property("uvs",
+			[](const ScriptMesh& m)
+			{
+				std::vector<glm::vec3> uvs;
+				uvs.reserve(m.Instance->GetUVs().size());
+				for (const glm::vec2& uv : m.Instance->GetUVs())
+					uvs.push_back(Detail::ToScriptVector(uv));
+				return uvs;
+			},
+			[](const ScriptMesh& m, const std::vector<glm::vec3>& v)
+			{
+				std::vector<glm::vec2> uvs;
+				uvs.reserve(v.size());
+				for (const glm::vec3& uv : v)
+					uvs.emplace_back(uv.x, uv.y);
+				const std::string error = m.Instance->SetUVs(std::move(uvs));
+				if (!error.empty())
+					throw ScriptValueError(error);
+			}, "Each point's texture position (x and y; z is ignored)");
+		meshClass.ReadOnly("triangles",
+			[](const ScriptMesh& m)
+			{
+				std::vector<int> triangles;
+				triangles.reserve(m.Instance->GetTriangles().size());
+				for (uint32_t index : m.Instance->GetTriangles())
+					triangles.push_back(static_cast<int>(index));
+				return triangles;
+			}, "Three point numbers per triangle, as set() was given them");
+		meshClass.Method("save", [](const ScriptMesh& m, const std::string& path)
+			{
+				if (!path.ends_with(".glb") || AssetManager::IsBuiltinPath(path) || path.starts_with("Runtime/"))
+					throw ScriptValueError("A Mesh is saved as a .glb model in the project's assets, not '" + path + "'");
+				const std::string error = m.Instance->SaveGLB(AssetManager::GetAbsolutePath(path));
+				if (!error.empty())
+					throw std::runtime_error(error);
+				AssetManager::Invalidate(path);
+			}, "Writes it to a .glb model in the project (\"Models/Rock.glb\"), which can be used like any model from then on",
+			Arg("path"));
+		meshClass.Method("remove", [](const ScriptMesh& m) { RuntimeMeshes::Remove(m.Instance->GetName()); },
+			"Forgets it, so its name can be used again. What already shows it keeps its last shape");
+
 		// --- Components -------------------------------------------------------
 		auto transform = api.template Class<TransformRef>("Transform", "Position, rotation and scale relative to the parent");
 		transform.Property("translation", [](const TransformRef& r) { return r.Get().Translation; },

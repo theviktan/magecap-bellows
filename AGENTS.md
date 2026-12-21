@@ -374,6 +374,14 @@ namespace Bellows {
   into one during play (`Scene::RenderCameraTextures`, a `SceneRenderer` per camera, before the game's view):
   the view is blitted into the texture's mip chain on the GPU (`RuntimeTexture::DrawFrom`, `Blitter::BlitMip`) and
   read back only when a script asks for its pixels.
+* Meshes scripts build (`Asset/RuntimeMeshes.h`): what the script gave (points, triangles, normals, UVs) is kept,
+  and each change replaces the geometry of one `Mesh` object that lives as long as the script's mesh
+  (`Mesh::SetGeometry`: CPU data, bounds and `GetVersion` at once; the GPU at `RuntimeMeshes::UploadChanged`, at
+  the start of `Scene::OnRender`, into the same buffers while it fits). Their paths, `"Runtime/Meshes/<name>.glb"`,
+  are answered by `AssetManager::GetMesh` without a file, uncached; `Scene::UpdateScriptMeshes` points Mesh
+  Renderers and Mesh Instances at them every frame, without a GPU too. `PhysicsWorld::SyncMeshColliders` builds a
+  mesh-collider body's shape again when its mesh or the mesh's version changed, keeping the body (`SetShape`), so
+  contacts carry on; a script mesh with no triangles yet gets a stand-in shape.
 * Effects (`.beffect`, `Scene/Effect.h`): an entity tree saved like a prefab's, and a length. An Effect
   component (`Scene/EffectSystem.h`) makes the tree under its entity as generated entities (`GeneratedComponent`,
   so saving, duplicating and the Hierarchy pass over them), made again when the effect's version changes, and

@@ -1661,7 +1661,8 @@ label.text, label.size, label.alignment = "Score: 0", 32.0, "right"
   platform carries what rests on it. `teleport(position)` jumps any body, kinematic too.
 * `BoxCollider`: `half_extents`, `offset`. `SphereCollider`: `radius`, `offset`.
   `CapsuleCollider`: `radius`, `half_height` (cylinder part), `offset` (Y-up capsule).
-  `MeshCollider`: `use_mesh_renderer` (triangle mesh from the MeshRenderer; static bodies only).
+  `MeshCollider`: `use_mesh_renderer` (triangle mesh from the MeshRenderer; static bodies only; built again
+  when the MeshRenderer's mesh changes, as a script's `Mesh` does).
   Collider sizes are multiplied by the entity's scale. Several colliders on one entity form a
   compound shape.
 * `Joint` joins its entity's RigidBody to another entity's (`connected_entity`) or, with none, to
@@ -2022,6 +2023,57 @@ materials do. Like those, they aren't saved in scenes: to keep one, `save` it an
 | `save(path)` | Writes a `.png` file in the project, which can then be used like any image |
 | `remove()` | Forgets it, so its name can be used again; what already shows it keeps its last pixels |
 | `Texture.find(name)` | The texture with that name or path, or `None` |
+
+## Meshes scripts build
+
+```python
+wave = bellows.Mesh("Wave")
+size = 20
+points = [(x - size / 2, 0.0, z - size / 2) for z in range(size + 1) for x in range(size + 1)]
+triangles = []
+for z in range(size):
+    for x in range(size):
+        a = z * (size + 1) + x          # This square's corner at the back left
+        b, c, d = a + 1, a + size + 2, a + size + 1
+        triangles += [a, d, c, a, c, b]  # Counter-clockwise seen from above
+wave.set(points, triangles, uvs=[(p[0] / size + 0.5, p[2] / size + 0.5, 0.0) for p in points])
+pool.get_component(bellows.MeshRenderer).mesh = wave.path
+
+# Every frame: move the points, the triangles stay.
+wave.points = [(p.x, 0.3 * math.sin(p.x + bellows.time() * 2.0), p.z) for p in wave.points]
+```
+
+`Mesh(name)` makes a mesh a script builds from points and triangles, empty until `set` builds it. Its
+`path`, `"Runtime/Meshes/<name>.glb"`, goes wherever a mesh path goes: a MeshRenderer's `mesh`, Mesh
+Instances, a Path Spawner. Points are in the entity's own space, like a model's. `set(points, triangles,
+normals=[], uvs=[])` builds it anew: `triangles` lists three point numbers (counted from 0) per triangle,
+counter-clockwise seen from its front. Without `normals` they're worked out from the triangles, smooth
+where triangles share a point (give a corner its own points to keep it sharp), and worked out again
+whenever the points move. Without `uvs`, every point's is 0. UVs are `Vec3`s whose `z` is ignored.
+
+Setting `points` moves the points, as many as before, and can be done every frame: the mesh is sent to
+the GPU once a frame, however many times it changed. With a `MeshCollider` on a static body whose
+MeshRenderer shows the mesh, the body collides with the mesh as it is at each physics step: bodies
+resting on it ride it as it moves, and wake when it moves away from under them. Building the collider
+costs more than drawing, so a mesh that changes every frame and collides is best kept to a few thousand
+triangles.
+
+Making a mesh with a name already in use gives that mesh, emptied (so a game that builds its meshes when
+it starts can be played again in the editor). Meshes last until the project closes, from one scene to
+the next, as script-made textures do. They aren't saved in scenes: to keep one, `save` it and use the
+model.
+
+| Member | |
+|--------|---|
+| `name`, `path`, `point_count`, `triangle_count` | Read-only |
+| `set(points, triangles, normals=[], uvs=[])` | Builds it anew; mistakes (a triangle using a point that isn't there, a list of the wrong length) raise `ValueError` and change nothing |
+| `points` | Where its points are; setting it keeps how many there are |
+| `normals` | The way each point's surface faces; setting them stops working them out until the next `set` |
+| `uvs` | Each point's texture position |
+| `triangles` | Read-only: three point numbers per triangle |
+| `save(path)` | Writes a `.glb` model in the project (`"Models/Rock.glb"`), with a plain white material, which can then be used like any model |
+| `remove()` | Forgets it, so its name can be used again; what already shows it keeps its last shape |
+| `Mesh.find(name)` | The mesh with that name or path, or `None` |
 
 ## Tilesets
 

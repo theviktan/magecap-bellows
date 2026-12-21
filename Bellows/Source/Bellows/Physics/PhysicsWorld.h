@@ -236,6 +236,9 @@ namespace Bellows {
 		void DestroyTerrainBody(UUID owner);
 		// A static mesh body for each active Path Mesh with Collider on, rebuilt when its mesh is built
 		// again or its transform changes, and dropped when it goes. Called by SyncBodies.
+		// Builds the shape of a body with a mesh collider again when its mesh changed (another mesh, or a
+		// script's mesh with new points), keeping the body.
+		void SyncMeshColliders();
 		void SyncPathMeshes();
 		void DestroyPathMeshBody(UUID owner);
 		void CreateBody(Entity entity);

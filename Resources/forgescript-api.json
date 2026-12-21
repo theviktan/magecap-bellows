@@ -2019,6 +2019,130 @@
 			}
 		},
 		{
+			"name": "Mesh",
+			"doc": "A mesh a script builds from points and triangles, and may change every frame. Give its path to a Mesh Renderer's mesh_path (with a Mesh Collider on a static body, it collides as it is each frame), Mesh Instances or a Path Spawner. Points are in the entity's own space; changes show from the next frame",
+			"members": [
+				{
+					"name": "find",
+					"kind": "static",
+					"params": [
+						{
+							"name": "name",
+							"type": "str"
+						}
+					],
+					"returns": "Mesh | None",
+					"doc": "The mesh a script made with this name (or path), or None"
+				},
+				{
+					"name": "name",
+					"kind": "property",
+					"type": "str",
+					"readonly": true,
+					"doc": ""
+				},
+				{
+					"name": "path",
+					"kind": "property",
+					"type": "str",
+					"readonly": true,
+					"doc": "\"Runtime/Meshes/<name>.glb\": give it wherever a mesh path goes"
+				},
+				{
+					"name": "point_count",
+					"kind": "property",
+					"type": "int",
+					"readonly": true,
+					"doc": ""
+				},
+				{
+					"name": "triangle_count",
+					"kind": "property",
+					"type": "int",
+					"readonly": true,
+					"doc": ""
+				},
+				{
+					"name": "set",
+					"kind": "method",
+					"params": [
+						{
+							"name": "points",
+							"type": "list[Vec3]"
+						},
+						{
+							"name": "triangles",
+							"type": "list[int]"
+						},
+						{
+							"name": "normals",
+							"type": "list[Vec3]",
+							"default": []
+						},
+						{
+							"name": "uvs",
+							"type": "list[Vec3]",
+							"default": []
+						}
+					],
+					"returns": "None",
+					"doc": "Builds it anew. triangles lists three point numbers (from 0) per triangle, counter-clockwise seen from its front. With no normals they're worked out from the triangles, smooth where triangles share a point, and again whenever the points move; uvs are each point's texture position (x and y; z is ignored), 0 when left out"
+				},
+				{
+					"name": "points",
+					"kind": "property",
+					"type": "list[Vec3]",
+					"doc": "Where its points are. Setting it moves them (as many as before; the triangles stay), as often as every frame"
+				},
+				{
+					"name": "normals",
+					"kind": "property",
+					"type": "list[Vec3]",
+					"doc": "The way each point's surface faces. Setting them stops working them out until the next set()"
+				},
+				{
+					"name": "uvs",
+					"kind": "property",
+					"type": "list[Vec3]",
+					"doc": "Each point's texture position (x and y; z is ignored)"
+				},
+				{
+					"name": "triangles",
+					"kind": "property",
+					"type": "list[int]",
+					"readonly": true,
+					"doc": "Three point numbers per triangle, as set() was given them"
+				},
+				{
+					"name": "save",
+					"kind": "method",
+					"params": [
+						{
+							"name": "path",
+							"type": "str"
+						}
+					],
+					"returns": "None",
+					"doc": "Writes it to a .glb model in the project (\"Models/Rock.glb\"), which can be used like any model from then on"
+				},
+				{
+					"name": "remove",
+					"kind": "method",
+					"params": [],
+					"returns": "None",
+					"doc": "Forgets it, so its name can be used again. What already shows it keeps its last shape"
+				}
+			],
+			"constructor": {
+				"params": [
+					{
+						"name": "name",
+						"type": "str"
+					}
+				]
+			}
+		},
+		{
 			"name": "Transform",
 			"doc": "Position, rotation and scale relative to the parent",
 			"members": [

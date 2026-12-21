@@ -2,6 +2,7 @@
 #include "Bellows/Scene/Scene.h"
 
 #include "Bellows/Asset/AssetManager.h"
+#include "Bellows/Asset/RuntimeMeshes.h"
 #include "Bellows/Asset/RuntimeTextures.h"
 #include "Bellows/Audio/AudioEngine.h"
 #include "Bellows/Core/JobSystem.h"
@@ -1164,6 +1165,7 @@ namespace Bellows {
 			BW_PROFILE_SCOPE("Path Meshes");
 			UpdatePathMeshes();
 			UpdatePathSpawners();
+			UpdateScriptMeshes();
 		}
 
 		// Fixed-step physics. At most a few steps per frame (more when the game runs faster) so a slow
@@ -1556,6 +1558,30 @@ namespace Bellows {
 			pathMesh.RuntimeBuiltSource = source;
 			pathMesh.RuntimeBuilt = true;
 			pathMesh.RuntimeVersion++;
+		}
+	}
+
+	void Scene::UpdateScriptMeshes()
+	{
+		// Looked up every time, as a scene file's meshes aren't: a script may make the mesh after the
+		// renderer first asked for it, or remove it and make another. Without a GPU too, for colliders.
+		for (entt::entity handle : m_Registry.view<MeshRendererComponent>())
+		{
+			MeshRendererComponent& meshRenderer = m_Registry.get<MeshRendererComponent>(handle);
+			if (RuntimeMeshes::IsPath(meshRenderer.MeshPath))
+			{
+				meshRenderer.RuntimeMesh = AssetManager::GetMesh(meshRenderer.MeshPath);
+				meshRenderer.LoadedMeshPath = meshRenderer.MeshPath;
+			}
+		}
+		for (entt::entity handle : m_Registry.view<MeshInstancesComponent>())
+		{
+			MeshInstancesComponent& instances = m_Registry.get<MeshInstancesComponent>(handle);
+			if (RuntimeMeshes::IsPath(instances.MeshPath))
+			{
+				instances.RuntimeMesh = AssetManager::GetMesh(instances.MeshPath);
+				instances.LoadedMeshPath = instances.MeshPath;
+			}
 		}
 	}
 
@@ -2999,6 +3025,7 @@ namespace Bellows {
 		// colliders are wanted on a server too.
 		UpdatePathMeshes();
 		UpdatePathSpawners();
+		UpdateScriptMeshes();
 		// Without a GPU (dedicated servers, unit tests) there is nothing to load.
 		if (!Renderer::IsInitialized())
 			return;
@@ -3248,6 +3275,7 @@ namespace Bellows {
 		// Script-made textures changed since the last frame reach the GPU before anything draws them, and
 		// cameras that draw into textures draw before the view that may show them.
 		RuntimeTextures::UploadChanged();
+		RuntimeMeshes::UploadChanged();
 		if (m_IsRunning && !editorView && !m_RenderingCameraTextures)
 			RenderCameraTextures(renderer.GetSettings());
 		RefreshActiveStates();

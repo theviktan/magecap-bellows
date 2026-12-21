@@ -6,6 +6,7 @@
 // types in this header. Each scripting language (Python, ForgeScript) has a "binder" that turns that
 // description into its own module, so both languages always offer the same functions.
 
+#include "Bellows/Asset/RuntimeMeshes.h"
 #include "Bellows/Asset/RuntimeTextures.h"
 #include "Bellows/Core/Base.h"
 #include "Bellows/Core/InputNames.h"
@@ -485,6 +486,12 @@ namespace Bellows::Scripting {
 	struct ScriptTexture
 	{
 		Ref<RuntimeTexture> Instance;
+	};
+
+	// A mesh a script builds from points (Asset/RuntimeMeshes.h).
+	struct ScriptMesh
+	{
+		Ref<RuntimeMesh> Instance;
 	};
 
 	// What MeshRenderer.material accepts: a material, a material path, or nothing (use the mesh's own).

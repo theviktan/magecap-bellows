@@ -300,6 +300,19 @@ function test_textures()
 	check(Texture.find("FeatureTest Forge") is nothing, "Texture remove")
 end
 
+function test_meshes()
+	set built to Mesh("FeatureTest Forge")
+	built.set([[0, 0, 0], [1, 0, 0], [0, 0, -1]], [0, 1, 2])
+	check(built.path is "Runtime/Meshes/FeatureTest Forge.glb" and built.triangle_count is 1, "Mesh from ForgeScript")
+	check(close(built.normals[1], vector(0, 1, 0)), "Mesh normals worked out")
+	set built.points to [[0, 1, 0], [1, 1, 0], [0, 1, -1]]
+	check(close(built.points[3], vector(0, 1, -1)), "Mesh points move")
+	check(fails(function() set built.points to [[0, 0, 0]] end), "moving a Mesh's points keeps how many there are")
+	check(Mesh.find("FeatureTest Forge") is built, "Mesh.find")
+	built.remove()
+	check(Mesh.find("FeatureTest Forge") is nothing, "Mesh remove")
+end
+
 function test_screenshots()
 	set folder to user folder
 	check(folder is user_folder() and folder.ends_with("Feature Test"), "user folder ({folder})")
@@ -922,6 +935,7 @@ function run_tests()
 		test_components()
 		test_materials()
 		test_textures()
+		test_meshes()
 		test_screenshots()
 		test_pause()
 		test_display_phrases()

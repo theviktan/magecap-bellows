@@ -216,6 +216,69 @@ namespace Bellows {
 		});
 	}
 
+	void Mesh::SetGeometry(std::vector<Vertex> vertices, std::vector<uint32_t> indices)
+	{
+		BW_CORE_ASSERT(!m_Skin && m_UVMapCount == 1, "SetGeometry is for meshes with no skin and one UV map");
+		m_Vertices = std::move(vertices);
+		m_Indices = std::move(indices);
+		Submesh submesh;
+		submesh.IndexCount = static_cast<uint32_t>(m_Indices.size());
+		submesh.VertexCount = static_cast<uint32_t>(m_Vertices.size());
+		submesh.Name = m_Name;
+		for (uint32_t index : m_Indices)
+			submesh.BoundingBox.Expand(m_Vertices[index].Position);
+		m_Submeshes = { submesh };
+		m_BoundingBox = submesh.BoundingBox;
+		m_Version++;
+		m_GeometryChanged = true;
+	}
+
+	void Mesh::UploadChanges()
+	{
+		if (!m_GeometryChanged || !Renderer::IsInitialized())
+			return;
+		m_GeometryChanged = false;
+		// Nothing to draw: no buffers, so the renderer skips it.
+		if (m_Vertices.empty() || m_Indices.empty())
+		{
+			m_VertexBuffer = nullptr;
+			m_IndexBuffer = nullptr;
+			return;
+		}
+
+		// A buffer too small is made again, with room to grow, so a mesh that grows a little each frame
+		// isn't made anew every frame. Frames still drawing with the old buffer keep it until they finish.
+		nvrhi::IDevice* device = Renderer::GetDevice();
+		const uint64_t vertexBytes = m_Vertices.size() * sizeof(Vertex);
+		const uint64_t indexBytes = m_Indices.size() * sizeof(uint32_t);
+		if (!m_VertexBuffer || m_VertexBuffer->getDesc().byteSize < vertexBytes)
+		{
+			nvrhi::BufferDesc desc;
+			desc.byteSize = vertexBytes + vertexBytes / 2;
+			desc.isVertexBuffer = true;
+			desc.debugName = m_Name + "_Vertices";
+			desc.initialState = nvrhi::ResourceStates::VertexBuffer;
+			desc.keepInitialState = true;
+			m_VertexBuffer = device->createBuffer(desc);
+		}
+		if (!m_IndexBuffer || m_IndexBuffer->getDesc().byteSize < indexBytes)
+		{
+			nvrhi::BufferDesc desc;
+			desc.byteSize = indexBytes + indexBytes / 2;
+			desc.isIndexBuffer = true;
+			desc.debugName = m_Name + "_Indices";
+			desc.initialState = nvrhi::ResourceStates::IndexBuffer;
+			desc.keepInitialState = true;
+			m_IndexBuffer = device->createBuffer(desc);
+		}
+		// A later submission on the same queue: its barriers wait for the frames that read the old geometry.
+		Renderer::ExecuteImmediate([&](nvrhi::ICommandList* commandList)
+		{
+			commandList->writeBuffer(m_VertexBuffer, m_Vertices.data(), vertexBytes);
+			commandList->writeBuffer(m_IndexBuffer, m_Indices.data(), indexBytes);
+		});
+	}
+
 	void Mesh::GenerateTangents(std::vector<Vertex>& vertices, const std::vector<uint32_t>& indices)
 	{
 		std::vector<glm::vec3> tangents(vertices.size(), glm::vec3(0.0f));

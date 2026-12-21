@@ -3,6 +3,7 @@
 
 #include "Bellows/Asset/AssetDatabase.h"
 #include "Bellows/Asset/MeshImporter.h"
+#include "Bellows/Asset/RuntimeMeshes.h"
 #include "Bellows/Asset/RuntimeTextures.h"
 #include "Bellows/Asset/TextureImport.h"
 #include "Bellows/Core/FileSystem.h"
@@ -183,6 +184,15 @@ namespace Bellows {
 			return nullptr;
 
 		AssetCache& cache = GetCache();
+		if (RuntimeMeshes::IsPath(assetPath))
+		{
+			if (const Ref<RuntimeMesh> runtime = RuntimeMeshes::Find(assetPath))
+				return runtime->GetMesh();
+			if (cache.ReportedMissing.insert(assetPath).second)
+				BW_CORE_ERROR("No script has made the mesh '{}' (Mesh(\"{}\") makes it), or it was removed",
+					assetPath, assetPath.substr(RuntimeMeshes::PathPrefix.size(), assetPath.size() - RuntimeMeshes::PathPrefix.size() - 4));
+			return nullptr;
+		}
 		auto it = cache.Meshes.find(assetPath);
 		if (it != cache.Meshes.end())
 			return it->second;
@@ -281,7 +291,7 @@ namespace Bellows {
 		std::unordered_set<std::string> queued;
 		for (const std::string& path : assets.Meshes)
 		{
-			if (path.empty() || IsBuiltinPath(path) || cache.Meshes.contains(path) || cache.FailedPreloads.contains(path)
+			if (path.empty() || IsBuiltinPath(path) || RuntimeMeshes::IsPath(path) || cache.Meshes.contains(path) || cache.FailedPreloads.contains(path)
 				|| GetAssetType(path) != AssetType::Mesh || !queued.insert(path).second)
 				continue;
 			Job& job = jobs.emplace_back();
@@ -1040,6 +1050,7 @@ namespace Bellows {
 		cache.ReportedMissing.clear();
 		cache.FailedPreloads.clear();
 		RuntimeTextures::Clear();
+		RuntimeMeshes::Clear();
 	}
 
 }
