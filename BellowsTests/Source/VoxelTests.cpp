@@ -715,3 +715,82 @@ TEST_CASE("[gpu] A voxel terrain draws its blocks and its smooth surface with ea
 	CHECK(smooth.GetAverageColor(width / 2 - 3, height / 2 - 3, 6, 6) != glm::vec4(0.0f));
 	CHECK(RenderDevice::GetValidationErrorCount() == 0);
 }
+
+TEST_CASE("Voxels dug in play make debris from an emitter per material, in the material's look or its own model")
+{
+	using namespace Bellows;
+	const Ref<Scene> scene = CreateRef<Scene>("Debris");
+	Entity ground = scene->CreateEntity("Ground");
+	VoxelTerrainComponent& terrain = ground.AddComponent<VoxelTerrainComponent>();
+	terrain.Size = { 32, 16, 32 };
+	terrain.DebrisAmount = 2.0f;
+	terrain.DebrisSize = 0.3f;
+	terrain.DebrisLifetime = 5.0f;
+	terrain.Materials[2].DebrisMesh = "Builtin/Sphere";
+	const std::vector<std::pair<glm::ivec3, uint8_t>> grass { { { 10, 4, 10 }, 1 }, { { 11, 4, 10 }, 1 }, { { 12, 4, 10 }, 1 } };
+
+	// Outside play, nothing.
+	scene->SpawnVoxelDebris(ground, grass);
+	CHECK(ground.GetChildren().empty());
+
+	scene->OnRuntimeStart();
+	scene->OnUpdateRuntime(Timestep(1.0f / 60.0f));
+	scene->SpawnVoxelDebris(ground, grass);
+	scene->SpawnVoxelDebris(ground, { { { 20, 4, 20 }, 3 } });
+	const auto emitterNamed = [&](const std::string& name) -> ParticleEmitterComponent*
+	{
+		for (Entity child : ground.GetChildren())
+			if (child.GetName() == name)
+				return child.TryGetComponent<ParticleEmitterComponent>();
+		return nullptr;
+	};
+	ParticleEmitterComponent* grassDebris = emitterNamed("Debris: Grass");
+	ParticleEmitterComponent* stoneDebris = emitterNamed("Debris: Stone");
+	REQUIRE(grassDebris);
+	REQUIRE(stoneDebris);
+	CHECK(ground.GetChildren().front().HasComponent<GeneratedComponent>());
+	CHECK(grassDebris->RuntimeParticles.size() == 6);
+	CHECK(stoneDebris->RuntimeParticles.size() == 2);
+	CHECK(grassDebris->Meshes == std::vector<std::string> { "Builtin/Cube" });
+	CHECK(grassDebris->RuntimeMeshMaterial != nullptr);			// The grass's own look
+	CHECK(stoneDebris->Meshes == std::vector<std::string> { "Builtin/Sphere" });
+	CHECK(stoneDebris->RuntimeMeshMaterial == nullptr);			// Its model's own materials
+	CHECK(grassDebris->StartSize == doctest::Approx(0.3f));		// A 1-meter cube scaled to 0.3 m
+	CHECK(grassDebris->Lifetime == doctest::Approx(5.0f));
+	// Each chunk starts at a dug voxel's middle (the grid's corner is at -16, 0, -16; these voxels are the air
+	// just over the floor, as dug voxels would be).
+	for (const Particle& particle : grassDebris->RuntimeParticles)
+	{
+		CHECK(particle.Position.x > -6.0f);
+		CHECK(particle.Position.x < -3.0f);
+		CHECK(particle.Position.y == doctest::Approx(4.5f).epsilon(0.15));
+	}
+
+	// An amount given for one dig overrides the terrain's; 0 makes none; fractions carry over.
+	scene->SpawnVoxelDebris(ground, grass, 0.0f);
+	CHECK(grassDebris->RuntimeParticles.size() == 6);
+	scene->SpawnVoxelDebris(ground, { { { 10, 4, 12 }, 1 } }, 0.5f);
+	scene->SpawnVoxelDebris(ground, { { { 10, 4, 13 }, 1 } }, 0.5f);
+	CHECK(grassDebris->RuntimeParticles.size() == 7);
+	// A big dig sends at most 300 chunks.
+	std::vector<std::pair<glm::ivec3, uint8_t>> lots;
+	for (int i = 0; i < 400; i++)
+		lots.push_back({ { i % 32, 5, i / 32 }, 2 });
+	scene->SpawnVoxelDebris(ground, lots, 4.0f);
+	ParticleEmitterComponent* dirtDebris = emitterNamed("Debris: Dirt");
+	REQUIRE(dirtDebris);
+	CHECK(dirtDebris->RuntimeParticles.size() == 300);
+
+	// The chunks fall onto the ground (the floor's top is 4 voxels up) and come to rest there.
+	for (int frame = 0; frame < 240; frame++)
+		scene->OnUpdateRuntime(Timestep(1.0f / 60.0f));
+	int resting = 0;
+	for (const Particle& particle : grassDebris->RuntimeParticles)
+	{
+		CHECK(particle.Position.y > 3.9f);
+		CHECK(particle.Position.y < 5.5f);
+		resting += particle.Resting ? 1 : 0;
+	}
+	CHECK(resting > 0);
+	scene->OnRuntimeStop();
+}

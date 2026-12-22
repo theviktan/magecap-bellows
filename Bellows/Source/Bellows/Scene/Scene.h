@@ -19,10 +19,12 @@
 #include <chrono>
 #include <functional>
 #include <optional>
+#include <set>
 #include <string_view>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -208,6 +210,15 @@ namespace Bellows {
 		// The same, to change: a playing scene first makes its own copy, so play never changes the shared
 		// .bvoxel the edited scene shows and saves.
 		VoxelData* GetEditableVoxelData(Entity entity);
+		// A Voxel Terrain's grid in world space (its voxels' corner at grid coordinates; one grid unit a voxel).
+		glm::mat4 GetVoxelGridTransform(Entity entity);
+		// Debris for voxels a script dug out while the game runs: 'removed' are the voxels that became air,
+		// with the materials they were, each sending 'amount' chunks (the terrain's DebrisAmount when none)
+		// from its material's emitter. Nothing outside play or with no amount.
+		void SpawnVoxelDebris(Entity entity, const std::vector<std::pair<glm::ivec3, uint8_t>>& removed, std::optional<float> amount = std::nullopt);
+		// Bakes the navmesh under a Voxel Terrain's grid again now, or under 'area' (world) when given, the way
+		// BakeNavigationArea does. False, with the reason in 'error', when it couldn't start.
+		bool RebuildVoxelNavigation(Entity entity, const std::optional<AABB>& area, std::string& error);
 		// The editor's Pause: nothing runs until it resumes or steps.
 		bool IsPaused() const { return m_IsPaused; }
 		void SetPaused(bool paused) { m_IsPaused = paused; }
@@ -423,6 +434,9 @@ namespace Bellows {
 		void UpdateScriptMeshes();
 		// Brings every Voxel Terrain's chunk meshes up to date with its voxels (without a GPU too, for colliders).
 		void UpdateVoxelTerrains();
+		// While the game runs: notes the navmesh tiles under Voxel Terrain chunks that changed, and once
+		// changes pause, bakes them again one tile at a time (only in a scene with a navmesh).
+		void UpdateVoxelNavigation(float seconds);
 		// Places each Path Spawner's copies again when its path or settings changed since it last did:
 		// models as transforms drawn instanced, prefabs as child entities marked GeneratedComponent.
 		void UpdatePathSpawners();
@@ -541,6 +555,8 @@ namespace Bellows {
 		struct NavMeshBake;
 		Scope<NavMeshBake> m_NavMeshBake;		// The area bake under way, if any
 		std::optional<AABB> m_NavMeshBakeQueued;	// Areas asked for since it started
+		std::set<std::pair<int, int>> m_VoxelNavDirty;	// Tiles (TileSize meters, world x and z) voxel changes left to bake
+		float m_VoxelNavQuiet = 0.0f;				// Seconds since a voxel terrain last changed
 
 		static Scene* s_ActiveScene;
 

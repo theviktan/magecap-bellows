@@ -4624,6 +4624,17 @@ namespace Bellows {
 			UI::Property("Cast Shadows", c.CastShadows);
 			UI::Property("Visible", c.Visible);
 			UI::Property("Collision", c.Collision, "Static ground for bodies and characters, without a RigidBody");
+			UI::Property("Rebuild Navmesh In Play", c.NavRebuild,
+				"While the game runs, the navmesh under voxels that changed bakes again once digging pauses (in a scene with a navmesh)");
+			UI::PropertySlider("Debris Amount", c.DebrisAmount, 0.0f, VoxelTerrainComponent::MaxDebrisAmount, "%.2f",
+				"Debris chunks for each voxel scripts dig out while the game runs. 0: none");
+			if (c.DebrisAmount > 0.0f)
+			{
+				UI::Property("Debris Size", c.DebrisSize, 0.01f, VoxelTerrainComponent::MinDebrisSize, VoxelTerrainComponent::MaxDebrisSize, "%.2f m",
+					"How big each chunk is, meters across");
+				UI::Property("Debris Lifetime", c.DebrisLifetime, 0.05f, VoxelTerrainComponent::MinDebrisLifetime, VoxelTerrainComponent::MaxDebrisLifetime,
+					"%.1f s", "Seconds a chunk lasts");
+			}
 			UI::EndPropertyGrid();
 		}
 
@@ -4703,6 +4714,8 @@ namespace Bellows {
 					UI::PropertyAsset("Bottom", material.BottomTexture, AssetType::Texture, "The image underneath; empty: the side's");
 					UI::PropertySlider("Roughness", material.Roughness, 0.0f, 1.0f);
 					UI::Property("Hits", material.Hits, 1, VoxelMaterial::MaxHits, "How many hits of damage break a voxel of it");
+					UI::PropertyAsset("Debris Mesh", material.DebrisMesh, AssetType::Mesh,
+						"The model its debris chunks are. Empty: small cubes that look like it");
 					UI::EndPropertyGrid();
 				}
 				ImGui::TreePop();

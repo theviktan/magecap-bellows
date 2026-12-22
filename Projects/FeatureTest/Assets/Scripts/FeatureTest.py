@@ -1293,6 +1293,20 @@ class FeatureTest(bellows.Script):
         self.check(voxels.fill_sphere(Vec3(-490.0, 8.0, 500.0), 2.5, 2), "fill_sphere on a smooth terrain")
         self.check(raises(lambda: voxels.set_voxel(Vec3(-500.0, 1.0, 500.0), 9), ValueError), "a material that isn't there is refused")
         self.check(raises(lambda: voxels.save(), ValueError), "a VoxelTerrain isn't saved while the game runs")
+        self.check(voxels.nav_rebuild and voxels.debris_amount == 0.0 and abs(voxels.debris_size - 0.25) < 1e-6
+                   and abs(voxels.debris_lifetime - 4.0) < 1e-6 and voxels.debris_mesh(1) == "", "VoxelTerrain debris and navmesh defaults")
+        voxels.debris_amount = 1.5
+        voxels.debris_size = 0.2
+        voxels.set_debris_mesh(3, "Builtin/Sphere")
+        self.check(voxels.debris_amount == 1.5 and voxels.debris_mesh(3) == "Builtin/Sphere", "VoxelTerrain debris settings")
+        self.check(voxels.dig_sphere(Vec3(-500.0, 2.0, 500.0), 1.5, debris=2.0), "dig_sphere with debris")
+        self.check(any(child.name.startswith("Debris: ") and child.get_component(bellows.ParticleEmitter) is not None
+                       for child in quarry.children), "digging in play makes a debris emitter")
+        self.check(raises(lambda: voxels.dig_box(Vec3(-500.0, 0.0, 500.0), Vec3(-499.0, 1.0, 501.0), debris=20.0), ValueError)
+                   and raises(lambda: setattr(voxels, "debris_amount", -1.0), ValueError), "debris amounts out of range are refused")
+        self.check(raises(lambda: voxels.rebuild_navmesh(Vec3(0.0, 0.0, 0.0)), ValueError), "rebuild_navmesh needs both corners or neither")
+        voxels.nav_rebuild = False
+        self.check(not voxels.nav_rebuild, "VoxelTerrain.nav_rebuild")
         voxels.generate(7, hill_height=10.0, caves=0.0)
         hills = voxels.solid_count
         voxels.generate(7, hill_height=10.0, caves=0.0)

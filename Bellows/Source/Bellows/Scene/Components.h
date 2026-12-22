@@ -282,6 +282,7 @@ namespace Bellows {
 		std::string BottomTexture;			// Underneath; empty: the sides'
 		float Roughness = 0.9f;
 		int Hits = 1;						// How many hits of damage break a voxel of it
+		std::string DebrisMesh;				// Optional model its debris chunks are; empty: small cubes of its look
 
 		bool operator==(const VoxelMaterial&) const = default;
 	};
@@ -295,6 +296,9 @@ namespace Bellows {
 	{
 		static constexpr float MinVoxelSize = 0.05f;
 		static constexpr float MaxVoxelSize = 100.0f;
+		static constexpr float MaxDebrisAmount = 16.0f;
+		static constexpr float MinDebrisSize = 0.01f, MaxDebrisSize = 10.0f;
+		static constexpr float MinDebrisLifetime = 0.1f, MaxDebrisLifetime = 60.0f;
 
 		std::string VoxelPath;					// The .bvoxel file; empty = a grid that lives only while it runs
 		glm::ivec3 Size = VoxelData::c_DefaultSize;	// Voxels along x, y and z without a file (a file has its own)
@@ -308,6 +312,14 @@ namespace Bellows {
 		bool CastShadows = true;
 		bool Visible = true;
 		bool Collision = true;
+		// While the game runs, the navmesh tiles under changed chunks bake again once digging pauses (in a
+		// scene that has a navmesh). Off for a game whose agents don't walk on it.
+		bool NavRebuild = true;
+		// Debris while the game runs, when scripts dig voxels out: chunks for each voxel dug (0: none), how big
+		// each is (meters across) and how long it lasts.
+		float DebrisAmount = 0.0f;
+		float DebrisSize = 0.25f;
+		float DebrisLifetime = 4.0f;
 
 		// The material behind a voxel material number, or null for air or a number past the list.
 		const VoxelMaterial* GetMaterial(uint8_t number) const
@@ -328,6 +340,9 @@ namespace Bellows {
 		glm::ivec3 LoadedSize { 0 };
 		const void* RuntimeDataOwner = nullptr;
 		Ref<VoxelRenderData> RuntimeRender;
+		std::vector<uint64_t> RuntimeNavVersions;	// Each chunk's voxel version the navmesh last caught up with
+		std::vector<UUID> RuntimeDebrisEmitters;	// By material number: the emitter its debris comes from
+		float RuntimeDebrisCarry = 0.0f;			// The part of a chunk the last dig's amount left over
 	};
 
 	enum class AnimatorParameterType : uint8_t

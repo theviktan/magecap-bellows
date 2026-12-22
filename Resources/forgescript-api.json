@@ -2789,6 +2789,76 @@
 					"doc": "Whether bodies and characters stand on it"
 				},
 				{
+					"name": "nav_rebuild",
+					"kind": "property",
+					"type": "bool",
+					"doc": "While the game runs, whether the navmesh under the voxels it changes bakes again once digging pauses (in a scene with a navmesh)"
+				},
+				{
+					"name": "debris_amount",
+					"kind": "property",
+					"type": "float",
+					"doc": "Debris chunks for each voxel scripts dig out while the game runs: 0 for none"
+				},
+				{
+					"name": "debris_size",
+					"kind": "property",
+					"type": "float",
+					"doc": "How big each debris chunk is, meters across"
+				},
+				{
+					"name": "debris_lifetime",
+					"kind": "property",
+					"type": "float",
+					"doc": "Seconds a debris chunk lasts"
+				},
+				{
+					"name": "debris_mesh",
+					"kind": "method",
+					"params": [
+						{
+							"name": "material",
+							"type": "int"
+						}
+					],
+					"returns": "str",
+					"doc": "The model material 'material's debris chunks are; empty: small cubes of its look"
+				},
+				{
+					"name": "set_debris_mesh",
+					"kind": "method",
+					"params": [
+						{
+							"name": "material",
+							"type": "int"
+						},
+						{
+							"name": "mesh",
+							"type": "str"
+						}
+					],
+					"returns": "None",
+					"doc": "Makes material 'material's debris chunks this model (a .glb or .gltf); empty for small cubes of its look"
+				},
+				{
+					"name": "rebuild_navmesh",
+					"kind": "method",
+					"params": [
+						{
+							"name": "corner",
+							"type": "Vec3 | None",
+							"default": null
+						},
+						{
+							"name": "other",
+							"type": "Vec3 | None",
+							"default": null
+						}
+					],
+					"returns": "None",
+					"doc": "Bakes the navmesh again under the box between two world corners, or under the whole terrain without them, now (on the job system's workers: the new navmesh takes over a few frames later)"
+				},
+				{
 					"name": "material_count",
 					"kind": "property",
 					"type": "int",
@@ -2920,10 +2990,15 @@
 						{
 							"name": "radius",
 							"type": "float"
+						},
+						{
+							"name": "debris",
+							"type": "float | None",
+							"default": null
 						}
 					],
 					"returns": "bool",
-					"doc": "Empties a ball of 'radius' meters; True when any voxel changed"
+					"doc": "Empties a ball of 'radius' meters; True when any voxel changed. While the game runs the voxels dug out make debris: 'debris' chunks for each (0 to 16), or the terrain's debris_amount when left out"
 				},
 				{
 					"name": "fill_box",
@@ -2956,10 +3031,15 @@
 						{
 							"name": "other",
 							"type": "Vec3"
+						},
+						{
+							"name": "debris",
+							"type": "float | None",
+							"default": null
 						}
 					],
 					"returns": "bool",
-					"doc": "Empties the box between two world corners; True when any voxel changed"
+					"doc": "Empties the box between two world corners; True when any voxel changed. Debris as for dig_sphere"
 				},
 				{
 					"name": "damage",
@@ -2973,10 +3053,15 @@
 							"name": "amount",
 							"type": "int",
 							"default": 1
+						},
+						{
+							"name": "debris",
+							"type": "float | None",
+							"default": null
 						}
 					],
 					"returns": "bool",
-					"doc": "Hits the voxel at a world position 'amount' times; it breaks (becomes air) once its material's hits are used up. True when it broke"
+					"doc": "Hits the voxel at a world position 'amount' times; it breaks (becomes air) once its material's hits are used up. True when it broke; a voxel that breaks while the game runs makes debris, as for dig_sphere"
 				},
 				{
 					"name": "hits_left",
@@ -3023,7 +3108,7 @@
 						{
 							"name": "caves",
 							"type": "float",
-							"default": 0.30000001192092896
+							"default": 0.3
 						},
 						{
 							"name": "top_depth",

@@ -72,7 +72,8 @@ can drive end to end.
 - **Voxel terrain**: ground made of voxels, drawn as blocks or as a smooth surface, with a top, side and
   bottom look per material; land generated from a seed (hills, grass, dirt and stone layers, caves); editor
   tools to place and remove blocks, add, dig, paint, smooth and flatten with a brush, and fill or empty
-  boxes, every stroke undoable; scripts dig, fill and damage it, and it collides where it was changed.
+  boxes, every stroke undoable; scripts dig, fill and damage it, with debris per material; it collides where
+  it was changed, and agents walk on it, with the navmesh baked again under what's dug while the game runs.
 - **Meshes scripts build**: a script builds a mesh from points and triangles (with normals, UVs and point
   colors), moves its points as often as every frame (water, cloth, a deforming blob), collides with it, and
   saves it as a `.glb` model.

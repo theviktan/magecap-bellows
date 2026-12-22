@@ -363,6 +363,15 @@ namespace Bellows::ParticleSystem {
 		emitter.RuntimePending = std::min(emitter.RuntimePending + std::min(count, limit), limit);
 	}
 
+	void SpawnAt(ParticleEmitterComponent& emitter, const glm::mat4& transform, uint32_t count)
+	{
+		if (!emitter.WorldSpace)
+			return;
+		if (emitter.RuntimeRandom == 0)
+			emitter.RuntimeRandom = c_DefaultSeed;
+		Spawn(emitter, transform, count);
+	}
+
 	void Update(ParticleEmitterComponent& emitter, const glm::mat4& transform, const glm::vec3& gravity, float seconds)
 	{
 		seconds = std::isfinite(seconds) ? std::clamp(seconds, 0.0f, c_MaxStep) : 0.0f;

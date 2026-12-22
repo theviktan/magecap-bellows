@@ -396,6 +396,10 @@ namespace Bellows {
   on the job system. The editor's Generate is an undo step that keeps the `.bvoxel` bytes before it
   (`UndoHistory::Snapshot::VoxelFiles`), put back with `VoxelData::CopyFrom`; a voxel tool's stroke keeps the chunks
   it reached as they were (`VoxelPatches`, `VoxelData::CaptureChunk` and `RestoreChunk`); changed files save with the scene.
+  In play, `Scene::UpdateVoxelNavigation` notes the navmesh tiles under chunks whose voxel version moved and, once
+  they've been still for `c_VoxelNavPause`, bakes them one per `BakeNavigationArea`; `CollectNavigationGeometry`
+  reads the chunks' meshes. Script digs send debris through `Scene::SpawnVoxelDebris`: a generated child emitter per
+  material, its particles placed with `ParticleSystem::SpawnAt`.
 * Effects (`.beffect`, `Scene/Effect.h`): an entity tree saved like a prefab's, and a length. An Effect
   component (`Scene/EffectSystem.h`) makes the tree under its entity as generated entities (`GeneratedComponent`,
   so saving, duplicating and the Hierarchy pass over them), made again when the effect's version changes, and

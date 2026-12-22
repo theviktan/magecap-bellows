@@ -3957,6 +3957,32 @@ class VoxelTerrain:
     @collision.setter
     def collision(self, value: bool) -> None: ...
     @property
+    def nav_rebuild(self) -> bool:
+        """While the game runs, whether the navmesh under the voxels it changes bakes again once digging pauses (in a scene with a navmesh)"""
+    @nav_rebuild.setter
+    def nav_rebuild(self, value: bool) -> None: ...
+    @property
+    def debris_amount(self) -> float:
+        """Debris chunks for each voxel scripts dig out while the game runs: 0 for none"""
+    @debris_amount.setter
+    def debris_amount(self, value: float) -> None: ...
+    @property
+    def debris_size(self) -> float:
+        """How big each debris chunk is, meters across"""
+    @debris_size.setter
+    def debris_size(self, value: float) -> None: ...
+    @property
+    def debris_lifetime(self) -> float:
+        """Seconds a debris chunk lasts"""
+    @debris_lifetime.setter
+    def debris_lifetime(self, value: float) -> None: ...
+    def debris_mesh(self, material: int) -> str:
+        """The model material 'material's debris chunks are; empty: small cubes of its look"""
+    def set_debris_mesh(self, material: int, mesh: str) -> None:
+        """Makes material 'material's debris chunks this model (a .glb or .gltf); empty for small cubes of its look"""
+    def rebuild_navmesh(self, corner: Vec3 | typing.Sequence[float] | None = None, other: Vec3 | typing.Sequence[float] | None = None) -> None:
+        """Bakes the navmesh again under the box between two world corners, or under the whole terrain without them, now (on the job system's workers: the new navmesh takes over a few frames later)"""
+    @property
     def material_count(self) -> int:
         """How many materials it has; their numbers are 1 to this"""
     def add_material(self, name: str, color: Vec4 | typing.Sequence[float] = Vec4(1, 1, 1, 1), top: str = '', side: str = '', bottom: str = '', hits: int = 1) -> int:
@@ -3971,14 +3997,14 @@ class VoxelTerrain:
         """Makes the voxel at a world position a material (0 for air), whole; False outside the grid"""
     def fill_sphere(self, position: Vec3 | typing.Sequence[float], radius: float, material: int) -> bool:
         """Fills a ball of 'radius' meters with a material (a smooth terrain gets a round surface); True when any voxel changed"""
-    def dig_sphere(self, position: Vec3 | typing.Sequence[float], radius: float) -> bool:
-        """Empties a ball of 'radius' meters; True when any voxel changed"""
+    def dig_sphere(self, position: Vec3 | typing.Sequence[float], radius: float, debris: float | None = None) -> bool:
+        """Empties a ball of 'radius' meters; True when any voxel changed. While the game runs the voxels dug out make debris: 'debris' chunks for each (0 to 16), or the terrain's debris_amount when left out"""
     def fill_box(self, corner: Vec3 | typing.Sequence[float], other: Vec3 | typing.Sequence[float], material: int) -> bool:
         """Fills the box between two world corners with a material; True when any voxel changed"""
-    def dig_box(self, corner: Vec3 | typing.Sequence[float], other: Vec3 | typing.Sequence[float]) -> bool:
-        """Empties the box between two world corners; True when any voxel changed"""
-    def damage(self, position: Vec3 | typing.Sequence[float], amount: int = 1) -> bool:
-        """Hits the voxel at a world position 'amount' times; it breaks (becomes air) once its material's hits are used up. True when it broke"""
+    def dig_box(self, corner: Vec3 | typing.Sequence[float], other: Vec3 | typing.Sequence[float], debris: float | None = None) -> bool:
+        """Empties the box between two world corners; True when any voxel changed. Debris as for dig_sphere"""
+    def damage(self, position: Vec3 | typing.Sequence[float], amount: int = 1, debris: float | None = None) -> bool:
+        """Hits the voxel at a world position 'amount' times; it breaks (becomes air) once its material's hits are used up. True when it broke; a voxel that breaks while the game runs makes debris, as for dig_sphere"""
     def hits_left(self, position: Vec3 | typing.Sequence[float]) -> int:
         """How many more hits break the voxel at a world position (0 for air)"""
     def voxel_center(self, position: Vec3 | typing.Sequence[float]) -> Vec3:

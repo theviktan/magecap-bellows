@@ -448,16 +448,28 @@ smooth terrain, `fill_sphere` and `dig_sphere` give round surfaces and `fill_box
 
 `voxels` (the `.bvoxel` path), `grid_size` (a `Vec3` of voxels along x, y and z: 1 to 512, 256 and 512;
 set it only in the editor and only without a file), `voxel_size` (0.05 to 100 meters), `style`,
-`cast_shadows`, `visible`, `collision`, and read-only `material_count` and `solid_count` (voxels that
-aren't air).
+`cast_shadows`, `visible`, `collision`, `nav_rebuild`, `debris_amount` (0 to 16), `debris_size` (0.01 to 10
+meters across) and `debris_lifetime` (0.1 to 60 seconds), and read-only `material_count` and `solid_count`
+(voxels that aren't air).
+
+While the game runs, in a scene with a navmesh, the navmesh under voxels that change bakes again on its own:
+once digging pauses for about a third of a second, the 32-meter tiles under the changed chunks bake one at a
+time on the job system's workers, so steady digging doesn't stutter. `nav_rebuild = False` turns that off for
+a terrain agents don't walk on; `rebuild_navmesh` bakes an area now. Voxels that `dig_sphere`, `dig_box` and
+`damage` empty while the game runs make debris: `debris_amount` chunks for each voxel (0, the default, for
+none), from an emitter per material made under the terrain (named `Debris: <material>`), as mesh debris
+that tumbles, bounces off the ground and settles. A material's chunks are small cubes that look like it,
+or the model `set_debris_mesh` gives it (scaled so its longest side is `debris_size`).
 
 | Method | Description |
 |--------|-------------|
 | `get_voxel(position)` | The material number of the voxel at a position: 0 for air, and outside the grid. |
 | `set_voxel(position, material)` | Makes that voxel a material (0 for air), whole; `False` outside the grid. |
-| `fill_sphere(position, radius, material)`, `dig_sphere(position, radius)` | Fill or empty a ball; `True` when any voxel changed. |
-| `fill_box(corner, other, material)`, `dig_box(corner, other)` | Fill or empty the box between two corners. |
-| `damage(position, amount=1)` | Hits that voxel; once its material's `hits` are used up it breaks into air, and this returns `True`. |
+| `fill_sphere(position, radius, material)`, `dig_sphere(position, radius, debris=None)` | Fill or empty a ball; `True` when any voxel changed. `debris` (0 to 16 chunks a voxel) overrides the terrain's `debris_amount` for this dig. |
+| `fill_box(corner, other, material)`, `dig_box(corner, other, debris=None)` | Fill or empty the box between two corners. |
+| `damage(position, amount=1, debris=None)` | Hits that voxel; once its material's `hits` are used up it breaks into air, and this returns `True`. |
+| `debris_mesh(material)`, `set_debris_mesh(material, mesh)` | The model a material's debris chunks are (a `.glb` or `.gltf`); empty for small cubes that look like the material. |
+| `rebuild_navmesh(corner=None, other=None)` | Bakes the navmesh again under the box between two corners, or under the whole terrain, now (on the workers: the new navmesh takes over a few frames later). Raises `ValueError` when it can't start. |
 | `hits_left(position)` | How many more hits break that voxel (0 for air). |
 | `raycast(origin, direction, max_distance=100)` | The first solid voxel along a ray, as a `RaycastHit` (where the ray met it and the face's outward `normal`), or `None`. It needs no physics, so it works in the editor too. |
 | `voxel_center(position)` | The middle of the voxel at a position. |

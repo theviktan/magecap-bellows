@@ -447,6 +447,16 @@ namespace Bellows {
 				JsonRead(*it, "CastShadows", component.CastShadows);
 				JsonRead(*it, "Visible", component.Visible);
 				JsonRead(*it, "Collision", component.Collision);
+				JsonRead(*it, "NavRebuild", component.NavRebuild);
+				JsonRead(*it, "DebrisAmount", component.DebrisAmount);
+				JsonRead(*it, "DebrisSize", component.DebrisSize);
+				JsonRead(*it, "DebrisLifetime", component.DebrisLifetime);
+				component.DebrisAmount = std::isfinite(component.DebrisAmount)
+					? std::clamp(component.DebrisAmount, 0.0f, VoxelTerrainComponent::MaxDebrisAmount) : 0.0f;
+				component.DebrisSize = std::isfinite(component.DebrisSize)
+					? std::clamp(component.DebrisSize, VoxelTerrainComponent::MinDebrisSize, VoxelTerrainComponent::MaxDebrisSize) : 0.25f;
+				component.DebrisLifetime = std::isfinite(component.DebrisLifetime)
+					? std::clamp(component.DebrisLifetime, VoxelTerrainComponent::MinDebrisLifetime, VoxelTerrainComponent::MaxDebrisLifetime) : 4.0f;
 				if (auto materials = it->find("Materials"); materials != it->end() && materials->is_array())
 				{
 					component.Materials.clear();
@@ -464,6 +474,7 @@ namespace Bellows {
 						JsonRead(entry, "Bottom", material.BottomTexture);
 						JsonRead(entry, "Roughness", material.Roughness);
 						JsonRead(entry, "Hits", material.Hits);
+						JsonRead(entry, "Debris", material.DebrisMesh);
 						material.Roughness = std::clamp(material.Roughness, 0.0f, 1.0f);
 						material.Hits = std::clamp(material.Hits, 1, VoxelMaterial::MaxHits);
 						component.Materials.push_back(std::move(material));
@@ -1835,6 +1846,10 @@ namespace Bellows {
 			j["CastShadows"] = c->CastShadows;
 			j["Visible"] = c->Visible;
 			j["Collision"] = c->Collision;
+			j["NavRebuild"] = c->NavRebuild;
+			j["DebrisAmount"] = c->DebrisAmount;
+			j["DebrisSize"] = c->DebrisSize;
+			j["DebrisLifetime"] = c->DebrisLifetime;
 			Json materials = Json::array();
 			for (const VoxelMaterial& material : c->Materials)
 			{
@@ -1846,6 +1861,7 @@ namespace Bellows {
 				entry["Bottom"] = material.BottomTexture;
 				entry["Roughness"] = material.Roughness;
 				entry["Hits"] = material.Hits;
+				entry["Debris"] = material.DebrisMesh;
 				materials.push_back(std::move(entry));
 			}
 			j["Materials"] = std::move(materials);
