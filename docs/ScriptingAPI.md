@@ -2248,6 +2248,17 @@ to [ForgeScript](ForgeScript/LanguageGuide.md), with the same names:
 `find_entity("Player").position`, `self.add_component("RigidBody")`, `body.add_force(vector(0, 5, 0))`,
 `Material("Gold", [1, 0.8, 0])`, `Material.load("Materials/Gold.bmat")`.
 
+**Numbered things count from 1 in ForgeScript** (ForgeScript 2.0.0 and later), as its own lists do,
+where Python counts them from 0: a bus's effects, a MeshInstances' copies, a Terrain's layers, a
+Path's points, a SpriteAnimator's `frame` and `start_frame`, a tileset's tiles (`set_cell`, `get_cell`,
+`fill`, the TileSet methods, `solid_tiles`, `platform_tiles`), a Mesh's `triangles`, and a
+dropdown's option (`selected`, its `value`, and the number its `changed` event gives). Where Python
+writes `-1` for none (an empty cell, no option chosen, `add_point` at the end), ForgeScript writes
+`0`, and `-1` works too. Hover help, the Script Editor and error messages count the same way
+("the points are 1 to 3"). Coordinates are not counted this way: pixels, grid cells and a Terrain's
+grid points start at 0 in both languages, as do a material's UV maps. The editor shows tiles, copies,
+layers and frames from 1 as well; saved files are unchanged, so scenes and tilesets open as before.
+
 The Python example at the top of this page, written in ForgeScript (`Scripts/Player.forge`):
 
 ```forge

@@ -273,8 +273,14 @@ namespace Bellows::Scripting {
 			if (!m_VM)
 				return;
 			std::vector<ForgeScript::Value> converted;
-			for (const ScriptValue& value : values)
-				converted.push_back(FromScriptValue(*m_VM, value));
+			for (size_t i = 0; i < values.size(); i++)
+			{
+				const double* number = std::get_if<double>(&values[i].Data);
+				if (delivery.PositionAt == i && number)
+					converted.push_back(FromScriptValue(*m_VM, ScriptValue(PositionToNumber(static_cast<int>(*number), 1))));
+				else
+					converted.push_back(FromScriptValue(*m_VM, values[i]));
+			}
 			std::string source;
 			if (delivery.Source)
 			{

@@ -97,7 +97,7 @@ namespace Bellows::Scripting {
 			const std::vector<AudioEffectConfig>& effects = AudioEngine::GetMixer().Find(bus)->Effects;
 			if (index < 0 || static_cast<size_t>(index) >= effects.size())
 				throw ScriptValueError("The '" + bus + "' bus has " + std::to_string(effects.size()) + " effects; there's no number "
-					+ std::to_string(index) + " (the first is 0)");
+					+ ShowPosition(index) + " (the first is " + ShowPosition(0) + ")");
 			return effects[static_cast<size_t>(index)];
 		}
 
@@ -274,8 +274,8 @@ namespace Bellows::Scripting {
 		{
 			std::vector<MeshInstance>& instances = r.Get().Instances;
 			if (index < 0 || static_cast<size_t>(index) >= instances.size())
-				throw ScriptValueError("MeshInstances has no copy " + std::to_string(index) + "; it has " + std::to_string(instances.size())
-					+ (instances.empty() ? "" : " (0 to " + std::to_string(instances.size() - 1) + ")"));
+				throw ScriptValueError("MeshInstances has no copy " + ShowPosition(index) + "; it has " + std::to_string(instances.size())
+					+ (instances.empty() ? "" : " (" + ShowPositions(instances.size()) + ")"));
 			return instances[static_cast<size_t>(index)];
 		}
 
@@ -404,8 +404,8 @@ namespace Bellows::Scripting {
 		{
 			std::vector<TerrainLayer>& layers = r.Get().Layers;
 			if (index < 0 || static_cast<size_t>(index) >= layers.size())
-				throw ScriptValueError("Terrain has no layer " + std::to_string(index) + "; it has " + std::to_string(layers.size())
-					+ (layers.empty() ? "" : " (0 to " + std::to_string(layers.size() - 1) + ")"));
+				throw ScriptValueError("Terrain has no layer " + ShowPosition(index) + "; it has " + std::to_string(layers.size())
+					+ (layers.empty() ? "" : " (" + ShowPositions(layers.size()) + ")"));
 			return layers[static_cast<size_t>(index)];
 		}
 
@@ -447,7 +447,7 @@ namespace Bellows::Scripting {
 			const size_t count = r.Get().Points.size();
 			if (index < 0 || static_cast<size_t>(index) >= count)
 				throw ScriptValueError(count == 0 ? std::string("The Path has no points")
-					: "A Path's point index must be from 0 to " + std::to_string(count - 1));
+					: "A Path's point number must be from " + ShowPositions(count) + ", not " + ShowPosition(index));
 			return static_cast<size_t>(index);
 		}
 
@@ -572,11 +572,20 @@ namespace Bellows::Scripting {
 			throw std::runtime_error("Entity '" + entity.GetName() + "' has no UIRect or UICanvas for 'visible'");
 		}
 
-		inline int RequireDropdownIndex(const UIDropdownComponent& dropdown, double index)
+		// A dropdown's option, counted from 0 (-1 for none), from a number the script counted its own way.
+		inline int RequireDropdownIndex(const UIDropdownComponent& dropdown, double number)
 		{
+			const double index = NumberToPosition(number, GetScriptPositionBase());
 			if (index != std::floor(index) || index < -1.0 || index >= static_cast<double>(dropdown.Options.size()))
-				throw ScriptValueError("A dropdown with " + std::to_string(dropdown.Options.size()) + " options takes an index from 0 to "
-					+ std::to_string(static_cast<int>(dropdown.Options.size()) - 1) + " (or -1 for none), not " + std::to_string(index));
+			{
+				const std::string none = ShowPosition(-1) + " for none";
+				const std::string given = number == std::floor(number) && std::abs(number) < 1e9
+					? std::to_string(static_cast<int64_t>(number)) : std::to_string(number);
+				if (dropdown.Options.empty())
+					throw ScriptValueError("A dropdown with no options takes only " + none + ", not " + given);
+				throw ScriptValueError("A dropdown with " + std::to_string(dropdown.Options.size()) + " options takes an option number from "
+					+ ShowPositions(dropdown.Options.size()) + " (or " + none + "), not " + given);
+			}
 			return static_cast<int>(index);
 		}
 
@@ -596,7 +605,7 @@ namespace Bellows::Scripting {
 			return value;
 		}
 
-		// Entity.value: a toggle's on/off, a slider's value, a dropdown's selected index or a text field's text.
+		// Entity.value: a toggle's on/off, a slider's value, a dropdown's selected option (counted the script's way) or a text field's text.
 		inline ScriptValue GetWidgetValue(const ScriptEntity& handle)
 		{
 			Entity entity = handle.Resolve();
@@ -610,7 +619,7 @@ namespace Bellows::Scripting {
 			if (const auto* slider = entity.TryGetComponent<UISliderComponent>())
 				return ScriptValue(static_cast<double>(slider->Value));
 			if (const auto* dropdown = entity.TryGetComponent<UIDropdownComponent>())
-				return ScriptValue(static_cast<double>(dropdown->Selected));
+				return ScriptValue(PositionToNumber(dropdown->Selected, GetScriptPositionBase()));
 			throw std::runtime_error("Entity '" + entity.GetName() + "' has no UIToggle, UISlider, UIDropdown or UITextInput for 'value'");
 		}
 
@@ -868,10 +877,19 @@ namespace Bellows::Scripting {
 			return path;
 		}
 
+		inline std::vector<ScriptPosition> ToPositions(const std::vector<int>& values)
+		{
+			std::vector<ScriptPosition> positions;
+			positions.reserve(values.size());
+			for (int value : values)
+				positions.push_back(ScriptPosition { value });
+			return positions;
+		}
+
 		inline int RequireTile(int tile)
 		{
 			if (tile < 0 || tile >= TileSet::MaxTiles)
-				throw ScriptValueError("A tile is a number from 0 to " + std::to_string(TileSet::MaxTiles - 1) + ", not " + std::to_string(tile));
+				throw ScriptValueError("A tile is a number from " + ShowPositions(static_cast<size_t>(TileSet::MaxTiles)) + ", not " + ShowPosition(tile));
 			return tile;
 		}
 
@@ -1202,7 +1220,7 @@ namespace Bellows::Scripting {
 			if (!clip || clip->Frames.empty())
 				throw ScriptValueError("'" + r.GetEntity().GetName() + "' shows no sprite animation, so it has no frames");
 			if (frame < 0 || static_cast<size_t>(frame) >= clip->Frames.size())
-				throw ScriptValueError("'" + clip->Name + "' has frames 0 to " + std::to_string(clip->Frames.size() - 1) + ", not " + std::to_string(frame));
+				throw ScriptValueError("'" + clip->Name + "' has frames " + ShowPositions(clip->Frames.size()) + ", not " + ShowPosition(frame));
 			animator.RuntimeState.Frame = frame;
 			animator.RuntimeState.FrameTime = animator.Speed < 0.0f ? clip->GetFrameSeconds(frame) : 0.0f;
 			animator.RuntimeState.Ended = false;
@@ -1808,7 +1826,7 @@ namespace Bellows::Scripting {
 
 		// --- Tilesets ---------------------------------------------------------
 		auto tileSet = api.template Class<ScriptTileSet>("TileSet",
-			"An image cut into a grid of numbered tiles (from 0, left to right, then top to bottom) and which of them are solid. "
+			"An image cut into a grid of numbered tiles (from {first}, left to right, then top to bottom) and which of them are solid. "
 			"TileMaps name it by its path: save it, then set a TileMap's tileset to that path");
 		tileSet.Constructor([](const std::string& texture, const glm::vec3& tileSize)
 			{
@@ -1845,35 +1863,35 @@ namespace Bellows::Scripting {
 					throw ScriptValueError("A TileSet's filter is \"Nearest\" (sharp pixel art) or \"Linear\" (smooth), not '" + v + "'");
 				t.Instance->SetFilter(*filter);
 			}, "\"Nearest\" (sharp pixel art, the default) or \"Linear\" (smooth: give tiles spacing in the image)");
-		tileSet.Method("get_collision", [](const ScriptTileSet& t, int tile)
+		tileSet.Method("get_collision", [](const ScriptTileSet& t, ScriptPosition tile)
 			{
-				return std::string(TileCollisionToString(t.Instance->GetCollision(Detail::RequireTile(tile))));
+				return std::string(TileCollisionToString(t.Instance->GetCollision(Detail::RequireTile(tile.Value))));
 			}, "What the tile does to 2D bodies: \"Solid\", \"Platform\" (one-way: they land on it but pass up through it) or \"None\"", Arg("tile"));
-		tileSet.Method("set_collision", [](const ScriptTileSet& t, int tile, const std::string& collision)
+		tileSet.Method("set_collision", [](const ScriptTileSet& t, ScriptPosition tile, const std::string& collision)
 			{
 				const std::optional<TileCollision> parsed = TileCollisionFromString(collision);
 				if (!parsed)
 					throw ScriptValueError("A tile's collision is \"Solid\", \"Platform\" or \"None\", not '" + collision + "'");
-				t.Instance->SetCollision(Detail::RequireTile(tile), *parsed);
+				t.Instance->SetCollision(Detail::RequireTile(tile.Value), *parsed);
 			}, "Makes the tile \"Solid\" (it blocks 2D bodies), \"Platform\" (one-way: bodies land on its top but pass through it "
 			"from below and the sides) or \"None\"", Arg("tile"), Arg("collision"));
 		tileSet.ReadOnly("solid_tiles", [](const ScriptTileSet& t)
 			{
-				std::vector<int> tiles;
+				std::vector<ScriptPosition> tiles;
 				for (const auto& [tile, collision] : t.Instance->GetCollisions())
 				{
 					if (collision == TileCollision::Solid)
-						tiles.push_back(tile);
+						tiles.push_back(ScriptPosition { tile });
 				}
 				return tiles;
 			}, "The tiles marked solid, in order");
 		tileSet.ReadOnly("platform_tiles", [](const ScriptTileSet& t)
 			{
-				std::vector<int> tiles;
+				std::vector<ScriptPosition> tiles;
 				for (const auto& [tile, collision] : t.Instance->GetCollisions())
 				{
 					if (collision == TileCollision::Platform)
-						tiles.push_back(tile);
+						tiles.push_back(ScriptPosition { tile });
 				}
 				return tiles;
 			}, "The tiles marked as one-way platforms, in order");
@@ -1900,15 +1918,15 @@ namespace Bellows::Scripting {
 		tileSet.Method("remove_terrain", [](ScriptTileSet& t, const std::string& name)
 			{ t.Instance->RemoveTerrain(static_cast<size_t>(Detail::RequireTerrain(*t.Instance, name, false))); },
 			"Removes a terrain; its tiles belong to none", Arg("name"));
-		tileSet.Method("get_tile_terrain", [](const ScriptTileSet& t, int tile)
+		tileSet.Method("get_tile_terrain", [](const ScriptTileSet& t, ScriptPosition tile)
 			{
-				const int terrain = t.Instance->GetTerrainBits(Detail::RequireTile(tile)).Terrain;
+				const int terrain = t.Instance->GetTerrainBits(Detail::RequireTile(tile.Value)).Terrain;
 				return terrain < 0 ? std::string() : t.Instance->GetTerrains()[static_cast<size_t>(terrain)].Name;
 			}, "The tile's terrain, or \"\" for none", Arg("tile"));
-		tileSet.Method("get_tile_joins", [](const ScriptTileSet& t, int tile)
+		tileSet.Method("get_tile_joins", [](const ScriptTileSet& t, ScriptPosition tile)
 			{
 				std::vector<std::string> joins;
-				const uint8_t bits = t.Instance->GetTerrainBits(Detail::RequireTile(tile)).Bits;
+				const uint8_t bits = t.Instance->GetTerrainBits(Detail::RequireTile(tile.Value)).Bits;
 				for (int bit = 0; bit < 8; bit++)
 				{
 					if (bits & (1 << bit))
@@ -1916,7 +1934,7 @@ namespace Bellows::Scripting {
 				}
 				return joins;
 			}, "The neighbors the tile joins up with: \"N\", \"NE\", \"E\", \"SE\", \"S\", \"SW\", \"W\", \"NW\"", Arg("tile"));
-		tileSet.Method("set_tile_terrain", [](ScriptTileSet& t, int tile, const std::string& terrain, const std::vector<std::string>& joins)
+		tileSet.Method("set_tile_terrain", [](ScriptTileSet& t, ScriptPosition tile, const std::string& terrain, const std::vector<std::string>& joins)
 			{
 				TileTerrainBits bits;
 				bits.Terrain = Detail::RequireTerrain(*t.Instance, terrain, true);
@@ -1927,28 +1945,30 @@ namespace Bellows::Scripting {
 						throw ScriptValueError("A join is \"N\", \"NE\", \"E\", \"SE\", \"S\", \"SW\", \"W\" or \"NW\", not '" + name + "'");
 					bits.Bits |= *bit;
 				}
-				t.Instance->SetTerrainBits(Detail::RequireTile(tile), bits);
+				t.Instance->SetTerrainBits(Detail::RequireTile(tile.Value), bits);
 			}, "Puts the tile in a terrain (\"\" for none), joining up with the neighbors listed (\"N\", \"NE\"...)",
 			Arg("tile"), Arg("terrain"), Arg("joins", std::vector<std::string>()));
-		tileSet.Method("set_animation", [](ScriptTileSet& t, int tile, const std::vector<int>& frames, float fps)
+		tileSet.Method("set_animation", [](ScriptTileSet& t, ScriptPosition tile, const std::vector<ScriptPosition>& frames, float fps)
 			{
 				if (!std::isfinite(fps) || fps < TileAnimation::MinFps || fps > TileAnimation::MaxFps)
 					throw ScriptValueError("A tile animation's fps is from 0.1 to 1000");
 				if (frames.size() > TileAnimation::MaxFrames)
 					throw ScriptValueError("A tile animation has at most 256 frames");
-				for (int frame : frames)
-					Detail::RequireTile(frame);
-				t.Instance->SetAnimation(Detail::RequireTile(tile), { frames, fps });
+				std::vector<int> tiles;
+				tiles.reserve(frames.size());
+				for (ScriptPosition frame : frames)
+					tiles.push_back(Detail::RequireTile(frame.Value));
+				t.Instance->SetAnimation(Detail::RequireTile(tile.Value), { std::move(tiles), fps });
 			}, "Makes cells painted with the tile show these tiles in turn, fps a second (usually starting with the tile itself); "
 			"no frames stops it animating", Arg("tile"), Arg("frames"), Arg("fps", 6.0f));
-		tileSet.Method("get_animation", [](const ScriptTileSet& t, int tile)
+		tileSet.Method("get_animation", [](const ScriptTileSet& t, ScriptPosition tile)
 			{
-				const TileAnimation* animation = t.Instance->GetAnimation(Detail::RequireTile(tile));
-				return animation ? animation->Frames : std::vector<int>();
+				const TileAnimation* animation = t.Instance->GetAnimation(Detail::RequireTile(tile.Value));
+				return animation ? Detail::ToPositions(animation->Frames) : std::vector<ScriptPosition>();
 			}, "The tiles an animated tile shows in turn, or [] for one that doesn't animate", Arg("tile"));
-		tileSet.Method("get_animation_fps", [](const ScriptTileSet& t, int tile)
+		tileSet.Method("get_animation_fps", [](const ScriptTileSet& t, ScriptPosition tile)
 			{
-				const TileAnimation* animation = t.Instance->GetAnimation(Detail::RequireTile(tile));
+				const TileAnimation* animation = t.Instance->GetAnimation(Detail::RequireTile(tile.Value));
 				return animation ? animation->Fps : 0.0f;
 			}, "An animated tile's frames a second, or 0", Arg("tile"));
 		tileSet.Method("save", [](ScriptTileSet& t, const std::string& path)
@@ -2043,16 +2063,21 @@ namespace Bellows::Scripting {
 			"\"Runtime/Meshes/<name>.glb\": give it wherever a mesh path goes");
 		meshClass.ReadOnly("point_count", [](const ScriptMesh& m) { return static_cast<int>(m.Instance->GetPoints().size()); }, "");
 		meshClass.ReadOnly("triangle_count", [](const ScriptMesh& m) { return static_cast<int>(m.Instance->GetTriangles().size() / 3); }, "");
-		meshClass.Method("build", [](const ScriptMesh& m, const std::vector<glm::vec3>& points, const std::vector<int>& triangles,
+		meshClass.Method("build", [](const ScriptMesh& m, const std::vector<glm::vec3>& points, const std::vector<ScriptPosition>& triangles,
 			const std::vector<glm::vec3>& normals, const std::vector<glm::vec3>& uvs, const std::vector<ColorValue>& colors)
 			{
 				std::vector<uint32_t> indices;
 				indices.reserve(triangles.size());
-				for (int index : triangles)
+				for (ScriptPosition index : triangles)
 				{
-					if (index < 0)
-						throw ScriptValueError("A triangle's points are numbered from 0, not " + std::to_string(index));
-					indices.push_back(static_cast<uint32_t>(index));
+					// Checked here, not left to the mesh, so the message counts the way the script does.
+					if (index.Value < 0 || static_cast<size_t>(index.Value) >= points.size())
+					{
+						if (points.empty())
+							throw ScriptValueError("A triangle uses point " + ShowPosition(index.Value) + ", but there are no points");
+						throw ScriptValueError("A triangle uses point " + ShowPosition(index.Value) + ", but the points are " + ShowPositions(points.size()));
+					}
+					indices.push_back(static_cast<uint32_t>(index.Value));
 				}
 				std::vector<glm::vec2> textureCoordinates;
 				textureCoordinates.reserve(uvs.size());
@@ -2065,7 +2090,7 @@ namespace Bellows::Scripting {
 				const std::string error = m.Instance->Set(points, std::move(indices), normals, std::move(textureCoordinates), std::move(pointColors));
 				if (!error.empty())
 					throw ScriptValueError(error);
-			}, "Builds it anew. triangles lists three point numbers (from 0) per triangle, counter-clockwise seen from its front. "
+			}, "Builds it anew. triangles lists three point numbers (from {first}) per triangle, counter-clockwise seen from its front. "
 			"With no normals they're worked out from the triangles, smooth where triangles share a point, and again whenever "
 			"the points move; uvs are each point's texture position (x and y; z is ignored), 0 when left out; colors, one per "
 			"point, multiply the material's color (none when left out)",
@@ -2126,10 +2151,10 @@ namespace Bellows::Scripting {
 		meshClass.ReadOnly("triangles",
 			[](const ScriptMesh& m)
 			{
-				std::vector<int> triangles;
+				std::vector<ScriptPosition> triangles;
 				triangles.reserve(m.Instance->GetTriangles().size());
 				for (uint32_t index : m.Instance->GetTriangles())
-					triangles.push_back(static_cast<int>(index));
+					triangles.push_back(ScriptPosition { static_cast<int>(index) });
 				return triangles;
 			}, "Three point numbers per triangle, as build() was given them");
 		meshClass.Method("save", [](const ScriptMesh& m, const std::string& path)
@@ -2187,21 +2212,21 @@ namespace Bellows::Scripting {
 				if (instances.size() >= MeshInstancesComponent::MaxInstances)
 					throw ScriptValueError("A MeshInstances holds at most " + std::to_string(MeshInstancesComponent::MaxInstances) + " copies");
 				instances.push_back(Detail::MakeInstance(position, rotation, scale));
-				return static_cast<int>(instances.size() - 1);
-			}, "Adds a copy at a position relative to the entity, turned by 'rotation' (degrees) and scaled; returns its index",
+				return ScriptPosition { static_cast<int>(instances.size() - 1) };
+			}, "Adds a copy at a position relative to the entity, turned by 'rotation' (degrees) and scaled; returns its number (the first is {first})",
 			Arg("position"), Arg("rotation", glm::vec3(0.0f)), Arg("scale", glm::vec3(1.0f)));
-		meshInstances.Method("set_instance", [](const MeshInstancesRef& r, int index, const glm::vec3& position, const glm::vec3& rotation, const glm::vec3& scale)
+		meshInstances.Method("set_instance", [](const MeshInstancesRef& r, ScriptPosition index, const glm::vec3& position, const glm::vec3& rotation, const glm::vec3& scale)
 			{
-				Detail::InstanceAt(r, index) = Detail::MakeInstance(position, rotation, scale);
+				Detail::InstanceAt(r, index.Value) = Detail::MakeInstance(position, rotation, scale);
 			}, "Places copy 'index' again: position, rotation (degrees) and scale", Arg("index"), Arg("position"), Arg("rotation", glm::vec3(0.0f)), Arg("scale", glm::vec3(1.0f)));
-		meshInstances.Method("instance_position", [](const MeshInstancesRef& r, int index) { return Detail::InstanceAt(r, index).Position; }, "Copy 'index''s position, relative to the entity", Arg("index"));
-		meshInstances.Method("instance_rotation", [](const MeshInstancesRef& r, int index) { return glm::degrees(Detail::InstanceAt(r, index).Rotation); }, "Copy 'index''s rotation in degrees", Arg("index"));
-		meshInstances.Method("instance_scale", [](const MeshInstancesRef& r, int index) { return Detail::InstanceAt(r, index).Scale; }, "Copy 'index''s scale", Arg("index"));
-		meshInstances.Method("remove_instance", [](const MeshInstancesRef& r, int index)
+		meshInstances.Method("instance_position", [](const MeshInstancesRef& r, ScriptPosition index) { return Detail::InstanceAt(r, index.Value).Position; }, "Copy 'index''s position, relative to the entity", Arg("index"));
+		meshInstances.Method("instance_rotation", [](const MeshInstancesRef& r, ScriptPosition index) { return glm::degrees(Detail::InstanceAt(r, index.Value).Rotation); }, "Copy 'index''s rotation in degrees", Arg("index"));
+		meshInstances.Method("instance_scale", [](const MeshInstancesRef& r, ScriptPosition index) { return Detail::InstanceAt(r, index.Value).Scale; }, "Copy 'index''s scale", Arg("index"));
+		meshInstances.Method("remove_instance", [](const MeshInstancesRef& r, ScriptPosition index)
 			{
-				Detail::InstanceAt(r, index);
+				Detail::InstanceAt(r, index.Value);
 				std::vector<MeshInstance>& instances = r.Get().Instances;
-				instances.erase(instances.begin() + index);
+				instances.erase(instances.begin() + index.Value);
 			}, "Removes copy 'index'; the copies after it move down one", Arg("index"));
 		meshInstances.Method("clear_instances", [](const MeshInstancesRef& r) { r.Get().Instances.clear(); }, "Removes every copy");
 
@@ -2254,12 +2279,12 @@ namespace Bellows::Scripting {
 				place.Data->ApplyBrush(TerrainBrush::Flatten, place.ToGrid(position), place.ToSamples(radius), strength, local);
 			}, "Moves the ground within 'radius' meters towards a world height, 'strength' (0 to 1) of the way at the center",
 			Arg("position"), Arg("radius"), Arg("height"), Arg("strength", 1.0f));
-		terrainClass.Method("paint", [](const TerrainRef& r, int layer, const glm::vec3& position, float radius, float strength)
+		terrainClass.Method("paint", [](const TerrainRef& r, ScriptPosition layer, const glm::vec3& position, float radius, float strength)
 			{
-				Detail::TerrainLayerAt(r, layer);
+				Detail::TerrainLayerAt(r, layer.Value);
 				const Detail::TerrainPlace place = Detail::GetTerrainPlace(r, true);
-				place.Data->Paint(static_cast<uint32_t>(layer), place.ToGrid(position), place.ToSamples(radius), strength);
-			}, "Paints a layer within 'radius' meters of a world position, 'strength' (0 to 1) of the way at the center",
+				place.Data->Paint(static_cast<uint32_t>(layer.Value), place.ToGrid(position), place.ToSamples(radius), strength);
+			}, "Paints a layer (its number, the first is {first}) within 'radius' meters of a world position, 'strength' (0 to 1) of the way at the center",
 			Arg("layer"), Arg("position"), Arg("radius"), Arg("strength", 1.0f));
 		terrainClass.Method("set_hole", [](const TerrainRef& r, const glm::vec3& position, float radius, bool hole)
 			{
@@ -2292,28 +2317,28 @@ namespace Bellows::Scripting {
 				layer.Tint = glm::vec3(Detail::EffectColor("Terrain", "add_layer's tint", tint));
 				layer.TileSize = Detail::RangeValue("A Terrain layer's tile_size", tileSize, 0.01f, 100000.0f, "0.01 to 100000 meters");
 				layers.push_back(std::move(layer));
-				return static_cast<int>(layers.size() - 1);
-			}, "Adds a texture layer (an image, or just a tint) whose textures repeat every 'tile_size' meters; returns its index for paint()",
+				return ScriptPosition { static_cast<int>(layers.size() - 1) };
+			}, "Adds a texture layer (an image, or just a tint) whose textures repeat every 'tile_size' meters; returns its number for paint() (the first is {first})",
 			Arg("albedo", std::string()), Arg("tint", ColorValue {}), Arg("tile_size", 4.0f), Arg("normal", std::string()));
-		terrainClass.Method("set_layer", [](const TerrainRef& r, int index, const std::string& albedo, const ColorValue& tint, float tileSize, const std::string& normal)
+		terrainClass.Method("set_layer", [](const TerrainRef& r, ScriptPosition index, const std::string& albedo, const ColorValue& tint, float tileSize, const std::string& normal)
 			{
-				TerrainLayer& layer = Detail::TerrainLayerAt(r, index);
+				TerrainLayer& layer = Detail::TerrainLayerAt(r, index.Value);
 				layer.AlbedoPath = albedo;
 				layer.NormalPath = normal;
 				layer.Tint = glm::vec3(Detail::EffectColor("Terrain", "set_layer's tint", tint));
 				layer.TileSize = Detail::RangeValue("A Terrain layer's tile_size", tileSize, 0.01f, 100000.0f, "0.01 to 100000 meters");
 			}, "Changes layer 'index''s image, tint, tile size and normal map",
 			Arg("index"), Arg("albedo", std::string()), Arg("tint", ColorValue {}), Arg("tile_size", 4.0f), Arg("normal", std::string()));
-		terrainClass.Method("layer_albedo", [](const TerrainRef& r, int index) { return Detail::TerrainLayerAt(r, index).AlbedoPath; }, "Layer 'index''s image", Arg("index"));
-		terrainClass.Method("layer_tint", [](const TerrainRef& r, int index) { return ColorValue { glm::vec4(Detail::TerrainLayerAt(r, index).Tint, 1.0f) }; },
+		terrainClass.Method("layer_albedo", [](const TerrainRef& r, ScriptPosition index) { return Detail::TerrainLayerAt(r, index.Value).AlbedoPath; }, "Layer 'index''s image", Arg("index"));
+		terrainClass.Method("layer_tint", [](const TerrainRef& r, ScriptPosition index) { return ColorValue { glm::vec4(Detail::TerrainLayerAt(r, index.Value).Tint, 1.0f) }; },
 			"Layer 'index''s tint", Arg("index"));
-		terrainClass.Method("layer_tile_size", [](const TerrainRef& r, int index) { return Detail::TerrainLayerAt(r, index).TileSize; },
+		terrainClass.Method("layer_tile_size", [](const TerrainRef& r, ScriptPosition index) { return Detail::TerrainLayerAt(r, index.Value).TileSize; },
 			"Meters one repeat of layer 'index''s textures covers", Arg("index"));
-		terrainClass.Method("remove_layer", [](const TerrainRef& r, int index)
+		terrainClass.Method("remove_layer", [](const TerrainRef& r, ScriptPosition index)
 			{
-				Detail::TerrainLayerAt(r, index);
+				Detail::TerrainLayerAt(r, index.Value);
 				std::vector<TerrainLayer>& layers = r.Get().Layers;
-				layers.erase(layers.begin() + index);
+				layers.erase(layers.begin() + index.Value);
 			}, "Removes layer 'index'; the layers after it move down one, and what was painted with them shows the next one's paint", Arg("index"));
 		terrainClass.Method("save", [](const TerrainRef& r)
 			{
@@ -3914,27 +3939,29 @@ namespace Bellows::Scripting {
 			"True when the last point joins back to the first, making a loop");
 		pathClass.ReadOnly("length", [](const PathRef& r) { return PathSystem::GetCurve(r.Get()).GetLength() * Detail::PathScale(r); },
 			"Meters along the whole curve, in the world");
-		pathClass.Method("point", [](const PathRef& r, int index) { return Detail::PathToWorld(r, r.Get().Points[Detail::PathIndex(r, index)].Position); },
-			"Where point 'index' is (0 is the first)", Arg("index"));
-		pathClass.Method("set_point", [](const PathRef& r, int index, const glm::vec3& position)
+		pathClass.Method("point", [](const PathRef& r, ScriptPosition index) { return Detail::PathToWorld(r, r.Get().Points[Detail::PathIndex(r, index.Value)].Position); },
+			"Where point 'index' is ({first} is the first)", Arg("index"));
+		pathClass.Method("set_point", [](const PathRef& r, ScriptPosition index, const glm::vec3& position)
 			{
-				r.Get().Points[Detail::PathIndex(r, index)].Position = Detail::PathToLocal(r, position);
+				r.Get().Points[Detail::PathIndex(r, index.Value)].Position = Detail::PathToLocal(r, position);
 			}, "Moves point 'index' to a position", Arg("index"), Arg("position"));
-		pathClass.Method("add_point", [](const PathRef& r, const glm::vec3& position, int index)
+		pathClass.Method("add_point", [](const PathRef& r, const glm::vec3& position, ScriptPosition index)
 			{
 				std::vector<PathPoint>& points = r.Get().Points;
 				if (points.size() >= PathComponent::MaxPoints)
 					throw ScriptValueError("A Path has at most " + std::to_string(PathComponent::MaxPoints) + " points");
-				if (index < -1 || index > static_cast<int>(points.size()))
-					throw ScriptValueError("A Path's add_point index must be from 0 to " + std::to_string(points.size()) + ", or -1 for the end");
-				const size_t at = index < 0 ? points.size() : static_cast<size_t>(index);
+				if (index.Value < -1 || index.Value > static_cast<int>(points.size()))
+					throw ScriptValueError("A Path's add_point index must be from " + ShowPosition(0) + " to " + ShowPosition(static_cast<int>(points.size()))
+						+ ", or " + ShowPosition(-1) + " for the end");
+				const size_t at = index.Value < 0 ? points.size() : static_cast<size_t>(index.Value);
 				points.insert(points.begin() + static_cast<std::ptrdiff_t>(at), PathPoint { Detail::PathToLocal(r, position) });
-				return static_cast<int>(at);
-			}, "Adds a point at a position, at the end or before point 'index', and returns its index", Arg("position"), Arg("index", -1));
-		pathClass.Method("remove_point", [](const PathRef& r, int index)
+				return ScriptPosition { static_cast<int>(at) };
+			}, "Adds a point at a position, at the end or before point 'index', and returns its number (the first is {first})",
+			Arg("position"), Arg("index", ScriptPosition { -1 }));
+		pathClass.Method("remove_point", [](const PathRef& r, ScriptPosition index)
 			{
 				std::vector<PathPoint>& points = r.Get().Points;
-				points.erase(points.begin() + static_cast<std::ptrdiff_t>(Detail::PathIndex(r, index)));
+				points.erase(points.begin() + static_cast<std::ptrdiff_t>(Detail::PathIndex(r, index.Value)));
 			}, "Removes point 'index'", Arg("index"));
 		pathClass.Method("point_at", [](const PathRef& r, float distance)
 			{
@@ -4409,13 +4436,13 @@ namespace Bellows::Scripting {
 		spriteAnimator.Property("start_clip", [](const SpriteAnimatorRef& r) { return r.Get().Clip; },
 			[](const SpriteAnimatorRef& r, const std::string& v) { r.Get().Clip = v; },
 			"The clip played (or shown) when the game starts; empty plays the set's first");
-		spriteAnimator.Property("start_frame", [](const SpriteAnimatorRef& r) { return r.Get().StartFrame; },
-			[](const SpriteAnimatorRef& r, int v)
+		spriteAnimator.Property("start_frame", [](const SpriteAnimatorRef& r) { return ScriptPosition { r.Get().StartFrame }; },
+			[](const SpriteAnimatorRef& r, ScriptPosition v)
 			{
-				if (v < 0 || static_cast<size_t>(v) >= SpriteClip::MaxFrames)
-					throw ScriptValueError("A SpriteAnimator's start_frame is from 0 to " + std::to_string(SpriteClip::MaxFrames - 1));
-				r.Get().StartFrame = v;
-			}, "The frame the start clip starts on, and the one the editor shows");
+				if (v.Value < 0 || static_cast<size_t>(v.Value) >= SpriteClip::MaxFrames)
+					throw ScriptValueError("A SpriteAnimator's start_frame is from " + ShowPositions(SpriteClip::MaxFrames) + ", not " + ShowPosition(v.Value));
+				r.Get().StartFrame = v.Value;
+			}, "The frame the start clip starts on (the first is {first}), and the one the editor shows");
 		spriteAnimator.Property("play_on_start", [](const SpriteAnimatorRef& r) { return r.Get().PlayOnStart; },
 			[](const SpriteAnimatorRef& r, bool v) { r.Get().PlayOnStart = v; }, "Off: it shows the start frame, still, until a script plays a clip");
 		spriteAnimator.Property("speed", [](const SpriteAnimatorRef& r) { return r.Get().Speed; },
@@ -4429,9 +4456,9 @@ namespace Bellows::Scripting {
 			}, "Times as fast, from -10 to 10; negative plays backward");
 		spriteAnimator.ReadOnly("clip", [](const SpriteAnimatorRef& r) { const SpriteClip* clip = Detail::SpriteAnimatorClip(r.Get()); return clip ? clip->Name : std::string(); },
 			"The clip shown, or \"\" for none (the sprite shows its own texture)");
-		spriteAnimator.Property("frame", [](const SpriteAnimatorRef& r) { return Detail::SpriteAnimatorClip(r.Get()) ? r.Get().RuntimeState.Frame : 0; },
-			[](const SpriteAnimatorRef& r, int v) { Detail::SpriteAnimatorSetFrame(r, v); },
-			"The frame of the clip shown, from 0; set it to jump to a frame (only while the game is playing)");
+		spriteAnimator.Property("frame", [](const SpriteAnimatorRef& r) { return ScriptPosition { Detail::SpriteAnimatorClip(r.Get()) ? r.Get().RuntimeState.Frame : 0 }; },
+			[](const SpriteAnimatorRef& r, ScriptPosition v) { Detail::SpriteAnimatorSetFrame(r, v.Value); },
+			"The frame of the clip shown, from {first}; set it to jump to a frame (only while the game is playing)");
 		spriteAnimator.ReadOnly("frame_count", [](const SpriteAnimatorRef& r) { const SpriteClip* clip = Detail::SpriteAnimatorClip(r.Get()); return clip ? static_cast<int>(clip->Frames.size()) : 0; },
 			"The frames in the clip shown (0 for none)");
 		spriteAnimator.ReadOnly("playing", [](const SpriteAnimatorRef& r) { return Detail::SpriteAnimatorClip(r.Get()) && r.Get().RuntimeState.Playing; },
@@ -4496,26 +4523,28 @@ namespace Bellows::Scripting {
 		tileMap.Property("collision", [](const TileMapRef& r) { return r.Get().Collision; }, [](const TileMapRef& r, bool v) { r.Get().Collision = v; },
 			"Its solid tiles collide with 2D bodies (as a static body, or as the entity's RigidBody2D)");
 		tileMap.ReadOnly("cell_count", [](const TileMapRef& r) { return static_cast<int64_t>(r.Get().Cells.Count()); }, "How many cells have a tile");
-		tileMap.Method("set_cell", [](const TileMapRef& r, int x, int y, int tile)
+		tileMap.Method("set_cell", [](const TileMapRef& r, int x, int y, ScriptPosition tile)
 			{
 				Detail::RequireCell(x, y);
-				if (tile < -1 || tile >= TileSet::MaxTiles)
-					throw ScriptValueError("A tile is a number from 0 to " + std::to_string(TileSet::MaxTiles - 1) + ", or -1 for none, not " + std::to_string(tile));
-				r.Get().Cells.Set({ x, y }, tile);
-			}, "Puts a tile (its number in the tileset, from 0) in the cell; -1 empties it", Arg("x"), Arg("y"), Arg("tile"));
-		tileMap.Method("get_cell", [](const TileMapRef& r, int x, int y) { return r.Get().Cells.Get({ x, y }); },
-			"The cell's tile, or -1 when it's empty", Arg("x"), Arg("y"));
+				if (tile.Value < -1 || tile.Value >= TileSet::MaxTiles)
+					throw ScriptValueError("A tile is a number from " + ShowPositions(static_cast<size_t>(TileSet::MaxTiles)) + ", or " + ShowPosition(-1)
+						+ " for none, not " + ShowPosition(tile.Value));
+				r.Get().Cells.Set({ x, y }, tile.Value);
+			}, "Puts a tile (its number in the tileset, from {first}) in the cell; {none} empties it", Arg("x"), Arg("y"), Arg("tile"));
+		tileMap.Method("get_cell", [](const TileMapRef& r, int x, int y) { return ScriptPosition { r.Get().Cells.Get({ x, y }) }; },
+			"The cell's tile, or {none} when it's empty", Arg("x"), Arg("y"));
 		tileMap.Method("erase_cell", [](const TileMapRef& r, int x, int y) { r.Get().Cells.Erase({ x, y }); }, "Empties the cell", Arg("x"), Arg("y"));
-		tileMap.Method("fill", [](const TileMapRef& r, int x1, int y1, int x2, int y2, int tile)
+		tileMap.Method("fill", [](const TileMapRef& r, int x1, int y1, int x2, int y2, ScriptPosition tile)
 			{
 				Detail::RequireCell(x1, y1);
 				Detail::RequireCell(x2, y2);
-				if (tile < -1 || tile >= TileSet::MaxTiles)
-					throw ScriptValueError("A tile is a number from 0 to " + std::to_string(TileSet::MaxTiles - 1) + ", or -1 for none, not " + std::to_string(tile));
+				if (tile.Value < -1 || tile.Value >= TileSet::MaxTiles)
+					throw ScriptValueError("A tile is a number from " + ShowPositions(static_cast<size_t>(TileSet::MaxTiles)) + ", or " + ShowPosition(-1)
+						+ " for none, not " + ShowPosition(tile.Value));
 				if (TileMapSystem::FillCount({ x1, y1 }, { x2, y2 }) > TileMapSystem::MaxFillCells)
 					throw ScriptValueError("fill covers at most 1,000,000 cells at a time");
-				return static_cast<int64_t>(TileMapSystem::Fill(r.Get().Cells, { x1, y1 }, { x2, y2 }, tile));
-			}, "Puts a tile in every cell of the rectangle between two corner cells (both included; -1 empties them). "
+				return static_cast<int64_t>(TileMapSystem::Fill(r.Get().Cells, { x1, y1 }, { x2, y2 }, tile.Value));
+			}, "Puts a tile in every cell of the rectangle between two corner cells (both included; {none} empties them). "
 			"Returns how many cells changed", Arg("x1"), Arg("y1"), Arg("x2"), Arg("y2"), Arg("tile"));
 		tileMap.Method("clear", [](const TileMapRef& r) { r.Get().Cells.Clear(); }, "Empties every cell");
 		tileMap.Method("paint_terrain", [](const TileMapRef& r, int x, int y, const std::string& terrain)
@@ -4694,7 +4723,8 @@ namespace Bellows::Scripting {
 			"Kept between min and max and snapped to step");
 
 		auto dropdown = api.template Class<UIDropdownRef>("UIDropdown",
-			"A button that opens a list of options; picking one raises 'changed' (index, widget), and its Text shows the selection");
+			"A button that opens a list of options; picking one raises 'changed' (the option's number, from {first}, and the widget), "
+			"and its Text shows the selection");
 		dropdown.Property("options", [](const UIDropdownRef& r) { return r.Get().Options; },
 			[](const UIDropdownRef& r, const std::vector<std::string>& v)
 			{
@@ -4702,9 +4732,10 @@ namespace Bellows::Scripting {
 				c.Options = v;
 				c.Selected = std::clamp(c.Selected, c.Options.empty() ? -1 : 0, static_cast<int>(c.Options.size()) - 1);
 			}, "The choices, in order");
-		dropdown.Property("selected", [](const UIDropdownRef& r) { return r.Get().Selected; },
+		// Like Entity.value, the number is counted the calling language's way (RequireDropdownIndex takes it back).
+		dropdown.Property("selected", [](const UIDropdownRef& r) { return static_cast<int>(PositionToNumber(r.Get().Selected, GetScriptPositionBase())); },
 			[](const UIDropdownRef& r, int v) { UIDropdownComponent& c = r.Get(); c.Selected = Detail::RequireDropdownIndex(c, v); },
-			"The selected option's index, or -1 for none");
+			"The selected option's number (the first is {first}), or {none} for none");
 		dropdown.ReadOnly("selected_text", [](const UIDropdownRef& r)
 			{
 				const UIDropdownComponent& c = r.Get();
@@ -4955,7 +4986,8 @@ namespace Bellows::Scripting {
 			"Whether the pointer and focus can reach a UI entity and everything under it");
 		entity.Property("value", [](const ScriptEntity& e) { return Detail::GetWidgetValue(e); },
 			[](const ScriptEntity& e, const ScriptValue& v) { Detail::SetWidgetValue(e, v); },
-			"A toggle's on/off (true or false), a slider's value, a dropdown's selected index, or a text input's text; setting it raises no 'changed'");
+			"A toggle's on/off (true or false), a slider's value, a dropdown's selected option (from {first}; {none} for none), or a text input's text; "
+			"setting it raises no 'changed'");
 		entity.Method("focus", [](const ScriptEntity& e)
 			{
 				Detail::RequireUIComponent<UIRectComponent>(e, "focus", "UIRect");
@@ -5659,37 +5691,37 @@ namespace Bellows::Scripting {
 				const std::optional<size_t> index = AudioEngine::AddBusEffect(bus, type);
 				if (!index)
 					throw ScriptValueError("The '" + bus + "' bus has " + std::to_string(AudioMixerConfig::MaxEffects) + " effects, the most a bus can have");
-				return static_cast<int>(*index);
+				return ScriptPosition { static_cast<int>(*index) };
 			}, "Adds an effect (low_pass, high_pass, reverb, delay, compressor or limiter) at the end of a bus's chain, with its "
-			"default settings; returns its number in the chain", Arg("bus"), Arg("effect"));
-		api.Function("remove_bus_effect", [](const std::string& bus, int index)
+			"default settings; returns its number in the chain (the first is {first})", Arg("bus"), Arg("effect"));
+		api.Function("remove_bus_effect", [](const std::string& bus, ScriptPosition index)
 			{
-				Detail::RequireBusEffect(bus, index);
-				AudioEngine::RemoveBusEffect(bus, static_cast<size_t>(index));
-			}, "Removes the effect at that number in a bus's chain (the first is 0); the ones after it move up", Arg("bus"), Arg("index"));
-		api.Function("set_bus_effect", [](const std::string& bus, int index, const std::string& setting, float value)
+				Detail::RequireBusEffect(bus, index.Value);
+				AudioEngine::RemoveBusEffect(bus, static_cast<size_t>(index.Value));
+			}, "Removes the effect at that number in a bus's chain (the first is {first}); the ones after it move up", Arg("bus"), Arg("index"));
+		api.Function("set_bus_effect", [](const std::string& bus, ScriptPosition index, const std::string& setting, float value)
 			{
-				const AudioEffectSetting& range = Detail::RequireEffectSetting(Detail::RequireBusEffect(bus, index), setting);
+				const AudioEffectSetting& range = Detail::RequireEffectSetting(Detail::RequireBusEffect(bus, index.Value), setting);
 				if (!std::isfinite(value))
 					throw ScriptValueError("A " + std::string(range.Name) + " needs an ordinary number");
-				AudioEngine::SetBusEffectValue(bus, static_cast<size_t>(index), setting, value);
+				AudioEngine::SetBusEffectValue(bus, static_cast<size_t>(index.Value), setting, value);
 			}, "Changes one setting of a bus's effect (kept in its range), as the sound plays: a low_pass's cutoff and resonance; "
 			"a reverb's room_size, damping, width, wet and dry; a delay's time, feedback, wet and dry; a compressor's threshold, ratio, "
 			"attack, release and makeup; a limiter's ceiling and release", Arg("bus"), Arg("index"), Arg("setting"), Arg("value"));
-		api.Function("get_bus_effect", [](const std::string& bus, int index, const std::string& setting)
+		api.Function("get_bus_effect", [](const std::string& bus, ScriptPosition index, const std::string& setting)
 			{
-				const AudioEffectConfig& effect = Detail::RequireBusEffect(bus, index);
+				const AudioEffectConfig& effect = Detail::RequireBusEffect(bus, index.Value);
 				Detail::RequireEffectSetting(effect, setting);
 				return effect.Get(setting);
 			}, "One setting of a bus's effect", Arg("bus"), Arg("index"), Arg("setting"));
-		api.Function("set_bus_effect_enabled", [](const std::string& bus, int index, bool enabled)
+		api.Function("set_bus_effect_enabled", [](const std::string& bus, ScriptPosition index, bool enabled)
 			{
-				Detail::RequireBusEffect(bus, index);
-				AudioEngine::SetBusEffectEnabled(bus, static_cast<size_t>(index), enabled);
+				Detail::RequireBusEffect(bus, index.Value);
+				AudioEngine::SetBusEffectEnabled(bus, static_cast<size_t>(index.Value), enabled);
 			}, "Turns a bus's effect on or off, keeping it and its settings in the chain", Arg("bus"), Arg("index"), Arg("enabled", true));
-		api.Function("is_bus_effect_enabled", [](const std::string& bus, int index)
+		api.Function("is_bus_effect_enabled", [](const std::string& bus, ScriptPosition index)
 			{
-				return Detail::RequireBusEffect(bus, index).Enabled;
+				return Detail::RequireBusEffect(bus, index.Value).Enabled;
 			}, "", Arg("bus"), Arg("index"));
 	}
 

@@ -105,6 +105,9 @@ namespace Bellows::Scripting {
 	{
 		std::optional<ScriptEntity> Target;
 		std::optional<ScriptEntity> Source;
+		// Which value is a list position, counted from 0 (a dropdown's option, for 'changed'), so each
+		// language can hand it over counted its own way.
+		std::optional<size_t> PositionAt;
 	};
 
 	// Receives every script event: ForgeScript's 'trigger door opened with self', Python's
@@ -153,7 +156,8 @@ namespace Bellows::Scripting {
 	// by entity first, whatever language each script is in. 'values' go as given (UI events end with
 	// the widget). The walk stops at an entity that no longer exists. The whole walk is one level of
 	// nesting, with the same limits as EmitScriptEvent.
-	void EmitScriptEventFrom(ScriptEntity source, const std::string& name, const ScriptValueList& values);
+	void EmitScriptEventFrom(ScriptEntity source, const std::string& name, const ScriptValueList& values,
+		std::optional<size_t> positionAt = std::nullopt);
 	// Delivers an event to every script, as EmitScriptEvent does, naming the entity it is about as its
 	// Source (with no Target), so ForgeScript's 'when "Hero" is destination reached' hears only Hero's.
 	void EmitScriptEventAbout(ScriptEntity source, const std::string& name, const ScriptValueList& values);
@@ -413,6 +417,44 @@ namespace Bellows::Scripting {
 	{
 		glm::vec4 Value { 1.0f };
 	};
+
+	// A position in a list that scripts number: a bus's effects, a path's points, a tileset's tiles, a
+	// mesh's points. Engine code always counts it from 0, as Python does; ForgeScript counts from 1, like
+	// its own lists (ForgeScript 2.0, Ron's call of Dec 21 2026), so its binder adds 1 going out and takes
+	// 1 coming in. -1 means none, where a function takes none (an empty tile, "at the end"); in
+	// ForgeScript that is 0, and -1 works too. Coordinates (pixels, grid cells) are not positions.
+	struct ScriptPosition
+	{
+		int Value = 0;
+	};
+
+	// The number scripts on this thread count positions from: 0 for Python and the engine's own code, 1
+	// while a ForgeScript call runs (ScopedScriptPositionBase). Messages about positions go through
+	// ShowPosition and ShowPositions, so each language reads its own numbers ("points 1 to 3").
+	int GetScriptPositionBase();
+
+	class ScopedScriptPositionBase
+	{
+	public:
+		explicit ScopedScriptPositionBase(int base);
+		~ScopedScriptPositionBase();
+		ScopedScriptPositionBase(const ScopedScriptPositionBase&) = delete;
+		ScopedScriptPositionBase& operator=(const ScopedScriptPositionBase&) = delete;
+	private:
+		int m_Previous;
+	};
+
+	// A position (counted from 0) as the calling script counts it; -1, none, as that language writes none.
+	std::string ShowPosition(int position);
+	// The positions of a list of 'count' items as the calling script counts them: "0 to 2" or "1 to 3".
+	std::string ShowPositions(size_t count);
+	// A position that travels as a plain number (Entity.value, a dropdown's 'changed' event), counted from
+	// 'base', and back. Counting from 1, none (-1) is 0, and a number below 0 stays as written.
+	double PositionToNumber(int position, int base);
+	double NumberToPosition(double number, int base);
+	// An API description with "{first}" filled in by the first position a language counts from (0 or 1),
+	// and "{none}" by how it writes no position (-1 or 0).
+	std::string FillFirstPosition(const char* doc, int first);
 
 	// Vectors and colors scripts give the engine must hold ordinary numbers: a NaN or infinite position
 	// spreads through physics and rendering, and saves as null. Both languages check every vector

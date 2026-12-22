@@ -3152,8 +3152,11 @@ namespace Bellows {
 			}
 			else
 				UI::Property("Clip", c.Clip, "The clip played (or shown) when the game starts; empty plays the set's first");
-			UI::Property("Start Frame", c.StartFrame, 0, static_cast<int>(SpriteClip::MaxFrames) - 1,
-				"The frame the clip starts on (from 0), and the one shown here while editing");
+			// Shown counted from 1, as the Sprite Frames editor and ForgeScript count frames; saved from 0.
+			int startFrame = c.StartFrame + 1;
+			if (UI::Property("Start Frame", startFrame, 1, static_cast<int>(SpriteClip::MaxFrames),
+				"The frame the clip starts on (the first is 1), and the one shown here while editing"))
+				c.StartFrame = startFrame - 1;
 			UI::Property("Play On Start", c.PlayOnStart, "Starts the clip when the game starts; otherwise it shows the start frame until a script plays one");
 			UI::PropertySlider("Speed", c.Speed, -SpriteAnimatorComponent::MaxSpeed, SpriteAnimatorComponent::MaxSpeed, "%.2f", "Times as fast; negative plays backward");
 			// The preview plays here without changing the scene: nothing it does is saved or undone.
@@ -4324,7 +4327,7 @@ namespace Bellows {
 		{
 			MeshInstance& instance = c.Instances[i];
 			ImGui::PushID(static_cast<int>(i));
-			const std::string label = "Copy " + std::to_string(i);
+			const std::string label = "Copy " + std::to_string(i + 1);
 			const bool open = ImGui::TreeNodeEx(label.c_str(), ImGuiTreeNodeFlags_SpanAvailWidth);
 			if (ImGui::BeginPopupContextItem("CopyMenu"))
 			{
@@ -4437,7 +4440,7 @@ namespace Bellows {
 			{
 				std::vector<std::string> names;
 				for (size_t i = 0; i < c.Layers.size(); i++)
-					names.push_back("Layer " + std::to_string(i) + (c.Layers[i].AlbedoPath.empty() ? "" : "  " + std::filesystem::path(c.Layers[i].AlbedoPath).stem().string()));
+					names.push_back("Layer " + std::to_string(i + 1) + (c.Layers[i].AlbedoPath.empty() ? "" : "  " + std::filesystem::path(c.Layers[i].AlbedoPath).stem().string()));
 				std::vector<const char*> items;
 				for (const std::string& name : names)
 					items.push_back(name.c_str());
@@ -4481,7 +4484,7 @@ namespace Bellows {
 		{
 			TerrainLayer& layer = c.Layers[i];
 			ImGui::PushID(static_cast<int>(i));
-			const std::string label = "Layer " + std::to_string(i) + (layer.AlbedoPath.empty() ? "" : "  " + std::filesystem::path(layer.AlbedoPath).stem().string());
+			const std::string label = "Layer " + std::to_string(i + 1) + (layer.AlbedoPath.empty() ? "" : "  " + std::filesystem::path(layer.AlbedoPath).stem().string());
 			const bool open = ImGui::TreeNodeEx(label.c_str(), ImGuiTreeNodeFlags_SpanAvailWidth | (i == 0 ? ImGuiTreeNodeFlags_DefaultOpen : 0));
 			if (ImGui::BeginPopupContextItem("LayerMenu"))
 			{

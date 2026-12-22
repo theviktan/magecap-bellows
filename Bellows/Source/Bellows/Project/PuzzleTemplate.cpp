@@ -24,9 +24,9 @@ namespace Bellows::ProjectTemplates {
 
 constant WIDTH is 10
 constant HEIGHT is 20
-constant GHOST is 7            # The tileset's tiles: 0 to 6 the pieces' blocks, then these
-constant EMPTY is 9
-constant FLASH is 10
+constant GHOST is 8            # The tileset's tiles: 1 to 7 the pieces' blocks, then these
+constant EMPTY is 10
+constant FLASH is 11
 
 set fall_seconds to 0.8        # Seconds a piece takes to fall a row at level 1
 set speed_up to 0.85           # Each level, the time to fall a row is multiplied by this
@@ -75,8 +75,8 @@ when created
 	for y from 0 to HEIGHT - 1 do
 		for x from 0 to WIDTH - 1 do
 			set tile to _tiles.get_cell(x, y)
-			if tile is between 0 and 6 then
-				_board.put([x + 1, y + 1], tile + 1)
+			if tile is between 1 and 7 then
+				_board.put([x + 1, y + 1], tile)
 			end
 		end
 	end
@@ -244,7 +244,7 @@ function draw()
 	for y from 0 to HEIGHT - 1 do
 		for x from 0 to WIDTH - 1 do
 			set block to block_at(x, y)
-			_tiles.set_cell(x, y, EMPTY if block is 0 otherwise block - 1)
+			_tiles.set_cell(x, y, EMPTY if block is 0 otherwise block)
 		end
 	end
 	for each row in _clearing do
@@ -261,7 +261,7 @@ function draw()
 	end
 	for each cell in _cells do
 		if cell[2] + _y is below HEIGHT then
-			_tiles.set_cell(cell[1] + _x, cell[2] + _y, _kind - 1)
+			_tiles.set_cell(cell[1] + _x, cell[2] + _y, _kind)
 		end
 	end
 end
@@ -269,7 +269,7 @@ end
 function draw_preview()
 	_preview.fill(0, 0, 3, 3, EMPTY)
 	for each cell in _shapes[_next]["cells"] do
-		_preview.set_cell(cell[1], cell[2], _next - 1)
+		_preview.set_cell(cell[1], cell[2], _next)
 	end
 end
 

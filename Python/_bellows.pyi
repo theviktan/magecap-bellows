@@ -1038,7 +1038,7 @@ class Entity:
     def interactable(self, value: bool) -> None: ...
     @property
     def value(self) -> typing.Any:
-        """A toggle's on/off (true or false), a slider's value, a dropdown's selected index, or a text input's text; setting it raises no 'changed'"""
+        """A toggle's on/off (true or false), a slider's value, a dropdown's selected option (from 0; -1 for none), or a text input's text; setting it raises no 'changed'"""
     @value.setter
     def value(self, value: typing.Any) -> None: ...
     def focus(self) -> bool:
@@ -1767,7 +1767,7 @@ class MeshInstances:
     def instance_count(self) -> int:
         """How many copies it draws"""
     def add_instance(self, position: Vec3 | typing.Sequence[float], rotation: Vec3 | typing.Sequence[float] = Vec3(0, 0, 0), scale: Vec3 | typing.Sequence[float] = Vec3(1, 1, 1)) -> int:
-        """Adds a copy at a position relative to the entity, turned by 'rotation' (degrees) and scaled; returns its index"""
+        """Adds a copy at a position relative to the entity, turned by 'rotation' (degrees) and scaled; returns its number (the first is 0)"""
     def set_instance(self, index: int, position: Vec3 | typing.Sequence[float], rotation: Vec3 | typing.Sequence[float] = Vec3(0, 0, 0), scale: Vec3 | typing.Sequence[float] = Vec3(1, 1, 1)) -> None:
         """Places copy 'index' again: position, rotation (degrees) and scale"""
     def instance_position(self, index: int) -> Vec3:
@@ -2204,7 +2204,7 @@ class Path:
     def set_point(self, index: int, position: Vec3 | typing.Sequence[float]) -> None:
         """Moves point 'index' to a position"""
     def add_point(self, position: Vec3 | typing.Sequence[float], index: int = -1) -> int:
-        """Adds a point at a position, at the end or before point 'index', and returns its index"""
+        """Adds a point at a position, at the end or before point 'index', and returns its number (the first is 0)"""
     def remove_point(self, index: int) -> None:
         """Removes point 'index'"""
     def point_at(self, distance: float) -> Vec3:
@@ -2811,7 +2811,7 @@ class SpriteAnimator:
     def start_clip(self, value: str) -> None: ...
     @property
     def start_frame(self) -> int:
-        """The frame the start clip starts on, and the one the editor shows"""
+        """The frame the start clip starts on (the first is 0), and the one the editor shows"""
     @start_frame.setter
     def start_frame(self, value: int) -> None: ...
     @property
@@ -2971,7 +2971,7 @@ class Terrain:
     def flatten(self, position: Vec3 | typing.Sequence[float], radius: float, height: float, strength: float = 1.0) -> None:
         """Moves the ground within 'radius' meters towards a world height, 'strength' (0 to 1) of the way at the center"""
     def paint(self, layer: int, position: Vec3 | typing.Sequence[float], radius: float, strength: float = 1.0) -> None:
-        """Paints a layer within 'radius' meters of a world position, 'strength' (0 to 1) of the way at the center"""
+        """Paints a layer (its number, the first is 0) within 'radius' meters of a world position, 'strength' (0 to 1) of the way at the center"""
     def set_hole(self, position: Vec3 | typing.Sequence[float], radius: float, hole: bool = True) -> None:
         """Cuts a hole (or fills one, hole=False) in every cell within 'radius' meters: nothing is drawn there and nothing stands on it"""
     def grid_height(self, column: int, row: int) -> float:
@@ -2982,7 +2982,7 @@ class Terrain:
     def layer_count(self) -> int:
         """How many texture layers it has (up to 8)"""
     def add_layer(self, albedo: str = '', tint: Vec4 | typing.Sequence[float] = Vec4(1, 1, 1, 1), tile_size: float = 4.0, normal: str = '') -> int:
-        """Adds a texture layer (an image, or just a tint) whose textures repeat every 'tile_size' meters; returns its index for paint()"""
+        """Adds a texture layer (an image, or just a tint) whose textures repeat every 'tile_size' meters; returns its number for paint() (the first is 0)"""
     def set_layer(self, index: int, albedo: str = '', tint: Vec4 | typing.Sequence[float] = Vec4(1, 1, 1, 1), tile_size: float = 4.0, normal: str = '') -> None:
         """Changes layer 'index''s image, tint, tile size and normal map"""
     def layer_albedo(self, index: int) -> str:
@@ -3517,7 +3517,7 @@ class UICanvas:
 
 
 class UIDropdown:
-    """A button that opens a list of options; picking one raises 'changed' (index, widget), and its Text shows the selection"""
+    """A button that opens a list of options; picking one raises 'changed' (the option's number, from 0, and the widget), and its Text shows the selection"""
     @property
     def options(self) -> list[str]:
         """The choices, in order"""
@@ -3525,7 +3525,7 @@ class UIDropdown:
     def options(self, value: typing.Sequence[str]) -> None: ...
     @property
     def selected(self) -> int:
-        """The selected option's index, or -1 for none"""
+        """The selected option's number (the first is 0), or -1 for none"""
     @selected.setter
     def selected(self, value: int) -> None: ...
     @property
@@ -4026,7 +4026,7 @@ def action_names() -> list[str]:
     """The project's input actions, sorted by name"""
 
 def add_bus_effect(bus: str, effect: str) -> int:
-    """Adds an effect (low_pass, high_pass, reverb, delay, compressor or limiter) at the end of a bus's chain, with its default settings; returns its number in the chain"""
+    """Adds an effect (low_pass, high_pass, reverb, delay, compressor or limiter) at the end of a bus's chain, with its default settings; returns its number in the chain (the first is 0)"""
 
 def bake_navigation(area_min: Vec3 | typing.Sequence[float] | None = None, area_max: Vec3 | typing.Sequence[float] | None = None) -> None:
     """Bakes the scene's navmesh again from its static colliders, terrains and NavLinks, for worlds built while the game runs. With no area it bakes the whole scene now (a big world takes a moment) and raises an error saying why when there's nothing to walk on. With an area (two opposite corners; only the sides count, not the heights) it bakes just the navmesh's 32 m squares the area touches, in the background while the game goes on: the new navmesh takes over a frame or more later and agents walk on, finding new paths. Areas asked for while one bakes are baked together after it. Ground beyond what the navmesh covers needs a whole bake"""
