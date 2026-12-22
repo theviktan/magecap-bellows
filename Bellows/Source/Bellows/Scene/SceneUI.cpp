@@ -384,16 +384,19 @@ namespace Bellows {
 		{
 			const float size = std::min(rect.GetSize().y * 0.3f, 12.0f * scale);
 			const glm::vec2 center(rect.Max.x - std::min(rect.GetSize().y, 48.0f * scale) * 0.5f, (rect.Min.y + rect.Max.y) * 0.5f);
-			constexpr int c_Rows = 5;
-			const float rowHeight = size / static_cast<float>(c_Rows);
+			// A triangle twice as wide as tall, one whole pixel row at a time: rows that met between pixels
+			// would blend at their seams and show as stripes.
+			const int rows = std::max(static_cast<int>(std::round(size)), 1);
+			const float top = std::round(center.y - static_cast<float>(rows) * 0.5f);
 			UIRectStyle style;
 			style.Color = color;
-			for (int i = 0; i < c_Rows; i++)
+			for (int i = 0; i < rows; i++)
 			{
-				const int widthIndex = open ? i : c_Rows - 1 - i;
-				const float halfWidth = size * (static_cast<float>(widthIndex) + 1.0f) / static_cast<float>(c_Rows);
-				const float top = center.y - size * 0.5f + rowHeight * static_cast<float>(i);
-				renderer.SubmitUIRect(glm::vec2(center.x - halfWidth, top), glm::vec2(center.x + halfWidth, top + rowHeight), style, nullptr, entityID, &clip);
+				// Each row as wide as the triangle at its middle.
+				const float fromPoint = (static_cast<float>(open ? i : rows - 1 - i) + 0.5f) / static_cast<float>(rows);
+				const float halfWidth = size * fromPoint;
+				const float y = top + static_cast<float>(i);
+				renderer.SubmitUIRect(glm::vec2(center.x - halfWidth, y), glm::vec2(center.x + halfWidth, y + 1.0f), style, nullptr, entityID, &clip);
 			}
 		}
 
