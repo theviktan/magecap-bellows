@@ -793,8 +793,11 @@ namespace Bellows {
 				values.emplace_back(*number);
 			else if (const std::string* text = std::get_if<std::string>(&event.Value))
 				values.emplace_back(*text);
+			// A dropdown's new value is the option chosen: a list position each language counts its own way.
+			const bool option = event.Name == "changed" && source.HasComponent<UIDropdownComponent>();
 			values.emplace_back(Scripting::ScriptEntity(source));
-			Scripting::EmitScriptEventFrom(Scripting::ScriptEntity(source), event.Name, values);
+			Scripting::EmitScriptEventFrom(Scripting::ScriptEntity(source), event.Name, values,
+				option ? std::optional<size_t>(0) : std::nullopt);
 		}
 	}
 

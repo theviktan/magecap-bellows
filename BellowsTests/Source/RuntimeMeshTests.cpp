@@ -273,7 +273,8 @@ TEST_CASE("Python builds, changes, reads back and saves a mesh, which loads agai
 		CHECK(output.find("REFUSED") != std::string::npos);
 	}
 	REQUIRE(ScriptEngine::ExecuteSource("try:\n    m.build([(0, 0, 0)], [0, 0, 1])\nexcept ValueError as e:\n    print(e)\n", output));
-	CHECK(output.find("A triangle uses point 1, but there are only 1 points (numbered from 0)") != std::string::npos);
+	// Python counts the points from 0 (ForgeScript from 1: FeatureTest.forge checks its message).
+	CHECK(output.find("A triangle uses point 1, but the points are 0 to 0") != std::string::npos);
 
 	// An empty mesh has nothing to save; remove() frees the name.
 	REQUIRE(ScriptEngine::ExecuteSource("e = bellows.Mesh('Empty')\ntry:\n    e.save('Models/Empty.glb')\nexcept RuntimeError as x:\n    print('NOT SAVED', x)\n", output));

@@ -1266,7 +1266,7 @@
 				}
 			],
 			"returns": "int",
-			"doc": "Adds an effect (low_pass, high_pass, reverb, delay, compressor or limiter) at the end of a bus's chain, with its default settings; returns its number in the chain"
+			"doc": "Adds an effect (low_pass, high_pass, reverb, delay, compressor or limiter) at the end of a bus's chain, with its default settings; returns its number in the chain (the first is 1)"
 		},
 		{
 			"name": "remove_bus_effect",
@@ -1281,7 +1281,7 @@
 				}
 			],
 			"returns": "None",
-			"doc": "Removes the effect at that number in a bus's chain (the first is 0); the ones after it move up"
+			"doc": "Removes the effect at that number in a bus's chain (the first is 1); the ones after it move up"
 		},
 		{
 			"name": "set_bus_effect",
@@ -1605,7 +1605,7 @@
 		},
 		{
 			"name": "TileSet",
-			"doc": "An image cut into a grid of numbered tiles (from 0, left to right, then top to bottom) and which of them are solid. TileMaps name it by its path: save it, then set a TileMap's tileset to that path",
+			"doc": "An image cut into a grid of numbered tiles (from 1, left to right, then top to bottom) and which of them are solid. TileMaps name it by its path: save it, then set a TileMap's tileset to that path",
 			"members": [
 				{
 					"name": "load",
@@ -2091,7 +2091,7 @@
 						}
 					],
 					"returns": "None",
-					"doc": "Builds it anew. triangles lists three point numbers (from 0) per triangle, counter-clockwise seen from its front. With no normals they're worked out from the triangles, smooth where triangles share a point, and again whenever the points move; uvs are each point's texture position (x and y; z is ignored), 0 when left out; colors, one per point, multiply the material's color (none when left out)"
+					"doc": "Builds it anew. triangles lists three point numbers (from 1) per triangle, counter-clockwise seen from its front. With no normals they're worked out from the triangles, smooth where triangles share a point, and again whenever the points move; uvs are each point's texture position (x and y; z is ignored), 0 when left out; colors, one per point, multiply the material's color (none when left out)"
 				},
 				{
 					"name": "points",
@@ -2285,7 +2285,7 @@
 						}
 					],
 					"returns": "int",
-					"doc": "Adds a copy at a position relative to the entity, turned by 'rotation' (degrees) and scaled; returns its index"
+					"doc": "Adds a copy at a position relative to the entity, turned by 'rotation' (degrees) and scaled; returns its number (the first is 1)"
 				},
 				{
 					"name": "set_instance",
@@ -2532,7 +2532,7 @@
 						}
 					],
 					"returns": "None",
-					"doc": "Paints a layer within 'radius' meters of a world position, 'strength' (0 to 1) of the way at the center"
+					"doc": "Paints a layer (its number, the first is 1) within 'radius' meters of a world position, 'strength' (0 to 1) of the way at the center"
 				},
 				{
 					"name": "set_hole",
@@ -2629,7 +2629,7 @@
 						}
 					],
 					"returns": "int",
-					"doc": "Adds a texture layer (an image, or just a tint) whose textures repeat every 'tile_size' meters; returns its index for paint()"
+					"doc": "Adds a texture layer (an image, or just a tint) whose textures repeat every 'tile_size' meters; returns its number for paint() (the first is 1)"
 				},
 				{
 					"name": "set_layer",
@@ -5594,7 +5594,7 @@
 						}
 					],
 					"returns": "Vec3",
-					"doc": "Where point 'index' is (0 is the first)"
+					"doc": "Where point 'index' is (1 is the first)"
 				},
 				{
 					"name": "set_point",
@@ -5623,11 +5623,11 @@
 						{
 							"name": "index",
 							"type": "int",
-							"default": -1
+							"default": 0
 						}
 					],
 					"returns": "int",
-					"doc": "Adds a point at a position, at the end or before point 'index', and returns its index"
+					"doc": "Adds a point at a position, at the end or before point 'index', and returns its number (the first is 1)"
 				},
 				{
 					"name": "remove_point",
@@ -6368,7 +6368,7 @@
 					"name": "start_frame",
 					"kind": "property",
 					"type": "int",
-					"doc": "The frame the start clip starts on, and the one the editor shows"
+					"doc": "The frame the start clip starts on (the first is 1), and the one the editor shows"
 				},
 				{
 					"name": "play_on_start",
@@ -6393,7 +6393,7 @@
 					"name": "frame",
 					"kind": "property",
 					"type": "int",
-					"doc": "The frame of the clip shown, from 0; set it to jump to a frame (only while the game is playing)"
+					"doc": "The frame of the clip shown, from 1; set it to jump to a frame (only while the game is playing)"
 				},
 				{
 					"name": "frame_count",
@@ -6549,7 +6549,7 @@
 						}
 					],
 					"returns": "None",
-					"doc": "Puts a tile (its number in the tileset, from 0) in the cell; -1 empties it"
+					"doc": "Puts a tile (its number in the tileset, from 1) in the cell; 0 empties it"
 				},
 				{
 					"name": "get_cell",
@@ -6565,7 +6565,7 @@
 						}
 					],
 					"returns": "int",
-					"doc": "The cell's tile, or -1 when it's empty"
+					"doc": "The cell's tile, or 0 when it's empty"
 				},
 				{
 					"name": "erase_cell",
@@ -6609,7 +6609,7 @@
 						}
 					],
 					"returns": "int",
-					"doc": "Puts a tile in every cell of the rectangle between two corner cells (both included; -1 empties them). Returns how many cells changed"
+					"doc": "Puts a tile in every cell of the rectangle between two corner cells (both included; 0 empties them). Returns how many cells changed"
 				},
 				{
 					"name": "clear",
@@ -7055,7 +7055,7 @@
 		},
 		{
 			"name": "UIDropdown",
-			"doc": "A button that opens a list of options; picking one raises 'changed' (index, widget), and its Text shows the selection",
+			"doc": "A button that opens a list of options; picking one raises 'changed' (the option's number, from 1, and the widget), and its Text shows the selection",
 			"members": [
 				{
 					"name": "options",
@@ -7067,7 +7067,7 @@
 					"name": "selected",
 					"kind": "property",
 					"type": "int",
-					"doc": "The selected option's index, or -1 for none"
+					"doc": "The selected option's number (the first is 1), or 0 for none"
 				},
 				{
 					"name": "selected_text",
@@ -7470,7 +7470,7 @@
 					"name": "value",
 					"kind": "property",
 					"type": "Value",
-					"doc": "A toggle's on/off (true or false), a slider's value, a dropdown's selected index, or a text input's text; setting it raises no 'changed'"
+					"doc": "A toggle's on/off (true or false), a slider's value, a dropdown's selected option (from 1; 0 for none), or a text input's text; setting it raises no 'changed'"
 				},
 				{
 					"name": "focus",
@@ -8514,7 +8514,7 @@
 					"type": "Entity"
 				}
 			],
-			"doc": "Sent up from a toggle (yes/no), a slider or dropdown (a number) or a text box (its text) when its value changes"
+			"doc": "Sent up from a toggle (yes/no), a slider (a number), a dropdown (the option's number, the first is 1) or a text box (its text) when its value changes"
 		},
 		{
 			"name": "submitted",

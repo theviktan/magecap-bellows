@@ -1362,7 +1362,12 @@ class FeatureTest(bellows.Script):
         self.check(not bellows.is_bus_effect_enabled("Music", index), "set_bus_effect_enabled")
         self.check(raises(lambda: bellows.add_bus_effect("Music", "chorus"), ValueError), "unknown effects are rejected")
         self.check(raises(lambda: bellows.set_bus_effect("Music", index, "cutoff", 1.0), ValueError), "a setting the effect hasn't is rejected")
-        self.check(raises(lambda: bellows.remove_bus_effect("Music", 3), ValueError), "an effect number past the chain is rejected")
+        try:
+            bellows.remove_bus_effect("Music", 3)
+            message = ""
+        except ValueError as error:
+            message = str(error)
+        self.check("there's no number 3 (the first is 0)" in message, "an effect number past the chain is rejected, counted from 0")
         bellows.remove_bus_effect("Music", index)
         self.check(bellows.bus_effects("Music") == [], "remove_bus_effect")
 

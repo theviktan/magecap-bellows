@@ -235,7 +235,8 @@ namespace Bellows {
 			if (grid.Hovered >= 0)
 			{
 				const TileCollision now = tileSet.GetCollision(grid.Hovered);
-				ImGui::SetTooltip("Tile %d: %s (click to make it %s)", grid.Hovered, CollisionText(now), CollisionText(NextCollision(now)));
+				// Tiles are shown counted from 1, as ForgeScript counts them; files and Python keep counting from 0.
+				ImGui::SetTooltip("Tile %d: %s (click to make it %s)", grid.Hovered + 1, CollisionText(now), CollisionText(NextCollision(now)));
 			}
 			if (grid.Clicked >= 0)
 			{
@@ -259,7 +260,7 @@ namespace Bellows {
 			else
 				action = std::string("Click to ") + (bits.Terrain == m_Terrain && (bits.Bits & bit) ? "stop it joining " : "make it join ")
 					+ TerrainBits::ToString(bit);
-			ImGui::SetTooltip("Tile %d: %s\n%s", regionTile, now.c_str(), action.c_str());
+			ImGui::SetTooltip("Tile %d: %s\n%s", regionTile + 1, now.c_str(), action.c_str());
 			if (grid.Clicked == regionTile && !cornerOfSides)
 			{
 				TileTerrainBits next = bits;
@@ -278,7 +279,7 @@ namespace Bellows {
 			if (grid.Hovered >= 0)
 			{
 				const TileAnimation* animation = tileSet.GetAnimation(grid.Hovered);
-				ImGui::SetTooltip("Tile %d%s", grid.Hovered, animation ? " (animated)" : "");
+				ImGui::SetTooltip("Tile %d%s", grid.Hovered + 1, animation ? " (animated)" : "");
 			}
 			if (grid.Clicked >= 0)
 			{
@@ -417,7 +418,7 @@ namespace Bellows {
 			return false;
 		}
 		bool changed = false;
-		UI::SectionHeader(("Tile " + std::to_string(m_AnimatedTile)).c_str());
+		UI::SectionHeader(("Tile " + std::to_string(m_AnimatedTile + 1)).c_str());
 		const TileAnimation* current = tileSet.GetAnimation(m_AnimatedTile);
 		TileAnimation animation = current ? *current : TileAnimation();
 		if (UI::BeginPropertyGrid("TileAnimation"))
@@ -444,7 +445,7 @@ namespace Bellows {
 					changed = true;
 				std::string frames;
 				for (int frame : animation.Frames)
-					frames += (frames.empty() ? "" : ", ") + std::to_string(frame);
+					frames += (frames.empty() ? "" : ", ") + std::to_string(frame + 1);
 				UI::PropertyText("Shows", frames.c_str());
 			}
 			UI::EndPropertyGrid();

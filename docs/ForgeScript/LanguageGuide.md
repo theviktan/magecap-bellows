@@ -2236,7 +2236,7 @@ sorts out which script is slow.
 
 ## 19. Rules worth remembering
 
-1. **Positions start at 1.** `list[1]` is the first item, `list[-1]` the last.
+1. **Positions start at 1.** `list[1]` is the first item, `list[-1]` the last. The engine's numbered things count from 1 too (2.0.0): a path's first point is `route.point(1)`, a tileset's first tile is tile 1, and an empty cell is 0. See [Using the API from ForgeScript](../ScriptingAPI.md#using-the-api-from-forgescript).
 2. **`set ... to` changes values. `is` compares them.** There is no `=`.
 3. **Every block ends with `end`:** `if`, `for`, `while`, `until`, `repeat`, `match`, `function`, `phrase`, `kind`, `when`, `try`, timers (`every 3 seconds`, `after 2 seconds`) and `test`.
 4. **`then` and `do` are optional** but make code easier to read.

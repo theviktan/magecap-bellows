@@ -103,6 +103,7 @@ namespace Bellows::Scripting {
 			else if constexpr (std::is_same_v<U, glm::vec4>) return "Vec4";
 			else if constexpr (std::is_same_v<U, glm::quat>) return "Quat";
 			else if constexpr (std::is_same_v<U, ColorValue>) return "Vec4 | list[float]";
+			else if constexpr (std::is_same_v<U, ScriptPosition>) return "int";
 			else if constexpr (std::is_same_v<U, KeyArg>) return "Key | str";
 			else if constexpr (std::is_same_v<U, MouseButtonArg>) return "MouseButton | str";
 			else if constexpr (std::is_same_v<U, ComponentName>) return "str";
@@ -135,6 +136,8 @@ namespace Bellows::Scripting {
 			else if constexpr (std::is_same_v<U, glm::vec3>) return Json::array({ value.x, value.y, value.z });
 			else if constexpr (std::is_same_v<U, glm::vec4>) return Json::array({ value.x, value.y, value.z, value.w });
 			else if constexpr (std::is_same_v<U, ColorValue>) return DefaultValue(value.Value);
+			// This file describes the API for ForgeScript, which counts list positions from 1; none is 0.
+			else if constexpr (std::is_same_v<U, ScriptPosition>) return value.Value >= 0 ? value.Value + 1 : 0;
 			else if constexpr (std::is_same_v<U, KeyArg>)
 			{
 				const char* name = GetKeyCodeName(value.Code);
@@ -193,7 +196,7 @@ namespace Bellows::Scripting {
 			description["params"] = DescribeParams<Params, Skip>(classes, std::make_tuple(args...), std::index_sequence_for<Args...>());
 			description["returns"] = TypeName<typename Signature<Callable>::Return>(classes);
 			if (doc)
-				description["doc"] = doc;
+				description["doc"] = FillFirstPosition(doc, 1);
 			return description;
 		}
 
@@ -255,7 +258,7 @@ namespace Bellows::Scripting {
 				Json member { { "name", name }, { "kind", "property" }, { "type", TypeName<typename Signature<Getter>::Return>(m_Classes) } };
 				if (readOnly)
 					member["readonly"] = true;
-				member["doc"] = doc ? doc : "";
+				member["doc"] = FillFirstPosition(doc, 1);
 				m_Type["members"].push_back(std::move(member));
 			}
 
@@ -282,7 +285,7 @@ namespace Bellows::Scripting {
 			DescriptionClass<T> Class(const char* name, const char* doc)
 			{
 				m_Classes[std::type_index(typeid(T))] = name;
-				m_Types.push_back(Json { { "name", name }, { "doc", doc ? doc : "" }, { "members", Json::array() } });
+				m_Types.push_back(Json { { "name", name }, { "doc", FillFirstPosition(doc, 1) }, { "members", Json::array() } });
 				return DescriptionClass<T>(m_Classes, m_Types.back());
 			}
 
@@ -310,7 +313,7 @@ namespace Bellows::Scripting {
 					Json values = Json::array();
 					for (const EngineEventValue& value : event.Values)
 						values.push_back(Json { { "name", value.Name }, { "type", value.Type } });
-					events.push_back(Json { { "name", event.Name }, { "values", std::move(values) }, { "doc", event.Doc } });
+					events.push_back(Json { { "name", event.Name }, { "values", std::move(values) }, { "doc", FillFirstPosition(event.Doc, 1) } });
 				}
 				// Animation events are named in a project's files, not here: where to find those names.
 				// Each path walks the file's JSON, "*" taking every member of an object or item of a list.

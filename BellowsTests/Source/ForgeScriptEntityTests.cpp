@@ -104,6 +104,35 @@ TEST_CASE("ForgeScript scripts run their lifecycle events on entities")
 	AssetManager::SetAssetDirectory({});
 }
 
+TEST_CASE("A dropdown's 'changed' reaches ForgeScript counted from 1; other events' numbers as they are")
+{
+	REQUIRE(ScriptEngine::IsInitialized());
+	ScriptEngine::ResetErrorCount();
+	MakeForgeProject("ForgeDropdownChanged", {
+		{ "Scripts/Menu.forge",
+			"set heard to []\n"
+			"when changed with option, who\n"
+			"\tadd \"changed {option}\" to heard\n"
+			"\tset my name to heard.join(\", \")\n"
+			"end\n"
+			"when picked with number, who\n"
+			"\tadd \"picked {number}\" to heard\n"
+			"\tset my name to heard.join(\", \")\n"
+			"end\n" } });
+
+	Ref<Scene> scene = CreateRef<Scene>();
+	Entity menu = AddScripted(*scene, "Menu", "Scripts/Menu.forge");
+	menu.AddComponent<UIDropdownComponent>().Options = { "Low", "Medium", "High" };
+	scene->OnRuntimeStart();
+	// As the scene raises it: the option's engine number (from 0) marked as a position, then the widget.
+	Scripting::EmitScriptEventFrom(Scripting::ScriptEntity(menu), "changed", { 2.0, Scripting::ScriptEntity(menu) }, 0);
+	Scripting::EmitScriptEventFrom(Scripting::ScriptEntity(menu), "picked", { 2.0, Scripting::ScriptEntity(menu) });
+	CHECK_EQ(menu.GetName(), std::string("changed 3, picked 2"));
+	scene->OnRuntimeStop();
+	CHECK_EQ(ScriptEngine::GetErrorCount(), 0u);
+	AssetManager::SetAssetDirectory({});
+}
+
 TEST_CASE("ForgeScript scripts get destroyed when play stops and reload after an edit")
 {
 	ScriptEngine::ResetErrorCount();

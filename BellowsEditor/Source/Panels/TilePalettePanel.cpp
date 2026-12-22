@@ -36,9 +36,9 @@ namespace Bellows {
 			switch (tool)
 			{
 				case TileTool::Select:		return "Choose a tile, or a tool, to paint in the viewport";
-				case TileTool::Paint:		return "Click or drag in the viewport to paint tile " + std::to_string(tile);
+				case TileTool::Paint:		return "Click or drag in the viewport to paint tile " + std::to_string(tile + 1);
 				case TileTool::Erase:		return "Click or drag in the viewport to empty cells";
-				case TileTool::Rectangle:	return "Drag in the viewport to fill a rectangle with tile " + std::to_string(tile) + "; hold Shift to empty it";
+				case TileTool::Rectangle:	return "Drag in the viewport to fill a rectangle with tile " + std::to_string(tile + 1) + "; hold Shift to empty it";
 				case TileTool::Pick:		return "Click a cell in the viewport to paint with its tile";
 			}
 			return {};
@@ -106,11 +106,12 @@ namespace Bellows {
 			m_Zoom = std::clamp(std::round(scale) + step, 1.0f, 16.0f);
 		}
 		const UI::TileGridResult grid = UI::TileGrid("##Grid", tileSet, *map->RuntimeTexture, scale, m_Terrain < 0 ? m_Tile : -1, UI::SolidMarks::Badge);
+		// Tiles are shown counted from 1, as ForgeScript counts them; files and Python keep counting from 0.
 		if (grid.Hovered >= 0)
 		{
 			const int terrain = tileSet.GetTerrainBits(grid.Hovered).Terrain;
 			const TileCollision collision = tileSet.GetCollision(grid.Hovered);
-			ImGui::SetTooltip("Tile %d%s%s%s", grid.Hovered,
+			ImGui::SetTooltip("Tile %d%s%s%s", grid.Hovered + 1,
 				collision == TileCollision::Solid ? " (solid)" : collision == TileCollision::Platform ? " (one-way platform)" : "",
 				terrain >= 0 ? ", " : "", terrain >= 0 ? tileSet.GetTerrains()[static_cast<size_t>(terrain)].Name.c_str() : "");
 		}
