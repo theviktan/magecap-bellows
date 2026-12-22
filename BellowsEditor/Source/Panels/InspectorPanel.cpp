@@ -38,6 +38,7 @@
 #include <fstream>
 #include <limits>
 #include <optional>
+#include <random>
 #include <vector>
 
 namespace Bellows {
@@ -4550,9 +4551,52 @@ namespace Bellows {
 			const glm::ivec3 size = c.RuntimeData->GetSize();
 			ImGui::TextDisabled("%d x %d x %d voxels, %.2f m each", size.x, size.y, size.z, c.VoxelSize);
 		}
-		ImGui::TextDisabled("Materials, numbered from 1 (0 is air)");
 		ImGui::PopFont();
 
+		if (ImGui::TreeNodeEx("Generate", ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_DefaultOpen))
+		{
+			// The layers are materials 1, 2 and 3, named as the terrain names them.
+			auto layerName = [&c](size_t number, const char* fallback)
+			{
+				return number <= c.Materials.size() && !c.Materials[number - 1].Name.empty() ? c.Materials[number - 1].Name : std::string(fallback);
+			};
+			VoxelGenerateSettings& settings = m_VoxelGenerate;
+			if (UI::BeginPropertyGrid("VoxelGenerate"))
+			{
+				int seed = static_cast<int>(settings.Seed);
+				if (UI::Property("Seed", seed, 0, std::numeric_limits<int>::max(), "The same seed makes the same land every time"))
+					settings.Seed = static_cast<uint32_t>(std::max(seed, 0));
+				UI::Property("Hill Height", settings.HillHeight, 0.1f, 0.0f, VoxelGenerateSettings::MaxHillHeight, "%.1f voxels",
+					"Voxels from the lowest valleys to the highest hilltops");
+				UI::PropertySlider("Bumpiness", settings.Bumpiness, 0.0f, 1.0f, "%.2f", "0: long, gentle hills. 1: many small, rough ones");
+				UI::PropertySlider("Caves", settings.Caves, 0.0f, 1.0f, "%.2f", "How much of the stone is hollowed into tunnels: 0 none");
+				const std::string topName = layerName(1, "material 1"), middleName = layerName(2, "material 2"), deepName = layerName(3, "material 3");
+				const std::string top = topName + " Depth", middle = middleName + " Depth";
+				const std::string topTip = "Voxels of " + topName + " (material 1) at the surface";
+				const std::string middleTip = "Voxels of " + middleName + " (material 2) under it, with " + deepName + " (material 3) below";
+				UI::Property(top.c_str(), settings.TopDepth, 0, VoxelGenerateSettings::MaxLayerDepth, topTip.c_str());
+				UI::Property(middle.c_str(), settings.MiddleDepth, 0, VoxelGenerateSettings::MaxLayerDepth, middleTip.c_str());
+				UI::EndPropertyGrid();
+			}
+			const float spacing = ImGui::GetStyle().ItemSpacing.x;
+			const float half = (ImGui::GetContentRegionAvail().x - spacing) * 0.5f;
+			if (ImGui::Button(ICON_DICES "  New Seed", ImVec2(std::max(half, 1.0f), 0.0f)))
+			{
+				std::random_device device;
+				settings.Seed = std::uniform_int_distribution<uint32_t>(1, static_cast<uint32_t>(std::numeric_limits<int>::max()))(device);
+			}
+			UI::Tooltip("Picks a seed at random, for different land");
+			ImGui::SameLine();
+			if (ImGui::Button(ICON_MOUNTAIN "  Generate", ImVec2(std::max(half, 1.0f), 0.0f)))
+				m_Editor.GenerateVoxelTerrain(entity, settings);
+			UI::Tooltip("Replaces every voxel with land from these settings (Ctrl+Z undoes it). A terrain without a file gets one under Voxels, "
+				"saved with the scene");
+			ImGui::TreePop();
+		}
+
+		ImGui::PushFont(Theme::GetFonts().Regular, 0.0f);
+		ImGui::TextDisabled("Materials, numbered from 1 (0 is air)");
+		ImGui::PopFont();
 		std::optional<size_t> removed;
 		for (size_t i = 0; i < c.Materials.size(); i++)
 		{

@@ -3983,6 +3983,8 @@ class VoxelTerrain:
         """How many more hits break the voxel at a world position (0 for air)"""
     def voxel_center(self, position: Vec3 | typing.Sequence[float]) -> Vec3:
         """The world position of the middle of the voxel at a world position"""
+    def generate(self, seed: int, hill_height: float = 8.0, bumpiness: float = 0.5, caves: float = 0.3, top_depth: int = 1, middle_depth: int = 3) -> None:
+        """Fills the whole grid with hills from a seed (the same seed gives the same land): 'hill_height' voxels from valley to top, 'bumpiness' 0 (long, gentle hills) to 1 (small, rough ones), 'caves' 0 (none) to 1 (much of the stone hollow), and layers of materials 1 (top_depth voxels deep), 2 (middle_depth deep) and 3 below; every voxel's damage is cleared"""
     @property
     def solid_count(self) -> int:
         """How many voxels aren't air"""

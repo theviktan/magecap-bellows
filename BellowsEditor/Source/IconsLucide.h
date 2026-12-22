@@ -164,3 +164,4 @@
 #define ICON_WORKFLOW                    "\xee\x90\xa5"	// U+E425
 #define ICON_LAMP_CEILING                "\xee\x8b\x99"	// U+E2D9
 #define ICON_SUN_DIM                     "\xee\x8a\x99"	// U+E299
+#define ICON_DICES                       "\xee\x8b\x85"	// U+E2C5

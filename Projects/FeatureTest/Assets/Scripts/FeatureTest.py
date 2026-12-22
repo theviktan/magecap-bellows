@@ -1293,6 +1293,16 @@ class FeatureTest(bellows.Script):
         self.check(voxels.fill_sphere(Vec3(-490.0, 8.0, 500.0), 2.5, 2), "fill_sphere on a smooth terrain")
         self.check(raises(lambda: voxels.set_voxel(Vec3(-500.0, 1.0, 500.0), 9), ValueError), "a material that isn't there is refused")
         self.check(raises(lambda: voxels.save(), ValueError), "a VoxelTerrain isn't saved while the game runs")
+        voxels.generate(7, hill_height=10.0, caves=0.0)
+        hills = voxels.solid_count
+        voxels.generate(7, hill_height=10.0, caves=0.0)
+        self.check(voxels.solid_count == hills and 64 * 64 * 8 < hills < 64 * 64 * 18, f"generate makes the same hills from a seed ({hills})")
+        self.check(voxels.get_voxel(Vec3(-500.0, 0.5, 500.0)) == 3 and voxels.get_voxel(Vec3(-500.0, 31.5, 500.0)) == 0,
+                   "generated land is stone below and air above")
+        voxels.generate(7, hill_height=10.0, caves=1.0)
+        self.check(voxels.solid_count < hills, "generate's caves hollow the stone")
+        self.check(raises(lambda: voxels.generate(1, bumpiness=2.0), ValueError) and raises(lambda: voxels.generate(-1), ValueError),
+                   "generate refuses settings out of range")
         quarry.destroy()
 
         gold = bellows.Material.load("Materials/Gold.bmat")

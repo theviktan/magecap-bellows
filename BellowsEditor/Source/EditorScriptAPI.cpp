@@ -371,6 +371,31 @@ namespace Bellows {
 			m.def("unsaved_terrains", [] { return std::vector<std::string>(Editor().GetUnsavedTerrains().begin(), Editor().GetUnsavedTerrains().end()); },
 				"The terrain files changed since they were saved; saving the scene saves them");
 
+			// Voxel terrain tools ---------------------------------------------------------------
+			m.def("generate_voxel_terrain", [](const ScriptEntity& entity, int seed, float hillHeight, float bumpiness, float caves, int topDepth, int middleDepth)
+			{
+				Entity resolved = ResolveInActiveScene(entity);
+				if (!resolved.HasComponent<VoxelTerrainComponent>())
+					throw py::value_error("generate_voxel_terrain needs an entity with a Voxel Terrain");
+				if (seed < 0 || !(hillHeight >= 0.0f && hillHeight <= VoxelGenerateSettings::MaxHillHeight) || !(bumpiness >= 0.0f && bumpiness <= 1.0f)
+					|| !(caves >= 0.0f && caves <= 1.0f) || topDepth < 0 || topDepth > VoxelGenerateSettings::MaxLayerDepth || middleDepth < 0
+					|| middleDepth > VoxelGenerateSettings::MaxLayerDepth)
+					throw py::value_error("generate_voxel_terrain takes a seed of 0 or more, a hill height of 0 to 256, bumpiness and caves of 0 to 1, "
+						"and layer depths of 0 to 64");
+				VoxelGenerateSettings settings;
+				settings.Seed = static_cast<uint32_t>(seed);
+				settings.HillHeight = hillHeight;
+				settings.Bumpiness = bumpiness;
+				settings.Caves = caves;
+				settings.TopDepth = topDepth;
+				settings.MiddleDepth = middleDepth;
+				return Editor().GenerateVoxelTerrain(resolved, settings);
+			}, py::arg("entity"), py::arg("seed"), py::arg("hill_height") = 8.0f, py::arg("bumpiness") = 0.5f, py::arg("caves") = 0.3f,
+				py::arg("top_depth") = 1, py::arg("middle_depth") = 3,
+				"Fills a Voxel Terrain with generated land as one undo step, as the Inspector's Generate button does; True when made");
+			m.def("unsaved_voxels", [] { return std::vector<std::string>(Editor().GetUnsavedVoxels().begin(), Editor().GetUnsavedVoxels().end()); },
+				"The voxel terrain files the editor changed since they were saved; saving the scene saves them");
+
 			// Prefabs and assets ----------------------------------------------------------------
 			m.def("save_prefab", [](const ScriptEntity& entity, const std::string& path) { return Editor().SavePrefab(entity.Resolve(), path); },
 				py::arg("entity"), py::arg("path"), "Saves an entity and its children as a .bprefab asset, and links the entity to it");

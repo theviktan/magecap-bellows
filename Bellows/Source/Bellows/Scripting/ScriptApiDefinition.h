@@ -41,6 +41,7 @@
 #include "Bellows/Scene/Scene.h"
 #include "Bellows/Scene/SceneSerializer.h"
 #include "Bellows/Scene/Tweens.h"
+#include "Bellows/Scene/VoxelGenerator.h"
 #include "Bellows/Scripting/DataFiles.h"
 #include "Bellows/Scripting/ScriptApi.h"
 #include "Bellows/Scripting/TweenProperties.h"
@@ -53,7 +54,9 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include <limits>
 #include <optional>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -352,6 +355,19 @@ namespace Bellows::Scripting {
 			if (!(radius > 0.0f) || !std::isfinite(radius))
 				throw ScriptValueError("A radius is more than 0 meters");
 			return radius;
+		}
+
+		// A number from 'low' to 'high', or a ScriptValueError naming 'what' and the range.
+		template<typename T>
+		T RequireRange(T value, T low, T high, const char* what)
+		{
+			if (!(value >= low && value <= high))
+			{
+				std::ostringstream message;
+				message << what << " is from " << low << " to " << high << ", not " << value;
+				throw ScriptValueError(message.str());
+			}
+			return value;
 		}
 
 		// 'editable': the data to change, which a playing scene first copies (play never changes the file).
@@ -2447,6 +2463,22 @@ namespace Bellows::Scripting {
 				const Detail::VoxelPlace place = Detail::GetVoxelPlace(r, false);
 				return place.ToWorld(glm::vec3(place.VoxelAt(position)) + 0.5f);
 			}, "The world position of the middle of the voxel at a world position", Arg("position"));
+		voxelClass.Method("generate", [](const VoxelTerrainRef& r, int seed, float hillHeight, float bumpiness, float caves, int topDepth, int middleDepth)
+			{
+				VoxelGenerateSettings settings;
+				settings.Seed = static_cast<uint32_t>(Detail::RequireRange(seed, 0, std::numeric_limits<int>::max(), "A seed"));
+				settings.HillHeight = Detail::RequireRange(hillHeight, 0.0f, VoxelGenerateSettings::MaxHillHeight, "Hill height");
+				settings.Bumpiness = Detail::RequireRange(bumpiness, 0.0f, 1.0f, "Bumpiness");
+				settings.Caves = Detail::RequireRange(caves, 0.0f, 1.0f, "Caves");
+				settings.TopDepth = Detail::RequireRange(topDepth, 0, VoxelGenerateSettings::MaxLayerDepth, "The top layer's depth");
+				settings.MiddleDepth = Detail::RequireRange(middleDepth, 0, VoxelGenerateSettings::MaxLayerDepth, "The middle layer's depth");
+				const Detail::VoxelPlace place = Detail::GetVoxelPlace(r, true);
+				VoxelGenerator::Generate(*place.Data, settings, static_cast<int>(place.Component->Materials.size()),
+					place.Component->Style == VoxelStyle::Smooth);
+			}, "Fills the whole grid with hills from a seed (the same seed gives the same land): 'hill_height' voxels from valley to top, "
+			"'bumpiness' 0 (long, gentle hills) to 1 (small, rough ones), 'caves' 0 (none) to 1 (much of the stone hollow), and layers of "
+			"materials 1 (top_depth voxels deep), 2 (middle_depth deep) and 3 below; every voxel's damage is cleared",
+			Arg("seed"), Arg("hill_height", 8.0f), Arg("bumpiness", 0.5f), Arg("caves", 0.3f), Arg("top_depth", 1), Arg("middle_depth", 3));
 		voxelClass.ReadOnly("solid_count", [](const VoxelTerrainRef& r) { return static_cast<int>(Detail::GetVoxelPlace(r, false).Data->CountSolid()); },
 			"How many voxels aren't air");
 		voxelClass.Method("save", [](const VoxelTerrainRef& r)

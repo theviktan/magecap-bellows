@@ -24,6 +24,7 @@
 #include "Bellows/Scene/GIBake.h"
 #include "Bellows/Scene/PrefabInstances.h"
 #include "Bellows/Scene/Scene.h"
+#include "Bellows/Scene/VoxelGenerator.h"
 
 #include <array>
 #include <filesystem>
@@ -261,6 +262,10 @@ namespace Bellows {
 		bool CreateTerrainFile(Entity entity, uint32_t resolution);
 		// Terrain files changed since they were last saved; saving the scene saves them.
 		const std::set<std::string>& GetUnsavedTerrains() const { return m_UnsavedTerrains; }
+		// Fills a Voxel Terrain from the generator as one undo step, first making it a .bvoxel file under
+		// Voxels (named after the entity) when it has none, so the land is kept. False when nothing was made.
+		bool GenerateVoxelTerrain(Entity entity, const VoxelGenerateSettings& settings);
+		const std::set<std::string>& GetUnsavedVoxels() const { return m_UnsavedVoxels; }
 
 		// Viewport -----------------------------------------------------------
 		EditorCamera& GetCamera() { return m_Camera; }
@@ -404,6 +409,9 @@ namespace Bellows {
 		// Removes the chosen point (the Delete key while Edit Points is on); false when it can't.
 		bool RemoveChosenPathPoint();
 		bool SaveTerrains();
+		bool SaveVoxels();
+		std::vector<std::pair<std::string, std::vector<uint8_t>>> CaptureVoxelFiles(const std::vector<std::pair<std::string, std::vector<uint8_t>>>& like) const;
+		void RestoreVoxelFiles(const std::vector<std::pair<std::string, std::vector<uint8_t>>>& files);
 		void DrawDialogs();
 		// Notices when an update check finishes and opens the dialog when it should.
 		void PollUpdates();
@@ -569,6 +577,7 @@ namespace Bellows {
 		TerrainSculpting::BrushSettings m_TerrainBrush;
 		TerrainSculpting::TerrainStroke m_TerrainStroke;
 		std::set<std::string> m_UnsavedTerrains;
+		std::set<std::string> m_UnsavedVoxels;
 		UUID m_PathEditEntity = 0;		// The Path entity Edit Points is on for; 0 when it's off
 		size_t m_PathPoint = 0;			// The chosen point
 		int m_PathHandleDrag = 0;		// A Bezier handle being dragged: 1 its in handle, 2 its out handle

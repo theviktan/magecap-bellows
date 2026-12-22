@@ -403,6 +403,9 @@ namespace Bellows {
 		for (const std::string& path : m_UnsavedTerrains)
 			AssetManager::Invalidate(path);
 		m_UnsavedTerrains.clear();
+		for (const std::string& path : m_UnsavedVoxels)
+			AssetManager::Invalidate(path);
+		m_UnsavedVoxels.clear();
 		m_Selection.clear();
 		m_UndoHistory.Clear();
 		m_CurrentSnapshot = SerializeEditorScene();
@@ -486,6 +489,8 @@ namespace Bellows {
 		// Its terrains' ground lives in their own files, saved with it.
 		if (!SaveTerrains())
 			m_DialogMessage = "The scene was saved, but a terrain file could not be: see the Console.";
+		if (!SaveVoxels())
+			m_DialogMessage = "The scene was saved, but a voxel terrain file could not be: see the Console.";
 		UpdateWindowTitle();
 		BW_INFO("Saved scene '{}'", assetPath);
 		return true;
@@ -533,7 +538,7 @@ namespace Bellows {
 
 	bool EditorLayer::IsSceneDirty() const
 	{
-		return m_CurrentSnapshot != m_SavedSnapshot || !m_UnsavedTerrains.empty();
+		return m_CurrentSnapshot != m_SavedSnapshot || !m_UnsavedTerrains.empty() || !m_UnsavedVoxels.empty();
 	}
 
 	std::string EditorLayer::SerializeEditorScene() const
@@ -771,7 +776,8 @@ namespace Bellows {
 		if (!previous)
 			return;
 		// The ground a terrain step changed, as it is now, goes to the redo side with the scene.
-		UndoHistory::Snapshot current { m_CurrentSnapshot, m_Selection, {}, CaptureTerrainPatches(previous->Terrain), CapturePrefabFiles(previous->PrefabFiles) };
+		UndoHistory::Snapshot current { m_CurrentSnapshot, m_Selection, {}, CaptureTerrainPatches(previous->Terrain), CapturePrefabFiles(previous->PrefabFiles),
+			CaptureVoxelFiles(previous->VoxelFiles) };
 		if (!m_UndoHistory.Undo(current))
 			return;
 		// A prefab file goes back first, so the scene's copies are made from it.
@@ -779,6 +785,7 @@ namespace Bellows {
 		if (current.SceneJson != m_CurrentSnapshot || !current.PrefabFiles.empty())
 			LoadSnapshot(current);
 		ApplyTerrainPatches(current.Terrain);
+		RestoreVoxelFiles(current.VoxelFiles);
 	}
 
 	void EditorLayer::Redo()
@@ -791,13 +798,15 @@ namespace Bellows {
 		const UndoHistory::Snapshot* next = m_UndoHistory.PeekRedo();
 		if (!next)
 			return;
-		UndoHistory::Snapshot current { m_CurrentSnapshot, m_Selection, {}, CaptureTerrainPatches(next->Terrain), CapturePrefabFiles(next->PrefabFiles) };
+		UndoHistory::Snapshot current { m_CurrentSnapshot, m_Selection, {}, CaptureTerrainPatches(next->Terrain), CapturePrefabFiles(next->PrefabFiles),
+			CaptureVoxelFiles(next->VoxelFiles) };
 		if (!m_UndoHistory.Redo(current))
 			return;
 		RestorePrefabFiles(current.PrefabFiles);
 		if (current.SceneJson != m_CurrentSnapshot || !current.PrefabFiles.empty())
 			LoadSnapshot(current);
 		ApplyTerrainPatches(current.Terrain);
+		RestoreVoxelFiles(current.VoxelFiles);
 	}
 
 	// -------------------------------------------------------------------------
@@ -869,6 +878,100 @@ namespace Bellows {
 			it = m_UnsavedTerrains.erase(it);
 		}
 		return saved;
+	}
+
+	bool EditorLayer::SaveVoxels()
+	{
+		bool saved = true;
+		for (auto it = m_UnsavedVoxels.begin(); it != m_UnsavedVoxels.end();)
+		{
+			const Ref<VoxelData> data = AssetManager::GetVoxels(*it);
+			if (data && !AssetManager::SaveVoxels(data, *it))
+			{
+				saved = false;
+				++it;
+				continue;
+			}
+			it = m_UnsavedVoxels.erase(it);
+		}
+		return saved;
+	}
+
+	std::vector<std::pair<std::string, std::vector<uint8_t>>> EditorLayer::CaptureVoxelFiles(
+		const std::vector<std::pair<std::string, std::vector<uint8_t>>>& like) const
+	{
+		std::vector<std::pair<std::string, std::vector<uint8_t>>> files;
+		for (const auto& [path, bytes] : like)
+		{
+			const Ref<VoxelData> data = AssetManager::GetVoxels(path);
+			files.emplace_back(path, data ? data->Serialize() : std::vector<uint8_t>());
+		}
+		return files;
+	}
+
+	void EditorLayer::RestoreVoxelFiles(const std::vector<std::pair<std::string, std::vector<uint8_t>>>& files)
+	{
+		for (const auto& [path, bytes] : files)
+		{
+			// Put back into the loaded grid itself, which every Voxel Terrain showing the file draws.
+			const Ref<VoxelData> data = AssetManager::GetVoxels(path);
+			std::string error;
+			const Ref<VoxelData> stored = bytes.empty() ? nullptr : VoxelData::Deserialize(bytes, error);
+			if (!data || !stored)
+			{
+				BW_ERROR("Undo couldn't put the voxels of '{}' back", path);
+				continue;
+			}
+			data->CopyFrom(*stored);
+			m_UnsavedVoxels.insert(path);
+		}
+		UpdateWindowTitle();
+	}
+
+	bool EditorLayer::GenerateVoxelTerrain(Entity entity, const VoxelGenerateSettings& settings)
+	{
+		if (m_SceneState != SceneState::Edit || !m_EditorScene || !m_Project || !entity || !entity.HasComponent<VoxelTerrainComponent>())
+			return false;
+		// Edits made before it stay their own undo step.
+		CommitChange("Edit");
+		const std::string before = m_CurrentSnapshot;
+		VoxelTerrainComponent& terrain = entity.GetComponent<VoxelTerrainComponent>();
+		if (terrain.VoxelPath.empty())
+		{
+			// Named after the entity, with what a file name can't hold left out; it starts as the grid shown now.
+			std::string name;
+			for (char c : entity.GetName())
+			{
+				if (std::isalnum(static_cast<unsigned char>(c)) || c == ' ' || c == '-' || c == '_')
+					name += c;
+			}
+			if (name.empty())
+				name = "Voxel Terrain";
+			std::string path = "Voxels/" + name + ".bvoxel";
+			for (int n = 2; AssetManager::Exists(path); n++)
+				path = "Voxels/" + name + " " + std::to_string(n) + ".bvoxel";
+			FileSystem::CreateDirectories(AssetManager::GetAbsolutePath("Voxels"));
+			if (!AssetManager::SaveVoxels(m_EditorScene->GetVoxelData(entity)->Clone(), path))
+			{
+				BW_ERROR("Couldn't make the voxel terrain file '{}'", path);
+				return false;
+			}
+			terrain.VoxelPath = path;
+		}
+		// The file's loaded grid, which the terrain shows; one that can't be read isn't written over.
+		const Ref<VoxelData> data = AssetManager::GetVoxels(terrain.VoxelPath);
+		if (!data)
+		{
+			m_DialogMessage = "'" + terrain.VoxelPath + "' couldn't be read, so nothing was generated: see the Console.";
+			return false;
+		}
+		std::vector<std::pair<std::string, std::vector<uint8_t>>> files { { terrain.VoxelPath, data->Serialize() } };
+		VoxelGenerator::Generate(*data, settings, static_cast<int>(terrain.Materials.size()), terrain.Style == VoxelStyle::Smooth);
+		m_UnsavedVoxels.insert(terrain.VoxelPath);
+		m_UndoHistory.Push({ before, m_Selection, "Generate voxel terrain", {}, {}, std::move(files) });
+		m_CurrentSnapshot = SerializeEditorScene();
+		UpdateWindowTitle();
+		return true;
 	}
 
 	bool EditorLayer::SculptTerrain(Entity entity, TerrainSculpting::TerrainTool tool, const std::vector<glm::vec3>& points,

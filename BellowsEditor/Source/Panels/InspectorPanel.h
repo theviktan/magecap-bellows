@@ -8,6 +8,7 @@
 #include "Bellows/Renderer/Material.h"
 #include "Bellows/Scene/Entity.h"
 #include "Bellows/Scene/PrefabInstances.h"
+#include "Bellows/Scene/VoxelGenerator.h"
 #include "Bellows/Scripting/ScriptEngine.h"
 
 #include <filesystem>
@@ -62,6 +63,7 @@ namespace Bellows {
 		// The first lines of a script's code, for its card: re-read only when the file changes.
 		const std::vector<std::string>& GetScriptPreview(const std::string& scriptPath);
 	private:
+		VoxelGenerateSettings m_VoxelGenerate;	// The Voxel Terrain section's Generate settings
 		int m_NewTerrainResolution = 1;	// Index into the Create Terrain File choices (256 cells)
 		struct CachedScriptInfo
 		{

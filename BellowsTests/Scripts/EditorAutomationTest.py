@@ -171,9 +171,39 @@ try:
 except ValueError as error:
     check("raise, lower, smooth" in str(error), f"an unknown terrain tool is refused with the choices ({error})")
 
+# Voxel terrain Generate: a file made for it, one undo step, saved with the scene ---------
+cliffs = bellows.create_entity("Cliffs")
+cliffs.transform.position = bellows.Vec3(-300.0, 0.0, 0.0)
+blocks = cliffs.add_component(bellows.VoxelTerrain)
+editor.commit("Add a voxel terrain")
+floor_count = blocks.solid_count
+check(editor.generate_voxel_terrain(cliffs, 11, hill_height=12.0, caves=0.5), "generate_voxel_terrain fills a Voxel Terrain")
+check(blocks.voxels == "Voxels/Cliffs.bvoxel", f"Generate gives a Voxel Terrain without a file one ({blocks.voxels})")
+first_land = blocks.solid_count
+check(first_land != floor_count and editor.unsaved_voxels() == ["Voxels/Cliffs.bvoxel"] and editor.is_dirty(),
+      f"generated land is new and its file unsaved ({first_land} voxels)")
+check(editor.generate_voxel_terrain(cliffs, 12, hill_height=20.0, caves=0.0), "generating again with other settings")
+second_land = blocks.solid_count
+check(second_land != first_land, "another seed and settings make other land")
+# Undo may load the scene anew, so the component is found again after each step.
+editor.undo()
+blocks = bellows.find_entity("Cliffs").get_component(bellows.VoxelTerrain)
+check(blocks.voxels == "Voxels/Cliffs.bvoxel" and blocks.solid_count == first_land, "undo puts the first generated land back")
+editor.undo()
+blocks = bellows.find_entity("Cliffs").get_component(bellows.VoxelTerrain)
+check(blocks.voxels == "" and blocks.solid_count == floor_count, "undoing the first Generate gives back the grid of its own")
+editor.redo()
+editor.redo()
+blocks = bellows.find_entity("Cliffs").get_component(bellows.VoxelTerrain)
+check(blocks.voxels == "Voxels/Cliffs.bvoxel" and blocks.solid_count == second_land, "redo generates it again")
+cliffs = bellows.find_entity("Cliffs")
+check(raises(lambda: editor.generate_voxel_terrain(cliffs, 1, caves=3.0), ValueError), "generate_voxel_terrain refuses settings out of range")
+check(raises(lambda: editor.generate_voxel_terrain(bellows.find_entity("Hill"), 1), ValueError), "generate_voxel_terrain needs a Voxel Terrain")
+
 # Saving and reopening -----------------------------------------------------------------
 check(editor.save_scene(), "save scene")
 check(editor.unsaved_terrains() == [], "saving the scene saves its terrain files")
+check(editor.unsaved_voxels() == [], "saving the scene saves its voxel terrain files")
 check(not editor.is_dirty(), "saved scene is clean")
 check(editor.save_scene("Scenes/Copy.bscene"), "save scene as")
 check(editor.scene_path() == "Scenes/Copy.bscene", "save as switches the open scene")
@@ -181,6 +211,8 @@ check(editor.open_scene("Scenes/Main.bscene"), "reopen scene")
 check(bellows.find_entity("Player") is not None, "saved entity loads back")
 reopened = bellows.find_entity("Hill").get_component(bellows.Terrain)
 check(abs(reopened.height_at(peak) - raised) < 1e-5, "a sculpted terrain loads back from its file")
+check(bellows.find_entity("Cliffs").get_component(bellows.VoxelTerrain).solid_count == second_land,
+      "generated voxel land loads back from its file")
 
 # The title bar's search (Ctrl+K) --------------------------------------------------------
 listed = editor.search()

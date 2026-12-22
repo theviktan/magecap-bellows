@@ -392,6 +392,9 @@ namespace Bellows {
   into one `Mesh` per chunk (a submesh per material and face, each with its own `Material`), in
   `Scene::UpdateVoxelTerrains` (without a GPU too), and `PhysicsWorld::SyncVoxelTerrains` keeps one static body
   per chunk, rebuilt when its chunk's `Mesh` is. Play changes a copy (`Scene::GetEditableVoxelData`).
+  `Scene/VoxelGenerator.h` is pure too: land from a seed (gradient noise), written through `VoxelData::Fill`
+  on the job system. The editor's Generate is an undo step that keeps the `.bvoxel` bytes before it
+  (`UndoHistory::Snapshot::VoxelFiles`), put back with `VoxelData::CopyFrom`; changed files save with the scene.
 * Effects (`.beffect`, `Scene/Effect.h`): an entity tree saved like a prefab's, and a length. An Effect
   component (`Scene/EffectSystem.h`) makes the tree under its entity as generated entities (`GeneratedComponent`,
   so saving, duplicating and the Hierarchy pass over them), made again when the effect's version changes, and

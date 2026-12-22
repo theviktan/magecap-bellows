@@ -5,6 +5,7 @@
 #include <glm/glm.hpp>
 
 #include <cstdint>
+#include <functional>
 #include <span>
 #include <string>
 #include <unordered_map>
@@ -64,6 +65,14 @@ namespace Bellows {
 		// shape exactly; without it a voxel is in when its middle is.
 		VoxelBox SetSphere(glm::vec3 center, float radius, uint8_t material, bool smooth);
 		VoxelBox SetBox(glm::vec3 min, glm::vec3 max, uint8_t material, bool smooth);
+
+		// Sets every voxel from 'voxelAt' at once (a generator), clearing all damage; every chunk's version
+		// moves. 'voxelAt' is called once for each voxel, on several threads at once, so it reads only.
+		void Fill(const std::function<Voxel(glm::ivec3)>& voxelAt);
+
+		// Takes every voxel and all damage from 'other' (undo putting a grid back), moving every chunk's version
+		// past both grids' so whoever mirrors a chunk builds it again.
+		void CopyFrom(const VoxelData& other);
 
 		// How much damage a voxel has taken (0 when never hit). Cleared when the voxel changes.
 		uint8_t GetDamage(glm::ivec3 voxel) const;

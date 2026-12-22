@@ -1,6 +1,7 @@
 #include "bwpch.h"
 #include "Bellows/Scene/VoxelData.h"
 
+#include "Bellows/Core/JobSystem.h"
 #include "Bellows/Serialization/BinaryStream.h"
 
 #include <algorithm>
@@ -167,6 +168,58 @@ namespace Bellows {
 			const glm::vec3 inside = glm::min(point - low, high - point);
 			return std::min({ inside.x, inside.y, inside.z });
 		});
+	}
+
+	void VoxelData::Fill(const std::function<Voxel(glm::ivec3)>& voxelAt)
+	{
+		m_Version++;
+		JobSystem::ParallelFor(m_Chunks.size(), 1, [&](size_t begin, size_t end)
+		{
+			for (size_t index = begin; index < end; index++)
+			{
+				const int i = static_cast<int>(index);
+				const glm::ivec3 chunkCoords(i % m_ChunkCount.x, (i / m_ChunkCount.x) % m_ChunkCount.y, i / (m_ChunkCount.x * m_ChunkCount.y));
+				const glm::ivec3 origin = chunkCoords * c_ChunkSize;
+				Chunk& chunk = m_Chunks[index];
+				chunk.Damage.clear();
+				chunk.Voxels.assign(c_ChunkVolume, Voxel {});
+				bool uniform = true;
+				for (int z = 0; z < c_ChunkSize; z++)
+					for (int y = 0; y < c_ChunkSize; y++)
+						for (int x = 0; x < c_ChunkSize; x++)
+						{
+							const glm::ivec3 voxel = origin + glm::ivec3(x, y, z);
+							if (!Contains(voxel))
+								continue;
+							const Voxel value = Normalized(voxelAt(voxel));
+							chunk.Voxels[LocalIndex({ x, y, z })] = value;
+							uniform = uniform && value == chunk.Voxels[0];
+						}
+				// A chunk all one voxel (inside the grid) keeps one value. One at the grid's edge that isn't
+				// all air keeps its array, so the air past the edge stays air.
+				const glm::ivec3 extent = glm::min(m_Size - origin, glm::ivec3(c_ChunkSize));
+				if (uniform && (extent == glm::ivec3(c_ChunkSize) || !chunk.Voxels[0].IsSolid()))
+				{
+					chunk.Uniform = chunk.Voxels[0];
+					chunk.Voxels.clear();
+					chunk.Voxels.shrink_to_fit();
+				}
+				chunk.Version = m_Version;
+			}
+		});
+	}
+
+	void VoxelData::CopyFrom(const VoxelData& other)
+	{
+		if (&other == this)
+			return;
+		const uint64_t version = std::max(m_Version, other.m_Version) + 1;
+		m_Size = other.m_Size;
+		m_ChunkCount = other.m_ChunkCount;
+		m_Chunks = other.m_Chunks;
+		m_Version = version;
+		for (Chunk& chunk : m_Chunks)
+			chunk.Version = version;
 	}
 
 	uint8_t VoxelData::GetDamage(glm::ivec3 voxel) const

@@ -14,12 +14,14 @@
 #include "Bellows/Scene/Scene.h"
 #include "Bellows/Scene/SceneSerializer.h"
 #include "Bellows/Scene/VoxelData.h"
+#include "Bellows/Scene/VoxelGenerator.h"
 #include "Bellows/Scene/VoxelMesher.h"
 #include "Bellows/Scene/VoxelRenderData.h"
 #include "Bellows/Scripting/ScriptEngine.h"
 
 #include <glm/gtc/matrix_transform.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <filesystem>
 #include <map>
@@ -173,6 +175,189 @@ TEST_CASE("Voxel data keeps materials and fill, digs and fills shapes, counts da
 	CHECK(face == glm::ivec3(-1, 0, 0));
 	CHECK_FALSE(ball.Raycast({ 20.5f, 20.5f, 20.5f }, { 1.0f, 0.0f, 0.0f }, 5.0f, voxel, face));
 	CHECK_FALSE(ball.Raycast({ -5.0f, 60.0f, -5.0f }, { 0.0f, 1.0f, 0.0f }, 100.0f, voxel, face));
+}
+
+TEST_CASE("The voxel generator makes the same hills for the same seed, in layers over solid ground, with caves only under the dirt")
+{
+	using namespace Bellows;
+
+	// Noise is smooth, stays near -1 to 1, and differs by seed.
+	float lowest = 0.0f, highest = 0.0f, biggestStep = 0.0f;
+	for (int i = 0; i < 4000; i++)
+	{
+		const float x = static_cast<float>(i) * 0.037f, y = static_cast<float>(i % 97) * 0.11f;
+		const float value = VoxelGenerator::Noise2D(x, y, 5);
+		lowest = std::min(lowest, value);
+		highest = std::max(highest, value);
+		biggestStep = std::max(biggestStep, std::abs(VoxelGenerator::Noise2D(x + 0.01f, y, 5) - value));
+		CHECK(std::abs(VoxelGenerator::Noise3D(x, y, x * 0.5f, 5)) <= 1.01f);
+	}
+	CHECK(lowest >= -1.05f);
+	CHECK(highest <= 1.05f);
+	CHECK(lowest < -0.5f);
+	CHECK(highest > 0.5f);
+	CHECK(biggestStep < 0.05f);
+	CHECK(VoxelGenerator::Noise2D(3.3f, 4.4f, 1) != VoxelGenerator::Noise2D(3.3f, 4.4f, 2));
+
+	const glm::ivec3 size(80, 40, 72);
+	VoxelGenerateSettings settings;
+	settings.Seed = 42;
+	settings.HillHeight = 12.0f;
+	settings.Caves = 0.0f;
+	VoxelData plain(size);
+	VoxelGenerator::Generate(plain, settings, 3, false);
+
+	// The surface is where the generator says, within the hill height of 40 percent of the way up, with grass
+	// on top, dirt under it, then stone, and solid all the way down.
+	float lowestTop = 1e9f, highestTop = 0.0f;
+	for (int z = 0; z < size.z; z += 7)
+		for (int x = 0; x < size.x; x += 5)
+		{
+			const float height = VoxelGenerator::SurfaceHeight(settings, size, x, z);
+			lowestTop = std::min(lowestTop, height);
+			highestTop = std::max(highestTop, height);
+			int top = -1;
+			for (int y = size.y - 1; y >= 0 && top < 0; y--)
+				top = plain.Get({ x, y, z }).IsSolid() ? y : -1;
+			REQUIRE(top >= 0);
+			CHECK(std::abs(static_cast<float>(top) + 0.5f - height) <= 1.0f);
+			CHECK(plain.Get({ x, top, z }).Material == 1);
+			CHECK(plain.Get({ x, top - 2, z }).Material == 2);
+			CHECK(plain.Get({ x, top - 7, z }).Material == 3);
+			for (int y = 0; y <= top; y++)
+				CHECK(plain.Get({ x, y, z }).Fill == 255);
+		}
+	CHECK(lowestTop >= 16.0f - 6.0f);
+	CHECK(highestTop <= 16.0f + 6.0f);
+	CHECK(highestTop - lowestTop > 4.0f);
+
+	// The same seed makes the same grid; another seed, other hills.
+	VoxelData again(size);
+	VoxelGenerator::Generate(again, settings, 3, false);
+	CHECK(again.Serialize() == plain.Serialize());
+	VoxelGenerateSettings other = settings;
+	other.Seed = 43;
+	VoxelData different(size);
+	VoxelGenerator::Generate(different, other, 3, false);
+	CHECK(different.Serialize() != plain.Serialize());
+
+	// Bumpier land changes height more from one column to the next.
+	auto roughness = [&size](const VoxelGenerateSettings& chosen)
+	{
+		float change = 0.0f;
+		for (int x = 0; x + 1 < size.x; x++)
+			change += std::abs(VoxelGenerator::SurfaceHeight(chosen, size, x + 1, 9) - VoxelGenerator::SurfaceHeight(chosen, size, x, 9));
+		return change;
+	};
+	VoxelGenerateSettings gentle = settings, bumpy = settings;
+	gentle.Bumpiness = 0.0f;
+	bumpy.Bumpiness = 1.0f;
+	CHECK(roughness(bumpy) > roughness(gentle) * 2.0f);
+
+	// Caves hollow the stone, never the bottom layer or the grass and dirt, and more caves hollow more.
+	auto hollow = [&](float caves, VoxelData& into)
+	{
+		VoxelGenerateSettings chosen = settings;
+		chosen.Caves = caves;
+		VoxelGenerator::Generate(into, chosen, 3, false);
+		int count = 0;
+		for (int z = 0; z < size.z; z++)
+			for (int x = 0; x < size.x; x++)
+			{
+				const float height = VoxelGenerator::SurfaceHeight(chosen, size, x, z);
+				CHECK(into.Get({ x, 0, z }).IsSolid());
+				for (int y = 1; y < size.y; y++)
+				{
+					const float below = height - (static_cast<float>(y) + 0.5f);
+					if (below > 0.0f && !into.Get({ x, y, z }).IsSolid())
+					{
+						CHECK(below > 4.0f);
+						count++;
+					}
+				}
+			}
+		return count;
+	};
+	VoxelData someCaves(size), manyCaves(size);
+	const int some = hollow(0.3f, someCaves), many = hollow(1.0f, manyCaves);
+	CHECK(some > 50);
+	CHECK(many > some * 2);
+	CHECK(manyCaves.CountSolid() < plain.CountSolid());
+
+	// Nothing floats: every solid voxel joins the bottom layer through solid voxels, face to face.
+	auto floating = [&size](const VoxelData& grid)
+	{
+		std::vector<uint8_t> reached(static_cast<size_t>(size.x) * size.y * size.z, 0);
+		auto at = [&size](glm::ivec3 v) { return (static_cast<size_t>(v.z) * size.y + v.y) * size.x + v.x; };
+		std::vector<glm::ivec3> open;
+		for (int z = 0; z < size.z; z++)
+			for (int x = 0; x < size.x; x++)
+				if (grid.Get({ x, 0, z }).IsSolid())
+				{
+					reached[at({ x, 0, z })] = 1;
+					open.push_back({ x, 0, z });
+				}
+		const glm::ivec3 steps[6] = { { 1, 0, 0 }, { -1, 0, 0 }, { 0, 1, 0 }, { 0, -1, 0 }, { 0, 0, 1 }, { 0, 0, -1 } };
+		while (!open.empty())
+		{
+			const glm::ivec3 here = open.back();
+			open.pop_back();
+			for (const glm::ivec3& step : steps)
+			{
+				const glm::ivec3 next = here + step;
+				if (grid.Contains(next) && !reached[at(next)] && grid.Get(next).IsSolid())
+				{
+					reached[at(next)] = 1;
+					open.push_back(next);
+				}
+			}
+		}
+		size_t joined = 0;
+		for (uint8_t value : reached)
+			joined += value;
+		return grid.CountSolid() - joined;
+	};
+	CHECK(floating(manyCaves) == 0);
+	VoxelData smoothCaves(size);
+	VoxelGenerateSettings caved = settings;
+	caved.Caves = 1.0f;
+	caved.Bumpiness = 1.0f;
+	VoxelGenerator::Generate(smoothCaves, caved, 3, true);
+	CHECK(floating(smoothCaves) == 0);
+	MESSAGE("Hollowed under the dirt: ", some, " voxels at caves 0.3, ", many, " at caves 1");
+
+	// A smooth terrain gets part-filled voxels at the surface; fewer materials than layers use the last one.
+	VoxelData smooth(size);
+	VoxelGenerator::Generate(smooth, settings, 1, true);
+	int partial = 0;
+	for (int x = 0; x < size.x; x++)
+		for (int y = 0; y < size.y; y++)
+		{
+			const Voxel voxel = smooth.Get({ x, y, 20 });
+			CHECK((voxel.Material == 0 || voxel.Material == 1));
+			partial += voxel.IsSolid() && voxel.Fill < 255 ? 1 : 0;
+		}
+	CHECK(partial > size.x / 2);
+
+	// Generating replaces every voxel and the damage, and moves every chunk's version.
+	VoxelData used(size);
+	used.SetSphere({ 40.0f, 35.0f, 36.0f }, 3.0f, 2, false);
+	used.SetDamage({ 40, 35, 36 }, 1);
+	const uint64_t version = used.GetChunkVersion({ 0, 0, 0 });
+	VoxelGenerator::Generate(used, settings, 3, false);
+	CHECK(used.Serialize() == plain.Serialize());
+	CHECK(used.GetDamage({ 40, 35, 36 }) == 0);
+	CHECK(used.GetChunkVersion({ 0, 0, 0 }) != version);
+	CHECK(used.GetChunkVersion({ 2, 1, 2 }) != version);
+
+	// Undo puts a grid back with CopyFrom, which moves every chunk's version on.
+	const uint64_t generated = used.GetChunkVersion({ 1, 0, 1 });
+	VoxelData empty(size);
+	used.CopyFrom(empty);
+	CHECK(used.CountSolid() == 0);
+	CHECK(used.GetChunkVersion({ 1, 0, 1 }) > generated);
+	used.CopyFrom(plain);
+	CHECK(used.Serialize() == plain.Serialize());
 }
 
 TEST_CASE("Voxel files keep every voxel and the damage, and damaged files are refused with a reason")
