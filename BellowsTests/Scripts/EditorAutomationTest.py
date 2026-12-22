@@ -171,9 +171,77 @@ try:
 except ValueError as error:
     check("raise, lower, smooth" in str(error), f"an unknown terrain tool is refused with the choices ({error})")
 
+# Voxel terrain Generate: a file made for it, one undo step, saved with the scene ---------
+cliffs = bellows.create_entity("Cliffs")
+cliffs.transform.position = bellows.Vec3(-300.0, 0.0, 0.0)
+blocks = cliffs.add_component(bellows.VoxelTerrain)
+editor.commit("Add a voxel terrain")
+floor_count = blocks.solid_count
+check(editor.generate_voxel_terrain(cliffs, 11, hill_height=12.0, caves=0.5), "generate_voxel_terrain fills a Voxel Terrain")
+check(blocks.voxels == "Voxels/Cliffs.bvoxel", f"Generate gives a Voxel Terrain without a file one ({blocks.voxels})")
+first_land = blocks.solid_count
+check(first_land != floor_count and editor.unsaved_voxels() == ["Voxels/Cliffs.bvoxel"] and editor.is_dirty(),
+      f"generated land is new and its file unsaved ({first_land} voxels)")
+check(editor.generate_voxel_terrain(cliffs, 12, hill_height=20.0, caves=0.0), "generating again with other settings")
+second_land = blocks.solid_count
+check(second_land != first_land, "another seed and settings make other land")
+# Undo may load the scene anew, so the component is found again after each step.
+editor.undo()
+blocks = bellows.find_entity("Cliffs").get_component(bellows.VoxelTerrain)
+check(blocks.voxels == "Voxels/Cliffs.bvoxel" and blocks.solid_count == first_land, "undo puts the first generated land back")
+editor.undo()
+blocks = bellows.find_entity("Cliffs").get_component(bellows.VoxelTerrain)
+check(blocks.voxels == "" and blocks.solid_count == floor_count, "undoing the first Generate gives back the grid of its own")
+editor.redo()
+editor.redo()
+blocks = bellows.find_entity("Cliffs").get_component(bellows.VoxelTerrain)
+check(blocks.voxels == "Voxels/Cliffs.bvoxel" and blocks.solid_count == second_land, "redo generates it again")
+cliffs = bellows.find_entity("Cliffs")
+check(raises(lambda: editor.generate_voxel_terrain(cliffs, 1, caves=3.0), ValueError), "generate_voxel_terrain refuses settings out of range")
+check(raises(lambda: editor.generate_voxel_terrain(bellows.find_entity("Hill"), 1), ValueError), "generate_voxel_terrain needs a Voxel Terrain")
+
+# Voxel terrain tools: strokes as undo steps, a file made on the first one ----------------
+pit = bellows.create_entity("Pit")
+pit.transform.position = bellows.Vec3(-300.0, 0.0, 200.0)
+pit_terrain = pit.add_component(bellows.VoxelTerrain)
+editor.commit("Add a voxel terrain for the tools")
+top = bellows.Vec3(-300.5, 40.0, 200.5)
+check(pit_terrain.get_voxel(bellows.Vec3(-300.5, 8.5, 200.5)) == 0, "the new Voxel Terrain's floor is 8 voxels deep")
+check(editor.voxel_stroke(pit, "place", [top], material=3), "voxel_stroke places a block")
+pit_terrain = bellows.find_entity("Pit").get_component(bellows.VoxelTerrain)
+check(pit_terrain.voxels == "Voxels/Pit.bvoxel" and pit_terrain.get_voxel(bellows.Vec3(-300.5, 8.5, 200.5)) == 3,
+      f"the first stroke makes the terrain a file, and the block is on the face clicked ({pit_terrain.voxels})")
+check("Voxels/Pit.bvoxel" in editor.unsaved_voxels(), "a voxel stroke leaves its file unsaved")
+check(editor.voxel_stroke(pit, "dig", [bellows.Vec3(-296.5, 40.0, 200.5 + z) for z in range(-3, 4)], radius=2.0),
+      "voxel_stroke digs along a drag")
+check(pit_terrain.get_voxel(bellows.Vec3(-296.5, 7.5, 200.5)) == 0 and pit_terrain.get_voxel(bellows.Vec3(-296.5, 7.5, 197.5)) == 0,
+      "the dig empties voxels all along the stroke")
+editor.undo()
+pit_terrain = bellows.find_entity("Pit").get_component(bellows.VoxelTerrain)
+check(pit_terrain.get_voxel(bellows.Vec3(-296.5, 7.5, 200.5)) == 1 and pit_terrain.get_voxel(bellows.Vec3(-300.5, 8.5, 200.5)) == 3,
+      "undo puts the dug voxels back and keeps the block placed before")
+editor.redo()
+pit_terrain = bellows.find_entity("Pit").get_component(bellows.VoxelTerrain)
+check(pit_terrain.get_voxel(bellows.Vec3(-296.5, 7.5, 200.5)) == 0, "redo digs again")
+check(editor.voxel_stroke(pit, "box", [bellows.Vec3(-310.5, 40.0, 190.5), bellows.Vec3(-308.5, 40.0, 192.5)], material=2, height=3),
+      "voxel_stroke fills a box")
+pit_terrain = bellows.find_entity("Pit").get_component(bellows.VoxelTerrain)
+check(pit_terrain.get_voxel(bellows.Vec3(-309.5, 10.5, 191.5)) == 2 and pit_terrain.get_voxel(bellows.Vec3(-309.5, 11.5, 191.5)) == 0,
+      "the box is three voxels tall on the faces clicked")
+check(editor.voxel_stroke(pit, "paint", [bellows.Vec3(-290.5, 40.0, 210.5)], material=2, radius=1.5)
+      and pit_terrain.get_voxel(bellows.Vec3(-290.5, 7.5, 210.5)) == 2, "voxel_stroke paints")
+check(not editor.voxel_stroke(pit, "remove", [bellows.Vec3(-1000.0, 40.0, 0.0)]), "a stroke that misses the terrain changes nothing")
+check(raises(lambda: editor.voxel_stroke(pit, "sculpt", [top]), ValueError), "an unknown voxel tool is refused")
+editor.set_voxel_tool("dig")
+check(editor.voxel_tool() == "dig", "set_voxel_tool chooses the viewport's voxel tool")
+editor.set_voxel_tool("select")
+check(raises(lambda: editor.set_voxel_tool("sculpt"), ValueError), "set_voxel_tool refuses an unknown tool")
+check(raises(lambda: editor.voxel_stroke(pit, "place", [top], material=9), ValueError), "a material the terrain hasn't got is refused")
+
 # Saving and reopening -----------------------------------------------------------------
 check(editor.save_scene(), "save scene")
 check(editor.unsaved_terrains() == [], "saving the scene saves its terrain files")
+check(editor.unsaved_voxels() == [], "saving the scene saves its voxel terrain files")
 check(not editor.is_dirty(), "saved scene is clean")
 check(editor.save_scene("Scenes/Copy.bscene"), "save scene as")
 check(editor.scene_path() == "Scenes/Copy.bscene", "save as switches the open scene")
@@ -181,6 +249,16 @@ check(editor.open_scene("Scenes/Main.bscene"), "reopen scene")
 check(bellows.find_entity("Player") is not None, "saved entity loads back")
 reopened = bellows.find_entity("Hill").get_component(bellows.Terrain)
 check(abs(reopened.height_at(peak) - raised) < 1e-5, "a sculpted terrain loads back from its file")
+check(bellows.find_entity("Cliffs").get_component(bellows.VoxelTerrain).solid_count == second_land,
+      "generated voxel land loads back from its file")
+check(bellows.find_entity("Pit").get_component(bellows.VoxelTerrain).get_voxel(bellows.Vec3(-309.5, 10.5, 191.5)) == 2,
+      "voxel tool strokes load back from their file")
+# The voxel terrains are done with: drawing them would slow every frame of the checks below, some of which wait on
+# the clock (the prefab watcher's).
+for name in ("Cliffs", "Pit"):
+    bellows.find_entity(name).destroy()
+editor.commit("Remove the voxel terrains")
+check(editor.save_scene(), "save the scene without the voxel terrains")
 
 # The title bar's search (Ctrl+K) --------------------------------------------------------
 listed = editor.search()
@@ -412,11 +490,13 @@ copy = editor.revert_prefab_override(copy, 0)
 check(copy.find_child("Hat") is not None and copy.find_child("Cap") is None, "one override can be reverted")
 check(raises(lambda: editor.revert_prefab_override(copy, 5), ValueError), "an override number past the list is refused")
 
-# A prefab changed on disk updates its copies within a second or so.
+# A prefab changed on disk updates its copies within a second or so of the editor's time. On a slow machine (the
+# software renderer, a debug build) frames take long and each counts for at most a tenth of a second, so the wait
+# is generous.
 data = json.loads(prefab_file.read_text(encoding="utf-8"))
 next(entity for entity in data["Entities"] if entity["Name"] == "Hat")["Name"] = "Crown"
 prefab_file.write_text(json.dumps(data, indent=1), encoding="utf-8")
-deadline = time.time() + 5.0
+deadline = time.time() + 30.0
 while time.time() < deadline and bellows.find_entity("Player Copy").find_child("Crown") is None:
     editor.run_frames(5)
 check(bellows.find_entity("Player Copy").find_child("Crown") is not None, "a prefab saved outside the editor updates its copies")

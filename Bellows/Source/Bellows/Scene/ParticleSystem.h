@@ -42,6 +42,9 @@ namespace Bellows {
 		void Stop(ParticleEmitterComponent& emitter, bool clear);
 		// Sends 'count' particles at the next update, playing or not.
 		void Emit(ParticleEmitterComponent& emitter, uint32_t count);
+		// Sends 'count' particles now from 'transform' (its shape placed there) instead of from the emitter's
+		// entity: debris where voxels were dug. Only for a WorldSpace emitter; MaxParticles still holds.
+		void SpawnAt(ParticleEmitterComponent& emitter, const glm::mat4& transform, uint32_t count);
 
 		// Ages and moves the live particles by 'seconds', removes the ones that died and sends new
 		// ones. 'transform' is the emitter's world transform; 'gravity' the scene's (m/s²).

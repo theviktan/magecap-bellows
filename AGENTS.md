@@ -14,7 +14,7 @@ fully scriptable so agents can build games through it.
 | Folder | Contents |
 |--------|----------|
 | `Bellows/` | The engine, a static library. `Source/Bellows/<Module>/` (Core, Animation: skeletons and clips, Navigation: navmeshes (Recast/Detour) baked from colliders, terrains and links, whole or an area at a time on the job system, and the agents that walk them (DetourCrowd) and cross their links, Renderer, Scene, Physics, Audio, Scripting, Asset, Project, Serialization, Math, ImGui, Text: fonts with MSDF atlases and text layout, UI: game UI layout math) and `Shaders/` (GLSL, compiled to SPIR-V at build time). |
-| `BellowsEditor/` | The editor executable: `EditorLayer` (scene/play/undo/viewport, Scene/Script/Animation workspaces), `Panels/` (including `ScriptEditorPanel`, the built-in code editor and Attach Script dialog), `ProjectManager` (the window shown when no project is open, and the New Project dialog), UI-free logic compiled into `BellowsTests` (`ScriptDocument`: script languages, templates, outlines, syntax checks; `ProjectList`: project names, scanning, sorting, new-project checks; `EffectLayers`: the effect tab's layer kinds, what Add Layer makes, and the starter effects; `UITemplates`: what Create → UI makes, and the anchor presets, shared with `bellows.editor`; `TilePainting`: the Tile Palette's tools, strokes (of tiles or terrains) and the mouse's ray onto a tile map; `TerrainSculpting`: the Terrain tools (raise, lower, smooth, flatten, paint, holes), their strokes, the mouse's ray onto a terrain and the patches of ground undo puts back; `PathEditing`: what the editor does to a Path's points (picking one on screen, where Shift+click adds one, inserting, removing, switching Smooth and Bezier); `SpriteFramesEditing`: what the Sprite Frames editor does to clips (a sheet's likely grid, adding cells, moving frames); `SpriteSlicing`: what the Inspector's sprite slicer does to a sprite's Region and Border (the grid it starts with, cells, blocks, dragged rectangles); `View2D`: the 2D view's grid steps, snapping onto the grid and guides, and ruler marks (`ViewportGuides` draws the rulers and guides); `ForgeScriptAssist`: ForgeScript completion and hover from the language server; `ScriptDebugger`: the ForgeScript debugger's breakpoints, stops and stepping; `UpdateChecker`: the update check, its manifest, versions and downloads; `GameWindowSession`: Play in a game window, running `BellowsRuntime` as a child process (`Core/Process`) and moving its log into the Console; `EditorSettings`), `EditorScriptAPI` (`bellows.editor`), `AgentServer`. |
+| `BellowsEditor/` | The editor executable: `EditorLayer` (scene/play/undo/viewport, Scene/Script/Animation workspaces), `Panels/` (including `ScriptEditorPanel`, the built-in code editor and Attach Script dialog), `ProjectManager` (the window shown when no project is open, and the New Project dialog), UI-free logic compiled into `BellowsTests` (`ScriptDocument`: script languages, templates, outlines, syntax checks; `ProjectList`: project names, scanning, sorting, new-project checks; `EffectLayers`: the effect tab's layer kinds, what Add Layer makes, and the starter effects; `UITemplates`: what Create → UI makes, and the anchor presets, shared with `bellows.editor`; `TilePainting`: the Tile Palette's tools, strokes (of tiles or terrains) and the mouse's ray onto a tile map; `TerrainSculpting`: the Terrain tools (raise, lower, smooth, flatten, paint, holes), their strokes, the mouse's ray onto a terrain and the patches of ground undo puts back; `VoxelSculpting`: the Voxel Terrain tools (place, remove, add, dig, paint, smooth, flatten, box), their strokes, the mouse's ray onto the voxels and the chunks undo puts back; `PathEditing`: what the editor does to a Path's points (picking one on screen, where Shift+click adds one, inserting, removing, switching Smooth and Bezier); `SpriteFramesEditing`: what the Sprite Frames editor does to clips (a sheet's likely grid, adding cells, moving frames); `SpriteSlicing`: what the Inspector's sprite slicer does to a sprite's Region and Border (the grid it starts with, cells, blocks, dragged rectangles); `View2D`: the 2D view's grid steps, snapping onto the grid and guides, and ruler marks (`ViewportGuides` draws the rulers and guides); `ForgeScriptAssist`: ForgeScript completion and hover from the language server; `ScriptDebugger`: the ForgeScript debugger's breakpoints, stops and stepping; `UpdateChecker`: the update check, its manifest, versions and downloads; `GameWindowSession`: Play in a game window, running `BellowsRuntime` as a child process (`Core/Process`) and moving its log into the Console; `EditorSettings`), `EditorScriptAPI` (`bellows.editor`), `AgentServer`. |
 | `BellowsRuntime/` | The game player. Exported games are this executable renamed. |
 | `BellowsTests/` | doctest unit/integration tests (`Source/`) and editor automation tests (`Scripts/`). |
 | `ForgeScript/` | The ForgeScript language (compiler, VM, standard library, `forgescript` tool, tests). Engine-independent, `namespace ForgeScript`; read `ForgeScript/AGENTS.md` before changing it. |
@@ -78,7 +78,7 @@ Run a single doctest case with `build/linux-debug/bin/BellowsTests -tc="*name*"`
 
 `BellowsTests/Source/FuzzTests.cpp` fuzzes every loader that reads a file a user or a download can
 hand the engine (images, glTF, fonts, audio, scenes, prefabs, materials, themes, `.bimport`,
-`.bproject`, `.bnav` navmeshes, `.bgi` baked GI, `.btex` imported textures, `.bmodel` imported models, `.bpak` asset packs, `.btileset` tilesets, `.bspriteframes` sprite frames, `.btimeline` timelines, `.bterrain` terrains, `.beffect` effects). It mutates valid files from a fixed seed, so a run is the same everywhere, and writes
+`.bproject`, `.bnav` navmeshes, `.bgi` baked GI, `.btex` imported textures, `.bmodel` imported models, `.bpak` asset packs, `.btileset` tilesets, `.bspriteframes` sprite frames, `.btimeline` timelines, `.bterrain` terrains, `.beffect` effects, `.bvoxel` voxel terrains). It mutates valid files from a fixed seed, so a run is the same everywhere, and writes
 each input to `TestOutput/Fuzz/<target>/` before loading it, so a crash leaves its file there. A
 loader that reads a new kind of file gets a fuzz test there too. CI runs a few hundred inputs per
 loader; before a release, or after changing a loader, run longer and under AddressSanitizer, which
@@ -93,8 +93,8 @@ cmake --build build/asan -j3 --target BellowsTests   # More jobs can run out of 
 cd build/asan/bin && ASAN_OPTIONS=detect_leaks=0 BELLOWS_FUZZ_MINUTES=3 ./BellowsTests -tc="Fuzz:*"
 ```
 
-A long run is capped at one hour (Ron, Dec 2 2026): `BELLOWS_FUZZ_MINUTES=3` gives each of the 19 fuzz
-tests three minutes (57 in all; four would go past the hour), and one test run alone (`-tc="Fuzz: damaged ForgeScript*"`, say) gets
+A long run is capped at one hour (Ron, Dec 2 2026): `BELLOWS_FUZZ_MINUTES=3` gives each of the 20 fuzz
+tests three minutes (60 in all; four would go past the hour), and one test run alone (`-tc="Fuzz: damaged ForgeScript*"`, say) gets
 `BELLOWS_FUZZ_MINUTES=60`. Each timed test says how many inputs it tried; post that count with the
 result. `BELLOWS_FUZZ_ITERATIONS=<number>` runs a set number of inputs instead, and
 `BELLOWS_FUZZ_SEED=<number>` tries different mutations. `BellowsTests/Data/CFFTest.otf`, the CFF font
@@ -385,6 +385,21 @@ namespace Bellows {
   Renderers and Mesh Instances at them every frame, without a GPU too. `PhysicsWorld::SyncMeshColliders` builds a
   mesh-collider body's shape again when its mesh or the mesh's version changed, keeping the body (`SetShape`), so
   contacts carry on; a script mesh with no triangles yet gets a stand-in shape.
+* Voxel terrains (`Scene/VoxelData.h`, `.bvoxel`): a grid in chunks of 32 voxels a side, each chunk one voxel
+  (uniform) or a full array, with a version that moves when a voxel in it or within two voxels of it changes.
+  `Scene/VoxelMesher.h` is pure: a chunk's faces (blocky) or its Surface Nets surface (smooth), owning only its
+  own voxels' faces and edges so chunks meet closed; `VoxelRenderData` meshes the stale chunks on the job system
+  into one `Mesh` per chunk (a submesh per material and face, each with its own `Material`), in
+  `Scene::UpdateVoxelTerrains` (without a GPU too), and `PhysicsWorld::SyncVoxelTerrains` keeps one static body
+  per chunk, rebuilt when its chunk's `Mesh` is. Play changes a copy (`Scene::GetEditableVoxelData`).
+  `Scene/VoxelGenerator.h` is pure too: land from a seed (gradient noise), written through `VoxelData::Fill`
+  on the job system. The editor's Generate is an undo step that keeps the `.bvoxel` bytes before it
+  (`UndoHistory::Snapshot::VoxelFiles`), put back with `VoxelData::CopyFrom`; a voxel tool's stroke keeps the chunks
+  it reached as they were (`VoxelPatches`, `VoxelData::CaptureChunk` and `RestoreChunk`); changed files save with the scene.
+  In play, `Scene::UpdateVoxelNavigation` notes the navmesh tiles under chunks whose voxel version moved and, once
+  they've been still for `c_VoxelNavPause`, bakes them one per `BakeNavigationArea`; `CollectNavigationGeometry`
+  reads the chunks' meshes. Script digs send debris through `Scene::SpawnVoxelDebris`: a generated child emitter per
+  material, its particles placed with `ParticleSystem::SpawnAt`.
 * Effects (`.beffect`, `Scene/Effect.h`): an entity tree saved like a prefab's, and a length. An Effect
   component (`Scene/EffectSystem.h`) makes the tree under its entity as generated entities (`GeneratedComponent`,
   so saving, duplicating and the Hierarchy pass over them), made again when the effect's version changes, and

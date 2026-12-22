@@ -14,6 +14,7 @@ The editor automation test (BellowsEditorAutomationTests) fails when the committ
 import ast
 import pathlib
 import re
+import struct
 
 HEADER = '''"""Type stub for MageCap Bellows' native module `_bellows` (re-exported by the `bellows` package).
 
@@ -101,6 +102,24 @@ def _is_expression(text):
         return False
 
 
+def _shortest_float32(text):
+    """A default pybind11 printed from a C++ float (0.30000001192092896) as the shortest text that is the same float (0.3)."""
+    try:
+        value = float(text)
+    except ValueError:
+        return text
+    if "." not in text or len(text) < 10:
+        return text
+    stored = struct.unpack("f", struct.pack("f", value))[0]
+    if stored != value:
+        return text
+    for digits in range(1, 10):
+        candidate = f"{value:.{digits}g}"
+        if struct.unpack("f", struct.pack("f", float(candidate)))[0] == stored:
+            return candidate if "." in candidate or "e" in candidate else candidate + ".0"
+    return text
+
+
 def _clean_argument(argument, first, is_method):
     if argument in ("*", "/"):
         return argument
@@ -117,7 +136,7 @@ def _clean_argument(argument, first, is_method):
     if annotation.strip():
         result += ": " + _widen_parameter(_clean_type(annotation))
     if default is not None:
-        default = default.strip()
+        default = _shortest_float32(default.strip())
         # Defaults pybind11 prints as "<Key.Space: 32>" or object reprs are not valid Python.
         result += " = " + (default if _is_expression(default) and not default.startswith("<") else "...")
     return result

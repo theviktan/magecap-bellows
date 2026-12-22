@@ -5,6 +5,7 @@
 #include "Bellows/Math/Math.h"
 #include "Bellows/Scene/Entity.h"
 #include "Bellows/Scene/Scene.h"
+#include "Bellows/Scene/VoxelRenderData.h"
 
 #include <Jolt/Jolt.h>
 #include <Jolt/Core/Factory.h>
@@ -527,6 +528,19 @@ namespace Bellows {
 			glm::mat4 Transform { 1.0f };
 		};
 		std::unordered_map<UUID, PathMeshBody> PathMeshBodies;
+		// A Voxel Terrain's static bodies, one per chunk with a surface (empty IDs for chunks without), each
+		// built from that chunk's mesh, so digging rebuilds only the chunks it touched.
+		struct VoxelChunkBody
+		{
+			JPH::BodyID Body;
+			uint64_t Build = 0;		// VoxelRenderData::GetChunkBuild of the mesh it was made from
+		};
+		struct VoxelBodies
+		{
+			std::vector<VoxelChunkBody> Chunks;
+			glm::mat4 Transform { 1.0f };
+		};
+		std::unordered_map<UUID, VoxelBodies> VoxelTerrainBodies;
 		// Bodies with a mesh collider: the mesh and its version their shape was built from, so a mesh a script
 		// changes (RuntimeMeshes.h), or a Mesh Renderer given another mesh, gets its shape built again.
 		struct MeshColliderSource
@@ -682,6 +696,17 @@ namespace Bellows {
 			bodies.DestroyBody(pathMesh.Body);
 		}
 		m_Jolt->PathMeshBodies.clear();
+		for (const auto& [owner, voxels] : m_Jolt->VoxelTerrainBodies)
+		{
+			for (const JoltState::VoxelChunkBody& chunk : voxels.Chunks)
+			{
+				if (chunk.Body.IsInvalid())
+					continue;
+				bodies.RemoveBody(chunk.Body);
+				bodies.DestroyBody(chunk.Body);
+			}
+		}
+		m_Jolt->VoxelTerrainBodies.clear();
 		for (const auto& [number, debris] : m_Jolt->Debris)
 		{
 			bodies.RemoveBody(debris.Body);
@@ -752,6 +777,7 @@ namespace Bellows {
 			CreateCharacter(entity);
 
 		SyncTerrains();
+		SyncVoxelTerrains();
 		SyncPathMeshes();
 	}
 
@@ -874,6 +900,121 @@ namespace Bellows {
 			added = true;
 		}
 		if (added)
+			m_Jolt->System.OptimizeBroadPhase();
+	}
+
+	void PhysicsWorld::SyncVoxelTerrains()
+	{
+		JPH::BodyInterface& bodies = m_Jolt->System.GetBodyInterface();
+		auto destroyChunk = [&](JoltState::VoxelChunkBody& chunk)
+		{
+			if (chunk.Body.IsInvalid())
+				return;
+			m_Jolt->Contacts.ForgetBody(chunk.Body);
+			bodies.RemoveBody(chunk.Body);
+			bodies.DestroyBody(chunk.Body);
+			chunk = {};
+		};
+
+		std::vector<UUID> stale;
+		for (auto& [owner, record] : m_Jolt->VoxelTerrainBodies)
+		{
+			Entity entity = m_Scene.TryGetEntityByUUID(owner);
+			const VoxelTerrainComponent* terrain = entity ? entity.TryGetComponent<VoxelTerrainComponent>() : nullptr;
+			if (!terrain || !terrain->Collision || !terrain->RuntimeRender || !m_Scene.IsActiveInHierarchy(entity) || m_Scene.IsPendingDestroy(entity))
+				stale.push_back(owner);
+		}
+		for (UUID owner : stale)
+		{
+			for (JoltState::VoxelChunkBody& chunk : m_Jolt->VoxelTerrainBodies[owner].Chunks)
+				destroyChunk(chunk);
+			m_Jolt->VoxelTerrainBodies.erase(owner);
+		}
+
+		std::vector<Entity> terrains;
+		for (entt::entity handle : m_Scene.GetAllEntitiesWith<VoxelTerrainComponent>())
+			terrains.emplace_back(handle, &m_Scene);
+		size_t added = 0;
+		for (Entity entity : terrains)
+		{
+			const VoxelTerrainComponent& terrain = entity.GetComponent<VoxelTerrainComponent>();
+			if (!terrain.Collision || !terrain.RuntimeRender || !m_Scene.IsActiveInHierarchy(entity) || m_Scene.IsPendingDestroy(entity))
+				continue;
+			const glm::mat4 world = m_Scene.GetWorldTransform(entity);
+			JoltState::VoxelBodies& record = m_Jolt->VoxelTerrainBodies[entity.GetUUID()];
+			const VoxelRenderData& render = *terrain.RuntimeRender;
+			// Moved: every chunk again (a chunk's triangles are in the terrain's own space, scaled).
+			if (record.Transform != world)
+			{
+				for (JoltState::VoxelChunkBody& chunk : record.Chunks)
+					destroyChunk(chunk);
+				record.Transform = world;
+			}
+			for (size_t i = render.GetChunkCount(); i < record.Chunks.size(); i++)
+				destroyChunk(record.Chunks[i]);
+			record.Chunks.resize(render.GetChunkCount());
+
+			glm::vec3 translation(0.0f), scale(1.0f);
+			glm::quat rotation(1.0f, 0.0f, 0.0f, 0.0f);
+			if (!Math::DecomposeTransform(world, translation, rotation, scale))
+				continue;
+			scale = glm::abs(scale);
+			for (size_t index = 0; index < record.Chunks.size(); index++)
+			{
+				JoltState::VoxelChunkBody& chunk = record.Chunks[index];
+				const Ref<Mesh>& mesh = render.GetChunkMesh(static_cast<int>(index));
+				const uint64_t build = render.GetChunkBuild(static_cast<int>(index));
+				const bool upToDate = mesh ? chunk.Build == build && !chunk.Body.IsInvalid() : chunk.Body.IsInvalid();
+				if (upToDate)
+					continue;
+				destroyChunk(chunk);
+				if (!mesh)
+					continue;
+
+				JPH::VertexList vertices;
+				JPH::IndexedTriangleList triangles;
+				for (const Submesh& submesh : mesh->GetSubmeshes())
+				{
+					const JPH::uint32 baseVertex = static_cast<JPH::uint32>(vertices.size());
+					for (uint32_t i = 0; i < submesh.VertexCount; i++)
+					{
+						const glm::vec3 position = mesh->GetVertices()[submesh.BaseVertex + i].Position * scale;
+						vertices.push_back(JPH::Float3(position.x, position.y, position.z));
+					}
+					const auto& indices = mesh->GetIndices();
+					for (uint32_t i = 0; i + 2 < submesh.IndexCount; i += 3)
+						triangles.push_back(JPH::IndexedTriangle(baseVertex + indices[submesh.BaseIndex + i],
+							baseVertex + indices[submesh.BaseIndex + i + 1], baseVertex + indices[submesh.BaseIndex + i + 2]));
+				}
+				if (triangles.empty())
+					continue;
+				JPH::ShapeSettings::ShapeResult result = JPH::MeshShapeSettings(std::move(vertices), std::move(triangles)).Create();
+				if (result.HasError())
+				{
+					BW_CORE_ERROR("Physics: voxel terrain '{}': {}", entity.GetName(), result.GetError().c_str());
+					continue;
+				}
+				JPH::BodyCreationSettings settings(result.Get(), JPH::RVec3(translation.x, translation.y, translation.z), ToJolt(rotation),
+					JPH::EMotionType::Static, Layers::NonMoving);
+				settings.mUserData = static_cast<uint64_t>(entity.GetUUID());
+				settings.mFriction = 0.8f;
+				const JPH::BodyID body = bodies.CreateAndAddBody(settings, JPH::EActivation::DontActivate);
+				if (body.IsInvalid())
+				{
+					BW_CORE_ERROR("Physics: body limit reached; part of voxel terrain '{}' has no collision", entity.GetName());
+					continue;
+				}
+				chunk = { body, build };
+				added++;
+				// Something asleep where the chunk changed wakes to find out (fell into a hole, pushed up).
+				JPH::AABox around = bodies.GetTransformedShape(body).GetWorldSpaceBounds();
+				around.ExpandBy(JPH::Vec3::sReplicate(0.1f));
+				bodies.ActivateBodiesInAABox(around, {}, {});
+			}
+		}
+		// Many new bodies at once (a terrain's first build) are worth sorting the broad phase for; a few
+		// rebuilt chunks from digging aren't.
+		if (added > 16)
 			m_Jolt->System.OptimizeBroadPhase();
 	}
 

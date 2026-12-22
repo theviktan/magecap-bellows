@@ -28,6 +28,7 @@ namespace Bellows {
 			std::unordered_map<std::string, Ref<const UITheme>> Themes;
 			std::unordered_map<std::string, Ref<TileSet>> TileSets;
 			std::unordered_map<std::string, Ref<TerrainData>> Terrains;
+			std::unordered_map<std::string, Ref<VoxelData>> Voxels;
 			std::unordered_map<std::string, Ref<SpriteFrames>> SpriteFrameSets;
 			std::unordered_map<std::string, Ref<Timeline>> Timelines;
 			std::unordered_map<std::string, Ref<Effect>> Effects;
@@ -86,6 +87,7 @@ namespace Bellows {
 			case AssetType::Timeline:		return "Timeline";
 			case AssetType::Terrain:		return "Terrain";
 			case AssetType::Effect:			return "Effect";
+			case AssetType::Voxels:			return "Voxel Terrain";
 		}
 		return "None";
 	}
@@ -149,6 +151,7 @@ namespace Bellows {
 		if (extension == ".btimeline") return AssetType::Timeline;
 		if (extension == ".bterrain") return AssetType::Terrain;
 		if (extension == ".beffect") return AssetType::Effect;
+		if (extension == ".bvoxel") return AssetType::Voxels;
 		return AssetType::None;
 	}
 
@@ -818,6 +821,51 @@ namespace Bellows {
 		return terrain;
 	}
 
+	Ref<VoxelData> AssetManager::GetVoxels(const std::string& assetPath)
+	{
+		if (assetPath.empty())
+			return nullptr;
+		AssetCache& cache = GetCache();
+		auto it = cache.Voxels.find(assetPath);
+		if (it != cache.Voxels.end())
+			return it->second;
+		Ref<VoxelData> voxels = LoadVoxelsFile(GetAbsolutePath(assetPath));
+		if (!voxels)
+		{
+			ReportMissing(assetPath, "Voxel terrain");
+			return nullptr;
+		}
+		cache.Voxels[assetPath] = voxels;
+		return voxels;
+	}
+
+	bool AssetManager::SaveVoxels(const Ref<VoxelData>& voxels, const std::string& assetPath)
+	{
+		if (!voxels || assetPath.empty() || IsBuiltinPath(assetPath))
+			return false;
+		const std::vector<uint8_t> bytes = voxels->Serialize();
+		if (!FileSystem::WriteBinaryFile(GetAbsolutePath(assetPath), bytes.data(), bytes.size()))
+		{
+			BW_CORE_ERROR("Failed to save voxel terrain '{}'", assetPath);
+			return false;
+		}
+		GetCache().Voxels[assetPath] = voxels;
+		GetCache().ReportedMissing.erase(assetPath);
+		return true;
+	}
+
+	Ref<VoxelData> AssetManager::LoadVoxelsFile(const std::filesystem::path& absolutePath)
+	{
+		const Buffer file = FileSystem::ReadBinaryFile(absolutePath);
+		if (!file)
+			return nullptr;
+		std::string error;
+		Ref<VoxelData> voxels = VoxelData::Deserialize(std::span<const uint8_t>(file.Data(), file.Size()), error);
+		if (!voxels)
+			BW_CORE_ERROR("Voxel terrain file '{}' can't be loaded: {}", absolutePath.filename().string(), error);
+		return voxels;
+	}
+
 	Ref<SpriteFrames> AssetManager::GetSpriteFrames(const std::string& assetPath)
 	{
 		if (assetPath.empty())
@@ -1018,6 +1066,7 @@ namespace Bellows {
 		AssetCache& cache = GetCache();
 		cache.TileSets.erase(assetPath);
 		cache.Terrains.erase(assetPath);
+		cache.Voxels.erase(assetPath);
 		cache.SpriteFrameSets.erase(assetPath);
 		cache.Timelines.erase(assetPath);
 		cache.Effects.erase(assetPath);

@@ -20,6 +20,8 @@
 #include "Bellows/Scene/TerrainData.h"
 #include "Bellows/Scene/TileCells.h"
 #include "Bellows/Scene/TileSet.h"
+#include "Bellows/Scene/VoxelData.h"
+#include "Bellows/Scene/VoxelMesher.h"
 #include "Bellows/Text/Font.h"
 #include "Bellows/Text/TextLayout.h"
 #include "Bellows/UI/UILayout.h"
@@ -262,6 +264,85 @@ namespace Bellows {
 		std::string LoadedTerrainPath;
 		const void* RuntimeDataOwner = nullptr;
 		Ref<TerrainRenderData> RuntimeRender;
+	};
+
+	class VoxelRenderData;
+
+	// One of a voxel terrain's materials (grass, dirt, stone). A voxel's material number is its place in the
+	// terrain's list counting from 1; 0 is air.
+	struct VoxelMaterial
+	{
+		static constexpr size_t MaxMaterials = 255;
+		static constexpr int MaxHits = 255;
+
+		std::string Name;
+		glm::vec3 Color { 1.0f };			// Tints the textures, or is the color without one
+		std::string TopTexture;				// Optional image on surfaces facing up
+		std::string SideTexture;			// On the sides; empty: the top's
+		std::string BottomTexture;			// Underneath; empty: the sides'
+		float Roughness = 0.9f;
+		int Hits = 1;						// How many hits of damage break a voxel of it
+		std::string DebrisMesh;				// Optional model its debris chunks are; empty: small cubes of its look
+
+		bool operator==(const VoxelMaterial&) const = default;
+	};
+
+	// A voxel terrain: a box of voxels, each a material (or air) and how full it is, centered on the entity
+	// across x and z with its bottom at the entity, VoxelSize meters a voxel. Its voxels are in a .bvoxel file
+	// (VoxelData); without one it starts as a floor a quarter of its height deep, of the first material.
+	// Drawn blocky (cubes) or smooth, in chunks rebuilt only where voxels change, and collides as static
+	// triangles without a RigidBody. Scripts dig, fill and damage it.
+	struct VoxelTerrainComponent
+	{
+		static constexpr float MinVoxelSize = 0.05f;
+		static constexpr float MaxVoxelSize = 100.0f;
+		static constexpr float MaxDebrisAmount = 16.0f;
+		static constexpr float MinDebrisSize = 0.01f, MaxDebrisSize = 10.0f;
+		static constexpr float MinDebrisLifetime = 0.1f, MaxDebrisLifetime = 60.0f;
+
+		std::string VoxelPath;					// The .bvoxel file; empty = a grid that lives only while it runs
+		glm::ivec3 Size = VoxelData::c_DefaultSize;	// Voxels along x, y and z without a file (a file has its own)
+		float VoxelSize = 1.0f;					// Meters along each side of a voxel
+		VoxelStyle Style = VoxelStyle::Blocky;
+		std::vector<VoxelMaterial> Materials {
+			VoxelMaterial { "Grass", { 0.36f, 0.55f, 0.24f }, {}, {}, {}, 0.9f, 1 },
+			VoxelMaterial { "Dirt", { 0.45f, 0.32f, 0.2f }, {}, {}, {}, 0.95f, 1 },
+			VoxelMaterial { "Stone", { 0.5f, 0.5f, 0.52f }, {}, {}, {}, 0.8f, 3 },
+		};
+		bool CastShadows = true;
+		bool Visible = true;
+		bool Collision = true;
+		// While the game runs, the navmesh tiles under changed chunks bake again once digging pauses (in a
+		// scene that has a navmesh). Off for a game whose agents don't walk on it.
+		bool NavRebuild = true;
+		// Debris while the game runs, when scripts dig voxels out: chunks for each voxel dug (0: none), how big
+		// each is (meters across) and how long it lasts.
+		float DebrisAmount = 0.0f;
+		float DebrisSize = 0.25f;
+		float DebrisLifetime = 4.0f;
+
+		// The material behind a voxel material number, or null for air or a number past the list.
+		const VoxelMaterial* GetMaterial(uint8_t number) const
+		{
+			return number >= 1 && number <= Materials.size() ? &Materials[number - 1] : nullptr;
+		}
+		// Where the grid's corner (0, 0, 0) is in the entity's space.
+		glm::vec3 GetGridOrigin(glm::ivec3 size) const
+		{
+			return glm::vec3(-0.5f * static_cast<float>(size.x), 0.0f, -0.5f * static_cast<float>(size.z)) * VoxelSize;
+		}
+
+		// Runtime cache (not serialized). The data is the shared asset until a playing scene changes it;
+		// that scene then works on its own copy (RuntimeDataOwner), so play never changes what the edited
+		// scene shows or saves.
+		Ref<VoxelData> RuntimeData;
+		std::string LoadedVoxelPath;
+		glm::ivec3 LoadedSize { 0 };
+		const void* RuntimeDataOwner = nullptr;
+		Ref<VoxelRenderData> RuntimeRender;
+		std::vector<uint64_t> RuntimeNavVersions;	// Each chunk's voxel version the navmesh last caught up with
+		std::vector<UUID> RuntimeDebrisEmitters;	// By material number: the emitter its debris comes from
+		float RuntimeDebrisCarry = 0.0f;			// The part of a chunk the last dig's amount left over
 	};
 
 	enum class AnimatorParameterType : uint8_t
@@ -1833,7 +1914,7 @@ namespace Bellows {
 	{
 	};
 
-	using AllComponents = ComponentGroup<TransformComponent, RelationshipComponent, MeshRendererComponent, MeshInstancesComponent, TerrainComponent, AnimatorComponent, NavAgentComponent, NavLinkComponent, BoneAttachmentComponent, CameraComponent, Camera2DComponent,
+	using AllComponents = ComponentGroup<TransformComponent, RelationshipComponent, MeshRendererComponent, MeshInstancesComponent, TerrainComponent, VoxelTerrainComponent, AnimatorComponent, NavAgentComponent, NavLinkComponent, BoneAttachmentComponent, CameraComponent, Camera2DComponent,
 		SpriteRendererComponent, SpriteAnimatorComponent, TimelineComponent, TileMapComponent, DirectionalLightComponent, PointLightComponent, SpotLightComponent, AreaLightComponent, GIVolumeComponent, ReflectionProbeComponent, SkyLightComponent,
 		RigidBodyComponent, BoxColliderComponent, SphereColliderComponent, CapsuleColliderComponent, MeshColliderComponent, JointComponent, RagdollComponent, CharacterControllerComponent,
 		RigidBody2DComponent, BoxCollider2DComponent, CircleCollider2DComponent, CapsuleCollider2DComponent,

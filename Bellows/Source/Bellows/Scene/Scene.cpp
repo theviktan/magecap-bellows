@@ -4,6 +4,7 @@
 #include "Bellows/Asset/AssetManager.h"
 #include "Bellows/Asset/RuntimeMeshes.h"
 #include "Bellows/Asset/RuntimeTextures.h"
+#include "Bellows/Scene/VoxelRenderData.h"
 #include "Bellows/Audio/AudioEngine.h"
 #include "Bellows/Core/JobSystem.h"
 #include "Bellows/Core/Profiler.h"
@@ -1166,6 +1167,8 @@ namespace Bellows {
 			UpdatePathMeshes();
 			UpdatePathSpawners();
 			UpdateScriptMeshes();
+			UpdateVoxelTerrains();
+			UpdateVoxelNavigation(deltaTime);
 		}
 
 		// Fixed-step physics. At most a few steps per frame (more when the game runs faster) so a slow
@@ -2962,6 +2965,259 @@ namespace Bellows {
 		return terrain.RuntimeData.get();
 	}
 
+	VoxelData* Scene::GetVoxelData(Entity entity)
+	{
+		VoxelTerrainComponent* terrain = entity ? entity.TryGetComponent<VoxelTerrainComponent>() : nullptr;
+		if (!terrain)
+			return nullptr;
+		// A grid of the scene's own follows the component's Size; one from a file keeps the file's.
+		const bool ownGrid = terrain->VoxelPath.empty();
+		if (!terrain->RuntimeData || terrain->LoadedVoxelPath != terrain->VoxelPath
+			|| (ownGrid && terrain->RuntimeDataOwner == this && terrain->LoadedSize != terrain->Size && !m_IsRunning))
+		{
+			terrain->RuntimeData = ownGrid ? nullptr : AssetManager::GetVoxels(terrain->VoxelPath);
+			terrain->RuntimeDataOwner = nullptr;
+			if (!terrain->RuntimeData)
+			{
+				Ref<VoxelData> floor = CreateRef<VoxelData>(terrain->Size);
+				const glm::ivec3 size = floor->GetSize();
+				floor->SetBox(glm::vec3(0.0f), glm::vec3(size.x, std::max(1, size.y / 4), size.z) - 0.5f, 1, false);
+				terrain->RuntimeData = floor;
+				terrain->RuntimeDataOwner = this;
+			}
+			terrain->LoadedVoxelPath = terrain->VoxelPath;
+			terrain->LoadedSize = terrain->Size;
+		}
+		return terrain->RuntimeData.get();
+	}
+
+	VoxelData* Scene::GetEditableVoxelData(Entity entity)
+	{
+		VoxelData* data = GetVoxelData(entity);
+		if (!data)
+			return nullptr;
+		VoxelTerrainComponent& terrain = entity.GetComponent<VoxelTerrainComponent>();
+		if (m_IsRunning && terrain.RuntimeDataOwner != this)
+		{
+			terrain.RuntimeData = data->Clone();
+			terrain.RuntimeDataOwner = this;
+			// The chunk meshes belong to the shared data (and maybe the edited scene); start afresh.
+			terrain.RuntimeRender = nullptr;
+		}
+		return terrain.RuntimeData.get();
+	}
+
+	glm::mat4 Scene::GetVoxelGridTransform(Entity entity)
+	{
+		const VoxelTerrainComponent& terrain = entity.GetComponent<VoxelTerrainComponent>();
+		const VoxelData* data = GetVoxelData(entity);
+		return GetWorldTransform(entity) * glm::translate(glm::mat4(1.0f), terrain.GetGridOrigin(data->GetSize()))
+			* glm::scale(glm::mat4(1.0f), glm::vec3(terrain.VoxelSize));
+	}
+
+	namespace {
+
+		// How long voxel terrains must go unchanged before the navmesh under them bakes again, so digging
+		// bakes once it pauses instead of every frame.
+		constexpr float c_VoxelNavPause = 0.3f;
+		// Most debris chunks one dig sends.
+		constexpr uint32_t c_MaxDebrisPerDig = 300;
+		constexpr uint32_t c_MaxDebrisAlive = 1500;		// Per material's emitter
+
+		// The world box of grid box [min, max) under 'grid' (a Voxel Terrain's grid transform).
+		AABB GridBoxToWorld(const glm::mat4& grid, const glm::vec3& min, const glm::vec3& max)
+		{
+			AABB box;
+			for (int corner = 0; corner < 8; corner++)
+			{
+				const glm::vec3 point((corner & 1) ? max.x : min.x, (corner & 2) ? max.y : min.y, (corner & 4) ? max.z : min.z);
+				box.Expand(glm::vec3(grid * glm::vec4(point, 1.0f)));
+			}
+			return box;
+		}
+
+	}
+
+	void Scene::UpdateVoxelNavigation(float seconds)
+	{
+		BW_PROFILE_SCOPE("Voxel Navigation");
+		bool changed = false;
+		for (entt::entity handle : GetActiveEntitiesWith<VoxelTerrainComponent>())
+		{
+			Entity entity(handle, this);
+			VoxelTerrainComponent& terrain = entity.GetComponent<VoxelTerrainComponent>();
+			const VoxelData* data = GetVoxelData(entity);
+			const glm::ivec3 chunks = data->GetChunkCount();
+			const size_t count = static_cast<size_t>(chunks.x) * chunks.y * chunks.z;
+			// Chunk versions survive play's copy of the voxels; the first time a terrain is seen, its chunks
+			// are what the navmesh was baked from.
+			if (terrain.RuntimeNavVersions.size() != count)
+			{
+				terrain.RuntimeNavVersions.resize(count);
+				for (int z = 0; z < chunks.z; z++)
+					for (int y = 0; y < chunks.y; y++)
+						for (int x = 0; x < chunks.x; x++)
+							terrain.RuntimeNavVersions[data->ChunkIndex({ x, y, z })] = data->GetChunkVersion({ x, y, z });
+				continue;
+			}
+			const glm::mat4 grid = GetVoxelGridTransform(entity);
+			for (int z = 0; z < chunks.z; z++)
+				for (int y = 0; y < chunks.y; y++)
+					for (int x = 0; x < chunks.x; x++)
+					{
+						const glm::ivec3 at(x, y, z);
+						const uint64_t version = data->GetChunkVersion(at);
+						uint64_t& seen = terrain.RuntimeNavVersions[data->ChunkIndex(at)];
+						if (seen == version)
+							continue;
+						seen = version;
+						if (!terrain.NavRebuild || !terrain.Collision || !m_NavMesh)
+							continue;
+						changed = true;
+						// The chunk's voxels and the two beside them its surface reaches.
+						const glm::vec3 low = glm::vec3(at * VoxelData::c_ChunkSize) - 2.0f;
+						const glm::vec3 high = glm::vec3((at + 1) * VoxelData::c_ChunkSize) + 2.0f;
+						const AABB box = GridBoxToWorld(grid, low, high);
+						const glm::ivec2 first(glm::floor(glm::vec2(box.Min.x, box.Min.z) / NavMesh::TileSize));
+						const glm::ivec2 last(glm::floor(glm::vec2(box.Max.x, box.Max.z) / NavMesh::TileSize));
+						for (int tz = first.y; tz <= last.y; tz++)
+							for (int tx = first.x; tx <= last.x; tx++)
+								m_VoxelNavDirty.insert({ tx, tz });
+					}
+		}
+		if (changed || m_VoxelNavDirty.empty())
+		{
+			m_VoxelNavQuiet = 0.0f;
+			return;
+		}
+		m_VoxelNavQuiet += std::max(seconds, 0.0f);
+		// One tile a bake, on the workers: each waits for the last, so steady digging never bakes much at once.
+		if (m_VoxelNavQuiet < c_VoxelNavPause || IsNavigationBaking())
+			return;
+		// Tiles past the navmesh's edge (the chunks' reach can go there) have nothing to bake.
+		AABB area;
+		while (!m_VoxelNavDirty.empty() && !area.IsValid())
+		{
+			const auto [x, z] = *m_VoxelNavDirty.begin();
+			m_VoxelNavDirty.erase(m_VoxelNavDirty.begin());
+			AABB tile;
+			tile.Min = glm::vec3(static_cast<float>(x) * NavMesh::TileSize, -1e6f, static_cast<float>(z) * NavMesh::TileSize);
+			tile.Max = tile.Min + glm::vec3(NavMesh::TileSize, 2e6f, NavMesh::TileSize);
+			if (m_NavMesh && m_NavMesh->GetRebakeBounds(tile).IsValid())
+				area = tile;
+		}
+		if (!area.IsValid())
+			return;
+		std::string error;
+		if (!BakeNavigationArea(area, error))
+			BW_CORE_WARN("Navigation: the ground a voxel terrain changed couldn't be baked again: {}", error);
+	}
+
+	bool Scene::RebuildVoxelNavigation(Entity entity, const std::optional<AABB>& area, std::string& error)
+	{
+		if (area)
+			return BakeNavigationArea(*area, error);
+		const VoxelData* data = GetVoxelData(entity);
+		return BakeNavigationArea(GridBoxToWorld(GetVoxelGridTransform(entity), glm::vec3(0.0f), glm::vec3(data->GetSize())), error);
+	}
+
+	void Scene::SpawnVoxelDebris(Entity entity, const std::vector<std::pair<glm::ivec3, uint8_t>>& removed, std::optional<float> amount)
+	{
+		if (!m_IsRunning || removed.empty())
+			return;
+		VoxelTerrainComponent& terrain = entity.GetComponent<VoxelTerrainComponent>();
+		const float each = std::clamp(amount.value_or(terrain.DebrisAmount), 0.0f, VoxelTerrainComponent::MaxDebrisAmount);
+		if (!(each > 0.0f))
+			return;
+		const glm::mat4 grid = GetVoxelGridTransform(entity);
+		const float metersPerVoxel = std::max(glm::length(glm::vec3(grid[0])), 1e-4f);
+		// The voxels dug, by material.
+		std::map<uint8_t, std::vector<glm::ivec3>> byMaterial;
+		for (const auto& [voxel, material] : removed)
+			if (terrain.GetMaterial(material))
+				byMaterial[material].push_back(voxel);
+		if (terrain.RuntimeDebrisEmitters.size() < terrain.Materials.size() + 1)
+			terrain.RuntimeDebrisEmitters.resize(terrain.Materials.size() + 1, UUID(0));
+		uint32_t budget = c_MaxDebrisPerDig;
+		for (const auto& [material, voxels] : byMaterial)
+		{
+			// Whole chunks only; what's left of one carries over to the next dig.
+			const float wanted = static_cast<float>(voxels.size()) * each + terrain.RuntimeDebrisCarry;
+			const uint32_t count = std::min(static_cast<uint32_t>(wanted), budget);
+			terrain.RuntimeDebrisCarry = wanted - std::floor(wanted);
+			if (count == 0)
+				continue;
+			budget -= count;
+			const VoxelMaterial& kind = *terrain.GetMaterial(material);
+			// Each material's chunks come from an emitter of their own under the terrain, made the first time.
+			Entity emitterEntity = TryGetEntityByUUID(terrain.RuntimeDebrisEmitters[material]);
+			if (!emitterEntity || !emitterEntity.HasComponent<ParticleEmitterComponent>())
+			{
+				emitterEntity = CreateChildEntity(entity, "Debris: " + kind.Name);
+				emitterEntity.AddComponent<GeneratedComponent>().Owner = entity.GetUUID();
+				ParticleEmitterComponent& made = emitterEntity.AddComponent<ParticleEmitterComponent>();
+				made.PlayOnStart = false;
+				made.Looping = false;
+				made.Rate = 0.0f;
+				made.Burst = 0;
+				made.Look = ParticleLook::Mesh;
+				made.Collision = ParticleCollision::Light;
+				made.WorldSpace = true;
+				made.Shape = ParticleShape::Sphere;
+				made.GravityScale = 1.0f;
+				made.SpreadAngle = 55.0f;
+				made.Speed = 2.5f;
+				made.SpeedVariation = 0.5f;
+				made.LifetimeVariation = 0.25f;
+				made.SpinSpeed = 200.0f;
+				made.SpinVariation = 150.0f;
+				ParticleSystem::Seed(made, static_cast<uint64_t>(emitterEntity.GetUUID()));
+				terrain.RuntimeDebrisEmitters[material] = emitterEntity.GetUUID();
+				// Updates have run for this frame: not taking it for a fresh start, it doesn't play on its own.
+				made.RuntimeStarted = true;
+			}
+			ParticleEmitterComponent& emitter = emitterEntity.GetComponent<ParticleEmitterComponent>();
+			// The terrain's settings now, so changing them while playing shows on the next dig.
+			const std::string mesh = kind.DebrisMesh.empty() ? std::string("Builtin/Cube") : kind.DebrisMesh;
+			if (emitter.Meshes.size() != 1 || emitter.Meshes.front() != mesh)
+				emitter.Meshes = { mesh };
+			LoadDebrisMeshes(emitter);
+			// The default cubes take the material's own look; a debris model keeps its materials.
+			emitter.RuntimeMeshMaterial = kind.DebrisMesh.empty() && terrain.RuntimeRender ? terrain.RuntimeRender->GetMaterial(material, VoxelFace::Side)
+				: nullptr;
+			// Sizes are meters across: a model is scaled so its largest side is that long.
+			float largest = 1.0f;
+			if (!emitter.RuntimeMeshes.empty() && emitter.RuntimeMeshes.front())
+			{
+				const AABB& bounds = emitter.RuntimeMeshes.front()->GetBoundingBox();
+				const glm::vec3 extent = bounds.Max - bounds.Min;
+				largest = std::max({ extent.x, extent.y, extent.z, 1e-4f });
+			}
+			emitter.StartSize = emitter.EndSize = terrain.DebrisSize / largest;
+			emitter.Lifetime = terrain.DebrisLifetime;
+			emitter.MaxParticles = c_MaxDebrisAlive;
+			emitter.ShapeSize = glm::vec3(0.4f * metersPerVoxel);
+			for (uint32_t i = 0; i < count; i++)
+			{
+				const glm::vec3 center = glm::vec3(grid * glm::vec4(glm::vec3(voxels[i % voxels.size()]) + 0.5f, 1.0f));
+				ParticleSystem::SpawnAt(emitter, glm::translate(glm::mat4(1.0f), center), 1);
+			}
+		}
+	}
+
+	void Scene::UpdateVoxelTerrains()
+	{
+		for (entt::entity handle : m_Registry.view<VoxelTerrainComponent>())
+		{
+			Entity entity(handle, this);
+			VoxelTerrainComponent& terrain = entity.GetComponent<VoxelTerrainComponent>();
+			const VoxelData* data = GetVoxelData(entity);
+			if (!terrain.RuntimeRender)
+				terrain.RuntimeRender = CreateRef<VoxelRenderData>();
+			terrain.RuntimeRender->Update(*data, terrain);
+		}
+	}
+
 	namespace {
 
 		// The textures of one kind of component about to load: what that kind's system will ask for.
@@ -3026,6 +3282,7 @@ namespace Bellows {
 		UpdatePathMeshes();
 		UpdatePathSpawners();
 		UpdateScriptMeshes();
+		UpdateVoxelTerrains();
 		// Without a GPU (dedicated servers, unit tests) there is nothing to load.
 		if (!Renderer::IsInitialized())
 			return;
@@ -3496,6 +3753,21 @@ namespace Bellows {
 				terrain.RuntimeRender = CreateRef<TerrainRenderData>();
 			terrain.RuntimeRender->Update(*data, terrain);
 			renderer.SubmitTerrain(terrain.RuntimeRender, GetWorldTransform(entity), entity.GetRenderID(), terrain.CastShadows);
+		}
+
+		// Voxel terrains, a mesh per chunk with anything to draw (built in UpdateVoxelTerrains).
+		for (entt::entity handle : m_Registry.view<VoxelTerrainComponent>())
+		{
+			Entity entity(handle, this);
+			const VoxelTerrainComponent& terrain = entity.GetComponent<VoxelTerrainComponent>();
+			if (!terrain.Visible || !terrain.RuntimeRender || skip(handle))
+				continue;
+			const glm::mat4 world = GetWorldTransform(entity);
+			for (size_t chunk = 0; chunk < terrain.RuntimeRender->GetChunkCount(); chunk++)
+			{
+				if (const Ref<Mesh>& mesh = terrain.RuntimeRender->GetChunkMesh(static_cast<int>(chunk)))
+					renderer.SubmitMesh(mesh, world, entity.GetRenderID(), nullptr, terrain.CastShadows);
+			}
 		}
 
 		// Mesh Instances: every copy placed under its entity's transform, drawn in instanced batches.

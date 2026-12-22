@@ -1187,3 +1187,89 @@ TEST_CASE("With no navmesh yet, an area bake bakes the whole scene in the backgr
 	CHECK(scene->GetNavMesh()->IsNavigable({ 5.0f, 0.0f, 5.0f }));
 	CHECK(scene->GetNavMesh()->GetSourceHash() == CollectNavigationGeometry(*scene).ComputeHash(scene->GetSettings().Navigation));
 }
+
+TEST_CASE("A voxel terrain is walked on, and digging into it in play bakes the tiles under it again once the digging pauses")
+{
+	// A 64 x 32 voxel floor, 2 voxels deep, with its corner at the world's middle: two navmesh tiles.
+	const Ref<Scene> scene = CreateRef<Scene>("Voxel Ground");
+	Entity ground = scene->CreateEntity("Ground");
+	ground.GetComponent<TransformComponent>().Translation = { 32.0f, 0.0f, 16.0f };
+	VoxelTerrainComponent& terrain = ground.AddComponent<VoxelTerrainComponent>();
+	terrain.Size = { 64, 8, 32 };
+	scene->OnUpdateEditor(Timestep(c_Frame));		// Builds its chunks' surfaces
+	CHECK(CollectNavigationGeometry(*scene).GetTriangleCount() > 0);
+	const AABB nowhere(glm::vec3(500.0f, 0.0f, 500.0f), glm::vec3(510.0f, 5.0f, 510.0f));
+	CHECK(CollectNavigationGeometry(*scene, &nowhere).GetTriangleCount() == 0);
+	std::string error;
+	REQUIRE(scene->BakeNavigation(error));
+	const Ref<NavMesh> before = scene->GetNavMesh();
+	const glm::vec3 start(5.0f, 2.0f, 10.0f), end(59.0f, 2.0f, 10.0f);
+	const std::vector<glm::vec3> straight = before->FindPath(start, end);
+	REQUIRE_FALSE(straight.empty());
+	CHECK(PathLength(straight) < 56.0f);
+	CHECK(straight.back().y == doctest::Approx(2.0f).epsilon(0.1));
+
+	scene->OnRuntimeStart();
+	for (int i = 0; i < 5; i++)
+		scene->OnUpdateRuntime(Timestep(c_Frame));
+	CHECK(scene->GetNavMesh() == before);		// Nothing changed: nothing bakes
+
+	// A trench to the bottom across the middle, with a way round at the north end.
+	const auto dig = [&]()
+	{
+		scene->GetEditableVoxelData(ground)->SetBox(glm::vec3(30.0f, 0.0f, 0.0f), glm::vec3(34.0f, 8.0f, 28.0f), 0, false);
+	};
+	SUBCASE("The navmesh bakes again once digging pauses, a tile at a time")
+	{
+		// Digging every frame holds the bake back.
+		for (int i = 0; i < 30; i++)
+		{
+			dig();
+			scene->GetEditableVoxelData(ground)->Set({ 31, 1, static_cast<int>(i % 28) }, { 1, 255 });
+			scene->OnUpdateRuntime(Timestep(c_Frame));
+			CHECK_FALSE(scene->IsNavigationBaking());
+		}
+		dig();
+		// Then, a moment after it stops, the tiles under the trench bake again, one after the other.
+		int frames = 0;
+		while (frames < 600 && PathLength(scene->GetNavMesh()->FindPath(start, end)) < 60.0f)
+		{
+			scene->OnUpdateRuntime(Timestep(c_Frame));
+			frames++;
+			if (scene->IsNavigationBaking())
+				scene->FinishNavigationBakes();
+		}
+		CHECK(frames >= static_cast<int>(0.3f / c_Frame) - 1);
+		CHECK(frames < 600);
+		CHECK(scene->GetNavMesh() != before);
+		CHECK(PathLength(scene->GetNavMesh()->FindPath(start, end)) > 60.0f);	// Round the trench's end
+	}
+	SUBCASE("Not with runtime rebuilds off, until a script asks")
+	{
+		terrain.NavRebuild = false;
+		dig();
+		for (int i = 0; i < 60; i++)
+			scene->OnUpdateRuntime(Timestep(c_Frame));
+		CHECK_FALSE(scene->IsNavigationBaking());
+		CHECK(scene->GetNavMesh() == before);
+		REQUIRE(scene->RebuildVoxelNavigation(ground, std::nullopt, error));
+		scene->FinishNavigationBakes();
+		CHECK(PathLength(scene->GetNavMesh()->FindPath(start, end)) > 60.0f);
+	}
+	scene->OnRuntimeStop();
+}
+
+TEST_CASE("A voxel terrain in a scene without a navmesh doesn't start one when dug")
+{
+	const Ref<Scene> scene = CreateRef<Scene>("No Navmesh");
+	Entity ground = scene->CreateEntity("Ground");
+	ground.AddComponent<VoxelTerrainComponent>().Size = { 32, 8, 32 };
+	scene->OnRuntimeStart();
+	scene->OnUpdateRuntime(Timestep(c_Frame));
+	scene->GetEditableVoxelData(ground)->SetSphere(glm::vec3(16.0f, 2.0f, 16.0f), 3.0f, 0, false);
+	for (int i = 0; i < 60; i++)
+		scene->OnUpdateRuntime(Timestep(c_Frame));
+	CHECK_FALSE(scene->IsNavigationBaking());
+	CHECK_FALSE(scene->GetNavMesh());
+	scene->OnRuntimeStop();
+}

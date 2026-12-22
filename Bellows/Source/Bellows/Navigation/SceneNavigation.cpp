@@ -7,6 +7,7 @@
 #include "Bellows/Scene/Components.h"
 #include "Bellows/Scene/Entity.h"
 #include "Bellows/Scene/Scene.h"
+#include "Bellows/Scene/VoxelRenderData.h"
 
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
@@ -222,6 +223,48 @@ namespace Bellows {
 
 		for (entt::entity handle : scene.GetActiveEntitiesWith<TerrainComponent>())
 			AddTerrain(geometry, scene, Entity(handle, &scene), area);
+
+		// Voxel terrains walk as their surface's triangles, a chunk at a time: a chunk wholly outside the area
+		// is passed over without looking at its triangles.
+		for (entt::entity handle : scene.GetActiveEntitiesWith<VoxelTerrainComponent>())
+		{
+			Entity entity(handle, &scene);
+			const VoxelTerrainComponent& terrain = entity.GetComponent<VoxelTerrainComponent>();
+			if (!terrain.Collision || !terrain.RuntimeRender)
+				continue;
+			const glm::mat4 world = scene.GetWorldTransform(entity);
+			const VoxelRenderData& render = *terrain.RuntimeRender;
+			for (size_t chunk = 0; chunk < render.GetChunkCount(); chunk++)
+			{
+				const Ref<Mesh>& mesh = render.GetChunkMesh(static_cast<int>(chunk));
+				if (!mesh)
+					continue;
+				if (area)
+				{
+					AABB bounds;
+					const AABB& local = mesh->GetBoundingBox();
+					for (int corner = 0; corner < 8; corner++)
+					{
+						const glm::vec3 point((corner & 1) ? local.Max.x : local.Min.x, (corner & 2) ? local.Max.y : local.Min.y,
+							(corner & 4) ? local.Max.z : local.Min.z);
+						bounds.Expand(glm::vec3(world * glm::vec4(point, 1.0f)));
+					}
+					if (!Overlaps(area, bounds))
+						continue;
+				}
+				for (const Submesh& submesh : mesh->GetSubmeshes())
+				{
+					const glm::mat4 toWorld = world * submesh.Transform;
+					const auto corner = [&](uint32_t i)
+					{
+						const uint32_t index = mesh->GetIndices()[submesh.BaseIndex + i];
+						return glm::vec3(toWorld * glm::vec4(mesh->GetVertices()[submesh.BaseVertex + index].Position, 1.0f));
+					};
+					for (uint32_t i = 0; i + 2 < submesh.IndexCount; i += 3)
+						addTriangle(corner(i), corner(i + 1), corner(i + 2));
+				}
+			}
+		}
 
 		for (entt::entity handle : scene.GetActiveEntitiesWith<NavLinkComponent>())
 		{

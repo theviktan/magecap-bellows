@@ -38,6 +38,7 @@
 #include <fstream>
 #include <limits>
 #include <optional>
+#include <random>
 #include <vector>
 
 namespace Bellows {
@@ -951,6 +952,7 @@ namespace Bellows {
 
 		DrawComponent<MeshInstancesComponent>(m_Editor, entity, ICON_BOXES, "Mesh Instances", [&](MeshInstancesComponent& c) { DrawMeshInstances(c); });
 		DrawComponent<TerrainComponent>(m_Editor, entity, ICON_MAP, "Terrain", [&](TerrainComponent& c) { DrawTerrain(entity, c); });
+		DrawComponent<VoxelTerrainComponent>(m_Editor, entity, ICON_BRICK_WALL, "Voxel Terrain", [&](VoxelTerrainComponent& c) { DrawVoxelTerrain(entity, c); });
 		DrawComponent<AnimatorComponent>(m_Editor, entity, ICON_PERSON_STANDING, "Animator", [&](AnimatorComponent& c) { DrawAnimator(entity, c); });
 
 		DrawComponent<TimelineComponent>(m_Editor, entity, ICON_CHART_GANTT, "Timeline", [&](TimelineComponent& c)
@@ -4519,6 +4521,222 @@ namespace Bellows {
 		}
 	}
 
+	void InspectorPanel::DrawVoxelTools(VoxelTerrainComponent& c)
+	{
+		using VoxelSculpting::VoxelTool;
+		struct ToolButton
+		{
+			VoxelTool Tool;
+			const char* Icon;
+			const char* Tip;
+		};
+		static constexpr ToolButton c_Tools[] = {
+			{ VoxelTool::Select, ICON_MOUSE_POINTER_2, "Select: clicks pick and the gizmo moves" },
+			{ VoxelTool::Place, ICON_BOX, "Place a block on the face clicked" },
+			{ VoxelTool::Remove, ICON_ERASER, "Remove the block clicked" },
+			{ VoxelTool::Add, ICON_DIAMOND_PLUS, "Add a ball of the material where you drag" },
+			{ VoxelTool::Dig, ICON_DIAMOND_MINUS, "Dig a ball out where you drag" },
+			{ VoxelTool::Paint, ICON_PAINTBRUSH, "Paint the material onto the voxels under the brush" },
+			{ VoxelTool::Smooth, ICON_SPLINE, "Smooth out bumps and fill dips" },
+			{ VoxelTool::Flatten, ICON_MINUS, "Flatten to the height where the stroke starts" },
+			{ VoxelTool::Box, ICON_SQUARE_DASHED, "Drag from corner to corner to fill or empty a box" },
+		};
+		const VoxelTool current = m_Editor.GetVoxelTool();
+		const float width = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x * (IM_ARRAYSIZE(c_Tools) - 1)) / IM_ARRAYSIZE(c_Tools);
+		for (const ToolButton& button : c_Tools)
+		{
+			ImGui::PushID(static_cast<int>(button.Tool));
+			const bool active = button.Tool == current;
+			if (active)
+				ImGui::PushStyleColor(ImGuiCol_Button, Theme::Accent);
+			if (ImGui::Button(button.Icon, ImVec2(std::max(width, 1.0f), 0.0f)))
+				m_Editor.SetVoxelTool(button.Tool);
+			if (active)
+				ImGui::PopStyleColor();
+			if (ImGui::IsItemHovered())
+				ImGui::SetTooltip("%s", button.Tip);
+			ImGui::PopID();
+			ImGui::SameLine();
+		}
+		ImGui::NewLine();
+		if (current == VoxelTool::Select)
+			return;
+
+		VoxelSculpting::BrushSettings& brush = m_Editor.GetVoxelBrush();
+		if (UI::BeginPropertyGrid("VoxelBrush"))
+		{
+			const bool uses = current != VoxelTool::Remove && current != VoxelTool::Smooth && !(current == VoxelTool::Box && !brush.BoxFill);
+			if (uses && !c.Materials.empty())
+			{
+				std::vector<std::string> names;
+				for (size_t i = 0; i < c.Materials.size(); i++)
+					names.push_back(std::to_string(i + 1) + "  " + (c.Materials[i].Name.empty() ? std::string("Material") : c.Materials[i].Name));
+				std::vector<const char*> items;
+				for (const std::string& name : names)
+					items.push_back(name.c_str());
+				int chosen = std::clamp(static_cast<int>(brush.Material) - 1, 0, static_cast<int>(items.size()) - 1);
+				if (UI::PropertyCombo("Material", chosen, items.data(), static_cast<int>(items.size()), "What the tool builds or paints with. Ctrl+click a voxel to pick its material"))
+					brush.Material = static_cast<uint8_t>(chosen + 1);
+			}
+			if (VoxelSculpting::UsesBrush(current))
+				UI::PropertySlider("Brush Size", brush.Radius, VoxelSculpting::BrushSettings::MinRadius, VoxelSculpting::BrushSettings::MaxRadius, "%.2f m",
+					"The brush's radius");
+			if (current == VoxelTool::Smooth)
+				UI::PropertySlider("Strength", brush.Strength, 0.0f, 1.0f, "%.2f", "How fast it smooths");
+			if (current == VoxelTool::Box)
+			{
+				static const char* const c_Modes[] = { "Fill", "Empty" };
+				int mode = brush.BoxFill ? 0 : 1;
+				if (UI::PropertyCombo("Box", mode, c_Modes, 2, "Fill: builds up from the faces clicked. Empty: digs down into the voxels clicked"))
+					brush.BoxFill = mode == 0;
+				UI::Property("Height", brush.BoxHeight, 1, VoxelSculpting::BrushSettings::MaxBoxHeight, "Voxels up (fill) or down (empty)");
+			}
+			UI::EndPropertyGrid();
+		}
+		ImGui::PushFont(Theme::GetFonts().Regular, 0.0f);
+		if (c.VoxelPath.empty())
+			ImGui::TextDisabled("The first stroke makes a .bvoxel file under Voxels");
+		else if (m_Editor.GetUnsavedVoxels().contains(c.VoxelPath))
+			ImGui::TextDisabled("Changed: saved with the scene (Ctrl+S)");
+		ImGui::PopFont();
+	}
+
+	void InspectorPanel::DrawVoxelTerrain(Entity entity, VoxelTerrainComponent& c)
+	{
+		DrawVoxelTools(c);
+
+		if (UI::BeginPropertyGrid("VoxelTerrain"))
+		{
+			UI::PropertyAsset("Voxel File", c.VoxelPath, AssetType::Voxels,
+				"The .bvoxel file with its voxels. Empty: a grid of its own, a floor a quarter of its height deep, that lasts while the game runs");
+			if (c.VoxelPath.empty())
+			{
+				glm::ivec3 size = c.Size;
+				bool resized = UI::Property("Width", size.x, 1, VoxelData::c_MaxSize.x, "Voxels along x");
+				resized |= UI::Property("Height", size.y, 1, VoxelData::c_MaxSize.y, "Voxels up");
+				resized |= UI::Property("Depth", size.z, 1, VoxelData::c_MaxSize.z, "Voxels along z");
+				if (resized)
+					c.Size = glm::clamp(size, glm::ivec3(1), VoxelData::c_MaxSize);
+			}
+			UI::Property("Voxel Size", c.VoxelSize, 0.01f, VoxelTerrainComponent::MinVoxelSize, VoxelTerrainComponent::MaxVoxelSize, "%.2f m",
+				"Meters along each side of a voxel");
+			static const char* const c_Styles[] = { "Blocky", "Smooth" };
+			int style = static_cast<int>(c.Style);
+			if (UI::PropertyCombo("Style", style, c_Styles, 2, "Blocky: every voxel a cube. Smooth: a rounded surface through the voxels"))
+				c.Style = static_cast<VoxelStyle>(style);
+			UI::Property("Cast Shadows", c.CastShadows);
+			UI::Property("Visible", c.Visible);
+			UI::Property("Collision", c.Collision, "Static ground for bodies and characters, without a RigidBody");
+			UI::Property("Rebuild Navmesh In Play", c.NavRebuild,
+				"While the game runs, the navmesh under voxels that changed bakes again once digging pauses (in a scene with a navmesh)");
+			UI::PropertySlider("Debris Amount", c.DebrisAmount, 0.0f, VoxelTerrainComponent::MaxDebrisAmount, "%.2f",
+				"Debris chunks for each voxel scripts dig out while the game runs. 0: none");
+			if (c.DebrisAmount > 0.0f)
+			{
+				UI::Property("Debris Size", c.DebrisSize, 0.01f, VoxelTerrainComponent::MinDebrisSize, VoxelTerrainComponent::MaxDebrisSize, "%.2f m",
+					"How big each chunk is, meters across");
+				UI::Property("Debris Lifetime", c.DebrisLifetime, 0.05f, VoxelTerrainComponent::MinDebrisLifetime, VoxelTerrainComponent::MaxDebrisLifetime,
+					"%.1f s", "Seconds a chunk lasts");
+			}
+			UI::EndPropertyGrid();
+		}
+
+		ImGui::PushFont(Theme::GetFonts().Regular, 0.0f);
+		if (c.RuntimeData)
+		{
+			const glm::ivec3 size = c.RuntimeData->GetSize();
+			ImGui::TextDisabled("%d x %d x %d voxels, %.2f m each", size.x, size.y, size.z, c.VoxelSize);
+		}
+		ImGui::PopFont();
+
+		if (ImGui::TreeNodeEx("Generate", ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_DefaultOpen))
+		{
+			// The layers are materials 1, 2 and 3, named as the terrain names them.
+			auto layerName = [&c](size_t number, const char* fallback)
+			{
+				return number <= c.Materials.size() && !c.Materials[number - 1].Name.empty() ? c.Materials[number - 1].Name : std::string(fallback);
+			};
+			VoxelGenerateSettings& settings = m_VoxelGenerate;
+			if (UI::BeginPropertyGrid("VoxelGenerate"))
+			{
+				int seed = static_cast<int>(settings.Seed);
+				if (UI::Property("Seed", seed, 0, std::numeric_limits<int>::max(), "The same seed makes the same land every time"))
+					settings.Seed = static_cast<uint32_t>(std::max(seed, 0));
+				UI::Property("Hill Height", settings.HillHeight, 0.1f, 0.0f, VoxelGenerateSettings::MaxHillHeight, "%.1f voxels",
+					"Voxels from the lowest valleys to the highest hilltops");
+				UI::PropertySlider("Bumpiness", settings.Bumpiness, 0.0f, 1.0f, "%.2f", "0: long, gentle hills. 1: many small, rough ones");
+				UI::PropertySlider("Caves", settings.Caves, 0.0f, 1.0f, "%.2f", "How much of the stone is hollowed into tunnels: 0 none");
+				const std::string topName = layerName(1, "material 1"), middleName = layerName(2, "material 2"), deepName = layerName(3, "material 3");
+				const std::string top = topName + " Depth", middle = middleName + " Depth";
+				const std::string topTip = "Voxels of " + topName + " (material 1) at the surface";
+				const std::string middleTip = "Voxels of " + middleName + " (material 2) under it, with " + deepName + " (material 3) below";
+				UI::Property(top.c_str(), settings.TopDepth, 0, VoxelGenerateSettings::MaxLayerDepth, topTip.c_str());
+				UI::Property(middle.c_str(), settings.MiddleDepth, 0, VoxelGenerateSettings::MaxLayerDepth, middleTip.c_str());
+				UI::EndPropertyGrid();
+			}
+			const float spacing = ImGui::GetStyle().ItemSpacing.x;
+			const float half = (ImGui::GetContentRegionAvail().x - spacing) * 0.5f;
+			if (ImGui::Button(ICON_DICES "  New Seed", ImVec2(std::max(half, 1.0f), 0.0f)))
+			{
+				std::random_device device;
+				settings.Seed = std::uniform_int_distribution<uint32_t>(1, static_cast<uint32_t>(std::numeric_limits<int>::max()))(device);
+			}
+			UI::Tooltip("Picks a seed at random, for different land");
+			ImGui::SameLine();
+			if (ImGui::Button(ICON_MOUNTAIN "  Generate", ImVec2(std::max(half, 1.0f), 0.0f)))
+				m_Editor.GenerateVoxelTerrain(entity, settings);
+			UI::Tooltip("Replaces every voxel with land from these settings (Ctrl+Z undoes it). A terrain without a file gets one under Voxels, "
+				"saved with the scene");
+			ImGui::TreePop();
+		}
+
+		ImGui::PushFont(Theme::GetFonts().Regular, 0.0f);
+		ImGui::TextDisabled("Materials, numbered from 1 (0 is air)");
+		ImGui::PopFont();
+		std::optional<size_t> removed;
+		for (size_t i = 0; i < c.Materials.size(); i++)
+		{
+			VoxelMaterial& material = c.Materials[i];
+			ImGui::PushID(static_cast<int>(i));
+			const std::string label = std::to_string(i + 1) + "  " + (material.Name.empty() ? std::string("Material") : material.Name);
+			const bool open = ImGui::TreeNodeEx(label.c_str(), ImGuiTreeNodeFlags_SpanAvailWidth);
+			if (ImGui::BeginPopupContextItem("MaterialMenu"))
+			{
+				if (ImGui::MenuItem(ICON_TRASH_2 "  Remove Material", nullptr, false, c.Materials.size() > 1))
+					removed = i;
+				ImGui::EndPopup();
+			}
+			if (open)
+			{
+				if (UI::BeginPropertyGrid("VoxelMaterial"))
+				{
+					UI::Property("Name", material.Name);
+					UI::PropertyColor("Color", material.Color);
+					UI::PropertyAsset("Top", material.TopTexture, AssetType::Texture, "The image on surfaces facing up");
+					UI::PropertyAsset("Side", material.SideTexture, AssetType::Texture, "The image on the sides; empty: the top's");
+					UI::PropertyAsset("Bottom", material.BottomTexture, AssetType::Texture, "The image underneath; empty: the side's");
+					UI::PropertySlider("Roughness", material.Roughness, 0.0f, 1.0f);
+					UI::Property("Hits", material.Hits, 1, VoxelMaterial::MaxHits, "How many hits of damage break a voxel of it");
+					UI::PropertyAsset("Debris Mesh", material.DebrisMesh, AssetType::Mesh,
+						"The model its debris chunks are. Empty: small cubes that look like it");
+					UI::EndPropertyGrid();
+				}
+				ImGui::TreePop();
+			}
+			ImGui::PopID();
+		}
+		if (removed)
+		{
+			c.Materials.erase(c.Materials.begin() + static_cast<std::ptrdiff_t>(*removed));
+			m_Editor.CommitChange("Remove voxel material");
+		}
+		if (c.Materials.size() < VoxelMaterial::MaxMaterials && ImGui::Button(ICON_PLUS "  Add Material", ImVec2(-FLT_MIN, 0.0f)))
+		{
+			c.Materials.push_back(VoxelMaterial { "Material " + std::to_string(c.Materials.size() + 1) });
+			m_Editor.CommitChange("Add voxel material");
+		}
+	}
+
 	void InspectorPanel::DrawMeshRenderer(Entity entity, MeshRendererComponent& c)
 	{
 		// Any material path draws instead of the mesh's materials; only a .bmat file can be edited here.
@@ -5020,6 +5238,7 @@ namespace Bellows {
 		entry.operator()<MeshRendererComponent>(ICON_BOX, "Mesh Renderer", "Rendering");
 		entry.operator()<MeshInstancesComponent>(ICON_BOXES, "Mesh Instances", "Rendering");
 		entry.operator()<TerrainComponent>(ICON_MAP, "Terrain", "Rendering");
+		entry.operator()<VoxelTerrainComponent>(ICON_BRICK_WALL, "Voxel Terrain", "Rendering");
 		entry.operator()<AnimatorComponent>(ICON_PERSON_STANDING, "Animator", "Rendering");
 		entry.operator()<TimelineComponent>(ICON_CHART_GANTT, "Timeline", "Rendering");
 		entry.operator()<CameraComponent>(ICON_CAMERA, "Camera", "Rendering");

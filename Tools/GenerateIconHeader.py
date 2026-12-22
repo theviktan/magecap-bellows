@@ -28,7 +28,7 @@ ICONS = [
     "save-all", "star", "bug", "redo-dot", "arrow-down-to-dot", "arrow-up-from-dot", "list-x", "type", "file-type",
     "mouse-pointer-click", "square-check", "chevrons-up-down", "text-cursor-input", "layout-template", "person-standing", "route", "footprints", "diamond",
     "anchor", "user", "users", "flag", "swords", "trees", "layout", "arrow-down", "pin", "pin-off", "sticker",
-    "spline", "circle-dashed", "paintbrush", "eraser", "pipette", "square-dashed", "ruler", "crop", "brick-wall", "grid-2x2", "map", "blocks", "chart-scatter", "arrow-right", "workflow", "lamp-ceiling", "sun-dim",
+    "spline", "circle-dashed", "paintbrush", "eraser", "pipette", "square-dashed", "ruler", "crop", "brick-wall", "grid-2x2", "map", "blocks", "chart-scatter", "arrow-right", "workflow", "lamp-ceiling", "sun-dim", "dices",
 ]
 
 def main():

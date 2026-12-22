@@ -361,6 +361,7 @@ namespace Bellows::Scripting {
 			MakeComponentInfo<MeshRendererComponent>("MeshRenderer"),
 			MakeComponentInfo<MeshInstancesComponent>("MeshInstances"),
 			MakeComponentInfo<TerrainComponent>("Terrain"),
+			MakeComponentInfo<VoxelTerrainComponent>("VoxelTerrain"),
 			// A 2D camera rides on a Camera: adding one adds a Camera, and removing the Camera removes it.
 			ComponentInfo {
 				"Camera",
@@ -473,6 +474,7 @@ namespace Bellows::Scripting {
 		if (type == typeid(MeshRendererComponent)) return "MeshRenderer";
 		if (type == typeid(MeshInstancesComponent)) return "MeshInstances";
 		if (type == typeid(TerrainComponent)) return "Terrain";
+		if (type == typeid(VoxelTerrainComponent)) return "Voxel Terrain";
 		if (type == typeid(CameraComponent)) return "Camera";
 		if (type == typeid(Camera2DComponent)) return "Camera2D";
 		if (type == typeid(SpriteRendererComponent)) return "SpriteRenderer";

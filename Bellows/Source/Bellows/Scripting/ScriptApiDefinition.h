@@ -41,6 +41,7 @@
 #include "Bellows/Scene/Scene.h"
 #include "Bellows/Scene/SceneSerializer.h"
 #include "Bellows/Scene/Tweens.h"
+#include "Bellows/Scene/VoxelGenerator.h"
 #include "Bellows/Scripting/DataFiles.h"
 #include "Bellows/Scripting/ScriptApi.h"
 #include "Bellows/Scripting/TweenProperties.h"
@@ -297,6 +298,94 @@ namespace Bellows::Scripting {
 			float ToSamples(float meters) const { return meters / (CellSize * std::max(glm::length(glm::vec3(World[0])), 1e-6f)); }
 			float ToLocalHeight(float meters) const { return meters / std::max(glm::length(glm::vec3(World[1])), 1e-6f); }
 		};
+
+		// Where a Voxel Terrain's grid is in the world, to turn world positions and meters into voxels.
+		struct VoxelPlace
+		{
+			Entity Owner;
+			VoxelTerrainComponent* Component = nullptr;
+			VoxelData* Data = nullptr;
+			glm::mat4 World { 1.0f };
+			glm::mat4 ToLocal { 1.0f };
+
+			// A world position in grid units (a voxel's middle is at its coordinates + 0.5).
+			glm::vec3 ToGrid(const glm::vec3& position) const
+			{
+				const glm::vec3 local = glm::vec3(ToLocal * glm::vec4(position, 1.0f));
+				return (local - Component->GetGridOrigin(Data->GetSize())) / Component->VoxelSize;
+			}
+			glm::ivec3 VoxelAt(const glm::vec3& position) const { return glm::ivec3(glm::floor(ToGrid(position))); }
+			// A voxel's middle in the world.
+			glm::vec3 ToWorld(const glm::vec3& grid) const
+			{
+				return glm::vec3(World * glm::vec4(Component->GetGridOrigin(Data->GetSize()) + grid * Component->VoxelSize, 1.0f));
+			}
+			float ToVoxels(float meters) const
+			{
+				return meters / (Component->VoxelSize * std::max(glm::length(glm::vec3(World[0])), 1e-6f));
+			}
+		};
+
+		inline VoxelPlace GetVoxelPlace(const VoxelTerrainRef& r, bool editable)
+		{
+			VoxelPlace place;
+			place.Owner = r.GetEntity();
+			place.Component = &r.Get();
+			Scene* scene = place.Owner.GetScene();
+			place.Data = editable ? scene->GetEditableVoxelData(place.Owner) : scene->GetVoxelData(place.Owner);
+			place.World = scene->GetWorldTransform(place.Owner);
+			place.ToLocal = glm::inverse(place.World);
+			return place;
+		}
+
+		// A material number a voxel can be made of: 1 to the terrain's material count.
+		inline uint8_t RequireVoxelMaterial(const VoxelTerrainRef& r, int material)
+		{
+			const int count = static_cast<int>(r.Get().Materials.size());
+			if (material < 1 || material > count)
+				throw ScriptValueError("This Voxel Terrain's materials are numbered 1 to " + std::to_string(count) + ", not " + std::to_string(material)
+					+ " (0 is air: dig to empty voxels)");
+			return static_cast<uint8_t>(material);
+		}
+
+		// The solid voxels of a grid box, with their materials: what a dig may turn to debris.
+		inline std::vector<std::pair<glm::ivec3, uint8_t>> SolidVoxels(const VoxelData& data, const VoxelBox& box)
+		{
+			std::vector<std::pair<glm::ivec3, uint8_t>> solid;
+			if (box.IsEmpty())
+				return solid;
+			const glm::ivec3 low = glm::max(box.Min, glm::ivec3(0)), high = glm::min(box.Max, data.GetSize() - 1);
+			for (int z = low.z; z <= high.z; z++)
+				for (int y = low.y; y <= high.y; y++)
+					for (int x = low.x; x <= high.x; x++)
+						if (const Voxel voxel = data.Get({ x, y, z }); voxel.IsSolid())
+							solid.push_back({ { x, y, z }, voxel.Material });
+			return solid;
+		}
+
+		// Of the voxels that were solid, those a dig left empty: they become debris while the game runs.
+		inline void DigDebris(const VoxelPlace& place, std::vector<std::pair<glm::ivec3, uint8_t>> before, const std::optional<float>& debris)
+		{
+			if (debris && (!std::isfinite(*debris) || *debris < 0.0f || *debris > VoxelTerrainComponent::MaxDebrisAmount))
+				throw ScriptValueError("debris is 0 to 16 chunks for each voxel dug");
+			if (!place.Owner.GetScene()->IsRunning())
+				return;
+			std::erase_if(before, [&place](const std::pair<glm::ivec3, uint8_t>& voxel) { return place.Data->Get(voxel.first).IsSolid(); });
+			place.Owner.GetScene()->SpawnVoxelDebris(place.Owner, before, debris);
+		}
+
+		// The grid box a ball of 'radius' grid units around 'center' may change.
+		inline VoxelBox BallReach(const glm::vec3& center, float radius)
+		{
+			return { glm::ivec3(glm::floor(center - radius - 1.0f)), glm::ivec3(glm::floor(center + radius + 1.0f)) };
+		}
+
+		inline float RequireVoxelRadius(float radius)
+		{
+			if (!(radius > 0.0f) || !std::isfinite(radius))
+				throw ScriptValueError("A radius is more than 0 meters");
+			return radius;
+		}
 
 		// 'editable': the data to change, which a playing scene first copies (play never changes the file).
 		inline TerrainPlace GetTerrainPlace(const TerrainRef& r, bool editable)
@@ -2277,6 +2366,251 @@ namespace Bellows::Scripting {
 				r.Get().TerrainPath = path;
 			}, "Makes a new flat .bterrain file (cells along a side: 16 to 4096) and shows it (in the editor, not while the game runs)",
 			Arg("path"), Arg("resolution", static_cast<int>(TerrainData::c_DefaultResolution)));
+
+		auto voxelClass = api.template Class<VoxelTerrainRef>("VoxelTerrain",
+			"Ground made of voxels, centered on the entity across x and z with its bottom at the entity: each voxel is a "
+			"material (numbered from 1 in the materials list) or air (0), drawn as blocks or as a smooth surface. Scripts dig, "
+			"fill and damage it; it collides as static ground without a RigidBody. Positions are in the world; changes made "
+			"while the game runs stay in the running game");
+		voxelClass.Property("voxels", [](const VoxelTerrainRef& r) { return r.Get().VoxelPath; },
+			[](const VoxelTerrainRef& r, const std::string& v)
+			{
+				if (!v.empty() && AssetManager::GetAssetType(v) != AssetType::Voxels)
+					throw ScriptValueError("A voxel terrain file's name ends in .bvoxel, not '" + v + "'");
+				r.Get().VoxelPath = v;
+			}, "The .bvoxel file it shows; empty for a grid of its own (a floor a quarter of its height deep) that lasts while the game runs");
+		voxelClass.Property("grid_size", [](const VoxelTerrainRef& r) { return glm::vec3(Detail::GetVoxelPlace(r, false).Data->GetSize()); },
+			[](const VoxelTerrainRef& r, const glm::vec3& v)
+			{
+				const glm::ivec3 size = glm::ivec3(glm::round(v));
+				if (glm::any(glm::lessThan(size, glm::ivec3(1))) || glm::any(glm::greaterThan(size, VoxelData::c_MaxSize)))
+					throw ScriptValueError("A Voxel Terrain's grid is 1 to 512 voxels across, 1 to 256 high and 1 to 512 deep");
+				if (!r.Get().VoxelPath.empty())
+					throw ScriptValueError("This Voxel Terrain's grid comes from its .bvoxel file; set grid_size only without one");
+				if (r.GetEntity().GetScene()->IsRunning())
+					throw ScriptValueError("A Voxel Terrain's grid size can't change while the game runs");
+				r.Get().Size = size;
+			}, "Voxels along x, y (up) and z; set it (in the editor) only for a terrain without a .bvoxel file");
+		voxelClass.Property("voxel_size", [](const VoxelTerrainRef& r) { return r.Get().VoxelSize; },
+			[](const VoxelTerrainRef& r, float v)
+			{
+				r.Get().VoxelSize = Detail::RangeValue("A Voxel Terrain's voxel_size", v, VoxelTerrainComponent::MinVoxelSize, VoxelTerrainComponent::MaxVoxelSize, "0.05 to 100 meters");
+			}, "Meters along each side of a voxel");
+		voxelClass.Property("style", [](const VoxelTerrainRef& r) { return std::string(r.Get().Style == VoxelStyle::Smooth ? "smooth" : "blocky"); },
+			[](const VoxelTerrainRef& r, const std::string& v)
+			{
+				if (v != "blocky" && v != "smooth")
+					throw ScriptValueError("A Voxel Terrain's style is \"blocky\" or \"smooth\", not '" + v + "'");
+				r.Get().Style = v == "smooth" ? VoxelStyle::Smooth : VoxelStyle::Blocky;
+			}, "How it's drawn: \"blocky\" (every voxel a cube) or \"smooth\" (a rounded surface through the voxels)");
+		voxelClass.Property("cast_shadows", [](const VoxelTerrainRef& r) { return r.Get().CastShadows; }, [](const VoxelTerrainRef& r, bool v) { r.Get().CastShadows = v; }, "");
+		voxelClass.Property("visible", [](const VoxelTerrainRef& r) { return r.Get().Visible; }, [](const VoxelTerrainRef& r, bool v) { r.Get().Visible = v; }, "");
+		voxelClass.Property("collision", [](const VoxelTerrainRef& r) { return r.Get().Collision; }, [](const VoxelTerrainRef& r, bool v) { r.Get().Collision = v; },
+			"Whether bodies and characters stand on it");
+		voxelClass.Property("nav_rebuild", [](const VoxelTerrainRef& r) { return r.Get().NavRebuild; },
+			[](const VoxelTerrainRef& r, bool v) { r.Get().NavRebuild = v; },
+			"While the game runs, whether the navmesh under the voxels it changes bakes again once digging pauses (in a scene with a navmesh)");
+		voxelClass.Property("debris_amount", [](const VoxelTerrainRef& r) { return r.Get().DebrisAmount; },
+			[](const VoxelTerrainRef& r, float v) { r.Get().DebrisAmount = Detail::RangeValue("debris_amount", v, 0.0f, VoxelTerrainComponent::MaxDebrisAmount, "0 to 16"); },
+			"Debris chunks for each voxel scripts dig out while the game runs: 0 for none");
+		voxelClass.Property("debris_size", [](const VoxelTerrainRef& r) { return r.Get().DebrisSize; },
+			[](const VoxelTerrainRef& r, float v)
+			{
+				r.Get().DebrisSize = Detail::RangeValue("debris_size", v, VoxelTerrainComponent::MinDebrisSize, VoxelTerrainComponent::MaxDebrisSize, "0.01 to 10 meters");
+			}, "How big each debris chunk is, meters across");
+		voxelClass.Property("debris_lifetime", [](const VoxelTerrainRef& r) { return r.Get().DebrisLifetime; },
+			[](const VoxelTerrainRef& r, float v)
+			{
+				r.Get().DebrisLifetime = Detail::RangeValue("debris_lifetime", v, VoxelTerrainComponent::MinDebrisLifetime,
+					VoxelTerrainComponent::MaxDebrisLifetime, "0.1 to 60 seconds");
+			}, "Seconds a debris chunk lasts");
+		voxelClass.Method("debris_mesh", [](const VoxelTerrainRef& r, int number)
+			{
+				return r.Get().Materials[Detail::RequireVoxelMaterial(r, number) - 1].DebrisMesh;
+			}, "The model material 'material's debris chunks are; empty: small cubes of its look", Arg("material"));
+		voxelClass.Method("set_debris_mesh", [](const VoxelTerrainRef& r, int number, const std::string& mesh)
+			{
+				r.Get().Materials[Detail::RequireVoxelMaterial(r, number) - 1].DebrisMesh = mesh;
+			}, "Makes material 'material's debris chunks this model (a .glb or .gltf); empty for small cubes of its look",
+			Arg("material"), Arg("mesh"));
+		voxelClass.Method("rebuild_navmesh", [](const VoxelTerrainRef& r, const std::optional<glm::vec3>& corner, const std::optional<glm::vec3>& other)
+			{
+				Entity owner = r.GetEntity();
+				if (corner.has_value() != other.has_value())
+					throw ScriptValueError("rebuild_navmesh takes two corners, or none for the whole terrain");
+				std::optional<AABB> area;
+				if (corner)
+				{
+					area = AABB {};
+					area->Expand(*corner);
+					area->Expand(*other);
+				}
+				std::string error;
+				if (!owner.GetScene()->RebuildVoxelNavigation(owner, area, error))
+					throw ScriptValueError("The navmesh couldn't be baked there: " + error);
+			}, "Bakes the navmesh again under the box between two world corners, or under the whole terrain without them, now "
+			"(on the job system's workers: the new navmesh takes over a few frames later)", Arg("corner", std::optional<glm::vec3>()),
+			Arg("other", std::optional<glm::vec3>()));
+		voxelClass.ReadOnly("material_count", [](const VoxelTerrainRef& r) { return static_cast<int>(r.Get().Materials.size()); },
+			"How many materials it has; their numbers are 1 to this");
+		voxelClass.Method("add_material", [](const VoxelTerrainRef& r, const std::string& name, const ColorValue& color, const std::string& top,
+			const std::string& side, const std::string& bottom, int hits)
+			{
+				std::vector<VoxelMaterial>& materials = r.Get().Materials;
+				if (materials.size() >= VoxelMaterial::MaxMaterials)
+					throw ScriptValueError("A Voxel Terrain has at most 255 materials");
+				VoxelMaterial added;
+				added.Name = name;
+				added.Color = glm::vec3(Detail::EffectColor("VoxelTerrain", "add_material's color", color));
+				added.TopTexture = top;
+				added.SideTexture = side;
+				added.BottomTexture = bottom;
+				added.Hits = static_cast<int>(Detail::RangeValue("A voxel material's hits", static_cast<float>(hits), 1.0f, static_cast<float>(VoxelMaterial::MaxHits), "1 to 255"));
+				materials.push_back(std::move(added));
+				return static_cast<int>(materials.size());
+			}, "Adds a material and returns its number. Its color tints the textures; 'top' shows on surfaces facing up, 'side' "
+			"on the sides (empty: the top's) and 'bottom' underneath (empty: the side's); 'hits' is how much damage breaks one of its voxels",
+			Arg("name"), Arg("color", ColorValue {}), Arg("top", std::string()), Arg("side", std::string()), Arg("bottom", std::string()), Arg("hits", 1));
+		voxelClass.Method("material_number", [](const VoxelTerrainRef& r, const std::string& name)
+			{
+				const std::vector<VoxelMaterial>& materials = r.Get().Materials;
+				for (size_t i = 0; i < materials.size(); i++)
+					if (materials[i].Name == name)
+						return static_cast<int>(i + 1);
+				return 0;
+			}, "The number of the material with this name, or 0 when there's none", Arg("name"));
+		voxelClass.Method("material_name", [](const VoxelTerrainRef& r, int number)
+			{
+				return r.Get().Materials[Detail::RequireVoxelMaterial(r, number) - 1].Name;
+			}, "The name of material 'material'", Arg("material"));
+		voxelClass.Method("get_voxel", [](const VoxelTerrainRef& r, const glm::vec3& position)
+			{
+				const Detail::VoxelPlace place = Detail::GetVoxelPlace(r, false);
+				return static_cast<int>(place.Data->Get(place.VoxelAt(position)).Material);
+			}, "The material of the voxel at a world position: 0 for air, and outside the grid", Arg("position"));
+		voxelClass.Method("set_voxel", [](const VoxelTerrainRef& r, const glm::vec3& position, int number)
+			{
+				const uint8_t chosen = number == 0 ? uint8_t(0) : Detail::RequireVoxelMaterial(r, number);
+				const Detail::VoxelPlace place = Detail::GetVoxelPlace(r, true);
+				return place.Data->Set(place.VoxelAt(position), { chosen, static_cast<uint8_t>(chosen == 0 ? 0 : 255) });
+			}, "Makes the voxel at a world position a material (0 for air), whole; False outside the grid", Arg("position"), Arg("material"));
+		voxelClass.Method("fill_sphere", [](const VoxelTerrainRef& r, const glm::vec3& position, float radius, int number)
+			{
+				const uint8_t chosen = Detail::RequireVoxelMaterial(r, number);
+				const Detail::VoxelPlace place = Detail::GetVoxelPlace(r, true);
+				return !place.Data->SetSphere(place.ToGrid(position), place.ToVoxels(Detail::RequireVoxelRadius(radius)), chosen,
+					place.Component->Style == VoxelStyle::Smooth).IsEmpty();
+			}, "Fills a ball of 'radius' meters with a material (a smooth terrain gets a round surface); True when any voxel changed",
+			Arg("position"), Arg("radius"), Arg("material"));
+		voxelClass.Method("dig_sphere", [](const VoxelTerrainRef& r, const glm::vec3& position, float radius, const std::optional<float>& debris)
+			{
+				const Detail::VoxelPlace place = Detail::GetVoxelPlace(r, true);
+				const glm::vec3 center = place.ToGrid(position);
+				const float size = place.ToVoxels(Detail::RequireVoxelRadius(radius));
+				auto before = Detail::SolidVoxels(*place.Data, Detail::BallReach(center, size));
+				const bool changed = !place.Data->SetSphere(center, size, 0, place.Component->Style == VoxelStyle::Smooth).IsEmpty();
+				Detail::DigDebris(place, std::move(before), debris);
+				return changed;
+			}, "Empties a ball of 'radius' meters; True when any voxel changed. While the game runs the voxels dug out make debris: "
+			"'debris' chunks for each (0 to 16), or the terrain's debris_amount when left out",
+			Arg("position"), Arg("radius"), Arg("debris", std::optional<float>()));
+		voxelClass.Method("fill_box", [](const VoxelTerrainRef& r, const glm::vec3& corner, const glm::vec3& other, int number)
+			{
+				const uint8_t chosen = Detail::RequireVoxelMaterial(r, number);
+				const Detail::VoxelPlace place = Detail::GetVoxelPlace(r, true);
+				return !place.Data->SetBox(place.ToGrid(corner), place.ToGrid(other), chosen, place.Component->Style == VoxelStyle::Smooth).IsEmpty();
+			}, "Fills the box between two world corners with a material; True when any voxel changed", Arg("corner"), Arg("other"), Arg("material"));
+		voxelClass.Method("dig_box", [](const VoxelTerrainRef& r, const glm::vec3& corner, const glm::vec3& other, const std::optional<float>& debris)
+			{
+				const Detail::VoxelPlace place = Detail::GetVoxelPlace(r, true);
+				const glm::vec3 a = place.ToGrid(corner), b = place.ToGrid(other);
+				auto before = Detail::SolidVoxels(*place.Data,
+					{ glm::ivec3(glm::floor(glm::min(a, b) - 1.0f)), glm::ivec3(glm::floor(glm::max(a, b) + 1.0f)) });
+				const bool changed = !place.Data->SetBox(a, b, 0, place.Component->Style == VoxelStyle::Smooth).IsEmpty();
+				Detail::DigDebris(place, std::move(before), debris);
+				return changed;
+			}, "Empties the box between two world corners; True when any voxel changed. Debris as for dig_sphere",
+			Arg("corner"), Arg("other"), Arg("debris", std::optional<float>()));
+		voxelClass.Method("damage", [](const VoxelTerrainRef& r, const glm::vec3& position, int amount, const std::optional<float>& debris)
+			{
+				const Detail::VoxelPlace place = Detail::GetVoxelPlace(r, true);
+				const glm::ivec3 voxel = place.VoxelAt(position);
+				const Voxel here = place.Data->Get(voxel);
+				const VoxelMaterial* kind = place.Component->GetMaterial(here.Material);
+				if (!kind || amount <= 0)
+					return false;
+				const int taken = place.Data->GetDamage(voxel) + amount;
+				if (taken >= kind->Hits)
+				{
+					place.Data->Set(voxel, {});
+					Detail::DigDebris(place, { { voxel, here.Material } }, debris);
+					return true;
+				}
+				place.Data->SetDamage(voxel, static_cast<uint8_t>(taken));
+				return false;
+			}, "Hits the voxel at a world position 'amount' times; it breaks (becomes air) once its material's hits are used up. "
+			"True when it broke; a voxel that breaks while the game runs makes debris, as for dig_sphere",
+			Arg("position"), Arg("amount", 1), Arg("debris", std::optional<float>()));
+		voxelClass.Method("hits_left", [](const VoxelTerrainRef& r, const glm::vec3& position)
+			{
+				const Detail::VoxelPlace place = Detail::GetVoxelPlace(r, false);
+				const glm::ivec3 voxel = place.VoxelAt(position);
+				const VoxelMaterial* kind = place.Component->GetMaterial(place.Data->Get(voxel).Material);
+				return kind ? std::max(0, kind->Hits - place.Data->GetDamage(voxel)) : 0;
+			}, "How many more hits break the voxel at a world position (0 for air)", Arg("position"));
+		voxelClass.Method("voxel_center", [](const VoxelTerrainRef& r, const glm::vec3& position)
+			{
+				const Detail::VoxelPlace place = Detail::GetVoxelPlace(r, false);
+				return place.ToWorld(glm::vec3(place.VoxelAt(position)) + 0.5f);
+			}, "The world position of the middle of the voxel at a world position", Arg("position"));
+		voxelClass.Method("generate", [](const VoxelTerrainRef& r, int seed, float hillHeight, float bumpiness, float caves, int topDepth, int middleDepth)
+			{
+				if (seed < 0)
+					throw ScriptValueError("A seed is 0 or more, not " + std::to_string(seed));
+				VoxelGenerateSettings settings;
+				settings.Seed = static_cast<uint32_t>(seed);
+				settings.HillHeight = Detail::RangeValue("Hill height", hillHeight, 0.0f, VoxelGenerateSettings::MaxHillHeight, "0 to 256 voxels");
+				settings.Bumpiness = Detail::RangeValue("Bumpiness", bumpiness, 0.0f, 1.0f, "0 to 1");
+				settings.Caves = Detail::RangeValue("Caves", caves, 0.0f, 1.0f, "0 to 1");
+				settings.TopDepth = static_cast<int>(Detail::RangeValue("The top layer's depth", static_cast<float>(topDepth), 0.0f,
+					static_cast<float>(VoxelGenerateSettings::MaxLayerDepth), "0 to 64 voxels"));
+				settings.MiddleDepth = static_cast<int>(Detail::RangeValue("The middle layer's depth", static_cast<float>(middleDepth), 0.0f,
+					static_cast<float>(VoxelGenerateSettings::MaxLayerDepth), "0 to 64 voxels"));
+				const Detail::VoxelPlace place = Detail::GetVoxelPlace(r, true);
+				VoxelGenerator::Generate(*place.Data, settings, static_cast<int>(place.Component->Materials.size()),
+					place.Component->Style == VoxelStyle::Smooth);
+			}, "Fills the whole grid with hills from a seed (the same seed gives the same land): 'hill_height' voxels from valley to top, "
+			"'bumpiness' 0 (long, gentle hills) to 1 (small, rough ones), 'caves' 0 (none) to 1 (much of the stone hollow), and layers of "
+			"materials 1 (top_depth voxels deep), 2 (middle_depth deep) and 3 below; every voxel's damage is cleared",
+			Arg("seed"), Arg("hill_height", 8.0f), Arg("bumpiness", 0.5f), Arg("caves", 0.3), Arg("top_depth", 1), Arg("middle_depth", 3));
+		voxelClass.ReadOnly("solid_count", [](const VoxelTerrainRef& r) { return static_cast<int>(Detail::GetVoxelPlace(r, false).Data->CountSolid()); },
+			"How many voxels aren't air");
+		voxelClass.Method("save", [](const VoxelTerrainRef& r)
+			{
+				Entity owner = r.GetEntity();
+				if (owner.GetScene()->IsRunning())
+					throw ScriptValueError("A Voxel Terrain can't be saved while the game runs: changes made in play stay in play");
+				const std::string& path = r.Get().VoxelPath;
+				if (path.empty())
+					throw ScriptValueError("This Voxel Terrain has no .bvoxel file to save to; use create_file first");
+				owner.GetScene()->GetVoxelData(owner);
+				if (!AssetManager::SaveVoxels(r.Get().RuntimeData, path))
+					throw ScriptValueError("The voxel terrain could not be saved to '" + path + "'");
+			}, "Saves its voxels to its .bvoxel file (in the editor, not while the game runs)");
+		voxelClass.Method("create_file", [](const VoxelTerrainRef& r, const std::string& path)
+			{
+				Entity owner = r.GetEntity();
+				if (owner.GetScene()->IsRunning())
+					throw ScriptValueError("A voxel terrain file can't be made while the game runs");
+				if (AssetManager::GetAssetType(path) != AssetType::Voxels)
+					throw ScriptValueError("A voxel terrain file's name ends in .bvoxel, not '" + path + "'");
+				// The voxels it shows now go into the file, so building a terrain from code and keeping it is one step.
+				const Ref<VoxelData> current = owner.GetScene()->GetVoxelData(owner)->Clone();
+				if (!AssetManager::SaveVoxels(current, path))
+					throw ScriptValueError("The voxel terrain file '" + path + "' could not be written");
+				r.Get().VoxelPath = path;
+			}, "Saves the voxels it shows now to a new .bvoxel file and shows that file from then on (in the editor, not while the game runs)",
+			Arg("path"));
 
 		auto meshRenderer = api.template Class<MeshRendererRef>("MeshRenderer", "Draws a mesh (glTF file or Builtin/Cube, Sphere, Plane, Capsule, Cylinder, Cone, Quad)");
 		meshRenderer.Property("mesh", [](const MeshRendererRef& r) { return r.Get().MeshPath; }, [](const MeshRendererRef& r, const std::string& v) { r.Get().MeshPath = v; }, "");
@@ -4753,6 +5087,38 @@ namespace Bellows::Scripting {
 		raycastHit.ReadOnly("point", [](const RaycastHit& hit) { return hit.Point; }, "");
 		raycastHit.ReadOnly("normal", [](const RaycastHit& hit) { return hit.Normal; }, "");
 		raycastHit.ReadOnly("distance", [](const RaycastHit& hit) { return hit.Distance; }, "");
+
+		// Here, after RaycastHit, so Python names the type it returns.
+		voxelClass.Method("raycast", [](const VoxelTerrainRef& r, const glm::vec3& origin, const glm::vec3& direction, float maxDistance)
+			-> std::optional<RaycastHit>
+			{
+				const Detail::VoxelPlace place = Detail::GetVoxelPlace(r, false);
+				const glm::vec3 start = place.ToGrid(origin);
+				const glm::vec3 end = place.ToGrid(origin + glm::normalize(direction) * maxDistance);
+				glm::ivec3 voxel(0), face(0);
+				if (!(maxDistance > 0.0f) || glm::length(direction) == 0.0f
+					|| !place.Data->Raycast(start, end - start, glm::length(end - start), voxel, face))
+					return std::nullopt;
+				// Where the ray meets the face it came in through, in the world.
+				const glm::vec3 rayGrid = glm::normalize(end - start);
+				float travel = 0.0f;
+				for (int axis = 0; axis < 3; axis++)
+				{
+					if (face[axis] == 0 || rayGrid[axis] == 0.0f)
+						continue;
+					const float plane = static_cast<float>(voxel[axis]) + (face[axis] > 0 ? 1.0f : 0.0f);
+					travel = (plane - start[axis]) / rayGrid[axis];
+				}
+				RaycastHit hit;
+				hit.Entity = place.Owner.GetUUID();
+				hit.Point = place.ToWorld(start + rayGrid * std::max(travel, 0.0f));
+				hit.Normal = glm::length(glm::vec3(face)) > 0.0f
+					? glm::normalize(glm::transpose(glm::inverse(glm::mat3(place.World))) * glm::vec3(face)) : -glm::normalize(direction);
+				hit.Distance = glm::length(hit.Point - origin);
+				return hit;
+			}, "The first solid voxel along a ray from a world position: where it was hit and the face's outward direction, or None "
+			"within 'max_distance' meters. Step back along the normal to build on it, or in to dig it",
+			Arg("origin"), Arg("direction"), Arg("max_distance", 100.0f));
 
 		api.Function("find_path", [](const glm::vec3& start, const glm::vec3& end) { return Detail::RequireNavMesh().FindPath(start, end); },
 			"The corners of the shortest walkable path from start to end on the scene's navmesh, both ends included; an empty list when "

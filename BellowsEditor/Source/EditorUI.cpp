@@ -1014,6 +1014,7 @@ namespace Bellows::UI {
 			case AssetType::Timeline:		return ICON_CHART_GANTT;
 			case AssetType::Terrain:		return ICON_MAP;
 			case AssetType::Effect:			return ICON_SPARKLES;
+			case AssetType::Voxels:			return ICON_BRICK_WALL;
 			default:						return ICON_FILE;
 		}
 	}
@@ -1037,6 +1038,7 @@ namespace Bellows::UI {
 			case AssetType::Timeline:		return IM_COL32(244, 116, 116, 255);
 			case AssetType::Terrain:		return IM_COL32(150, 190, 110, 255);
 			case AssetType::Effect:			return IM_COL32(255, 176, 84, 255);
+			case AssetType::Voxels:			return IM_COL32(170, 140, 100, 255);
 			default:						return Theme::TextMuted;
 		}
 	}
