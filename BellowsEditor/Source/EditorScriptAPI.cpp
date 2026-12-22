@@ -393,6 +393,70 @@ namespace Bellows {
 			}, py::arg("entity"), py::arg("seed"), py::arg("hill_height") = 8.0f, py::arg("bumpiness") = 0.5f, py::arg("caves") = 0.3f,
 				py::arg("top_depth") = 1, py::arg("middle_depth") = 3,
 				"Fills a Voxel Terrain with generated land as one undo step, as the Inspector's Generate button does; True when made");
+			m.def("voxel_stroke", [](const ScriptEntity& entity, const std::string& tool, const py::sequence& points, const py::object& direction,
+				float radius, float strength, int material, bool fill, int height)
+			{
+				using VoxelSculpting::VoxelTool;
+				std::optional<VoxelTool> chosen;
+				for (VoxelTool candidate : { VoxelTool::Place, VoxelTool::Remove, VoxelTool::Add, VoxelTool::Dig, VoxelTool::Paint, VoxelTool::Smooth,
+					VoxelTool::Flatten, VoxelTool::Box })
+				{
+					std::string name = VoxelSculpting::VoxelToolName(candidate);
+					std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+					if (name == tool)
+						chosen = candidate;
+				}
+				if (!chosen)
+					throw py::value_error("voxel_stroke's tool is place, remove, add, dig, paint, smooth, flatten or box, not '" + tool + "'");
+				Entity resolved = ResolveInActiveScene(entity);
+				const VoxelTerrainComponent* terrain = resolved.TryGetComponent<VoxelTerrainComponent>();
+				if (!terrain)
+					throw py::value_error("voxel_stroke needs an entity with a Voxel Terrain");
+				if (!std::isfinite(radius) || radius < VoxelSculpting::BrushSettings::MinRadius || radius > VoxelSculpting::BrushSettings::MaxRadius
+					|| !std::isfinite(strength) || height < 1 || height > VoxelSculpting::BrushSettings::MaxBoxHeight)
+					throw py::value_error("voxel_stroke takes a radius of 0.05 to 64 meters, an ordinary strength and a height of 1 to 64 voxels");
+				if (material < 1 || material > static_cast<int>(terrain->Materials.size()))
+					throw py::value_error("This Voxel Terrain's materials are numbered 1 to " + std::to_string(terrain->Materials.size()) + ", not "
+						+ std::to_string(material));
+				const glm::vec3 along = ToVec3(direction);
+				if (!(glm::length(along) > 0.0f))
+					throw py::value_error("voxel_stroke's direction can't be zero");
+				VoxelSculpting::BrushSettings brush;
+				brush.Radius = radius;
+				brush.Strength = std::clamp(strength, 0.0f, 1.0f);
+				brush.Material = static_cast<uint8_t>(material);
+				brush.BoxFill = fill;
+				brush.BoxHeight = height;
+				std::vector<std::pair<glm::vec3, glm::vec3>> rays;
+				for (const py::handle& point : points)
+					rays.emplace_back(ToVec3(point), along);
+				return Editor().SculptVoxels(resolved, *chosen, rays, brush);
+			}, py::arg("entity"), py::arg("tool"), py::arg("points"), py::arg("direction") = py::make_tuple(0.0f, -1.0f, 0.0f), py::arg("radius") = 2.0f,
+				py::arg("strength") = 0.5f, py::arg("material") = 1, py::arg("fill") = true, py::arg("height") = 1,
+				"One stroke of a voxel tool, as one undo step: from each point a ray along 'direction' finds the voxel the mouse would be on, "
+				"a frame each; True when it changed voxels");
+			m.def("set_voxel_tool", [](const std::string& tool)
+			{
+				using VoxelSculpting::VoxelTool;
+				for (VoxelTool candidate : { VoxelTool::Select, VoxelTool::Place, VoxelTool::Remove, VoxelTool::Add, VoxelTool::Dig, VoxelTool::Paint,
+					VoxelTool::Smooth, VoxelTool::Flatten, VoxelTool::Box })
+				{
+					std::string name = VoxelSculpting::VoxelToolName(candidate);
+					std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+					if (name == tool)
+					{
+						Editor().SetVoxelTool(candidate);
+						return;
+					}
+				}
+				throw py::value_error("set_voxel_tool's tool is select, place, remove, add, dig, paint, smooth, flatten or box, not '" + tool + "'");
+			}, py::arg("tool"), "Chooses the Voxel Terrain tool the viewport's mouse uses, as the Inspector's tool row does");
+			m.def("voxel_tool", []
+			{
+				std::string name = VoxelSculpting::VoxelToolName(Editor().GetVoxelTool());
+				std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+				return name;
+			}, "The Voxel Terrain tool the viewport's mouse uses");
 			m.def("unsaved_voxels", [] { return std::vector<std::string>(Editor().GetUnsavedVoxels().begin(), Editor().GetUnsavedVoxels().end()); },
 				"The voxel terrain files the editor changed since they were saved; saving the scene saves them");
 

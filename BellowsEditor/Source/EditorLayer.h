@@ -11,6 +11,7 @@
 #include "UndoHistory.h"
 #include "UpdateChecker.h"
 #include "ViewportGuides.h"
+#include "VoxelSculpting.h"
 
 #include "Bellows/Asset/MeshImporter.h"
 #include "Bellows/Core/FileWatcher.h"
@@ -262,6 +263,15 @@ namespace Bellows {
 		bool CreateTerrainFile(Entity entity, uint32_t resolution);
 		// Terrain files changed since they were last saved; saving the scene saves them.
 		const std::set<std::string>& GetUnsavedTerrains() const { return m_UnsavedTerrains; }
+		// Voxel terrain tools (the Inspector's Voxel Terrain section chooses them; they work in the viewport)
+		VoxelSculpting::VoxelTool GetVoxelTool() const { return m_VoxelTool; }
+		void SetVoxelTool(VoxelSculpting::VoxelTool tool) { m_VoxelTool = tool; }
+		VoxelSculpting::BrushSettings& GetVoxelBrush() { return m_VoxelBrush; }
+		// One stroke of a voxel tool along rays (world origin and direction, a frame each, where the mouse's
+		// would be), as one undo step, the way a drag in the viewport makes one. A Voxel Terrain without a
+		// file first gets one. False when nothing changed.
+		bool SculptVoxels(Entity entity, VoxelSculpting::VoxelTool tool, const std::vector<std::pair<glm::vec3, glm::vec3>>& rays,
+			const VoxelSculpting::BrushSettings& brush);
 		// Fills a Voxel Terrain from the generator as one undo step, first making it a .bvoxel file under
 		// Voxels (named after the entity) when it has none, so the land is kept. False when nothing was made.
 		bool GenerateVoxelTerrain(Entity entity, const VoxelGenerateSettings& settings);
@@ -410,6 +420,14 @@ namespace Bellows {
 		bool RemoveChosenPathPoint();
 		bool SaveTerrains();
 		bool SaveVoxels();
+		// The Voxel Terrain's .bvoxel path, first making one under Voxels (named after the entity, with the
+		// voxels it shows now) when it has none; empty when that failed.
+		std::string EnsureVoxelFile(Entity entity);
+		bool IsVoxelSculpting() const;
+		bool UpdateVoxelSculpting();
+		void FinishVoxelStroke();
+		std::vector<VoxelSculpting::VoxelPatch> CaptureVoxelPatches(const std::vector<VoxelSculpting::VoxelPatch>& like) const;
+		void ApplyVoxelPatches(const std::vector<VoxelSculpting::VoxelPatch>& patches);
 		std::vector<std::pair<std::string, std::vector<uint8_t>>> CaptureVoxelFiles(const std::vector<std::pair<std::string, std::vector<uint8_t>>>& like) const;
 		void RestoreVoxelFiles(const std::vector<std::pair<std::string, std::vector<uint8_t>>>& files);
 		void DrawDialogs();
@@ -576,6 +594,9 @@ namespace Bellows {
 		TerrainSculpting::TerrainTool m_TerrainTool = TerrainSculpting::TerrainTool::Select;
 		TerrainSculpting::BrushSettings m_TerrainBrush;
 		TerrainSculpting::TerrainStroke m_TerrainStroke;
+		VoxelSculpting::VoxelTool m_VoxelTool = VoxelSculpting::VoxelTool::Select;
+		VoxelSculpting::BrushSettings m_VoxelBrush;
+		VoxelSculpting::VoxelStroke m_VoxelStroke;
 		std::set<std::string> m_UnsavedTerrains;
 		std::set<std::string> m_UnsavedVoxels;
 		UUID m_PathEditEntity = 0;		// The Path entity Edit Points is on for; 0 when it's off

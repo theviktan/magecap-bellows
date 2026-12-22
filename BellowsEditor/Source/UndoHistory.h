@@ -2,6 +2,7 @@
 
 #include "Bellows/Core/UUID.h"
 #include "TerrainSculpting.h"
+#include "VoxelSculpting.h"
 
 #include <cstdint>
 #include <functional>
@@ -28,6 +29,8 @@ namespace Bellows {
 			std::vector<std::pair<std::string, std::string>> PrefabFiles;
 			// Voxel terrain files a step changed (Generate), each as its .bvoxel bytes were in this state.
 			std::vector<std::pair<std::string, std::vector<uint8_t>>> VoxelFiles;
+			// Chunks of voxel terrain files a voxel tool's stroke changed, as they were in this state.
+			std::vector<VoxelSculpting::VoxelPatch> VoxelPatches;
 		};
 
 		explicit UndoHistory(size_t capacity = 128)

@@ -4518,8 +4518,90 @@ namespace Bellows {
 		}
 	}
 
+	void InspectorPanel::DrawVoxelTools(VoxelTerrainComponent& c)
+	{
+		using VoxelSculpting::VoxelTool;
+		struct ToolButton
+		{
+			VoxelTool Tool;
+			const char* Icon;
+			const char* Tip;
+		};
+		static constexpr ToolButton c_Tools[] = {
+			{ VoxelTool::Select, ICON_MOUSE_POINTER_2, "Select: clicks pick and the gizmo moves" },
+			{ VoxelTool::Place, ICON_BOX, "Place a block on the face clicked" },
+			{ VoxelTool::Remove, ICON_ERASER, "Remove the block clicked" },
+			{ VoxelTool::Add, ICON_DIAMOND_PLUS, "Add a ball of the material where you drag" },
+			{ VoxelTool::Dig, ICON_DIAMOND_MINUS, "Dig a ball out where you drag" },
+			{ VoxelTool::Paint, ICON_PAINTBRUSH, "Paint the material onto the voxels under the brush" },
+			{ VoxelTool::Smooth, ICON_SPLINE, "Smooth out bumps and fill dips" },
+			{ VoxelTool::Flatten, ICON_MINUS, "Flatten to the height where the stroke starts" },
+			{ VoxelTool::Box, ICON_SQUARE_DASHED, "Drag from corner to corner to fill or empty a box" },
+		};
+		const VoxelTool current = m_Editor.GetVoxelTool();
+		const float width = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x * (IM_ARRAYSIZE(c_Tools) - 1)) / IM_ARRAYSIZE(c_Tools);
+		for (const ToolButton& button : c_Tools)
+		{
+			ImGui::PushID(static_cast<int>(button.Tool));
+			const bool active = button.Tool == current;
+			if (active)
+				ImGui::PushStyleColor(ImGuiCol_Button, Theme::Accent);
+			if (ImGui::Button(button.Icon, ImVec2(std::max(width, 1.0f), 0.0f)))
+				m_Editor.SetVoxelTool(button.Tool);
+			if (active)
+				ImGui::PopStyleColor();
+			if (ImGui::IsItemHovered())
+				ImGui::SetTooltip("%s", button.Tip);
+			ImGui::PopID();
+			ImGui::SameLine();
+		}
+		ImGui::NewLine();
+		if (current == VoxelTool::Select)
+			return;
+
+		VoxelSculpting::BrushSettings& brush = m_Editor.GetVoxelBrush();
+		if (UI::BeginPropertyGrid("VoxelBrush"))
+		{
+			const bool uses = current != VoxelTool::Remove && current != VoxelTool::Smooth && !(current == VoxelTool::Box && !brush.BoxFill);
+			if (uses && !c.Materials.empty())
+			{
+				std::vector<std::string> names;
+				for (size_t i = 0; i < c.Materials.size(); i++)
+					names.push_back(std::to_string(i + 1) + "  " + (c.Materials[i].Name.empty() ? std::string("Material") : c.Materials[i].Name));
+				std::vector<const char*> items;
+				for (const std::string& name : names)
+					items.push_back(name.c_str());
+				int chosen = std::clamp(static_cast<int>(brush.Material) - 1, 0, static_cast<int>(items.size()) - 1);
+				if (UI::PropertyCombo("Material", chosen, items.data(), static_cast<int>(items.size()), "What the tool builds or paints with. Ctrl+click a voxel to pick its material"))
+					brush.Material = static_cast<uint8_t>(chosen + 1);
+			}
+			if (VoxelSculpting::UsesBrush(current))
+				UI::PropertySlider("Brush Size", brush.Radius, VoxelSculpting::BrushSettings::MinRadius, VoxelSculpting::BrushSettings::MaxRadius, "%.2f m",
+					"The brush's radius");
+			if (current == VoxelTool::Smooth)
+				UI::PropertySlider("Strength", brush.Strength, 0.0f, 1.0f, "%.2f", "How fast it smooths");
+			if (current == VoxelTool::Box)
+			{
+				static const char* const c_Modes[] = { "Fill", "Empty" };
+				int mode = brush.BoxFill ? 0 : 1;
+				if (UI::PropertyCombo("Box", mode, c_Modes, 2, "Fill: builds up from the faces clicked. Empty: digs down into the voxels clicked"))
+					brush.BoxFill = mode == 0;
+				UI::Property("Height", brush.BoxHeight, 1, VoxelSculpting::BrushSettings::MaxBoxHeight, "Voxels up (fill) or down (empty)");
+			}
+			UI::EndPropertyGrid();
+		}
+		ImGui::PushFont(Theme::GetFonts().Regular, 0.0f);
+		if (c.VoxelPath.empty())
+			ImGui::TextDisabled("The first stroke makes a .bvoxel file under Voxels");
+		else if (m_Editor.GetUnsavedVoxels().contains(c.VoxelPath))
+			ImGui::TextDisabled("Changed: saved with the scene (Ctrl+S)");
+		ImGui::PopFont();
+	}
+
 	void InspectorPanel::DrawVoxelTerrain(Entity entity, VoxelTerrainComponent& c)
 	{
+		DrawVoxelTools(c);
+
 		if (UI::BeginPropertyGrid("VoxelTerrain"))
 		{
 			UI::PropertyAsset("Voxel File", c.VoxelPath, AssetType::Voxels,

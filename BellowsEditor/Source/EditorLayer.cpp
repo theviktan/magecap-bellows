@@ -400,6 +400,7 @@ namespace Bellows {
 	{
 		// Terrain changes that weren't saved are let go with the scene: the files load again as they are.
 		m_TerrainStroke.Cancel();
+		m_VoxelStroke.Cancel();
 		for (const std::string& path : m_UnsavedTerrains)
 			AssetManager::Invalidate(path);
 		m_UnsavedTerrains.clear();
@@ -772,12 +773,13 @@ namespace Bellows {
 		m_TimelinePanel->EndPreview(false);
 		StopEffectPreview();
 		FinishTerrainStroke();
+		FinishVoxelStroke();
 		const UndoHistory::Snapshot* previous = m_UndoHistory.PeekUndo();
 		if (!previous)
 			return;
 		// The ground a terrain step changed, as it is now, goes to the redo side with the scene.
 		UndoHistory::Snapshot current { m_CurrentSnapshot, m_Selection, {}, CaptureTerrainPatches(previous->Terrain), CapturePrefabFiles(previous->PrefabFiles),
-			CaptureVoxelFiles(previous->VoxelFiles) };
+			CaptureVoxelFiles(previous->VoxelFiles), CaptureVoxelPatches(previous->VoxelPatches) };
 		if (!m_UndoHistory.Undo(current))
 			return;
 		// A prefab file goes back first, so the scene's copies are made from it.
@@ -786,6 +788,7 @@ namespace Bellows {
 			LoadSnapshot(current);
 		ApplyTerrainPatches(current.Terrain);
 		RestoreVoxelFiles(current.VoxelFiles);
+		ApplyVoxelPatches(current.VoxelPatches);
 	}
 
 	void EditorLayer::Redo()
@@ -795,11 +798,12 @@ namespace Bellows {
 		m_TimelinePanel->EndPreview(false);
 		StopEffectPreview();
 		FinishTerrainStroke();
+		FinishVoxelStroke();
 		const UndoHistory::Snapshot* next = m_UndoHistory.PeekRedo();
 		if (!next)
 			return;
 		UndoHistory::Snapshot current { m_CurrentSnapshot, m_Selection, {}, CaptureTerrainPatches(next->Terrain), CapturePrefabFiles(next->PrefabFiles),
-			CaptureVoxelFiles(next->VoxelFiles) };
+			CaptureVoxelFiles(next->VoxelFiles), CaptureVoxelPatches(next->VoxelPatches) };
 		if (!m_UndoHistory.Redo(current))
 			return;
 		RestorePrefabFiles(current.PrefabFiles);
@@ -807,6 +811,7 @@ namespace Bellows {
 			LoadSnapshot(current);
 		ApplyTerrainPatches(current.Terrain);
 		RestoreVoxelFiles(current.VoxelFiles);
+		ApplyVoxelPatches(current.VoxelPatches);
 	}
 
 	// -------------------------------------------------------------------------
@@ -928,6 +933,119 @@ namespace Bellows {
 		UpdateWindowTitle();
 	}
 
+	std::string EditorLayer::EnsureVoxelFile(Entity entity)
+	{
+		VoxelTerrainComponent& terrain = entity.GetComponent<VoxelTerrainComponent>();
+		if (!terrain.VoxelPath.empty())
+			return terrain.VoxelPath;
+		// Named after the entity, with what a file name can't hold left out; it starts as the grid shown now.
+		std::string name;
+		for (char c : entity.GetName())
+		{
+			if (std::isalnum(static_cast<unsigned char>(c)) || c == ' ' || c == '-' || c == '_')
+				name += c;
+		}
+		if (name.empty())
+			name = "Voxel Terrain";
+		std::string path = "Voxels/" + name + ".bvoxel";
+		for (int n = 2; AssetManager::Exists(path); n++)
+			path = "Voxels/" + name + " " + std::to_string(n) + ".bvoxel";
+		FileSystem::CreateDirectories(AssetManager::GetAbsolutePath("Voxels"));
+		const VoxelData* shown = m_EditorScene->GetVoxelData(entity);
+		if (!shown || !AssetManager::SaveVoxels(shown->Clone(), path))
+		{
+			BW_ERROR("Couldn't make the voxel terrain file '{}'", path);
+			return {};
+		}
+		terrain.VoxelPath = path;
+		return path;
+	}
+
+	std::vector<VoxelSculpting::VoxelPatch> EditorLayer::CaptureVoxelPatches(const std::vector<VoxelSculpting::VoxelPatch>& like) const
+	{
+		std::vector<VoxelSculpting::VoxelPatch> now;
+		for (const VoxelSculpting::VoxelPatch& patch : like)
+		{
+			if (const Ref<VoxelData> data = AssetManager::GetVoxels(patch.Path))
+				now.push_back(patch.CaptureLike(*data));
+		}
+		return now;
+	}
+
+	void EditorLayer::ApplyVoxelPatches(const std::vector<VoxelSculpting::VoxelPatch>& patches)
+	{
+		for (const VoxelSculpting::VoxelPatch& patch : patches)
+		{
+			const Ref<VoxelData> data = AssetManager::GetVoxels(patch.Path);
+			if (!data)
+			{
+				BW_ERROR("Undo couldn't put the voxels of '{}' back", patch.Path);
+				continue;
+			}
+			patch.Apply(*data);
+			m_UnsavedVoxels.insert(patch.Path);
+		}
+		UpdateWindowTitle();
+	}
+
+	void EditorLayer::FinishVoxelStroke()
+	{
+		if (!m_VoxelStroke.IsActive())
+			return;
+		const VoxelSculpting::VoxelTool tool = m_VoxelStroke.GetTool();
+		Entity entity = m_EditorScene ? m_EditorScene->TryGetEntityByUUID(m_VoxelStroke.GetEntity()) : Entity();
+		const VoxelTerrainComponent* terrain = entity ? entity.TryGetComponent<VoxelTerrainComponent>() : nullptr;
+		const Ref<VoxelData> data = terrain && !terrain->VoxelPath.empty() ? AssetManager::GetVoxels(terrain->VoxelPath) : nullptr;
+		if (m_SceneState != SceneState::Edit || !data)
+		{
+			m_VoxelStroke.Cancel();
+			return;
+		}
+		std::optional<VoxelSculpting::VoxelPatch> before = m_VoxelStroke.End(*data);
+		if (!before)
+			return;
+		m_UnsavedVoxels.insert(before->Path);
+		// "Place voxel", "Dig voxels", "Box of voxels"...
+		const std::string name = VoxelSculpting::VoxelToolName(tool);
+		const std::string description = tool == VoxelSculpting::VoxelTool::Place || tool == VoxelSculpting::VoxelTool::Remove ? name + " voxel"
+			: tool == VoxelSculpting::VoxelTool::Box ? "Box of voxels" : name + " voxels";
+		m_UndoHistory.Push({ m_CurrentSnapshot, m_Selection, description, {}, {}, {}, { std::move(*before) } });
+		UpdateWindowTitle();
+	}
+
+	bool EditorLayer::SculptVoxels(Entity entity, VoxelSculpting::VoxelTool tool, const std::vector<std::pair<glm::vec3, glm::vec3>>& rays,
+		const VoxelSculpting::BrushSettings& brush)
+	{
+		if (m_SceneState != SceneState::Edit || !m_EditorScene || !entity || !entity.HasComponent<VoxelTerrainComponent>() || rays.empty()
+			|| tool == VoxelSculpting::VoxelTool::Select)
+			return false;
+		FinishVoxelStroke();
+		// Edits made before it stay their own undo step; the file the stroke changes is made first.
+		CommitChange("Edit");
+		const std::string path = EnsureVoxelFile(entity);
+		const Ref<VoxelData> data = path.empty() ? nullptr : AssetManager::GetVoxels(path);
+		if (!data)
+			return false;
+		CommitChange("Make voxel terrain file");
+		const VoxelTerrainComponent& terrain = entity.GetComponent<VoxelTerrainComponent>();
+		const VoxelSculpting::GridPlace place = VoxelSculpting::GridPlace::Make(m_EditorScene->GetWorldTransform(entity),
+			terrain.GetGridOrigin(data->GetSize()), terrain.VoxelSize);
+		const bool smooth = terrain.Style == VoxelStyle::Smooth;
+		const size_t before = m_UndoHistory.GetUndoCount();
+		for (const auto& [origin, direction] : rays)
+		{
+			const std::optional<VoxelSculpting::VoxelHit> hit = m_VoxelStroke.IsActive() && VoxelSculpting::KeepsToStartPlane(tool)
+				? m_VoxelStroke.OnStartPlane(place, origin, direction) : VoxelSculpting::RayToVoxels(*data, place, origin, direction);
+			if (!hit)
+				continue;
+			if (!m_VoxelStroke.IsActive())
+				m_VoxelStroke.Begin(tool, entity.GetUUID(), path, *hit, brush);
+			m_VoxelStroke.Step(*data, *hit, brush, brush.Radius / place.MetersPerVoxel, smooth, 1.0f / 60.0f);
+		}
+		FinishVoxelStroke();
+		return m_UndoHistory.GetUndoCount() != before;
+	}
+
 	bool EditorLayer::GenerateVoxelTerrain(Entity entity, const VoxelGenerateSettings& settings)
 	{
 		if (m_SceneState != SceneState::Edit || !m_EditorScene || !m_Project || !entity || !entity.HasComponent<VoxelTerrainComponent>())
@@ -936,28 +1054,8 @@ namespace Bellows {
 		CommitChange("Edit");
 		const std::string before = m_CurrentSnapshot;
 		VoxelTerrainComponent& terrain = entity.GetComponent<VoxelTerrainComponent>();
-		if (terrain.VoxelPath.empty())
-		{
-			// Named after the entity, with what a file name can't hold left out; it starts as the grid shown now.
-			std::string name;
-			for (char c : entity.GetName())
-			{
-				if (std::isalnum(static_cast<unsigned char>(c)) || c == ' ' || c == '-' || c == '_')
-					name += c;
-			}
-			if (name.empty())
-				name = "Voxel Terrain";
-			std::string path = "Voxels/" + name + ".bvoxel";
-			for (int n = 2; AssetManager::Exists(path); n++)
-				path = "Voxels/" + name + " " + std::to_string(n) + ".bvoxel";
-			FileSystem::CreateDirectories(AssetManager::GetAbsolutePath("Voxels"));
-			if (!AssetManager::SaveVoxels(m_EditorScene->GetVoxelData(entity)->Clone(), path))
-			{
-				BW_ERROR("Couldn't make the voxel terrain file '{}'", path);
-				return false;
-			}
-			terrain.VoxelPath = path;
-		}
+		if (EnsureVoxelFile(entity).empty())
+			return false;
 		// The file's loaded grid, which the terrain shows; one that can't be read isn't written over.
 		const Ref<VoxelData> data = AssetManager::GetVoxels(terrain.VoxelPath);
 		if (!data)
@@ -1033,6 +1131,7 @@ namespace Bellows {
 		// The game starts from the scene as it is, not as a timeline's preview shows it.
 		m_TimelinePanel->EndPreview();
 		FinishTerrainStroke();
+		FinishVoxelStroke();
 		CommitChange("Edit");
 		// Scripts load from disk, so the game runs what is in the Script Editor.
 		m_ScriptEditorPanel->SaveAll();
@@ -1814,6 +1913,7 @@ namespace Bellows {
 			Stop();
 		m_TimelinePanel->EndPreview(false);
 		FinishTerrainStroke();
+		FinishVoxelStroke();
 
 		// A variant opens as a linked copy of its base with the variant's changes, and is saved back as them.
 		Ref<Scene> scene = CreateRef<Scene>(std::filesystem::path(assetPath).stem().string());
@@ -2032,6 +2132,7 @@ namespace Bellows {
 		m_TimelinePanel->EndPreview(false);
 		StopEffectPreview();
 		FinishTerrainStroke();
+		FinishVoxelStroke();
 		PrefabModeState aside = std::move(*m_PrefabMode);
 		m_PrefabMode.reset();
 		m_EditorScene = aside.SceneAside;
@@ -4413,8 +4514,10 @@ namespace Bellows {
 
 		const bool tilePainting = UpdateTilePainting();
 		const bool terrainSculpting = UpdateTerrainSculpting();
+		const bool voxelSculpting = UpdateVoxelSculpting();
 		const bool pathEditing = UpdatePathEditing();
-		const bool canPick = (m_SceneState == SceneState::Edit || !IsUsingGameCamera()) && !tilePainting && !terrainSculpting && !pathEditing
+		const bool canPick = (m_SceneState == SceneState::Edit || !IsUsingGameCamera()) && !tilePainting && !terrainSculpting && !voxelSculpting
+			&& !pathEditing
 			&& !m_GuidesHaveMouse;
 		const ImVec2 pointer = ImGui::GetMousePos();
 		const bool overOverlay = std::any_of(m_ViewportOverlays.begin(), m_ViewportOverlays.end(), [&](const glm::vec4& rect)
@@ -4873,7 +4976,7 @@ namespace Bellows {
 		// The UI view looks through the game camera, and is for laying out UI. While painting tiles the
 		// handles would only be in the way of the strokes.
 		if (!entity || m_GizmoMode == GizmoMode::None || IsUsingGameCamera() || IsInUIView() || GetActiveScene()->IsInsideUICanvas(entity)
-			|| IsTilePainting() || IsTerrainSculpting())
+			|| IsTilePainting() || IsTerrainSculpting() || IsVoxelSculpting())
 		{
 			if (m_GizmoWasUsing && !ImGuizmo::IsUsing())
 				m_GizmoWasUsing = false;
@@ -5358,6 +5461,159 @@ namespace Bellows {
 			const bool erasing = m_TerrainTool == TerrainSculpting::TerrainTool::Lower || m_TerrainTool == TerrainSculpting::TerrainTool::Holes;
 			if (count > 2)
 				ImGui::GetWindowDrawList()->AddPolyline(ring, count, erasing ? IM_COL32(240, 96, 84, 235) : Theme::Accent, 2.0f * Theme::GetScale(), ImDrawFlags_Closed);
+		}
+		return true;
+	}
+
+	bool EditorLayer::IsVoxelSculpting() const
+	{
+		if (m_SceneState != SceneState::Edit || IsInUIView() || IsUsingGameCamera() || m_VoxelTool == VoxelSculpting::VoxelTool::Select)
+			return false;
+		Entity entity = GetPrimarySelection();
+		return entity && entity.HasComponent<VoxelTerrainComponent>();
+	}
+
+	bool EditorLayer::UpdateVoxelSculpting()
+	{
+		using VoxelSculpting::VoxelTool;
+		const Ref<Scene>& scene = GetActiveScene();
+		Entity entity = GetPrimarySelection();
+		// A stroke ends as one undo step when the mouse lets go, or when its terrain stops being the one
+		// worked on (another selection, another tool, play started).
+		if (!scene || !IsVoxelSculpting())
+		{
+			FinishVoxelStroke();
+			return false;
+		}
+		if (m_VoxelStroke.IsActive() && (entity.GetUUID() != m_VoxelStroke.GetEntity() || m_VoxelStroke.GetTool() != m_VoxelTool))
+			FinishVoxelStroke();
+
+		// The voxel under the mouse: the camera's ray through it, met with the terrain's solid voxels.
+		const VoxelTerrainComponent& terrain = entity.GetComponent<VoxelTerrainComponent>();
+		VoxelData* shown = scene->GetVoxelData(entity);
+		if (!shown)
+			return true;
+		VoxelSculpting::GridPlace place = VoxelSculpting::GridPlace::Make(scene->GetWorldTransform(entity), terrain.GetGridOrigin(shown->GetSize()),
+			terrain.VoxelSize);
+		const glm::mat4 viewProjection = m_Camera.GetProjectionMatrix() * m_Camera.GetViewMatrix();
+		const ImVec2 mouse = ImGui::GetMousePos();
+		const glm::vec2 point = (glm::vec2(mouse.x, mouse.y) - m_ViewportPosition) / glm::max(m_ViewportSize, glm::vec2(1.0f));
+		const auto [rayOrigin, rayDirection] = TilePainting::ViewportRay(viewProjection, point);
+		const std::optional<VoxelSculpting::VoxelHit> hit = VoxelSculpting::RayToVoxels(*shown, place, rayOrigin, rayDirection);
+
+		const bool overOverlay = std::any_of(m_ViewportOverlays.begin(), m_ViewportOverlays.end(), [&](const glm::vec4& rect)
+		{
+			return mouse.x >= rect.x && mouse.y >= rect.y && mouse.x <= rect.z && mouse.y <= rect.w;
+		});
+		const bool canPress = m_ViewportHovered && !overOverlay && !m_GuidesHaveMouse && !m_CameraControlActive && !ImGui::GetIO().KeyAlt;
+		const bool smooth = terrain.Style == VoxelStyle::Smooth;
+		if (hit && canPress && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+		{
+			if (ImGui::GetIO().KeyCtrl)
+			{
+				// Ctrl+click picks the material of the voxel clicked.
+				m_VoxelBrush.Material = std::max<uint8_t>(shown->Get(hit->Voxel).Material, 1);
+			}
+			else
+			{
+				// The stroke works on the terrain's file, made first when it has none.
+				CommitChange("Edit");
+				const std::string path = EnsureVoxelFile(entity);
+				if (!path.empty())
+				{
+					CommitChange("Make voxel terrain file");
+					m_VoxelStroke.Begin(m_VoxelTool, entity.GetUUID(), path, *hit, m_VoxelBrush);
+				}
+			}
+		}
+		if (m_VoxelStroke.IsActive())
+		{
+			const VoxelTerrainComponent& current = entity.GetComponent<VoxelTerrainComponent>();
+			const Ref<VoxelData> data = current.VoxelPath.empty() ? nullptr : AssetManager::GetVoxels(current.VoxelPath);
+			const std::optional<VoxelSculpting::VoxelHit> worked = VoxelSculpting::KeepsToStartPlane(m_VoxelTool)
+				? m_VoxelStroke.OnStartPlane(place, rayOrigin, rayDirection) : hit;
+			if (data && worked && ImGui::IsMouseDown(ImGuiMouseButton_Left))
+				m_VoxelStroke.Step(*data, *worked, m_VoxelBrush, m_VoxelBrush.Radius / place.MetersPerVoxel, smooth, ImGui::GetIO().DeltaTime);
+			if (!ImGui::IsMouseDown(ImGuiMouseButton_Left))
+				FinishVoxelStroke();
+		}
+
+		// Where the tool will work: the block it places or removes, the brush's ball, or the box.
+		if (!m_ViewportHovered)
+			return true;
+		ImDrawList* drawList = ImGui::GetWindowDrawList();
+		const bool removing = m_VoxelTool == VoxelTool::Remove || m_VoxelTool == VoxelTool::Dig
+			|| (m_VoxelTool == VoxelTool::Box && !m_VoxelBrush.BoxFill);
+		const ImU32 color = removing ? IM_COL32(240, 96, 84, 235) : Theme::Accent;
+		const float thickness = 2.0f * Theme::GetScale();
+		auto toScreen = [&](const glm::vec3& grid) -> std::optional<ImVec2>
+		{
+			const glm::vec4 clip = viewProjection * glm::vec4(place.WorldPoint(grid), 1.0f);
+			if (clip.w <= 1e-6f)
+				return std::nullopt;
+			const glm::vec2 ndc = glm::vec2(clip) / clip.w;
+			const glm::vec2 screen = m_ViewportPosition + glm::vec2(ndc.x + 1.0f, 1.0f - ndc.y) * 0.5f * m_ViewportSize;
+			return ImVec2(screen.x, screen.y);
+		};
+		auto drawBox = [&](const VoxelBox& box)
+		{
+			const glm::vec3 low(box.Min), high = glm::vec3(box.Max) + 1.0f;
+			for (int edge = 0; edge < 12; edge++)
+			{
+				// Each edge runs along one axis, at one of the four corners across the other two.
+				const int axis = edge / 4, corner = edge % 4;
+				glm::vec3 a, b;
+				for (int i = 0, k = 0; i < 3; i++)
+				{
+					if (i == axis)
+					{
+						a[i] = low[i];
+						b[i] = high[i];
+					}
+					else
+					{
+						a[i] = b[i] = (corner >> k) & 1 ? high[i] : low[i];
+						k++;
+					}
+				}
+				const std::optional<ImVec2> from = toScreen(a), to = toScreen(b);
+				if (from && to)
+					drawList->AddLine(*from, *to, color, thickness);
+			}
+		};
+		if (const std::optional<VoxelBox> box = m_VoxelStroke.GetBox())
+			drawBox(*box);
+		else if (hit && m_VoxelTool == VoxelTool::Box)
+			drawBox(VoxelSculpting::BoxBetween(*hit, *hit, m_VoxelBrush));
+		else if (hit && (m_VoxelTool == VoxelTool::Place || m_VoxelTool == VoxelTool::Remove))
+		{
+			const glm::ivec3 voxel = m_VoxelTool == VoxelTool::Place ? hit->Voxel + hit->Face : hit->Voxel;
+			drawBox({ voxel, voxel });
+		}
+		else if (const std::optional<VoxelSculpting::VoxelHit> brushAt = m_VoxelStroke.IsActive() && VoxelSculpting::KeepsToStartPlane(m_VoxelTool)
+			? m_VoxelStroke.OnStartPlane(place, rayOrigin, rayDirection) : hit; brushAt && VoxelSculpting::UsesBrush(m_VoxelTool))
+		{
+			// The ball as two rings: one lying flat and one facing the camera.
+			const float radius = m_VoxelBrush.Radius / place.MetersPerVoxel;
+			const glm::vec3 toCamera = glm::normalize(place.GridPoint(m_Camera.GetPosition()) - brushAt->Point);
+			glm::vec3 side = glm::cross(toCamera, glm::vec3(0.0f, 1.0f, 0.0f));
+			side = glm::length(side) > 1e-3f ? glm::normalize(side) : glm::vec3(1.0f, 0.0f, 0.0f);
+			const glm::vec3 up = glm::normalize(glm::cross(side, toCamera));
+			const std::pair<glm::vec3, glm::vec3> rings[2] = { { glm::vec3(1.0f, 0.0f, 0.0f), glm::vec3(0.0f, 0.0f, 1.0f) }, { side, up } };
+			for (const auto& [u, v] : rings)
+			{
+				constexpr int c_RingPoints = 48;
+				ImVec2 ring[c_RingPoints];
+				int count = 0;
+				for (int i = 0; i < c_RingPoints; i++)
+				{
+					const float angle = glm::two_pi<float>() * static_cast<float>(i) / c_RingPoints;
+					if (const std::optional<ImVec2> screen = toScreen(brushAt->Point + (u * std::cos(angle) + v * std::sin(angle)) * radius))
+						ring[count++] = *screen;
+				}
+				if (count > 2)
+					drawList->AddPolyline(ring, count, color, thickness, ImDrawFlags_Closed);
+			}
 		}
 		return true;
 	}

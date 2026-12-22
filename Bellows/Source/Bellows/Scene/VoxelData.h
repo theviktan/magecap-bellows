@@ -9,6 +9,7 @@
 #include <span>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace Bellows {
@@ -33,6 +34,16 @@ namespace Bellows {
 
 		bool IsEmpty() const { return Min.x > Max.x || Min.y > Max.y || Min.z > Max.z; }
 		void Add(const VoxelBox& other);
+	};
+
+	// One chunk of a VoxelData as it was (its voxels and damage), for undo: CaptureChunk takes it and
+	// RestoreChunk puts it back.
+	struct VoxelChunkState
+	{
+		glm::ivec3 Chunk { 0 };
+		Voxel Uniform;
+		std::vector<Voxel> Voxels;				// Empty when the chunk was all Uniform
+		std::vector<std::pair<uint16_t, uint8_t>> Damage;
 	};
 
 	// What a voxel terrain is made of, kept in a .bvoxel file: a fixed-size grid of voxels, stored in chunks
@@ -73,6 +84,13 @@ namespace Bellows {
 		// Takes every voxel and all damage from 'other' (undo putting a grid back), moving every chunk's version
 		// past both grids' so whoever mirrors a chunk builds it again.
 		void CopyFrom(const VoxelData& other);
+
+		// A chunk as it is now, and putting one back (moving the versions of it and the chunks beside it).
+		// RestoreChunk ignores a chunk outside the grid.
+		VoxelChunkState CaptureChunk(glm::ivec3 chunk) const;
+		void RestoreChunk(const VoxelChunkState& state);
+		// The chunks a box of voxels lies in, clipped to the grid (empty for an empty box).
+		std::vector<glm::ivec3> ChunksIn(const VoxelBox& box) const;
 
 		// How much damage a voxel has taken (0 when never hit). Cleared when the voxel changes.
 		uint8_t GetDamage(glm::ivec3 voxel) const;

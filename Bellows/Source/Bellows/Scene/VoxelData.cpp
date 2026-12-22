@@ -222,6 +222,54 @@ namespace Bellows {
 			chunk.Version = version;
 	}
 
+	VoxelChunkState VoxelData::CaptureChunk(glm::ivec3 chunk) const
+	{
+		VoxelChunkState state;
+		state.Chunk = chunk;
+		if (glm::any(glm::lessThan(chunk, glm::ivec3(0))) || glm::any(glm::greaterThanEqual(chunk, m_ChunkCount)))
+			return state;
+		const Chunk& c = m_Chunks[ChunkIndex(chunk)];
+		state.Uniform = c.Uniform;
+		state.Voxels = c.Voxels;
+		state.Damage.assign(c.Damage.begin(), c.Damage.end());
+		return state;
+	}
+
+	void VoxelData::RestoreChunk(const VoxelChunkState& state)
+	{
+		if (glm::any(glm::lessThan(state.Chunk, glm::ivec3(0))) || glm::any(glm::greaterThanEqual(state.Chunk, m_ChunkCount))
+			|| (!state.Voxels.empty() && state.Voxels.size() != static_cast<size_t>(c_ChunkVolume)))
+			return;
+		Chunk& c = m_Chunks[ChunkIndex(state.Chunk)];
+		c.Uniform = state.Uniform;
+		c.Voxels = state.Voxels;
+		c.Damage.clear();
+		for (const auto& [index, damage] : state.Damage)
+			c.Damage[index] = damage;
+		// Meshes reach two voxels past their chunk, so the chunks beside it build again too.
+		m_Version++;
+		const glm::ivec3 first = glm::max(state.Chunk - 1, glm::ivec3(0));
+		const glm::ivec3 last = glm::min(state.Chunk + 1, m_ChunkCount - 1);
+		for (int z = first.z; z <= last.z; z++)
+			for (int y = first.y; y <= last.y; y++)
+				for (int x = first.x; x <= last.x; x++)
+					m_Chunks[ChunkIndex({ x, y, z })].Version = m_Version;
+	}
+
+	std::vector<glm::ivec3> VoxelData::ChunksIn(const VoxelBox& box) const
+	{
+		std::vector<glm::ivec3> chunks;
+		if (box.IsEmpty())
+			return chunks;
+		const glm::ivec3 first = glm::max(FloorDiv(box.Min, c_ChunkSize), glm::ivec3(0));
+		const glm::ivec3 last = glm::min(FloorDiv(box.Max, c_ChunkSize), m_ChunkCount - 1);
+		for (int z = first.z; z <= last.z; z++)
+			for (int y = first.y; y <= last.y; y++)
+				for (int x = first.x; x <= last.x; x++)
+					chunks.push_back({ x, y, z });
+		return chunks;
+	}
+
 	uint8_t VoxelData::GetDamage(glm::ivec3 voxel) const
 	{
 		if (!Contains(voxel))
