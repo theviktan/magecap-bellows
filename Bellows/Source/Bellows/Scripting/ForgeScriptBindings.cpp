@@ -78,6 +78,9 @@ namespace Bellows::Scripting {
 		template<typename Callable>
 		auto Guard(Callable&& function) -> decltype(function())
 		{
+			// Every engine call from ForgeScript passes here, so the engine's messages count list positions
+			// from 1 while it runs, as ForgeScript does (ScriptPosition).
+			ScopedScriptPositionBase positionBase(1);
 			try
 			{
 				return function();
@@ -272,6 +275,24 @@ namespace Bellows::Scripting {
 			{
 				std::vector<double> n = NumberList(vm, value, what, 4, 4);
 				return glm::quat(static_cast<float>(n[0]), static_cast<float>(n[1]), static_cast<float>(n[2]), static_cast<float>(n[3]));
+			}
+		};
+
+		// ForgeScript counts list positions from 1, like its own lists; the engine counts from 0. None is 0
+		// (-1 works too), as a missing tile or "at the end".
+		template<>
+		struct Convert<ScriptPosition>
+		{
+			static FS::Value To(FS::VM&, ScriptPosition position)
+			{
+				return FS::Value::FromNumber(position.Value >= 0 ? static_cast<double>(position.Value) + 1.0 : 0.0);
+			}
+			static ScriptPosition From(FS::VM& vm, const FS::Value& value, const std::string& what)
+			{
+				const int number = Convert<int>::From(vm, value, what);
+				if (number >= 1)
+					return ScriptPosition { number - 1 };
+				return ScriptPosition { number == 0 ? -1 : number };
 			}
 		};
 

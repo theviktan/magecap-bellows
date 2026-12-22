@@ -11,6 +11,7 @@ These are the ones that catch people out. Read them before anything else.
 | | Python | GDScript | ForgeScript |
 |---|---|---|---|
 | First item of a list | `items[0]` | `items[0]` | `items[1]` (positions start at **1**; `items[-1]` is the last) |
+| The engine's numbered things (a path's points, tiles, sprite frames) | from `0`; `-1` for none | from `0`; `-1` for none | from `1`; `0` for none (`-1` works too), since 2.0.0 |
 | Blocks | indentation and `:` | indentation and `:` | `end` closes every block; indentation is only for reading |
 | Counts as false | `False`, `None`, `0`, `""`, `[]`, `{}` | `false`, `null`, `0`, `""`, `[]`, `{}` | only `false` and `nothing`; `0`, `""` and `[]` count as **true** (test with `is empty`) |
 | `7 / 2` | `3.5` | `3` (both are whole numbers) | `3.5` (every number is a decimal number; use `floor(7 / 2)` for `3`) |

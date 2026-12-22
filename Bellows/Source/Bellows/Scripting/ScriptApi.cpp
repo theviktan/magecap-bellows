@@ -20,6 +20,73 @@ namespace Bellows::Scripting {
 
 	namespace {
 
+		// Each thread's calls count positions their own way: a ForgeScript call on the main thread and the
+		// engine's own code on a job never mix.
+		thread_local int t_ScriptPositionBase = 0;
+
+	}
+
+	int GetScriptPositionBase()
+	{
+		return t_ScriptPositionBase;
+	}
+
+	ScopedScriptPositionBase::ScopedScriptPositionBase(int base)
+		: m_Previous(t_ScriptPositionBase)
+	{
+		t_ScriptPositionBase = base;
+	}
+
+	ScopedScriptPositionBase::~ScopedScriptPositionBase()
+	{
+		t_ScriptPositionBase = m_Previous;
+	}
+
+	std::string ShowPosition(int position)
+	{
+		// None is -1 in Python and 0 in ForgeScript; below that a mistaken number shows as the script wrote it.
+		if (position < 0 && t_ScriptPositionBase != 0)
+			return std::to_string(position == -1 ? 0 : position);
+		return std::to_string(position + t_ScriptPositionBase);
+	}
+
+	std::string ShowPositions(size_t count)
+	{
+		return std::to_string(t_ScriptPositionBase) + " to " + std::to_string(static_cast<int64_t>(count) - 1 + t_ScriptPositionBase);
+	}
+
+	double PositionToNumber(int position, int base)
+	{
+		if (position < 0 && base != 0)
+			return position == -1 ? 0.0 : static_cast<double>(position);
+		return static_cast<double>(position) + base;
+	}
+
+	double NumberToPosition(double number, int base)
+	{
+		if (base == 0 || number < 0.0)
+			return number;
+		return number == 0.0 ? -1.0 : number - base;
+	}
+
+	std::string FillFirstPosition(const char* doc, int first)
+	{
+		std::string text = doc ? doc : "";
+		// A language counting from 1 writes none as 0; one counting from 0 writes it as -1.
+		const std::pair<std::string, std::string> fills[] = {
+			{ "{first}", std::to_string(first) },
+			{ "{none}", first == 0 ? "-1" : "0" },
+		};
+		for (const auto& [marker, number] : fills)
+		{
+			for (size_t at = text.find(marker); at != std::string::npos; at = text.find(marker, at + number.size()))
+				text.replace(at, marker.size(), number);
+		}
+		return text;
+	}
+
+	namespace {
+
 		// The pointer is only used after the ID confirms the scene still exists, because the scene may
 		// have been deleted while it was still the context (reading a deleted scene is undefined).
 		Scene* s_ContextScene = nullptr;
@@ -704,7 +771,8 @@ namespace Bellows::Scripting {
 			{ "clicked", { { "widget", "Entity" } },
 				"Sent to the scripts of a button and the entities above it when the button is clicked" },
 			{ "changed", { { "value", "bool | float | str" }, { "widget", "Entity" } },
-				"Sent up from a toggle (yes/no), a slider or dropdown (a number) or a text box (its text) when its value changes" },
+				"Sent up from a toggle (yes/no), a slider (a number), a dropdown (the option's number, the first is {first}) or a text box "
+				"(its text) when its value changes" },
 			{ "submitted", { { "text", "str" }, { "widget", "Entity" } },
 				"Sent up from a text box when the player presses Enter" },
 			{ "focused", { { "widget", "Entity" } },
@@ -847,11 +915,12 @@ namespace Bellows::Scripting {
 		s_QueuedEvents.clear();
 	}
 
-	void EmitScriptEventFrom(ScriptEntity source, const std::string& name, const ScriptValueList& values)
+	void EmitScriptEventFrom(ScriptEntity source, const std::string& name, const ScriptValueList& values, std::optional<size_t> positionAt)
 	{
 		EventNesting nesting(name);
 		ScriptEventDelivery delivery;
 		delivery.Source = source;
+		delivery.PositionAt = positionAt;
 		for (Entity entity = source.TryResolve(); entity; )
 		{
 			const ScriptEntity target(entity);

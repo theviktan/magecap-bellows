@@ -652,6 +652,102 @@ TEST_CASE("raycast can pass through the entity that casts it, so a player finds 
 	scene->OnRuntimeStop();
 }
 
+TEST_CASE("Script positions are shown as each language counts them")
+{
+	using namespace Scripting;
+	REQUIRE_EQ(GetScriptPositionBase(), 0);
+	CHECK_EQ(ShowPosition(0), std::string("0"));
+	CHECK_EQ(ShowPosition(-1), std::string("-1"));
+	CHECK_EQ(ShowPositions(3), std::string("0 to 2"));
+	CHECK_EQ(FillFirstPosition("from {first}; {none} for none, {first} again", 0), std::string("from 0; -1 for none, 0 again"));
+	CHECK_EQ(FillFirstPosition("from {first}; {none} for none, {first} again", 1), std::string("from 1; 0 for none, 1 again"));
+	{
+		ScopedScriptPositionBase forge(1);
+		CHECK_EQ(ShowPosition(0), std::string("1"));
+		CHECK_EQ(ShowPosition(-1), std::string("0"));
+		// A mistaken number below none shows as the script wrote it.
+		CHECK_EQ(ShowPosition(-5), std::string("-5"));
+		CHECK_EQ(ShowPositions(3), std::string("1 to 3"));
+	}
+	CHECK_EQ(GetScriptPositionBase(), 0);
+
+	CHECK_EQ(PositionToNumber(2, 0), 2.0);
+	CHECK_EQ(PositionToNumber(-1, 0), -1.0);
+	CHECK_EQ(PositionToNumber(2, 1), 3.0);
+	CHECK_EQ(PositionToNumber(-1, 1), 0.0);
+	CHECK_EQ(NumberToPosition(3.0, 1), 2.0);
+	CHECK_EQ(NumberToPosition(0.0, 1), -1.0);
+	CHECK_EQ(NumberToPosition(-1.0, 1), -1.0);
+	CHECK_EQ(NumberToPosition(-7.0, 1), -7.0);
+	CHECK_EQ(NumberToPosition(0.0, 0), 0.0);
+	CHECK_EQ(NumberToPosition(-1.0, 0), -1.0);
+}
+
+TEST_CASE("ForgeScript counts the engine's numbered things from 1; the engine keeps them from 0")
+{
+	Ref<Scene> scene = CreateRef<Scene>();
+	Entity track = scene->CreateEntity("Track");
+	PathComponent& path = track.AddComponent<PathComponent>();
+	path.Points = { PathPoint { { 0.0f, 0.0f, 0.0f } }, PathPoint { { 10.0f, 0.0f, 0.0f } } };
+	Entity map = scene->CreateEntity("Map");
+	TileMapComponent& tiles = map.AddComponent<TileMapComponent>();
+	Entity menu = scene->CreateEntity("Menu");
+	UIDropdownComponent& dropdown = menu.AddComponent<UIDropdownComponent>();
+	dropdown.Options = { "Low", "Medium", "High" };
+
+	ForgeScriptHarness h(*scene);
+	h.Machine.SetSharedGlobal("track", Scripting::MakeForgeScriptEntity(h.Machine, Scripting::ScriptEntity(track)));
+	h.Machine.SetSharedGlobal("map", Scripting::MakeForgeScriptEntity(h.Machine, Scripting::ScriptEntity(map)));
+	h.Machine.SetSharedGlobal("menu", Scripting::MakeForgeScriptEntity(h.Machine, Scripting::ScriptEntity(menu)));
+	h.Machine.Load(
+		"set route to track.get_component(\"Path\")\n"
+		"say route.point(2).x\n"
+		"say route.add_point(vector(20, 0, 0))\n"
+		"say route.add_point(vector(5, 0, 0), 2)\n"
+		"say route.add_point(vector(30, 0, 0), 0)\n"
+		"try\n\troute.point(0)\ncatch p\n\tsay p\nend\n"
+		"set cells to map.get_component(\"TileMap\")\n"
+		"cells.set_cell(0, 0, 1)\n"
+		"cells.set_cell(1, 0, 3)\n"
+		"cells.set_cell(2, 0, 3)\n"
+		"cells.set_cell(2, 0, 0)\n"
+		"cells.set_cell(3, 0, 3)\n"
+		"cells.set_cell(3, 0, -1)\n"
+		"say cells.get_cell(1, 0)\n"
+		"say cells.get_cell(5, 5)\n"
+		"try\n\tcells.set_cell(0, 0, -2)\ncatch p\n\tsay p\nend\n"
+		"set drop to menu.get_component(\"UIDropdown\")\n"
+		"say drop.selected\n"
+		"set drop.selected to 3\n"
+		"say menu.value\n"
+		"set menu.value to 2\n"
+		"try\n\tset drop.selected to 4\ncatch p\n\tsay p\nend\n",
+		"positions.forge");
+
+	CHECK_MESSAGE(h.Errors.empty(), h.AllErrors());
+	CHECK_EQ(h.Output, std::string(
+		"10\n"
+		"3\n"
+		"2\n"
+		"5\n"
+		"A Path's point number must be from 1 to 5, not 0\n"
+		"3\n"
+		"0\n"
+		"A tile is a number from 1 to " + std::to_string(TileSet::MaxTiles) + ", or 0 for none, not -2\n"
+		"1\n"
+		"3\n"
+		"A dropdown with 3 options takes an option number from 1 to 3 (or 0 for none), not 4\n"));
+	// The engine's own data still counts from 0, and none is -1.
+	REQUIRE_EQ(path.Points.size(), static_cast<size_t>(5));
+	CHECK_EQ(path.Points[1].Position.x, doctest::Approx(5.0f));
+	CHECK_EQ(path.Points[4].Position.x, doctest::Approx(30.0f));
+	CHECK_EQ(tiles.Cells.Get({ 0, 0 }), 0);
+	CHECK_EQ(tiles.Cells.Get({ 1, 0 }), 2);
+	CHECK_EQ(tiles.Cells.Get({ 2, 0 }), -1);
+	CHECK_EQ(tiles.Cells.Get({ 3, 0 }), -1);
+	CHECK_EQ(dropdown.Selected, 1);
+}
+
 TEST_CASE("A blend that doesn't exist names what it was for")
 {
 	// MageCap Forge's error cards match these words.

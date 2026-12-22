@@ -7,6 +7,16 @@ with new language or tool features, the patch number with fixes.
 
 Built by MageCap Games. AI tools assist with development; every change is directed, reviewed and tested by a human developer before release.
 
+## 2.0.0 (not released yet)
+
+- **The engine's numbered things count from 1** (Ron, Dec 21 and 22): bus effects, MeshInstances'
+  copies, Terrain layers, Path points, SpriteAnimator `frame` and `start_frame`, tileset tiles, a
+  Mesh's triangles and a UIDropdown's option, as ForgeScript's own lists always did. None is 0, and -1
+  still works. The major number goes up because scripts that used them need a change; MageCap Bellows
+  0.11.0's notes list every name and what to change. Python keeps counting from 0.
+- **For hosts:** the engine's binder converts (`ScriptPosition` in Bellows' `ScriptApi.h`); the language
+  itself is unchanged.
+
 ## 1.11.0 (2026-12-17)
 
 - **Render scale, sharpness and HDR in plain English** (Ron, 11:28 PM CT Dec 13; MCBellows added the

@@ -65,6 +65,27 @@ namespace pybind11::detail {
 		}
 	};
 
+	// A list position: a plain int, counted from 0 as Python's own lists are (-1 is none, where taken).
+	template<>
+	struct type_caster<Bellows::Scripting::ScriptPosition>
+	{
+		PYBIND11_TYPE_CASTER(Bellows::Scripting::ScriptPosition, const_name("int"));
+
+		bool load(handle source, bool convert)
+		{
+			make_caster<int> number;
+			if (!number.load(source, convert))
+				return false;
+			value.Value = cast_op<int>(number);
+			return true;
+		}
+
+		static handle cast(const Bellows::Scripting::ScriptPosition& position, return_value_policy, handle)
+		{
+			return PyLong_FromLong(position.Value);
+		}
+	};
+
 	// Any value the engine can pass between languages (save_data's value): None, bool, numbers, str,
 	// Vec3, Entity, and lists and dicts (with str keys) of these.
 	template<>
@@ -174,6 +195,10 @@ namespace Bellows::Scripting {
 		// The Python binder: turns the shared API description into pybind11 definitions.
 		// -------------------------------------------------------------------------
 
+		// Python counts list positions from 0, so "{first}" in a description reads 0 (ScriptPosition).
+		// pybind11 copies a description, so the text may be a temporary.
+		inline std::string PythonDoc(const char* doc) { return FillFirstPosition(doc, 0); }
+
 		inline py::arg ToPython(const ArgName& argument) { return py::arg(argument.Name); }
 
 		template<typename T>
@@ -208,21 +233,21 @@ namespace Bellows::Scripting {
 			template<typename Getter, typename Setter>
 			PythonClass& Property(const char* name, Getter&& getter, Setter&& setter, const char* doc)
 			{
-				m_Type.def_property(name, std::forward<Getter>(getter), CheckVectorArgs(m_Name + "." + name, std::forward<Setter>(setter)), doc);
+				m_Type.def_property(name, std::forward<Getter>(getter), CheckVectorArgs(m_Name + "." + name, std::forward<Setter>(setter)), PythonDoc(doc).c_str());
 				return *this;
 			}
 
 			template<typename Getter>
 			PythonClass& ReadOnly(const char* name, Getter&& getter, const char* doc)
 			{
-				m_Type.def_property_readonly(name, std::forward<Getter>(getter), doc);
+				m_Type.def_property_readonly(name, std::forward<Getter>(getter), PythonDoc(doc).c_str());
 				return *this;
 			}
 
 			template<typename Callable, typename... Args>
 			PythonClass& Method(const char* name, Callable&& function, const char* doc, const Args&... args)
 			{
-				m_Type.def(name, CheckVectorArgs(m_Name + "." + name, std::forward<Callable>(function)), doc, ToPython(args)...);
+				m_Type.def(name, CheckVectorArgs(m_Name + "." + name, std::forward<Callable>(function)), PythonDoc(doc).c_str(), ToPython(args)...);
 				return *this;
 			}
 
@@ -236,7 +261,7 @@ namespace Bellows::Scripting {
 			template<typename Callable, typename... Args>
 			PythonClass& Static(const char* name, Callable&& function, const char* doc, const Args&... args)
 			{
-				m_Type.def_static(name, CheckVectorArgs(m_Name + "." + name, std::forward<Callable>(function)), doc, ToPython(args)...);
+				m_Type.def_static(name, CheckVectorArgs(m_Name + "." + name, std::forward<Callable>(function)), PythonDoc(doc).c_str(), ToPython(args)...);
 				return *this;
 			}
 
@@ -253,13 +278,13 @@ namespace Bellows::Scripting {
 			template<typename Callable, typename... Args>
 			void Function(const char* name, Callable&& function, const char* doc, const Args&... args)
 			{
-				m_Module.def(name, CheckVectorArgs(name, std::forward<Callable>(function)), doc, ToPython(args)...);
+				m_Module.def(name, CheckVectorArgs(name, std::forward<Callable>(function)), PythonDoc(doc).c_str(), ToPython(args)...);
 			}
 
 			template<typename T>
 			PythonClass<T> Class(const char* name, const char* doc)
 			{
-				py::class_<T> type(m_Module, name, doc);
+				py::class_<T> type(m_Module, name, PythonDoc(doc).c_str());
 				m_Classes[std::type_index(typeid(T))] = type;
 				return PythonClass<T>(type, name);
 			}

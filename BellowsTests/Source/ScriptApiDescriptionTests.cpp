@@ -63,6 +63,31 @@ TEST_CASE("The script API description names every function, type and parameter")
 	CHECK(Scripting::WriteScriptApiDescription().find("\"Any") == std::string::npos);
 }
 
+TEST_CASE("The script API description counts positions from 1, as ForgeScript does")
+{
+	const Json api = Scripting::DescribeScriptApi();
+	CHECK(Scripting::WriteScriptApiDescription().find("{first}") == std::string::npos);
+	CHECK(Scripting::WriteScriptApiDescription().find("{none}") == std::string::npos);
+
+	const Json* pathType = FindNamed(api["types"], "Path");
+	REQUIRE(pathType);
+	const Json* point = FindNamed((*pathType)["members"], "point");
+	REQUIRE(point);
+	CHECK((*point)["params"][0]["type"] == "int");
+	CHECK(std::string((*point)["doc"]).find("(1 is the first)") != std::string::npos);
+	// add_point's "at the end" is -1 to the engine and Python, 0 in ForgeScript.
+	const Json* addPoint = FindNamed((*pathType)["members"], "add_point");
+	REQUIRE(addPoint);
+	CHECK((*addPoint)["params"][1]["default"] == 0);
+	CHECK((*addPoint)["returns"] == "int");
+
+	const Json* tileMap = FindNamed(api["types"], "TileMap");
+	REQUIRE(tileMap);
+	const Json* getCell = FindNamed((*tileMap)["members"], "get_cell");
+	REQUIRE(getCell);
+	CHECK((*getCell)["doc"] == "The cell's tile, or 0 when it's empty");
+}
+
 TEST_CASE("Resources/forgescript-api.json is up to date")
 {
 	const std::filesystem::path file = BellowsTests::GetSourceDirectory() / "Resources" / "forgescript-api.json";
