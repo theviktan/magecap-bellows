@@ -189,3 +189,91 @@ TEST_CASE("A theme's sounds read and write with it; values of the wrong kind kee
 	REQUIRE(quiet);
 	CHECK(quiet->Sounds.Volume == 1.0f);
 }
+
+TEST_CASE("Themes style scroll bars, tooltips and four text styles, and write them back")
+{
+	const UITheme& defaults = GetDefaultUITheme();
+	CHECK(defaults.ScrollbarWidth == 6.0f);
+	CHECK(defaults.TooltipDelay == 0.5f);
+	CHECK(defaults.GetTextStyle(UITextStyleKind::Title).Size == 48.0f);
+	CHECK(defaults.GetTextStyle(UITextStyleKind::Heading).Size == 36.0f);
+	CHECK(defaults.GetTextStyle(UITextStyleKind::Body).Size == 28.0f);
+	CHECK(defaults.GetTextStyle(UITextStyleKind::Caption).Size == 20.0f);
+	CHECK(defaults.GetTextStyle(UITextStyleKind::Caption).Color.a < 1.0f);
+	// Scroll bars look as they did before themes: a faint track and a brighter thumb.
+	const UIStateStyle& scrollbar = defaults.Get(UIThemeWidget::Scrollbar).Get(UIWidgetState::Normal);
+	CHECK(Near(scrollbar.Background, glm::vec4(1.0f, 1.0f, 1.0f, 0.12f)));
+	CHECK(Near(scrollbar.Text, glm::vec4(1.0f, 1.0f, 1.0f, 0.55f)));
+	CHECK(defaults.Get(UIThemeWidget::Scrollbar).Get(UIWidgetState::Hover).Text.a > scrollbar.Text.a);
+	CHECK(Near(defaults.Get(UIThemeWidget::Tooltip).Get(UIWidgetState::Normal).Text, UIColors::OffWhite));
+
+	std::string warnings;
+	const std::optional<UITheme> theme = ParseUITheme(R"({
+		"Font": "Fonts/Body.ttf",
+		"ScrollbarWidth": 10,
+		"TooltipDelay": 0.25,
+		"Scrollbar": { "Normal": { "Text": "#FF0000" } },
+		"Tooltip": { "CornerRadius": 2 },
+		"TextStyles": {
+			"Title": { "Font": "Fonts/Title.ttf", "Size": 64, "Color": "#F5873A" },
+			"Caption": { "Size": 16 }
+		}
+	})", nullptr, &warnings);
+	REQUIRE(theme);
+	CHECK(warnings.empty());
+	CHECK(theme->ScrollbarWidth == 10.0f);
+	CHECK(theme->TooltipDelay == 0.25f);
+	CHECK(Near(theme->Get(UIThemeWidget::Scrollbar).Get(UIWidgetState::Hover).Text, glm::vec4(1.0f, 0.0f, 0.0f, 1.0f)));
+	CHECK(theme->Get(UIThemeWidget::Tooltip).CornerRadius == 2.0f);
+	const UITextStyle title = theme->GetTextStyle(UITextStyleKind::Title);
+	CHECK(title.Font == "Fonts/Title.ttf");
+	CHECK(title.Size == 64.0f);
+	CHECK(Near(title.Color, UIColors::Accent));
+	// A style with no font of its own uses the theme's; what a style leaves out stays the default's.
+	CHECK(theme->GetTextStyle(UITextStyleKind::Caption).Font == "Fonts/Body.ttf");
+	CHECK(theme->GetTextStyle(UITextStyleKind::Caption).Size == 16.0f);
+	CHECK(theme->GetTextStyle(UITextStyleKind::Body).Size == 28.0f);
+
+	const std::string text = WriteUITheme(*theme);
+	const std::optional<UITheme> again = ParseUITheme(text);
+	REQUIRE(again);
+	CHECK(WriteUITheme(*again) == text);
+	CHECK(again->GetTextStyle(UITextStyleKind::Title) == title);
+
+	const std::optional<UITheme> bad = ParseUITheme(R"({ "ScrollbarWidth": 0, "TooltipDelay": -1, "TextStyles": { "Huge": {}, "Body": { "Size": "big" } } })",
+		nullptr, &warnings);
+	REQUIRE(bad);
+	CHECK(bad->ScrollbarWidth == 6.0f);
+	CHECK(bad->TooltipDelay == 0.5f);
+	CHECK(bad->GetTextStyle(UITextStyleKind::Body).Size == 28.0f);
+	CHECK(warnings.find("ScrollbarWidth") != std::string::npos);
+	CHECK(warnings.find("TooltipDelay") != std::string::npos);
+	CHECK(warnings.find("Huge") != std::string::npos);
+	CHECK(warnings.find("TextStyles.Body.Size") != std::string::npos);
+
+	CHECK(UITextStyleKindFromString("heading") == UITextStyleKind::Heading);
+	CHECK(UITextStyleKindFromString("") == UITextStyleKind::None);
+	CHECK_FALSE(UITextStyleKindFromString("bold"));
+}
+
+TEST_CASE("Blending two themes mixes colors and sizes, and switches choices halfway")
+{
+	UITheme from = GetDefaultUITheme();
+	UITheme to = GetDefaultUITheme();
+	to.Font = "Fonts/Other.ttf";
+	to.Accent = glm::vec4(0.0f, 0.0f, 1.0f, 1.0f);
+	from.Accent = glm::vec4(1.0f, 0.0f, 0.0f, 1.0f);
+	to.Get(UIThemeWidget::Button).Get(UIWidgetState::Normal).Background = glm::vec4(1.0f);
+	from.Get(UIThemeWidget::Button).Get(UIWidgetState::Normal).Background = glm::vec4(0.0f, 0.0f, 0.0f, 1.0f);
+	to.TextStyles[static_cast<size_t>(UITextStyleKind::Title) - 1].Size = 64.0f;
+
+	const UITheme half = BlendUIThemes(from, to, 0.5f);
+	CHECK(Near(half.Accent, glm::vec4(0.5f, 0.0f, 0.5f, 1.0f)));
+	CHECK(Near(half.Get(UIThemeWidget::Button).Get(UIWidgetState::Normal).Background, glm::vec4(0.5f, 0.5f, 0.5f, 1.0f)));
+	CHECK(half.GetTextStyle(UITextStyleKind::Title).Size == doctest::Approx(56.0f));
+	CHECK(half.Font == "Fonts/Other.ttf");
+	CHECK(BlendUIThemes(from, to, 0.25f).Font.empty());
+	CHECK(WriteUITheme(BlendUIThemes(from, to, 0.0f)) == WriteUITheme(from));
+	CHECK(WriteUITheme(BlendUIThemes(from, to, 1.0f)) == WriteUITheme(to));
+	CHECK(WriteUITheme(BlendUIThemes(from, to, 7.0f)) == WriteUITheme(to));	// Held to 0..1
+}

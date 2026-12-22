@@ -13,7 +13,9 @@ namespace Bellows {
 	namespace {
 
 		constexpr const char* c_StateNames[UIWidgetStateCount] = { "Normal", "Hover", "Pressed", "Focused", "Disabled" };
-		constexpr const char* c_WidgetNames[UIThemeWidgetCount] = { "Panel", "Button", "Toggle", "Slider", "Dropdown", "DropdownList", "TextInput" };
+		constexpr const char* c_WidgetNames[UIThemeWidgetCount] = { "Panel", "Button", "Toggle", "Slider", "Dropdown", "DropdownList", "TextInput",
+			"Scrollbar", "Tooltip" };
+		constexpr const char* c_TextStyleNames[UITextStyleCount + 1] = { "None", "Title", "Heading", "Body", "Caption" };
 
 		void SetAllStates(UIWidgetStyle& style, const UIStateStyle& state)
 		{
@@ -78,6 +80,23 @@ namespace Bellows {
 			input.Get(UIWidgetState::Focused).Border = Accent;
 			input.Get(UIWidgetState::Disabled).Border = Slate;
 			input.Get(UIWidgetState::Disabled).Text = dimText;
+
+			// Scroll bars: a faint track and a thumb that brightens while the pointer is over its area.
+			UIWidgetStyle& scrollbar = theme.Get(UIThemeWidget::Scrollbar);
+			scrollbar.CornerRadius = 3.0f;
+			SetAllStates(scrollbar, { glm::vec4(1.0f, 1.0f, 1.0f, 0.12f), glm::vec4(0.0f), 0.0f, glm::vec4(1.0f, 1.0f, 1.0f, 0.55f) });
+			scrollbar.Get(UIWidgetState::Hover).Text = glm::vec4(1.0f, 1.0f, 1.0f, 0.8f);
+			scrollbar.Get(UIWidgetState::Pressed).Text = glm::vec4(1.0f, 1.0f, 1.0f, 0.8f);
+
+			UIWidgetStyle& tooltip = theme.Get(UIThemeWidget::Tooltip);
+			tooltip.CornerRadius = 8.0f;
+			SetAllStates(tooltip, { NavyLight, Slate, 1.0f, OffWhite });
+
+			// Text sizes step down from a title to small print; captions are a little dimmer.
+			const float sizes[UITextStyleCount] = { 48.0f, 36.0f, 28.0f, 20.0f };
+			for (size_t i = 0; i < UITextStyleCount; i++)
+				theme.TextStyles[i] = { "", sizes[i], OffWhite };
+			theme.TextStyles[3].Color = glm::vec4(glm::vec3(OffWhite), 0.75f);
 
 			// "primary": the accent as background, with navy text (off-white on orange is only 2.2:1).
 			UIWidgetStyle primary = theme.Get(UIThemeWidget::Button);
@@ -230,6 +249,80 @@ namespace Bellows {
 		return Get(widget);
 	}
 
+	UITextStyle UITheme::GetTextStyle(UITextStyleKind kind) const
+	{
+		const size_t index = std::clamp<size_t>(static_cast<size_t>(kind), 1, UITextStyleCount) - 1;
+		UITextStyle style = TextStyles[index];
+		if (style.Font.empty())
+			style.Font = Font;
+		return style;
+	}
+
+	const char* UITextStyleKindToString(UITextStyleKind kind)
+	{
+		return c_TextStyleNames[std::min<size_t>(static_cast<size_t>(kind), UITextStyleCount)];
+	}
+
+	std::optional<UITextStyleKind> UITextStyleKindFromString(std::string_view text)
+	{
+		if (text.empty())
+			return UITextStyleKind::None;
+		for (size_t i = 0; i <= UITextStyleCount; i++)
+		{
+			const std::string_view name = c_TextStyleNames[i];
+			if (name.size() == text.size() && std::equal(name.begin(), name.end(), text.begin(),
+				[](char a, char b) { return std::tolower(static_cast<unsigned char>(a)) == std::tolower(static_cast<unsigned char>(b)); }))
+				return static_cast<UITextStyleKind>(i);
+		}
+		return std::nullopt;
+	}
+
+	namespace {
+
+		UIWidgetStyle BlendWidget(const UIWidgetStyle& a, const UIWidgetStyle& b, float t)
+		{
+			UIWidgetStyle out = b;
+			out.CornerRadius = glm::mix(a.CornerRadius, b.CornerRadius, t);
+			for (size_t i = 0; i < UIWidgetStateCount; i++)
+			{
+				out.States[i].Background = glm::mix(a.States[i].Background, b.States[i].Background, t);
+				out.States[i].Border = glm::mix(a.States[i].Border, b.States[i].Border, t);
+				out.States[i].BorderWidth = glm::mix(a.States[i].BorderWidth, b.States[i].BorderWidth, t);
+				out.States[i].Text = glm::mix(a.States[i].Text, b.States[i].Text, t);
+			}
+			return out;
+		}
+
+	}
+
+	UITheme BlendUIThemes(const UITheme& from, const UITheme& to, float t)
+	{
+		t = std::isfinite(t) ? std::clamp(t, 0.0f, 1.0f) : 1.0f;
+		UITheme out = t < 0.5f ? from : to;
+		out.TextSize = glm::mix(from.TextSize, to.TextSize, t);
+		out.TextColor = glm::mix(from.TextColor, to.TextColor, t);
+		out.Accent = glm::mix(from.Accent, to.Accent, t);
+		out.AccentLight = glm::mix(from.AccentLight, to.AccentLight, t);
+		out.FocusRingWidth = glm::mix(from.FocusRingWidth, to.FocusRingWidth, t);
+		out.FocusRingGap = glm::mix(from.FocusRingGap, to.FocusRingGap, t);
+		out.ScrollbarWidth = glm::mix(from.ScrollbarWidth, to.ScrollbarWidth, t);
+		out.TooltipDelay = to.TooltipDelay;
+		for (size_t i = 0; i < UIThemeWidgetCount; i++)
+			out.Widgets[i] = BlendWidget(from.Widgets[i], to.Widgets[i], t);
+		for (size_t i = 0; i < UITextStyleCount; i++)
+		{
+			out.TextStyles[i].Size = glm::mix(from.TextStyles[i].Size, to.TextStyles[i].Size, t);
+			out.TextStyles[i].Color = glm::mix(from.TextStyles[i].Color, to.TextStyles[i].Color, t);
+		}
+		out.Classes.clear();
+		for (const auto& [name, styles] : to.Classes)
+		{
+			for (const auto& [widget, style] : styles)
+				out.Classes[name][widget] = BlendWidget(from.Get(widget, name), style, t);
+		}
+		return out;
+	}
+
 	const UITheme& GetDefaultUITheme()
 	{
 		static const UITheme c_Theme = MakeDefaultTheme();
@@ -287,7 +380,45 @@ namespace Bellows {
 		read.Color(json, "AccentLight", theme.AccentLight, "");
 		read.Number(json, "FocusRingWidth", theme.FocusRingWidth, "", 0.0f);
 		read.Number(json, "FocusRingGap", theme.FocusRingGap, "", 0.0f);
+		read.Number(json, "ScrollbarWidth", theme.ScrollbarWidth, "", 1.0f);
+		read.Number(json, "TooltipDelay", theme.TooltipDelay, "", 0.0f);
 		read.Widgets(json, theme.Widgets, "", nullptr);
+		if (auto it = json.find("TextStyles"); it != json.end())
+		{
+			if (!it->is_object())
+				read.Warn("TextStyles", "an object of text styles, like { \"Title\": { \"Size\": 56 } }");
+			else
+			{
+				for (const auto& [name, value] : it->items())
+				{
+					const std::optional<UITextStyleKind> kind = UITextStyleKindFromString(name);
+					if (!kind || *kind == UITextStyleKind::None || name != UITextStyleKindToString(*kind))
+						read.Warn("TextStyles." + name, "one of Title, Heading, Body or Caption");
+				}
+				for (size_t i = 0; i < UITextStyleCount; i++)
+				{
+					auto style = it->find(c_TextStyleNames[i + 1]);
+					if (style == it->end())
+						continue;
+					const std::string where = std::string("TextStyles.") + c_TextStyleNames[i + 1];
+					if (!style->is_object())
+					{
+						read.Warn(where, "an object");
+						continue;
+					}
+					UITextStyle& out = theme.TextStyles[i];
+					if (auto font = style->find("Font"); font != style->end())
+					{
+						if (font->is_string())
+							out.Font = font->get<std::string>();
+						else
+							read.Warn(where + ".Font", "a font's asset path (\"\" for the theme's font)");
+					}
+					read.Number(*style, "Size", out.Size, where, 1.0f);
+					read.Color(*style, "Color", out.Color, where);
+				}
+			}
+		}
 		if (auto it = json.find("Sounds"); it != json.end())
 		{
 			if (!it->is_object())
@@ -368,8 +499,17 @@ namespace Bellows {
 		json["AccentLight"] = UIColorToString(theme.AccentLight);
 		json["FocusRingWidth"] = theme.FocusRingWidth;
 		json["FocusRingGap"] = theme.FocusRingGap;
+		json["ScrollbarWidth"] = theme.ScrollbarWidth;
+		json["TooltipDelay"] = theme.TooltipDelay;
 		for (size_t i = 0; i < UIThemeWidgetCount; i++)
 			json[c_WidgetNames[i]] = WriteWidget(theme.Widgets[i]);
+		Json textStyles = Json::object();
+		for (size_t i = 0; i < UITextStyleCount; i++)
+		{
+			const UITextStyle& style = theme.TextStyles[i];
+			textStyles[c_TextStyleNames[i + 1]] = { { "Font", style.Font }, { "Size", style.Size }, { "Color", UIColorToString(style.Color) } };
+		}
+		json["TextStyles"] = std::move(textStyles);
 		Json classes = Json::object();
 		for (const auto& [name, styles] : theme.Classes)
 		{

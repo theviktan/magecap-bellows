@@ -1036,11 +1036,21 @@ namespace Bellows {
 		// Screen text only: take the color from the canvas's theme (its widget's state, or the theme's text
 		// color) instead of Color. The editor's UI templates turn it on.
 		bool ThemeColor = false;
+		// Screen text only: the theme's text style (Title, Heading, Body, Caption) gives its size and font
+		// (and, with ThemeColor, its color, outside a widget) in place of Size and FontPath. None: its own.
+		UITextStyleKind Style = UITextStyleKind::None;
 		bool Visible = true;
+
+		// The size and font it's drawn with: its theme style's on a canvas, otherwise its own.
+		float GetDrawnSize() const { return RuntimeStyleSize > 0.0f ? RuntimeStyleSize : Size; }
+		const std::string& GetDrawnFontPath() const { return RuntimeStyleSize > 0.0f ? RuntimeStyleFont : FontPath; }
 
 		// Runtime cache (not serialized)
 		Ref<Font> RuntimeFont;
 		std::string LoadedFontPath;
+		float RuntimeStyleSize = 0.0f;			// From the canvas's theme at the last UI layout; 0 when not styled
+		std::string RuntimeStyleFont;
+		glm::vec4 RuntimeStyleColor { 1.0f };
 		TextLayout RuntimeLayout;
 		uint64_t RuntimeLayoutKey = 0;
 	};
@@ -1749,6 +1759,7 @@ namespace Bellows {
 		bool Interactable = true;				// Off: the pointer and focus pass it by, and everything under it
 		bool Focusable = false;					// Can take keyboard and gamepad focus (widgets are by default)
 		std::string StyleClass;					// A named style of the canvas's theme ("primary"); empty for the plain one
+		std::string Tooltip;					// Words shown in a small box when the pointer rests on it; empty for none
 		// Inside a UILayoutComponent: keep the size from the offsets, or share the space left over. The
 		// layout places the rect and ignores its anchors and offsets otherwise.
 		UISizing WidthSizing = UISizing::Fixed;
@@ -1771,6 +1782,9 @@ namespace Bellows {
 		// rect size (one texture pixel per reference pixel), and only the middle stretches. 0 stretches all.
 		glm::vec4 SliceBorder { 0.0f };
 		bool Visible = true;
+		// Draws in its canvas theme's style instead of Color, CornerRadius and the border: the style of the
+		// widget on the same entity (Button, Dropdown or TextInput) for its state, or the Panel style.
+		bool ThemeStyle = false;
 
 		// Runtime cache (not serialized)
 		Ref<Texture2D> RuntimeTexture;

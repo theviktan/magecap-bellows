@@ -18,6 +18,7 @@
 #include <filesystem>
 #include <functional>
 #include <string>
+#include <thread>
 #include <vector>
 
 using namespace Bellows;
@@ -1246,4 +1247,172 @@ TEST_CASE("Editing a rect on screen: offsets for a place, anchor presets, drags,
 	SnapUIOffsets(UIRectHandle::Right, offsetMin, offsetMax, 8.0f);
 	CHECK(offsetMin == glm::vec2(16.0f, 8.0f));
 	CHECK(offsetMax == glm::vec2(120.0f, 58.0f));
+}
+
+namespace {
+
+	// A theme with styled text, a short tooltip delay and a blue accent, as an asset of its own.
+	std::string WriteStyledTheme()
+	{
+		const std::filesystem::path assets = BellowsTests::GetTestOutputDirectory() / "UIThemeStyles";
+		REQUIRE(FileSystem::WriteTextFile(assets / "Themes" / "Styled.btheme", R"({
+			"Accent": "#0000FF",
+			"TooltipDelay": 0.15,
+			"TextStyles": { "Title": { "Size": 60, "Color": "#FF0000", "Font": "Fonts/Missing.ttf" }, "Caption": { "Size": 18 } }
+		})"));
+		AssetManager::SetAssetDirectory(assets);
+		AssetManager::Invalidate("Themes/Styled.btheme");
+		return "Themes/Styled.btheme";
+	}
+
+	bool NearColor(const glm::vec4& a, const glm::vec4& b)
+	{
+		return glm::all(glm::lessThan(glm::abs(a - b), glm::vec4(0.01f)));
+	}
+
+}
+
+TEST_CASE("Styled screen text takes its size, font and color from its canvas's theme")
+{
+	const std::string themePath = WriteStyledTheme();
+	UIInputScene ui;
+	ui.Canvas.GetComponent<UICanvasComponent>().Theme = themePath;
+	Entity title = ui.AddRect("Title", ui.Panel, { 0.0f, 0.0f }, { 400.0f, 80.0f });
+	auto& text = title.AddComponent<TextComponent>();
+	text.Text = "Main Menu";
+	text.Size = 10.0f;
+	text.FontPath = "Fonts/Own.ttf";
+	text.Style = UITextStyleKind::Title;
+	ui.Frame();
+	CHECK(text.GetDrawnSize() == 60.0f);
+	CHECK(text.GetDrawnFontPath() == "Fonts/Missing.ttf");
+	CHECK(NearColor(text.RuntimeStyleColor, glm::vec4(1.0f, 0.0f, 0.0f, 1.0f)));
+	// What it measures follows the style's size: a 60 size line is far taller than a 10 one.
+	CHECK(Scene::MeasureTextSize(text).y > 50.0f);
+
+	SUBCASE("Without a style the text keeps its own size and font")
+	{
+		text.Style = UITextStyleKind::None;
+		ui.Frame();
+		CHECK(text.GetDrawnSize() == 10.0f);
+		CHECK(text.GetDrawnFontPath() == "Fonts/Own.ttf");
+	}
+	SUBCASE("A canvas with the built-in theme gives the built-in sizes")
+	{
+		ui.Canvas.GetComponent<UICanvasComponent>().Theme.clear();
+		ui.Frame();
+		CHECK(text.GetDrawnSize() == 48.0f);
+		CHECK(text.GetDrawnFontPath().empty());
+	}
+	SUBCASE("Hidden text, or text that leaves the canvas, goes back to its own")
+	{
+		ui.Canvas.GetComponent<UICanvasComponent>().Visible = false;
+		ui.Frame();
+		CHECK(text.GetDrawnSize() == 10.0f);
+	}
+	AssetManager::SetAssetDirectory({});
+}
+
+TEST_CASE("A tooltip shows once the pointer rests on its UI, and a press or leaving hides it")
+{
+	const std::string themePath = WriteStyledTheme();
+	UIInputScene ui;
+	ui.Canvas.GetComponent<UICanvasComponent>().Theme = themePath;
+	ui.Play.GetComponent<UIRectComponent>().Tooltip = "Start a new game";
+	ui.Frame([] { Input::InjectMousePosition(glm::vec2(300.0f, 175.0f)); });
+	CHECK_FALSE(ui.SceneRef->GetShownUITooltip());	// Not yet: the delay is 0.15 seconds
+	std::this_thread::sleep_for(std::chrono::milliseconds(200));
+	ui.Frame();
+	CHECK(ui.SceneRef->GetShownUITooltip() == ui.Play.GetUUID());
+
+	SUBCASE("A press hides it until the pointer goes to other UI and back")
+	{
+		ui.Frame([] { Input::InjectMouseButton(MouseButton::Left, true); });
+		CHECK_FALSE(ui.SceneRef->GetShownUITooltip());
+		ui.Frame([] { Input::InjectMouseButton(MouseButton::Left, false); });
+		std::this_thread::sleep_for(std::chrono::milliseconds(200));
+		ui.Frame();
+		CHECK_FALSE(ui.SceneRef->GetShownUITooltip());
+		ui.Frame([] { Input::InjectMousePosition(glm::vec2(300.0f, 275.0f)); });
+		ui.Frame([] { Input::InjectMousePosition(glm::vec2(300.0f, 175.0f)); });
+		std::this_thread::sleep_for(std::chrono::milliseconds(200));
+		ui.Frame();
+		CHECK(ui.SceneRef->GetShownUITooltip() == ui.Play.GetUUID());
+	}
+	SUBCASE("UI with no tooltip in front of it hides it, and disabled UI still has one")
+	{
+		ui.Frame([] { Input::InjectMousePosition(glm::vec2(300.0f, 275.0f)); });	// Quit: no tooltip
+		CHECK_FALSE(ui.SceneRef->GetShownUITooltip());
+		auto& quit = ui.Quit.GetComponent<UIRectComponent>();
+		quit.Tooltip = "Saves first";
+		quit.Interactable = false;
+		ui.Frame();
+		std::this_thread::sleep_for(std::chrono::milliseconds(200));
+		ui.Frame();
+		CHECK(ui.SceneRef->GetShownUITooltip() == ui.Quit.GetUUID());
+	}
+	SUBCASE("Stopping play hides it")
+	{
+		ui.SceneRef->OnRuntimeStop();
+		CHECK_FALSE(ui.SceneRef->GetShownUITooltip());
+		ui.SceneRef->OnRuntimeStart();
+	}
+	SUBCASE("The panel stops the pointer, so a tooltip on UI behind it doesn't show")
+	{
+		// A rect behind the panel (an earlier sibling of it on the canvas), under the pointer.
+		Entity behind = ui.AddRect("Behind", ui.Canvas, { 0.0f, 0.0f }, { 800.0f, 600.0f });
+		behind.GetComponent<UIRectComponent>().Tooltip = "Hidden";
+		ui.SceneRef->SetSiblingIndex(behind, 0);
+		ui.Frame([] { Input::InjectMousePosition(glm::vec2(150.0f, 380.0f)); });	// On the panel, off both buttons
+		std::this_thread::sleep_for(std::chrono::milliseconds(200));
+		ui.Frame();
+		CHECK_FALSE(ui.SceneRef->GetShownUITooltip());
+		ui.Frame([] { Input::InjectMousePosition(glm::vec2(50.0f, 50.0f)); });	// Off the panel
+		std::this_thread::sleep_for(std::chrono::milliseconds(200));
+		ui.Frame();
+		CHECK(ui.SceneRef->GetShownUITooltip() == behind.GetUUID());
+	}
+	AssetManager::SetAssetDirectory({});
+}
+
+TEST_CASE("The game's UI theme draws every canvas without its own, and scripts switch it with a fade")
+{
+	const std::string themePath = WriteStyledTheme();
+	Scene::ResetGameUITheme();
+	UIInputScene ui;
+	CHECK(Scene::GetGameUITheme().empty());
+	const glm::vec4 orange = GetDefaultUITheme().Accent, blue(0.0f, 0.0f, 1.0f, 1.0f);
+	CHECK(NearColor(ui.SceneRef->GetUIThemeFor(ui.Play)->Accent, orange));
+
+	Scene::SetGameUITheme(themePath, 1.0f);
+	CHECK(Scene::GetGameUITheme() == themePath);
+	for (int i = 0; i < 30; i++)
+		ui.Frame();
+	CHECK(NearColor(ui.SceneRef->GetUIThemeFor(ui.Play)->Accent, glm::mix(orange, blue, 0.5f)));
+	for (int i = 0; i < 31; i++)
+		ui.Frame();
+	CHECK(NearColor(ui.SceneRef->GetUIThemeFor(ui.Play)->Accent, blue));
+	CHECK(ui.SceneRef->GetUIThemeFor(ui.Play).get() == AssetManager::GetUITheme(themePath).get());
+
+	SUBCASE("A canvas with a theme of its own keeps it")
+	{
+		ui.Canvas.GetComponent<UICanvasComponent>().Theme = c_DefaultUIThemePath;
+		ui.Frame();
+		CHECK(NearColor(ui.SceneRef->GetUIThemeFor(ui.Play)->Accent, orange));
+	}
+	SUBCASE("No fade switches at once, even during a fade")
+	{
+		Scene::SetGameUITheme("", 2.0f);
+		ui.Frame();
+		Scene::SetGameUITheme(themePath);
+		CHECK(NearColor(ui.SceneRef->GetUIThemeFor(ui.Play)->Accent, blue));
+	}
+	SUBCASE("A new play starts from the project's theme again")
+	{
+		Scene::ResetGameUITheme();
+		CHECK(Scene::GetGameUITheme().empty());
+		CHECK(NearColor(ui.SceneRef->GetUIThemeFor(ui.Play)->Accent, orange));
+	}
+	Scene::ResetGameUITheme();
+	AssetManager::SetAssetDirectory({});
 }

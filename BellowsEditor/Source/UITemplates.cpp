@@ -103,6 +103,7 @@ namespace Bellows {
 			image.CornerRadius = style.CornerRadius;
 			image.BorderWidth = normal.BorderWidth;
 			image.BorderColor = normal.Border;
+			image.ThemeStyle = true;
 		}
 
 		UIImageComponent& AddPanelImage(Entity entity, const glm::vec4& color = c_PanelColor, float cornerRadius = 12.0f)
@@ -121,7 +122,7 @@ namespace Bellows {
 				case UITemplate::Panel:
 				{
 					Entity panel = CreateUI(scene, parent, "Panel", glm::vec2(400.0f, 300.0f));
-					AddPanelImage(panel);
+					AddThemedImage(panel, UIThemeWidget::Panel);
 					return panel;
 				}
 				case UITemplate::Text:
@@ -177,7 +178,7 @@ namespace Bellows {
 				{
 					// A scrolling panel whose children stack and stretch across it.
 					Entity list = CreateUI(scene, parent, "Scroll List", glm::vec2(400.0f, 300.0f));
-					AddPanelImage(list);
+					AddThemedImage(list, UIThemeWidget::Panel);
 					list.AddComponent<UILayoutComponent>().Padding = glm::vec4(12.0f);
 					list.AddComponent<UIScrollComponent>();
 					return list;

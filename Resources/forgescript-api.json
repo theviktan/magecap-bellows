@@ -1037,6 +1037,28 @@
 			"doc": "While the game is paused, runs that many frames of one physics step each, starting next frame: physics, animation, scripts and time() move, then it stays paused"
 		},
 		{
+			"name": "set_ui_theme",
+			"params": [
+				{
+					"name": "theme",
+					"type": "str"
+				},
+				{
+					"name": "fade",
+					"type": "float",
+					"default": 0.0
+				}
+			],
+			"returns": "None",
+			"doc": "Switches the game's UI theme, which every canvas without a theme of its own is drawn with, over 'fade' seconds of real time (0 switches at once). It lasts across scenes until play stops; play starts with the project's (Project Settings > Game UI)"
+		},
+		{
+			"name": "ui_theme",
+			"params": [],
+			"returns": "str",
+			"doc": "The game's UI theme: what set_ui_theme last set, or the project's; \"\" is the built-in MageCap theme"
+		},
+		{
 			"name": "set_time_scale",
 			"params": [
 				{
@@ -5343,6 +5365,12 @@
 					"doc": "Screen text takes its color from its canvas's theme (for its widget's state) instead of color"
 				},
 				{
+					"name": "style",
+					"kind": "property",
+					"type": "str",
+					"doc": "A text style of its canvas's theme: \"title\", \"heading\", \"body\" or \"caption\". On screen text it sets the size and font (and the color, with theme_color on); \"\" uses the text's own size and font"
+				},
+				{
 					"name": "visible",
 					"kind": "property",
 					"type": "bool",
@@ -7220,7 +7248,7 @@
 					"name": "theme",
 					"kind": "property",
 					"type": "str",
-					"doc": "The .btheme asset its UI is drawn with; \"\" is the built-in one, Builtin/MageCap.btheme"
+					"doc": "The .btheme asset its UI is drawn with; \"\" uses the game's theme (ui_theme(), set_ui_theme)"
 				},
 				{
 					"name": "scale",
@@ -7314,6 +7342,19 @@
 					"doc": "A named style of its canvas's theme (\"primary\", \"danger\"); \"\" for the theme's plain style"
 				},
 				{
+					"name": "tooltip",
+					"kind": "property",
+					"type": "str",
+					"doc": "Text shown in a small box by the pointer once it rests here (for its theme's tooltip delay); \"\" for none"
+				},
+				{
+					"name": "tooltip_shown",
+					"kind": "property",
+					"type": "bool",
+					"readonly": true,
+					"doc": "True while its tooltip is showing"
+				},
+				{
 					"name": "hovered",
 					"kind": "property",
 					"type": "bool",
@@ -7396,6 +7437,12 @@
 					"kind": "property",
 					"type": "list[float]",
 					"doc": "9-slice: the texture's edges [left, top, right, bottom] in texture pixels keep their size and only the middle stretches; 0 stretches all"
+				},
+				{
+					"name": "theme_style",
+					"kind": "property",
+					"type": "bool",
+					"doc": "Draws in its canvas theme's style instead of color, corner_radius and the border: its widget's (button, dropdown, text input) for its state, or the theme's panel style"
 				},
 				{
 					"name": "visible",

@@ -4,6 +4,7 @@
 #include "Bellows/Asset/AssetManager.h"
 #include "Bellows/Audio/AudioEngine.h"
 #include "Bellows/Core/InputMap.h"
+#include "Bellows/Project/Project.h"
 #include "Bellows/Scene/Entity.h"
 #include "Bellows/Scripting/ScriptApi.h"
 #include "Bellows/UI/UIWidgets.h"
@@ -190,7 +191,7 @@ namespace Bellows {
 			state.Visible = canvas.Visible;
 			m_UIEntities.insert(entry.Handle);
 			if (canvas.Visible)
-				m_UICanvasThemes[entry.Handle] = AssetManager::GetUITheme(canvas.Theme);
+				m_UICanvasThemes[entry.Handle] = ResolveCanvasTheme(canvas.Theme);
 			const size_t index = m_UIElements.size();
 			if (canvas.Visible)
 			{
@@ -203,6 +204,21 @@ namespace Bellows {
 			visitChildren(entry.Handle, screen, state);
 			if (canvas.Visible)
 				m_UIElements[index].SubtreeEnd = m_UIElements.size();
+		}
+
+		// Screen text with a style takes its size, font and color from its canvas's theme; text that isn't
+		// in a drawn canvas (or has no style) goes back to its own.
+		for (auto [handle, text] : m_Registry.view<TextComponent>().each())
+			text.RuntimeStyleSize = 0.0f;
+		for (const UIElement& element : m_UIElements)
+		{
+			auto* text = m_Registry.try_get<TextComponent>(element.Handle);
+			if (!text || text->Style == UITextStyleKind::None)
+				continue;
+			const UITextStyle style = GetUITheme(element).GetTextStyle(text->Style);
+			text->RuntimeStyleSize = std::max(style.Size, 1.0f);
+			text->RuntimeStyleFont = style.Font;
+			text->RuntimeStyleColor = style.Color;
 		}
 	}
 
@@ -279,14 +295,21 @@ namespace Bellows {
 			}
 		}
 
-		// Thin bars along the right and bottom edges showing how much of the content is in view.
-		void SubmitScrollbars(SceneRenderer& renderer, const UIRectangle& rect, const UIScrollComponent& scroll, float scale, const glm::vec4& clip)
+		// Thin bars along the right and bottom edges showing how much of the content is in view, in the
+		// theme's Scrollbar style: the track is its Background, the thumb its Text color (Hover while the
+		// pointer is over the scroll area).
+		void SubmitScrollbars(SceneRenderer& renderer, const UIRectangle& rect, const UIScrollComponent& scroll, float scale, const glm::vec4& clip,
+			const UITheme& theme, const std::string& styleClass, bool hovered)
 		{
-			const float thickness = 6.0f * scale, inset = 3.0f * scale;
+			const float thickness = std::max(theme.ScrollbarWidth, 1.0f) * scale, inset = 3.0f * scale;
+			const UIWidgetStyle& style = theme.Get(UIThemeWidget::Scrollbar, styleClass);
+			const UIStateStyle& state = style.Get(hovered ? UIWidgetState::Hover : UIWidgetState::Normal);
 			UIRectStyle track, thumb;
-			track.Color = glm::vec4(1.0f, 1.0f, 1.0f, 0.12f);
-			thumb.Color = glm::vec4(1.0f, 1.0f, 1.0f, 0.55f);
-			track.CornerRadius = thumb.CornerRadius = thickness * 0.5f;
+			track.Color = state.Background;
+			track.BorderWidth = state.BorderWidth * scale;
+			track.BorderColor = state.Border;
+			thumb.Color = state.Text;
+			track.CornerRadius = thumb.CornerRadius = std::min(style.CornerRadius * scale, thickness * 0.5f);
 			for (int axis = 0; axis < 2; axis++)
 			{
 				const bool enabled = axis == 0 ? scroll.Horizontal : scroll.Vertical;
@@ -415,9 +438,69 @@ namespace Bellows {
 		for (Entity ancestor = entity; ancestor; ancestor = ancestor.GetParent())
 		{
 			if (const auto* canvas = ancestor.TryGetComponent<UICanvasComponent>())
-				return AssetManager::GetUITheme(canvas->Theme);
+				return ResolveCanvasTheme(canvas->Theme);
 		}
-		return AssetManager::GetUITheme("");
+		return ResolveCanvasTheme("");
+	}
+
+	Scene::GameUITheme Scene::s_GameUITheme;
+
+	namespace {
+
+		std::string ProjectUITheme()
+		{
+			const Ref<Project> project = Project::GetActive();
+			return project ? project->GetConfig().UITheme : std::string();
+		}
+
+	}
+
+	void Scene::SetGameUITheme(const std::string& path, float fadeSeconds)
+	{
+		GameUITheme& game = s_GameUITheme;
+		// The fade starts from what canvases show this moment, a fade under way included.
+		Ref<const UITheme> now = ResolveCanvasTheme("");
+		game.Set = true;
+		game.Path = path;
+		game.Fade = std::isfinite(fadeSeconds) ? std::max(fadeSeconds, 0.0f) : 0.0f;
+		game.Elapsed = 0.0f;
+		game.From = game.Fade > 0.0f ? now : nullptr;
+		game.Blended = nullptr;
+	}
+
+	std::string Scene::GetGameUITheme()
+	{
+		return s_GameUITheme.Set ? s_GameUITheme.Path : ProjectUITheme();
+	}
+
+	void Scene::ResetGameUITheme()
+	{
+		s_GameUITheme = GameUITheme {};
+	}
+
+	Ref<const UITheme> Scene::ResolveCanvasTheme(const std::string& canvasTheme)
+	{
+		// A canvas that names a theme keeps it whatever the game's theme is.
+		if (!canvasTheme.empty())
+			return AssetManager::GetUITheme(canvasTheme);
+		GameUITheme& game = s_GameUITheme;
+		Ref<const UITheme> target = AssetManager::GetUITheme(GetGameUITheme());
+		if (!game.From || game.Elapsed >= game.Fade)
+			return target;
+		if (!game.Blended)
+			game.Blended = CreateRef<const UITheme>(BlendUIThemes(*game.From, *target, game.Elapsed / game.Fade));
+		return game.Blended;
+	}
+
+	void Scene::AdvanceGameUITheme(float seconds)
+	{
+		GameUITheme& game = s_GameUITheme;
+		if (!game.From)
+			return;
+		game.Elapsed += std::isfinite(seconds) ? std::max(seconds, 0.0f) : 0.0f;
+		game.Blended = nullptr;
+		if (game.Elapsed >= game.Fade)
+			game.From = nullptr;
 	}
 
 	const UITheme& Scene::GetUITheme(const UIElement& element) const
@@ -450,7 +533,7 @@ namespace Bellows {
 			if (has(m_Registry, element.Handle))
 				return theme.Get(kind, styleClass).Get(state).Text;
 		}
-		return theme.TextColor;
+		return text.RuntimeStyleSize > 0.0f ? text.RuntimeStyleColor : theme.TextColor;
 	}
 
 	UIWidgetState Scene::GetUIWidgetState(const UIElement& element) const
@@ -484,7 +567,9 @@ namespace Bellows {
 			{
 				const UIElement& owner = m_UIElements[pendingScrollbars.back()];
 				const glm::vec4 clip(owner.Clip.Min, owner.Clip.Max);
-				SubmitScrollbars(renderer, owner.Rect, m_Registry.get<UIScrollComponent>(owner.Handle), owner.Scale, clip);
+				const bool hovered = owner.Rect.Contains(m_UIPointer) && owner.Clip.Contains(m_UIPointer);
+				SubmitScrollbars(renderer, owner.Rect, m_Registry.get<UIScrollComponent>(owner.Handle), owner.Scale, clip,
+					GetUITheme(owner), GetUIStyleClass(owner), hovered);
 				pendingScrollbars.pop_back();
 			}
 		};
@@ -502,10 +587,15 @@ namespace Bellows {
 			const auto* button = m_Registry.try_get<UIButtonComponent>(element.Handle);
 			auto* dropdown = m_Registry.try_get<UIDropdownComponent>(element.Handle);
 			const UIImageComponent* imageForRing = m_Registry.try_get<UIImageComponent>(element.Handle);
+			// The theme style a Theme Style image draws in: its widget's, or a panel's.
+			const UIThemeWidget imageWidget = button ? UIThemeWidget::Button : dropdown ? UIThemeWidget::Dropdown
+				: m_Registry.all_of<UITextInputComponent>(element.Handle) ? UIThemeWidget::TextInput : UIThemeWidget::Panel;
 			if (auto* image = m_Registry.try_get<UIImageComponent>(element.Handle); image && image->Visible)
 			{
 				// A button (or a dropdown, with the button's colors) shows its state through its image.
 				glm::vec4 color = image->Color;
+				float cornerRadius = image->CornerRadius, borderWidth = image->BorderWidth;
+				glm::vec4 borderColor = image->BorderColor;
 				if (button)
 				{
 					color = button->GetColor(widgetState, theme.Get(UIThemeWidget::Button, styleClass));
@@ -513,6 +603,17 @@ namespace Bellows {
 				else if (dropdown)
 				{
 					color = theme.Get(UIThemeWidget::Dropdown, styleClass).Get(widgetState).Background;
+				}
+				if (image->ThemeStyle)
+				{
+					// The theme's whole look for its widget (a panel when it has none), its state included.
+					const UIWidgetStyle& style = theme.Get(imageWidget, styleClass);
+					const UIStateStyle& state = style.Get(widgetState);
+					if (!button)
+						color = state.Background;
+					cornerRadius = style.CornerRadius;
+					borderWidth = state.BorderWidth;
+					borderColor = state.Border;
 				}
 				if (image->LoadedTexturePath != image->TexturePath)
 				{
@@ -530,9 +631,9 @@ namespace Bellows {
 				{
 					UIRectStyle style;
 					style.Color = color;
-					style.CornerRadius = image->CornerRadius * element.Scale;
-					style.BorderWidth = image->BorderWidth * element.Scale;
-					style.BorderColor = image->BorderColor;
+					style.CornerRadius = cornerRadius * element.Scale;
+					style.BorderWidth = borderWidth * element.Scale;
+					style.BorderColor = borderColor;
 					renderer.SubmitUIRect(element.Rect.Min, element.Rect.Max, style, image->RuntimeTexture, entity.GetRenderID(), &clip);
 				}
 			}
@@ -563,7 +664,7 @@ namespace Bellows {
 				SubmitUITextInput(renderer, element, clip);
 			else if (auto* text = m_Registry.try_get<TextComponent>(element.Handle); text && text->Visible && !text->Text.empty())
 			{
-				if (const TextLayout* layout = LayoutTextComponent(*text, text->Size * element.Scale, labelArea.GetSize()))
+				if (const TextLayout* layout = LayoutTextComponent(*text, text->GetDrawnSize() * element.Scale, labelArea.GetSize()))
 				{
 					TextStyle style;
 					style.Color = GetUITextColor(element, *text);
@@ -577,13 +678,99 @@ namespace Bellows {
 
 			// Keyboard and gamepad focus shows as a ring around the focused UI.
 			if (m_UIFocused == id)
-				SubmitFocusRing(renderer, element.Rect, imageForRing ? imageForRing->CornerRadius * element.Scale : 0.0f, theme, element.Scale, clip);
+			{
+				float ringCorner = imageForRing ? imageForRing->CornerRadius : 0.0f;
+				if (imageForRing && imageForRing->ThemeStyle)
+				{
+					ringCorner = theme.Get(imageWidget, styleClass).CornerRadius;
+				}
+				SubmitFocusRing(renderer, element.Rect, ringCorner * element.Scale, theme, element.Scale, clip);
+			}
 
 			if (const auto* scroll = m_Registry.try_get<UIScrollComponent>(element.Handle); scroll && scroll->ShowScrollbars)
 				pendingScrollbars.push_back(elementIndex);
 		}
 		flushScrollbars(m_UIElements.size());
 		SubmitUIDropdownList(renderer);
+		SubmitUITooltip(renderer);
+	}
+
+	UUID Scene::FindUITooltipOwner(const glm::vec2& pointer) const
+	{
+		const bool modal = m_UIModalCanvas != entt::null;
+		for (auto it = m_UIElements.rbegin(); it != m_UIElements.rend(); ++it)
+		{
+			if ((modal && it->Canvas != m_UIModalCanvas) || !it->Rect.Contains(pointer) || !it->Clip.Contains(pointer))
+				continue;
+			const UIRectComponent* rect = m_Registry.try_get<UIRectComponent>(it->Handle);
+			// Disabled UI still explains itself (often why it is disabled).
+			if (rect && !rect->Tooltip.empty())
+				return m_Registry.get<IDComponent>(it->Handle).ID;
+			const UIImageComponent* image = m_Registry.try_get<UIImageComponent>(it->Handle);
+			if (it->Interactable && ((rect && rect->Focusable) || (image && image->Visible) || m_Registry.all_of<UIScrollComponent>(it->Handle)
+				|| IsUIWidget(it->Handle)))
+				return 0;
+		}
+		return 0;
+	}
+
+	UUID Scene::GetShownUITooltip() const
+	{
+		if (!m_UITooltipOwner || m_UITooltipDismissed || m_UIOpenDropdown)
+			return 0;
+		const UIElement* element = FindUIElement(m_UITooltipOwner);
+		if (!element)
+			return 0;
+		const float delay = std::max(GetUITheme(*element).TooltipDelay, 0.0f);
+		const float rested = std::chrono::duration<float>(std::chrono::steady_clock::now() - m_UITooltipSince).count();
+		return rested >= delay ? m_UITooltipOwner : UUID(0);
+	}
+
+	void Scene::SubmitUITooltip(SceneRenderer& renderer)
+	{
+		const UUID owner = GetShownUITooltip();
+		const UIElement* element = owner ? FindUIElement(owner) : nullptr;
+		const UIRectComponent* rect = element ? m_Registry.try_get<UIRectComponent>(element->Handle) : nullptr;
+		if (!rect || rect->Tooltip.empty())
+			return;
+		const UITheme& theme = GetUITheme(*element);
+		const UITextStyle caption = theme.GetTextStyle(UITextStyleKind::Caption);
+		const Ref<Font> font = AssetManager::GetFont(caption.Font);
+		if (!font)
+			return;
+
+		// A box of Caption-size text below and right of the pointer, wrapped at a comfortable width, kept on
+		// the screen (above the pointer when there is no room below).
+		const float scale = element->Scale;
+		const glm::vec2 screen(static_cast<float>(renderer.GetViewportWidth()), static_cast<float>(renderer.GetViewportHeight()));
+		const glm::vec2 padding = glm::vec2(10.0f, 6.0f) * scale;
+		TextLayoutSettings settings;
+		settings.Size = std::max(caption.Size, 1.0f) * scale;
+		settings.BoxSize = glm::vec2(std::min(480.0f * scale, std::max(screen.x - padding.x * 2.0f - 8.0f, 1.0f)), 0.0f);
+		const TextLayout measured = LayoutText(*font, rect->Tooltip, settings);
+		settings.BoxSize = glm::vec2(std::ceil(measured.Size.x), 0.0f);
+		const TextLayout layout = LayoutText(*font, rect->Tooltip, settings);
+		const glm::vec2 boxSize = glm::ceil(layout.Size) + padding * 2.0f;
+		const float margin = 4.0f * scale;
+		glm::vec2 boxMin = m_UIPointer + glm::vec2(12.0f, 20.0f) * scale;
+		if (boxMin.y + boxSize.y > screen.y - margin)
+			boxMin.y = m_UIPointer.y - 8.0f * scale - boxSize.y;
+		boxMin = glm::clamp(boxMin, glm::vec2(margin), glm::max(screen - boxSize - margin, glm::vec2(margin)));
+		boxMin = glm::floor(boxMin);
+
+		const UIWidgetStyle& style = theme.Get(UIThemeWidget::Tooltip, GetUIStyleClass(*element));
+		const UIStateStyle& normal = style.Get(UIWidgetState::Normal);
+		UIRectStyle background;
+		background.Color = normal.Background;
+		background.CornerRadius = style.CornerRadius * scale;
+		background.BorderWidth = normal.BorderWidth * scale;
+		background.BorderColor = normal.Border;
+		const glm::vec4 clip(glm::vec2(0.0f), screen);
+		const uint32_t entityID = Entity(element->Handle, this).GetRenderID();
+		renderer.SubmitUIRect(boxMin, boxMin + boxSize, background, nullptr, entityID, &clip);
+		TextStyle text;
+		text.Color = normal.Text;
+		renderer.SubmitUIText(font, layout, boxMin + padding, text, entityID, &clip);
 	}
 
 	void Scene::SubmitUIDropdownList(SceneRenderer& renderer)
@@ -611,7 +798,7 @@ namespace Bellows {
 		renderer.SubmitUIRect(list.Min, list.Max, background, nullptr, entityID, &clip);
 
 		const TextComponent* label = entity.TryGetComponent<TextComponent>();
-		const Ref<Font> font = AssetManager::GetFont(label ? label->FontPath : std::string());
+		const Ref<Font> font = AssetManager::GetFont(label ? label->GetDrawnFontPath() : std::string());
 		const float rowHeight = list.GetSize().y / static_cast<float>(count);
 		for (size_t i = 0; i < count; i++)
 		{
@@ -628,7 +815,7 @@ namespace Bellows {
 			if (!font)
 				continue;
 			TextLayoutSettings settings;
-			settings.Size = (label ? label->Size : TextComponent::DefaultScreenSize) * element->Scale;
+			settings.Size = (label ? label->GetDrawnSize() : TextComponent::DefaultScreenSize) * element->Scale;
 			const UIRectangle area = ComputeUIDropdownLabelArea(row, element->Scale);
 			settings.BoxSize = area.GetSize();
 			settings.Wrap = false;
@@ -853,6 +1040,9 @@ namespace Bellows {
 		m_UIHovered = 0;
 		m_UIPressed = 0;
 		m_UIFocused = 0;
+		m_UITooltipOwner = 0;
+		m_UITooltipDismissed = false;
+		m_UIPointer = glm::vec2(-1.0f);
 		m_UIPointerOwner = UIPointerOwner::None;
 		m_UICapture = InputCapture();
 		Input::SetCapture(m_UICapture);
@@ -893,6 +1083,18 @@ namespace Bellows {
 			}
 		}
 		m_UIHovered = target;
+		m_UIPointer = pointer;
+
+		// A tooltip waits for the pointer to rest on its UI; a press hides it until the pointer goes to other UI.
+		if (const UUID tooltip = m_UIOpenDropdown ? UUID(0) : FindUITooltipOwner(pointer); tooltip != m_UITooltipOwner)
+		{
+			m_UITooltipOwner = tooltip;
+			m_UITooltipSince = std::chrono::steady_clock::now();
+			m_UITooltipDismissed = false;
+		}
+		if (m_UITooltipOwner && (Input::IsMouseButtonPressed(MouseButton::Left, InputAccess::Raw)
+			|| Input::IsMouseButtonPressed(MouseButton::Right, InputAccess::Raw)))
+			m_UITooltipDismissed = true;
 
 		// An open dropdown list sits over everything and takes every input until it closes.
 		if (m_UIOpenDropdown)

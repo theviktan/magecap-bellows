@@ -127,7 +127,8 @@ namespace Bellows {
 		if (IsBuiltinPath(assetPath))
 		{
 			const auto& builtins = GetBuiltinMeshPaths();
-			return std::find(builtins.begin(), builtins.end(), assetPath) != builtins.end() || assetPath == "Builtin/DefaultMaterial";
+			return std::find(builtins.begin(), builtins.end(), assetPath) != builtins.end() || assetPath == "Builtin/DefaultMaterial"
+				|| assetPath == c_DefaultUIThemePath;
 		}
 		return !assetPath.empty() && FileSystem::Exists(GetAbsolutePath(assetPath));
 	}

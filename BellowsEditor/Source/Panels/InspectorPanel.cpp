@@ -2600,7 +2600,15 @@ namespace Bellows {
 				if (!screenText)
 					UI::Property("Face Camera", c.FaceCamera, "Always turned toward the camera, like a name over a character");
 				else
+				{
 					UI::Property("Theme Color", c.ThemeColor, "Take the color from the canvas's theme (for its widget's state) instead of Color");
+					static const char* const c_Styles[] = { "None", "Title", "Heading", "Body", "Caption" };
+					int style = static_cast<int>(c.Style);
+					if (UI::PropertyCombo("Style", style, c_Styles, 5,
+						"A text style of the canvas's theme. It sets the size and font, and the color too when Theme Color is on; "
+						"None uses this text's own Size and Font"))
+						c.Style = static_cast<UITextStyleKind>(style);
+				}
 				UI::Property("Visible", c.Visible);
 				UI::EndPropertyGrid();
 			}
@@ -2620,7 +2628,7 @@ namespace Bellows {
 				UI::Property("Sort Order", c.SortOrder, 0, 0, "Canvases with a higher sort order draw on top");
 				UI::Property("Visible", c.Visible);
 				UI::Property("Modal", c.Modal, "While shown, it takes every key, button and click: the game and other UI get nothing (pause menus, dialogs)");
-				UI::PropertyAsset("Theme", c.Theme, AssetType::Theme, "A .btheme file its widgets are drawn with; empty uses the built-in MageCap theme");
+				UI::PropertyAsset("Theme", c.Theme, AssetType::Theme, "A .btheme file its widgets are drawn with; empty uses the game's theme (Project Settings > Game UI)");
 				UI::EndPropertyGrid();
 			}
 		});
@@ -2667,6 +2675,8 @@ namespace Bellows {
 				UI::Property("Interactable", c.Interactable, "Whether the pointer and focus can reach it and what is under it");
 				UI::Property("Focusable", c.Focusable, "Can take keyboard and gamepad focus (Tab, arrows, d-pad)");
 				UI::Property("Style Class", c.StyleClass, "A named style of the canvas's theme, like primary or danger; empty for the plain style");
+				UI::PropertyMultiline("Tooltip", c.Tooltip, 2,
+					"Shown in a small box by the pointer once it rests here (for the theme's tooltip delay); empty for none");
 				UI::EndPropertyGrid();
 			}
 		});
@@ -2676,13 +2686,19 @@ namespace Bellows {
 			if (UI::BeginPropertyGrid("UIImage"))
 			{
 				UI::PropertyAsset("Texture", c.TexturePath, AssetType::Texture, "An image stretched over the rect; empty draws a plain color");
-				UI::PropertyColor("Color", c.Color, false, "Multiplies the texture");
-				if (UI::Property("Corner Radius", c.CornerRadius, 0.5f, 0.0f, 10000.0f, "%.1f", "In reference pixels"))
-					c.CornerRadius = std::max(c.CornerRadius, 0.0f);
-				if (UI::Property("Border Width", c.BorderWidth, 0.25f, 0.0f, 10000.0f, "%.1f", "In reference pixels, drawn inside the rect"))
-					c.BorderWidth = std::max(c.BorderWidth, 0.0f);
-				if (c.BorderWidth > 0.0f)
-					UI::PropertyColor("Border Color", c.BorderColor);
+				UI::Property("Theme Style", c.ThemeStyle,
+					"Draw in the canvas theme's style: its widget's (Button, Dropdown, Text Input) for its state, or the theme's Panel. "
+					"The color, corners and border follow the theme, so a theme switch restyles it");
+				if (!c.ThemeStyle)
+				{
+					UI::PropertyColor("Color", c.Color, false, "Multiplies the texture");
+					if (UI::Property("Corner Radius", c.CornerRadius, 0.5f, 0.0f, 10000.0f, "%.1f", "In reference pixels"))
+						c.CornerRadius = std::max(c.CornerRadius, 0.0f);
+					if (UI::Property("Border Width", c.BorderWidth, 0.25f, 0.0f, 10000.0f, "%.1f", "In reference pixels, drawn inside the rect"))
+						c.BorderWidth = std::max(c.BorderWidth, 0.0f);
+					if (c.BorderWidth > 0.0f)
+						UI::PropertyColor("Border Color", c.BorderColor);
+				}
 				if (!c.TexturePath.empty() && UI::PropertyVec4("9-Slice Border", c.SliceBorder, 0.25f,
 					"Left, top, right and bottom edges of the texture, in texture pixels, that keep their size while the middle stretches"))
 					c.SliceBorder = glm::max(c.SliceBorder, glm::vec4(0.0f));

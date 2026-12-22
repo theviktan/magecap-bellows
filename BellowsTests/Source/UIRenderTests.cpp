@@ -587,3 +587,76 @@ TEST_CASE("[gpu] Theme classes and theme-colored labels: a primary button, and a
 	CHECK(someGreen > 100);
 	CHECK(RenderDevice::GetValidationErrorCount() == 0);
 }
+
+TEST_CASE("[gpu] Themes draw panels, scroll bars and tooltips in their own colors")
+{
+	Application& application = BellowsTests::GetTestApplication();
+	REQUIRE(application.IsValid());
+	RenderDevice::ResetValidationErrorCount();
+
+	const std::filesystem::path assets = BellowsTests::GetTestOutputDirectory() / "UIThemeParts";
+	REQUIRE(FileSystem::WriteTextFile(assets / "Themes" / "Parts.btheme", R"({
+		"Panel": { "CornerRadius": 0, "Normal": { "Background": "#FF00FF" } },
+		"ScrollbarWidth": 10,
+		"Scrollbar": { "CornerRadius": 0, "Normal": { "Background": "#0000FF", "Text": "#00FF00" } },
+		"TooltipDelay": 0,
+		"Tooltip": { "CornerRadius": 0, "Normal": { "Background": "#FFFF00", "Text": "#000000" } }
+	})"));
+	AssetManager::SetAssetDirectory(assets);
+	AssetManager::Invalidate("Themes/Parts.btheme");
+	Input::ResetState();
+	Input::BeginFrame();
+	Input::SetViewportRect(glm::vec2(0.0f), glm::vec2(static_cast<float>(c_Size)));
+
+	SceneRenderer renderer;
+	renderer.SetViewportSize(c_Size, c_Size);
+	Ref<Scene> scene = CreateRef<Scene>("Theme parts");
+	Entity canvas = scene->CreateEntity("Canvas");
+	UICanvasComponent& canvasComponent = canvas.AddComponent<UICanvasComponent>();
+	canvasComponent.ScaleMode = UIScaleMode::ConstantPixels;
+	canvasComponent.Theme = "Themes/Parts.btheme";
+	// A panel drawn in the theme's style whatever its own color says.
+	Entity panel = CreateRect(*scene, "Panel", canvas, { 10.0f, 10.0f }, { 110.0f, 60.0f });
+	UIImageComponent& panelImage = panel.AddComponent<UIImageComponent>();
+	panelImage.Color = glm::vec4(0.0f, 0.0f, 0.0f, 1.0f);
+	panelImage.ThemeStyle = true;
+	// A scroll area with far more content than room.
+	Entity list = CreateRect(*scene, "List", canvas, { 130.0f, 10.0f }, { 240.0f, 120.0f });
+	list.AddComponent<UILayoutComponent>();
+	list.AddComponent<UIScrollComponent>();
+	CreateRect(*scene, "Tall", list, { 0.0f, 0.0f }, { 100.0f, 440.0f });
+	// UI with a tooltip, under the pointer.
+	Entity help = CreateRect(*scene, "Help", canvas, { 10.0f, 150.0f }, { 110.0f, 200.0f });
+	help.GetComponent<UIRectComponent>().Tooltip = "Hi";
+
+	scene->OnViewportResize(c_Size, c_Size);
+	scene->OnRuntimeStart();
+	Input::BeginFrame();
+	Input::InjectMousePosition(glm::vec2(60.0f, 160.0f));
+	scene->OnUpdateRuntime(Timestep(1.0f / 60.0f));
+	REQUIRE(scene->GetShownUITooltip() == help.GetUUID());
+	const Image image = Render(renderer, *scene);
+	image.SavePNG(BellowsTests::GetTestOutputDirectory() / "UI_ThemeParts.png");
+
+	CHECK(Near(image.GetPixel(60, 35), glm::vec4(1.0f, 0.0f, 1.0f, 1.0f)));		// The theme's panel
+	// The scroll bar runs down the right edge, 10 wide, 3 in: the thumb at the top, the track below it.
+	CHECK(Near(image.GetPixel(232, 16), glm::vec4(0.0f, 1.0f, 0.0f, 1.0f)));
+	CHECK(Near(image.GetPixel(232, 110), glm::vec4(0.0f, 0.0f, 1.0f, 1.0f)));
+	CHECK_FALSE(Near(image.GetPixel(224, 110), glm::vec4(0.0f, 0.0f, 1.0f, 1.0f)));	// No wider than set
+	// The tooltip box starts just below and right of the pointer.
+	CHECK(Near(image.GetPixel(75, 182), glm::vec4(1.0f, 1.0f, 0.0f, 1.0f)));
+
+	// Pressing hides it.
+	Input::BeginFrame();
+	Input::InjectMouseButton(MouseButton::Left, true);
+	scene->OnUpdateRuntime(Timestep(1.0f / 60.0f));
+	CHECK_FALSE(scene->GetShownUITooltip());
+	const Image pressed = Render(renderer, *scene);
+	CHECK_FALSE(Near(pressed.GetPixel(75, 182), glm::vec4(1.0f, 1.0f, 0.0f, 1.0f)));
+
+	scene->OnRuntimeStop();
+	Input::ResetState();
+	Input::BeginFrame();
+	AssetManager::SetAssetDirectory({});
+	CHECK(RenderDevice::GetValidationErrorCount() == 0);
+}

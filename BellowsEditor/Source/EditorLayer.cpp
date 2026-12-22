@@ -1123,6 +1123,8 @@ namespace Bellows {
 	{
 		if (!m_EditorScene || m_SceneState != SceneState::Edit)
 			return;
+		// Each play starts with the project's UI theme; a theme a script set in the last play is gone.
+		Scene::ResetGameUITheme();
 		if (m_PrefabMode)
 		{
 			m_DialogMessage = "A prefab can't be played on its own: go back to the scene to play.";
@@ -1210,6 +1212,7 @@ namespace Bellows {
 	{
 		if (m_SceneState == SceneState::Edit)
 			return;
+		Scene::ResetGameUITheme();
 		m_ScriptWatcher.Stop();
 		// The runtime ends a stop when play stops (the held code does not go on).
 		m_DebugStopPending = false;

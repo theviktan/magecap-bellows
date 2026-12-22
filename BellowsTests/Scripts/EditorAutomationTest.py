@@ -914,6 +914,7 @@ check(fill is not None and abs(fill.get_component(bellows.UIRect).anchor_max.x -
 editor.run_frames(1)
 panel = editor.create_ui("panel")
 editor.run_frames(1)
+check(panel.get_component(bellows.UIImage).theme_style, "a new panel is drawn in its theme's style")
 rect = panel.get_component(bellows.UIRect)
 size_before, offset_before = rect.size, rect.offset_min
 editor.set_ui_anchors(panel, "bottom_right")

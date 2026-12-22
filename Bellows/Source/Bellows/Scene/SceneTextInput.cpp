@@ -85,10 +85,10 @@ namespace Bellows {
 				return std::nullopt;
 			const auto* text = entity.TryGetComponent<TextComponent>();
 			TextInputView view;
-			view.TextFont = AssetManager::GetFont(text ? text->FontPath : std::string());
+			view.TextFont = AssetManager::GetFont(text ? text->GetDrawnFontPath() : std::string());
 			if (!view.TextFont)
 				return std::nullopt;
-			view.Size = (text ? text->Size : TextComponent::DefaultScreenSize) * scale;
+			view.Size = (text ? text->GetDrawnSize() : TextComponent::DefaultScreenSize) * scale;
 			view.Area = ComputeUITextInputArea(rect, scale);
 			const bool multiLine = IsMultiLine(*input);
 
