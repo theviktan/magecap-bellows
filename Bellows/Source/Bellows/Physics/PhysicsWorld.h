@@ -233,6 +233,8 @@ namespace Bellows {
 		// A static height-field body for each active Terrain with Collision on, rebuilt when its data, size
 		// or transform changes and dropped when it goes. Called by SyncBodies.
 		void SyncTerrains();
+		// A static body per Voxel Terrain chunk with a surface, built again when its chunk mesh is.
+		void SyncVoxelTerrains();
 		void DestroyTerrainBody(UUID owner);
 		// A static mesh body for each active Path Mesh with Collider on, rebuilt when its mesh is built
 		// again or its transform changes, and dropped when it goes. Called by SyncBodies.

@@ -2743,6 +2743,315 @@
 			]
 		},
 		{
+			"name": "VoxelTerrain",
+			"doc": "Ground made of voxels, centered on the entity across x and z with its bottom at the entity: each voxel is a material (numbered from 1 in the materials list) or air (0), drawn as blocks or as a smooth surface. Scripts dig, fill and damage it; it collides as static ground without a RigidBody. Positions are in the world; changes made while the game runs stay in the running game",
+			"members": [
+				{
+					"name": "voxels",
+					"kind": "property",
+					"type": "str",
+					"doc": "The .bvoxel file it shows; empty for a grid of its own (a floor a quarter of its height deep) that lasts while the game runs"
+				},
+				{
+					"name": "grid_size",
+					"kind": "property",
+					"type": "Vec3",
+					"doc": "Voxels along x, y (up) and z; set it (in the editor) only for a terrain without a .bvoxel file"
+				},
+				{
+					"name": "voxel_size",
+					"kind": "property",
+					"type": "float",
+					"doc": "Meters along each side of a voxel"
+				},
+				{
+					"name": "style",
+					"kind": "property",
+					"type": "str",
+					"doc": "How it's drawn: \"blocky\" (every voxel a cube) or \"smooth\" (a rounded surface through the voxels)"
+				},
+				{
+					"name": "cast_shadows",
+					"kind": "property",
+					"type": "bool",
+					"doc": ""
+				},
+				{
+					"name": "visible",
+					"kind": "property",
+					"type": "bool",
+					"doc": ""
+				},
+				{
+					"name": "collision",
+					"kind": "property",
+					"type": "bool",
+					"doc": "Whether bodies and characters stand on it"
+				},
+				{
+					"name": "material_count",
+					"kind": "property",
+					"type": "int",
+					"readonly": true,
+					"doc": "How many materials it has; their numbers are 1 to this"
+				},
+				{
+					"name": "add_material",
+					"kind": "method",
+					"params": [
+						{
+							"name": "name",
+							"type": "str"
+						},
+						{
+							"name": "color",
+							"type": "Vec4 | list[float]",
+							"default": [
+								1.0,
+								1.0,
+								1.0,
+								1.0
+							]
+						},
+						{
+							"name": "top",
+							"type": "str",
+							"default": ""
+						},
+						{
+							"name": "side",
+							"type": "str",
+							"default": ""
+						},
+						{
+							"name": "bottom",
+							"type": "str",
+							"default": ""
+						},
+						{
+							"name": "hits",
+							"type": "int",
+							"default": 1
+						}
+					],
+					"returns": "int",
+					"doc": "Adds a material and returns its number. Its color tints the textures; 'top' shows on surfaces facing up, 'side' on the sides (empty: the top's) and 'bottom' underneath (empty: the side's); 'hits' is how much damage breaks one of its voxels"
+				},
+				{
+					"name": "material_number",
+					"kind": "method",
+					"params": [
+						{
+							"name": "name",
+							"type": "str"
+						}
+					],
+					"returns": "int",
+					"doc": "The number of the material with this name, or 0 when there's none"
+				},
+				{
+					"name": "material_name",
+					"kind": "method",
+					"params": [
+						{
+							"name": "material",
+							"type": "int"
+						}
+					],
+					"returns": "str",
+					"doc": "The name of material 'material'"
+				},
+				{
+					"name": "get_voxel",
+					"kind": "method",
+					"params": [
+						{
+							"name": "position",
+							"type": "Vec3"
+						}
+					],
+					"returns": "int",
+					"doc": "The material of the voxel at a world position: 0 for air, and outside the grid"
+				},
+				{
+					"name": "set_voxel",
+					"kind": "method",
+					"params": [
+						{
+							"name": "position",
+							"type": "Vec3"
+						},
+						{
+							"name": "material",
+							"type": "int"
+						}
+					],
+					"returns": "bool",
+					"doc": "Makes the voxel at a world position a material (0 for air), whole; False outside the grid"
+				},
+				{
+					"name": "fill_sphere",
+					"kind": "method",
+					"params": [
+						{
+							"name": "position",
+							"type": "Vec3"
+						},
+						{
+							"name": "radius",
+							"type": "float"
+						},
+						{
+							"name": "material",
+							"type": "int"
+						}
+					],
+					"returns": "bool",
+					"doc": "Fills a ball of 'radius' meters with a material (a smooth terrain gets a round surface); True when any voxel changed"
+				},
+				{
+					"name": "dig_sphere",
+					"kind": "method",
+					"params": [
+						{
+							"name": "position",
+							"type": "Vec3"
+						},
+						{
+							"name": "radius",
+							"type": "float"
+						}
+					],
+					"returns": "bool",
+					"doc": "Empties a ball of 'radius' meters; True when any voxel changed"
+				},
+				{
+					"name": "fill_box",
+					"kind": "method",
+					"params": [
+						{
+							"name": "corner",
+							"type": "Vec3"
+						},
+						{
+							"name": "other",
+							"type": "Vec3"
+						},
+						{
+							"name": "material",
+							"type": "int"
+						}
+					],
+					"returns": "bool",
+					"doc": "Fills the box between two world corners with a material; True when any voxel changed"
+				},
+				{
+					"name": "dig_box",
+					"kind": "method",
+					"params": [
+						{
+							"name": "corner",
+							"type": "Vec3"
+						},
+						{
+							"name": "other",
+							"type": "Vec3"
+						}
+					],
+					"returns": "bool",
+					"doc": "Empties the box between two world corners; True when any voxel changed"
+				},
+				{
+					"name": "damage",
+					"kind": "method",
+					"params": [
+						{
+							"name": "position",
+							"type": "Vec3"
+						},
+						{
+							"name": "amount",
+							"type": "int",
+							"default": 1
+						}
+					],
+					"returns": "bool",
+					"doc": "Hits the voxel at a world position 'amount' times; it breaks (becomes air) once its material's hits are used up. True when it broke"
+				},
+				{
+					"name": "hits_left",
+					"kind": "method",
+					"params": [
+						{
+							"name": "position",
+							"type": "Vec3"
+						}
+					],
+					"returns": "int",
+					"doc": "How many more hits break the voxel at a world position (0 for air)"
+				},
+				{
+					"name": "voxel_center",
+					"kind": "method",
+					"params": [
+						{
+							"name": "position",
+							"type": "Vec3"
+						}
+					],
+					"returns": "Vec3",
+					"doc": "The world position of the middle of the voxel at a world position"
+				},
+				{
+					"name": "solid_count",
+					"kind": "property",
+					"type": "int",
+					"readonly": true,
+					"doc": "How many voxels aren't air"
+				},
+				{
+					"name": "save",
+					"kind": "method",
+					"params": [],
+					"returns": "None",
+					"doc": "Saves its voxels to its .bvoxel file (in the editor, not while the game runs)"
+				},
+				{
+					"name": "create_file",
+					"kind": "method",
+					"params": [
+						{
+							"name": "path",
+							"type": "str"
+						}
+					],
+					"returns": "None",
+					"doc": "Saves the voxels it shows now to a new .bvoxel file and shows that file from then on (in the editor, not while the game runs)"
+				},
+				{
+					"name": "raycast",
+					"kind": "method",
+					"params": [
+						{
+							"name": "origin",
+							"type": "Vec3"
+						},
+						{
+							"name": "direction",
+							"type": "Vec3"
+						},
+						{
+							"name": "max_distance",
+							"type": "float",
+							"default": 100.0
+						}
+					],
+					"returns": "RaycastHit | None",
+					"doc": "The first solid voxel along a ray from a world position: where it was hit and the face's outward direction, or None within 'max_distance' meters. Step back along the normal to build on it, or in to dig it"
+				}
+			]
+		},
+		{
 			"name": "MeshRenderer",
 			"doc": "Draws a mesh (glTF file or Builtin/Cube, Sphere, Plane, Capsule, Cylinder, Cone, Quad)",
 			"members": [

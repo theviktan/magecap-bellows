@@ -432,6 +432,45 @@ namespace Bellows {
 				}
 			}
 
+			if (auto it = json.find("VoxelTerrain"); it != json.end())
+			{
+				auto& component = entity.AddOrReplaceComponent<VoxelTerrainComponent>();
+				JsonRead(*it, "Path", component.VoxelPath);
+				glm::vec3 size = glm::vec3(component.Size);
+				JsonRead(*it, "Size", size);
+				component.Size = glm::clamp(glm::ivec3(glm::round(size)), glm::ivec3(1), VoxelData::c_MaxSize);
+				JsonRead(*it, "VoxelSize", component.VoxelSize);
+				component.VoxelSize = std::clamp(component.VoxelSize, VoxelTerrainComponent::MinVoxelSize, VoxelTerrainComponent::MaxVoxelSize);
+				std::string style = "Blocky";
+				JsonRead(*it, "Style", style);
+				component.Style = style == "Smooth" ? VoxelStyle::Smooth : VoxelStyle::Blocky;
+				JsonRead(*it, "CastShadows", component.CastShadows);
+				JsonRead(*it, "Visible", component.Visible);
+				JsonRead(*it, "Collision", component.Collision);
+				if (auto materials = it->find("Materials"); materials != it->end() && materials->is_array())
+				{
+					component.Materials.clear();
+					for (const Json& entry : *materials)
+					{
+						if (component.Materials.size() >= VoxelMaterial::MaxMaterials)
+							break;
+						if (!entry.is_object())
+							continue;
+						VoxelMaterial material;
+						JsonRead(entry, "Name", material.Name);
+						JsonRead(entry, "Color", material.Color);
+						JsonRead(entry, "Top", material.TopTexture);
+						JsonRead(entry, "Side", material.SideTexture);
+						JsonRead(entry, "Bottom", material.BottomTexture);
+						JsonRead(entry, "Roughness", material.Roughness);
+						JsonRead(entry, "Hits", material.Hits);
+						material.Roughness = std::clamp(material.Roughness, 0.0f, 1.0f);
+						material.Hits = std::clamp(material.Hits, 1, VoxelMaterial::MaxHits);
+						component.Materials.push_back(std::move(material));
+					}
+				}
+			}
+
 			if (auto it = json.find("Camera"); it != json.end())
 			{
 				auto& component = entity.AddOrReplaceComponent<CameraComponent>();
@@ -1784,6 +1823,32 @@ namespace Bellows {
 				layers.push_back(std::move(entry));
 			}
 			j["Layers"] = std::move(layers);
+		}
+
+		if (const auto* c = entity.TryGetComponent<VoxelTerrainComponent>())
+		{
+			Json& j = json["VoxelTerrain"];
+			j["Path"] = c->VoxelPath;
+			j["Size"] = glm::vec3(c->Size);
+			j["VoxelSize"] = c->VoxelSize;
+			j["Style"] = c->Style == VoxelStyle::Smooth ? "Smooth" : "Blocky";
+			j["CastShadows"] = c->CastShadows;
+			j["Visible"] = c->Visible;
+			j["Collision"] = c->Collision;
+			Json materials = Json::array();
+			for (const VoxelMaterial& material : c->Materials)
+			{
+				Json entry;
+				entry["Name"] = material.Name;
+				entry["Color"] = material.Color;
+				entry["Top"] = material.TopTexture;
+				entry["Side"] = material.SideTexture;
+				entry["Bottom"] = material.BottomTexture;
+				entry["Roughness"] = material.Roughness;
+				entry["Hits"] = material.Hits;
+				materials.push_back(std::move(entry));
+			}
+			j["Materials"] = std::move(materials);
 		}
 
 		if (const auto* c = entity.TryGetComponent<CameraComponent>())

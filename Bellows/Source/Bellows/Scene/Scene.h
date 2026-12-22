@@ -31,6 +31,7 @@ namespace Bellows {
 	class Entity;
 	class Mesh;
 	class TerrainData;
+	class VoxelData;
 	struct AnimatorComponent;
 	struct DebrisImpact;
 	namespace DebrisSystem { struct Landing; }
@@ -200,6 +201,13 @@ namespace Bellows {
 		// The same, to change: a playing scene first makes its own copy, so play never changes the shared
 		// .bterrain the edited scene shows and saves.
 		TerrainData* GetEditableTerrainData(Entity entity);
+		// A Voxel Terrain's voxels, loaded on first use (no GPU needed); without a file, or with one that can't
+		// be read (logged), a grid of its Size with a floor a quarter of its height deep. Null only for an
+		// entity without a Voxel Terrain.
+		VoxelData* GetVoxelData(Entity entity);
+		// The same, to change: a playing scene first makes its own copy, so play never changes the shared
+		// .bvoxel the edited scene shows and saves.
+		VoxelData* GetEditableVoxelData(Entity entity);
 		// The editor's Pause: nothing runs until it resumes or steps.
 		bool IsPaused() const { return m_IsPaused; }
 		void SetPaused(bool paused) { m_IsPaused = paused; }
@@ -413,6 +421,8 @@ namespace Bellows {
 		void UpdatePathMeshes();
 		// Points Mesh Renderers and Mesh Instances with a script-made mesh's path at that mesh (RuntimeMeshes.h).
 		void UpdateScriptMeshes();
+		// Brings every Voxel Terrain's chunk meshes up to date with its voxels (without a GPU too, for colliders).
+		void UpdateVoxelTerrains();
 		// Places each Path Spawner's copies again when its path or settings changed since it last did:
 		// models as transforms drawn instanced, prefabs as child entities marked GeneratedComponent.
 		void UpdatePathSpawners();

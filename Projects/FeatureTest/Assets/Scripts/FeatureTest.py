@@ -1270,6 +1270,31 @@ class FeatureTest(bellows.Script):
             self.check(True, "a layer that isn't there is refused")
         hills.destroy()
 
+        # Voxel ground: dug, filled and damaged from code, in the running game's own copy.
+        quarry = bellows.create_entity("Quarry")
+        quarry.transform.translation = Vec3(-500.0, 0.0, 500.0)
+        voxels = quarry.add_component(bellows.VoxelTerrain)
+        self.check(voxels.voxels == "" and voxels.style == "blocky" and voxels.voxel_size == 1.0 and voxels.material_count == 3
+                   and voxels.collision, "VoxelTerrain defaults")
+        self.check(close(voxels.grid_size, (64.0, 32.0, 64.0)) and voxels.solid_count == 64 * 8 * 64, "a new VoxelTerrain has a floor")
+        self.check(voxels.get_voxel(Vec3(-500.0, 7.5, 500.0)) == 1 and voxels.get_voxel(Vec3(-500.0, 8.5, 500.0)) == 0, "get_voxel")
+        ore = voxels.add_material("Ore", (0.9, 0.7, 0.2), hits=2)
+        self.check(ore == 4 and voxels.material_number("Ore") == 4 and voxels.material_name(4) == "Ore", "add_material")
+        self.check(voxels.set_voxel(Vec3(-500.0, 8.5, 500.0), ore) and voxels.hits_left(Vec3(-500.0, 8.5, 500.0)) == 2, "set_voxel")
+        self.check(not voxels.damage(Vec3(-500.0, 8.5, 500.0)) and voxels.damage(Vec3(-500.0, 8.5, 500.0))
+                   and voxels.get_voxel(Vec3(-500.0, 8.5, 500.0)) == 0, "damage breaks a voxel")
+        before = voxels.solid_count
+        self.check(voxels.dig_sphere(Vec3(-500.0, 8.0, 500.0), 3.0) and voxels.solid_count < before, "dig_sphere")
+        self.check(voxels.fill_box(Vec3(-510.0, 8.0, 490.0), Vec3(-508.0, 10.0, 492.0), 3)
+                   and voxels.get_voxel(Vec3(-509.5, 9.5, 490.5)) == 3, "fill_box")
+        hit = voxels.raycast(Vec3(-480.5, 30.0, 520.5), Vec3(0.0, -1.0, 0.0))
+        self.check(hit is not None and abs(hit.point.y - 8.0) < 1e-4 and close(hit.normal, (0.0, 1.0, 0.0)), "VoxelTerrain.raycast")
+        voxels.style = "smooth"
+        self.check(voxels.fill_sphere(Vec3(-490.0, 8.0, 500.0), 2.5, 2), "fill_sphere on a smooth terrain")
+        self.check(raises(lambda: voxels.set_voxel(Vec3(-500.0, 1.0, 500.0), 9), ValueError), "a material that isn't there is refused")
+        self.check(raises(lambda: voxels.save(), ValueError), "a VoxelTerrain isn't saved while the game runs")
+        quarry.destroy()
+
         gold = bellows.Material.load("Materials/Gold.bmat")
         self.check(gold.path == "Materials/Gold.bmat" and gold.metallic > 0.9, "Material.load")
         try:

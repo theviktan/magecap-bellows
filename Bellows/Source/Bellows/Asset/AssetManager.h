@@ -12,6 +12,7 @@
 #include "Bellows/Scene/SpriteFrames.h"
 #include "Bellows/Scene/TerrainData.h"
 #include "Bellows/Scene/TileSet.h"
+#include "Bellows/Scene/VoxelData.h"
 #include "Bellows/Text/Font.h"
 #include "Bellows/UI/UITheme.h"
 
@@ -40,6 +41,7 @@ namespace Bellows {
 		Timeline,		// .btimeline
 		Terrain,		// .bterrain
 		Effect,			// .beffect
+		Voxels,			// .bvoxel
 	};
 
 	const char* AssetTypeToString(AssetType type);
@@ -140,6 +142,12 @@ namespace Bellows {
 		static Ref<TerrainData> FindLoadedTerrain(const std::string& assetPath);
 		static bool SaveTerrain(const Ref<TerrainData>& terrain, const std::string& assetPath);
 		static Ref<TerrainData> LoadTerrainFile(const std::filesystem::path& absolutePath);
+
+		// A voxel terrain's voxels (.bvoxel), shared by every Voxel Terrain that names it; play works on a copy
+		// (VoxelTerrainComponent). Reading it needs no GPU.
+		static Ref<VoxelData> GetVoxels(const std::string& assetPath);
+		static bool SaveVoxels(const Ref<VoxelData>& voxels, const std::string& assetPath);
+		static Ref<VoxelData> LoadVoxelsFile(const std::filesystem::path& absolutePath);
 
 		// Registers an in-memory material under a path (e.g. materials created by scripts at runtime).
 		static void RegisterMaterial(const std::string& assetPath, const Ref<Material>& material);

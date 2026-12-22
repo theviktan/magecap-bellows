@@ -36,6 +36,7 @@ namespace Bellows {
 		void DrawEntity(Entity entity);
 		void DrawMeshInstances(MeshInstancesComponent& c);
 		void DrawTerrain(Entity entity, TerrainComponent& c);
+		void DrawVoxelTerrain(Entity entity, VoxelTerrainComponent& c);
 		void DrawTerrainTools(Entity entity, TerrainComponent& c);
 		void DrawAddComponentMenu(Entity entity);
 		void DrawTags(Entity entity);

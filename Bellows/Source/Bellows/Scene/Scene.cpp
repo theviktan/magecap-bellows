@@ -4,6 +4,7 @@
 #include "Bellows/Asset/AssetManager.h"
 #include "Bellows/Asset/RuntimeMeshes.h"
 #include "Bellows/Asset/RuntimeTextures.h"
+#include "Bellows/Scene/VoxelRenderData.h"
 #include "Bellows/Audio/AudioEngine.h"
 #include "Bellows/Core/JobSystem.h"
 #include "Bellows/Core/Profiler.h"
@@ -1166,6 +1167,7 @@ namespace Bellows {
 			UpdatePathMeshes();
 			UpdatePathSpawners();
 			UpdateScriptMeshes();
+			UpdateVoxelTerrains();
 		}
 
 		// Fixed-step physics. At most a few steps per frame (more when the game runs faster) so a slow
@@ -2962,6 +2964,61 @@ namespace Bellows {
 		return terrain.RuntimeData.get();
 	}
 
+	VoxelData* Scene::GetVoxelData(Entity entity)
+	{
+		VoxelTerrainComponent* terrain = entity ? entity.TryGetComponent<VoxelTerrainComponent>() : nullptr;
+		if (!terrain)
+			return nullptr;
+		// A grid of the scene's own follows the component's Size; one from a file keeps the file's.
+		const bool ownGrid = terrain->VoxelPath.empty();
+		if (!terrain->RuntimeData || terrain->LoadedVoxelPath != terrain->VoxelPath
+			|| (ownGrid && terrain->RuntimeDataOwner == this && terrain->LoadedSize != terrain->Size && !m_IsRunning))
+		{
+			terrain->RuntimeData = ownGrid ? nullptr : AssetManager::GetVoxels(terrain->VoxelPath);
+			terrain->RuntimeDataOwner = nullptr;
+			if (!terrain->RuntimeData)
+			{
+				Ref<VoxelData> floor = CreateRef<VoxelData>(terrain->Size);
+				const glm::ivec3 size = floor->GetSize();
+				floor->SetBox(glm::vec3(0.0f), glm::vec3(size.x, std::max(1, size.y / 4), size.z) - 0.5f, 1, false);
+				terrain->RuntimeData = floor;
+				terrain->RuntimeDataOwner = this;
+			}
+			terrain->LoadedVoxelPath = terrain->VoxelPath;
+			terrain->LoadedSize = terrain->Size;
+		}
+		return terrain->RuntimeData.get();
+	}
+
+	VoxelData* Scene::GetEditableVoxelData(Entity entity)
+	{
+		VoxelData* data = GetVoxelData(entity);
+		if (!data)
+			return nullptr;
+		VoxelTerrainComponent& terrain = entity.GetComponent<VoxelTerrainComponent>();
+		if (m_IsRunning && terrain.RuntimeDataOwner != this)
+		{
+			terrain.RuntimeData = data->Clone();
+			terrain.RuntimeDataOwner = this;
+			// The chunk meshes belong to the shared data (and maybe the edited scene); start afresh.
+			terrain.RuntimeRender = nullptr;
+		}
+		return terrain.RuntimeData.get();
+	}
+
+	void Scene::UpdateVoxelTerrains()
+	{
+		for (entt::entity handle : m_Registry.view<VoxelTerrainComponent>())
+		{
+			Entity entity(handle, this);
+			VoxelTerrainComponent& terrain = entity.GetComponent<VoxelTerrainComponent>();
+			const VoxelData* data = GetVoxelData(entity);
+			if (!terrain.RuntimeRender)
+				terrain.RuntimeRender = CreateRef<VoxelRenderData>();
+			terrain.RuntimeRender->Update(*data, terrain);
+		}
+	}
+
 	namespace {
 
 		// The textures of one kind of component about to load: what that kind's system will ask for.
@@ -3026,6 +3083,7 @@ namespace Bellows {
 		UpdatePathMeshes();
 		UpdatePathSpawners();
 		UpdateScriptMeshes();
+		UpdateVoxelTerrains();
 		// Without a GPU (dedicated servers, unit tests) there is nothing to load.
 		if (!Renderer::IsInitialized())
 			return;
@@ -3496,6 +3554,21 @@ namespace Bellows {
 				terrain.RuntimeRender = CreateRef<TerrainRenderData>();
 			terrain.RuntimeRender->Update(*data, terrain);
 			renderer.SubmitTerrain(terrain.RuntimeRender, GetWorldTransform(entity), entity.GetRenderID(), terrain.CastShadows);
+		}
+
+		// Voxel terrains, a mesh per chunk with anything to draw (built in UpdateVoxelTerrains).
+		for (entt::entity handle : m_Registry.view<VoxelTerrainComponent>())
+		{
+			Entity entity(handle, this);
+			const VoxelTerrainComponent& terrain = entity.GetComponent<VoxelTerrainComponent>();
+			if (!terrain.Visible || !terrain.RuntimeRender || skip(handle))
+				continue;
+			const glm::mat4 world = GetWorldTransform(entity);
+			for (size_t chunk = 0; chunk < terrain.RuntimeRender->GetChunkCount(); chunk++)
+			{
+				if (const Ref<Mesh>& mesh = terrain.RuntimeRender->GetChunkMesh(static_cast<int>(chunk)))
+					renderer.SubmitMesh(mesh, world, entity.GetRenderID(), nullptr, terrain.CastShadows);
+			}
 		}
 
 		// Mesh Instances: every copy placed under its entity's transform, drawn in instanced batches.

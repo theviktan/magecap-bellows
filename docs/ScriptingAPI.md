@@ -431,6 +431,56 @@ ground.paint(rock, bellows.Vec3(40, 0, 25), 12)
 house.transform.translation = bellows.Vec3(10, ground.height_at(bellows.Vec3(10, 0, 5)), 5)
 ```
 
+### `VoxelTerrain`
+Ground made of voxels: a box `grid_size` voxels across, `voxel_size` meters each, centered on the entity
+across x and z with its bottom at the entity. Each voxel is air (0) or a material, numbered from 1 in the
+terrain's materials list; the voxels are kept in a `.bvoxel` file. Without a file the terrain is a grid of
+its own, a floor a quarter of its height deep of material 1, that lasts while the game runs. It draws as
+cubes (`style` `"blocky"`) or as a rounded surface through the voxels (`"smooth"`), in chunks of 32 voxels
+a side that are rebuilt only where voxels change, casts and takes shadows, and is static ground for
+physics without a `RigidBody`: bodies stand on it, fall into what's dug, and rays hit it, naming its entity.
+Positions given to its methods are world positions; sizes are in meters.
+
+Each material has a color, which tints its images, an image for surfaces facing up (`top`), one for the
+sides (empty: the top's) and one underneath (empty: the side's), so grass can be green on top and dirt at
+the sides, and a number of `hits` that break one of its voxels. A texture repeats once a voxel. On a
+smooth terrain, `fill_sphere` and `dig_sphere` give round surfaces and `fill_box` and `dig_box` flat ones.
+
+`voxels` (the `.bvoxel` path), `grid_size` (a `Vec3` of voxels along x, y and z: 1 to 512, 256 and 512;
+set it only in the editor and only without a file), `voxel_size` (0.05 to 100 meters), `style`,
+`cast_shadows`, `visible`, `collision`, and read-only `material_count` and `solid_count` (voxels that
+aren't air).
+
+| Method | Description |
+|--------|-------------|
+| `get_voxel(position)` | The material number of the voxel at a position: 0 for air, and outside the grid. |
+| `set_voxel(position, material)` | Makes that voxel a material (0 for air), whole; `False` outside the grid. |
+| `fill_sphere(position, radius, material)`, `dig_sphere(position, radius)` | Fill or empty a ball; `True` when any voxel changed. |
+| `fill_box(corner, other, material)`, `dig_box(corner, other)` | Fill or empty the box between two corners. |
+| `damage(position, amount=1)` | Hits that voxel; once its material's `hits` are used up it breaks into air, and this returns `True`. |
+| `hits_left(position)` | How many more hits break that voxel (0 for air). |
+| `raycast(origin, direction, max_distance=100)` | The first solid voxel along a ray, as a `RaycastHit` (where the ray met it and the face's outward `normal`), or `None`. It needs no physics, so it works in the editor too. |
+| `voxel_center(position)` | The middle of the voxel at a position. |
+| `add_material(name, color=(1, 1, 1), top="", side="", bottom="", hits=1)` | Adds a material (up to 255) and returns its number. |
+| `material_number(name)`, `material_name(material)` | A material's number by name (0 when there's none), and its name. |
+| `save()`, `create_file(path)` | Save the voxels to the terrain's file, or save the voxels it shows now to a new `.bvoxel` file and show that. Editor only: they raise `ValueError` while the game runs. |
+
+Changes a script makes while the game runs go to the running game's own copy, never the file. Bad values (a
+material number that isn't there, a radius of 0, a style other than the two) raise `ValueError` saying
+what's allowed.
+
+```python
+ground = self.entity.get_component(bellows.VoxelTerrain)
+gold = ground.add_material("Gold", (1, 0.8, 0.2), top="Textures/GoldOre.png", hits=4)
+eye = self.entity.transform
+hit = ground.raycast(eye.position, eye.forward, 6)
+if hit is not None:
+    if ground.damage(hit.point - hit.normal * 0.5):
+        print("Broke it")
+    # Build on the face that was hit.
+    ground.set_voxel(hit.point + hit.normal * 0.5, gold)
+```
+
 ### `Animator`
 Plays the animation clips of the entity's skinned model (its `MeshRenderer`'s `.gltf`/`.glb` mesh,
 with a skeleton), one at a time. Clips run in game time, so `set_paused(True)` holds them.

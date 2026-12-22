@@ -951,6 +951,7 @@ namespace Bellows {
 
 		DrawComponent<MeshInstancesComponent>(m_Editor, entity, ICON_BOXES, "Mesh Instances", [&](MeshInstancesComponent& c) { DrawMeshInstances(c); });
 		DrawComponent<TerrainComponent>(m_Editor, entity, ICON_MAP, "Terrain", [&](TerrainComponent& c) { DrawTerrain(entity, c); });
+		DrawComponent<VoxelTerrainComponent>(m_Editor, entity, ICON_BRICK_WALL, "Voxel Terrain", [&](VoxelTerrainComponent& c) { DrawVoxelTerrain(entity, c); });
 		DrawComponent<AnimatorComponent>(m_Editor, entity, ICON_PERSON_STANDING, "Animator", [&](AnimatorComponent& c) { DrawAnimator(entity, c); });
 
 		DrawComponent<TimelineComponent>(m_Editor, entity, ICON_CHART_GANTT, "Timeline", [&](TimelineComponent& c)
@@ -4516,6 +4517,84 @@ namespace Bellows {
 		}
 	}
 
+	void InspectorPanel::DrawVoxelTerrain(Entity entity, VoxelTerrainComponent& c)
+	{
+		if (UI::BeginPropertyGrid("VoxelTerrain"))
+		{
+			UI::PropertyAsset("Voxel File", c.VoxelPath, AssetType::Voxels,
+				"The .bvoxel file with its voxels. Empty: a grid of its own, a floor a quarter of its height deep, that lasts while the game runs");
+			if (c.VoxelPath.empty())
+			{
+				glm::ivec3 size = c.Size;
+				bool resized = UI::Property("Width", size.x, 1, VoxelData::c_MaxSize.x, "Voxels along x");
+				resized |= UI::Property("Height", size.y, 1, VoxelData::c_MaxSize.y, "Voxels up");
+				resized |= UI::Property("Depth", size.z, 1, VoxelData::c_MaxSize.z, "Voxels along z");
+				if (resized)
+					c.Size = glm::clamp(size, glm::ivec3(1), VoxelData::c_MaxSize);
+			}
+			UI::Property("Voxel Size", c.VoxelSize, 0.01f, VoxelTerrainComponent::MinVoxelSize, VoxelTerrainComponent::MaxVoxelSize, "%.2f m",
+				"Meters along each side of a voxel");
+			static const char* const c_Styles[] = { "Blocky", "Smooth" };
+			int style = static_cast<int>(c.Style);
+			if (UI::PropertyCombo("Style", style, c_Styles, 2, "Blocky: every voxel a cube. Smooth: a rounded surface through the voxels"))
+				c.Style = static_cast<VoxelStyle>(style);
+			UI::Property("Cast Shadows", c.CastShadows);
+			UI::Property("Visible", c.Visible);
+			UI::Property("Collision", c.Collision, "Static ground for bodies and characters, without a RigidBody");
+			UI::EndPropertyGrid();
+		}
+
+		ImGui::PushFont(Theme::GetFonts().Regular, 0.0f);
+		if (c.RuntimeData)
+		{
+			const glm::ivec3 size = c.RuntimeData->GetSize();
+			ImGui::TextDisabled("%d x %d x %d voxels, %.2f m each", size.x, size.y, size.z, c.VoxelSize);
+		}
+		ImGui::TextDisabled("Materials, numbered from 1 (0 is air)");
+		ImGui::PopFont();
+
+		std::optional<size_t> removed;
+		for (size_t i = 0; i < c.Materials.size(); i++)
+		{
+			VoxelMaterial& material = c.Materials[i];
+			ImGui::PushID(static_cast<int>(i));
+			const std::string label = std::to_string(i + 1) + "  " + (material.Name.empty() ? std::string("Material") : material.Name);
+			const bool open = ImGui::TreeNodeEx(label.c_str(), ImGuiTreeNodeFlags_SpanAvailWidth);
+			if (ImGui::BeginPopupContextItem("MaterialMenu"))
+			{
+				if (ImGui::MenuItem(ICON_TRASH_2 "  Remove Material", nullptr, false, c.Materials.size() > 1))
+					removed = i;
+				ImGui::EndPopup();
+			}
+			if (open)
+			{
+				if (UI::BeginPropertyGrid("VoxelMaterial"))
+				{
+					UI::Property("Name", material.Name);
+					UI::PropertyColor("Color", material.Color);
+					UI::PropertyAsset("Top", material.TopTexture, AssetType::Texture, "The image on surfaces facing up");
+					UI::PropertyAsset("Side", material.SideTexture, AssetType::Texture, "The image on the sides; empty: the top's");
+					UI::PropertyAsset("Bottom", material.BottomTexture, AssetType::Texture, "The image underneath; empty: the side's");
+					UI::PropertySlider("Roughness", material.Roughness, 0.0f, 1.0f);
+					UI::Property("Hits", material.Hits, 1, VoxelMaterial::MaxHits, "How many hits of damage break a voxel of it");
+					UI::EndPropertyGrid();
+				}
+				ImGui::TreePop();
+			}
+			ImGui::PopID();
+		}
+		if (removed)
+		{
+			c.Materials.erase(c.Materials.begin() + static_cast<std::ptrdiff_t>(*removed));
+			m_Editor.CommitChange("Remove voxel material");
+		}
+		if (c.Materials.size() < VoxelMaterial::MaxMaterials && ImGui::Button(ICON_PLUS "  Add Material", ImVec2(-FLT_MIN, 0.0f)))
+		{
+			c.Materials.push_back(VoxelMaterial { "Material " + std::to_string(c.Materials.size() + 1) });
+			m_Editor.CommitChange("Add voxel material");
+		}
+	}
+
 	void InspectorPanel::DrawMeshRenderer(Entity entity, MeshRendererComponent& c)
 	{
 		// Any material path draws instead of the mesh's materials; only a .bmat file can be edited here.
@@ -5017,6 +5096,7 @@ namespace Bellows {
 		entry.operator()<MeshRendererComponent>(ICON_BOX, "Mesh Renderer", "Rendering");
 		entry.operator()<MeshInstancesComponent>(ICON_BOXES, "Mesh Instances", "Rendering");
 		entry.operator()<TerrainComponent>(ICON_MAP, "Terrain", "Rendering");
+		entry.operator()<VoxelTerrainComponent>(ICON_BRICK_WALL, "Voxel Terrain", "Rendering");
 		entry.operator()<AnimatorComponent>(ICON_PERSON_STANDING, "Animator", "Rendering");
 		entry.operator()<TimelineComponent>(ICON_CHART_GANTT, "Timeline", "Rendering");
 		entry.operator()<CameraComponent>(ICON_CAMERA, "Camera", "Rendering");

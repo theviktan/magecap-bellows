@@ -1067,6 +1067,8 @@ class Entity:
     @typing.overload
     def get_component(self, component: typing.Literal['Terrain']) -> Terrain | None: ...
     @typing.overload
+    def get_component(self, component: typing.Literal['VoxelTerrain']) -> VoxelTerrain | None: ...
+    @typing.overload
     def get_component(self, component: typing.Literal['Camera']) -> Camera | None: ...
     @typing.overload
     def get_component(self, component: typing.Literal['Camera2D']) -> Camera2D | None: ...
@@ -1188,6 +1190,8 @@ class Entity:
     def add_component(self, component: typing.Literal['MeshInstances']) -> MeshInstances: ...
     @typing.overload
     def add_component(self, component: typing.Literal['Terrain']) -> Terrain: ...
+    @typing.overload
+    def add_component(self, component: typing.Literal['VoxelTerrain']) -> VoxelTerrain: ...
     @typing.overload
     def add_component(self, component: typing.Literal['Camera']) -> Camera: ...
     @typing.overload
@@ -3915,6 +3919,79 @@ class Vec4:
     def __len__(self) -> int: ...
     def __iter__(self) -> typing.Iterator[float]: ...
     def __repr__(self) -> str: ...
+
+
+class VoxelTerrain:
+    """Ground made of voxels, centered on the entity across x and z with its bottom at the entity: each voxel is a material (numbered from 1 in the materials list) or air (0), drawn as blocks or as a smooth surface. Scripts dig, fill and damage it; it collides as static ground without a RigidBody. Positions are in the world; changes made while the game runs stay in the running game"""
+    @property
+    def voxels(self) -> str:
+        """The .bvoxel file it shows; empty for a grid of its own (a floor a quarter of its height deep) that lasts while the game runs"""
+    @voxels.setter
+    def voxels(self, value: str) -> None: ...
+    @property
+    def grid_size(self) -> Vec3:
+        """Voxels along x, y (up) and z; set it (in the editor) only for a terrain without a .bvoxel file"""
+    @grid_size.setter
+    def grid_size(self, value: Vec3 | typing.Sequence[float]) -> None: ...
+    @property
+    def voxel_size(self) -> float:
+        """Meters along each side of a voxel"""
+    @voxel_size.setter
+    def voxel_size(self, value: float) -> None: ...
+    @property
+    def style(self) -> str:
+        """How it's drawn: "blocky" (every voxel a cube) or "smooth" (a rounded surface through the voxels)"""
+    @style.setter
+    def style(self, value: str) -> None: ...
+    @property
+    def cast_shadows(self) -> bool: ...
+    @cast_shadows.setter
+    def cast_shadows(self, value: bool) -> None: ...
+    @property
+    def visible(self) -> bool: ...
+    @visible.setter
+    def visible(self, value: bool) -> None: ...
+    @property
+    def collision(self) -> bool:
+        """Whether bodies and characters stand on it"""
+    @collision.setter
+    def collision(self, value: bool) -> None: ...
+    @property
+    def material_count(self) -> int:
+        """How many materials it has; their numbers are 1 to this"""
+    def add_material(self, name: str, color: Vec4 | typing.Sequence[float] = Vec4(1, 1, 1, 1), top: str = '', side: str = '', bottom: str = '', hits: int = 1) -> int:
+        """Adds a material and returns its number. Its color tints the textures; 'top' shows on surfaces facing up, 'side' on the sides (empty: the top's) and 'bottom' underneath (empty: the side's); 'hits' is how much damage breaks one of its voxels"""
+    def material_number(self, name: str) -> int:
+        """The number of the material with this name, or 0 when there's none"""
+    def material_name(self, material: int) -> str:
+        """The name of material 'material'"""
+    def get_voxel(self, position: Vec3 | typing.Sequence[float]) -> int:
+        """The material of the voxel at a world position: 0 for air, and outside the grid"""
+    def set_voxel(self, position: Vec3 | typing.Sequence[float], material: int) -> bool:
+        """Makes the voxel at a world position a material (0 for air), whole; False outside the grid"""
+    def fill_sphere(self, position: Vec3 | typing.Sequence[float], radius: float, material: int) -> bool:
+        """Fills a ball of 'radius' meters with a material (a smooth terrain gets a round surface); True when any voxel changed"""
+    def dig_sphere(self, position: Vec3 | typing.Sequence[float], radius: float) -> bool:
+        """Empties a ball of 'radius' meters; True when any voxel changed"""
+    def fill_box(self, corner: Vec3 | typing.Sequence[float], other: Vec3 | typing.Sequence[float], material: int) -> bool:
+        """Fills the box between two world corners with a material; True when any voxel changed"""
+    def dig_box(self, corner: Vec3 | typing.Sequence[float], other: Vec3 | typing.Sequence[float]) -> bool:
+        """Empties the box between two world corners; True when any voxel changed"""
+    def damage(self, position: Vec3 | typing.Sequence[float], amount: int = 1) -> bool:
+        """Hits the voxel at a world position 'amount' times; it breaks (becomes air) once its material's hits are used up. True when it broke"""
+    def hits_left(self, position: Vec3 | typing.Sequence[float]) -> int:
+        """How many more hits break the voxel at a world position (0 for air)"""
+    def voxel_center(self, position: Vec3 | typing.Sequence[float]) -> Vec3:
+        """The world position of the middle of the voxel at a world position"""
+    @property
+    def solid_count(self) -> int:
+        """How many voxels aren't air"""
+    def save(self) -> None:
+        """Saves its voxels to its .bvoxel file (in the editor, not while the game runs)"""
+    def create_file(self, path: str) -> None:
+        """Saves the voxels it shows now to a new .bvoxel file and shows that file from then on (in the editor, not while the game runs)"""
+    def raycast(self, origin: Vec3 | typing.Sequence[float], direction: Vec3 | typing.Sequence[float], max_distance: float = 100.0) -> RaycastHit | None:
+        """The first solid voxel along a ray from a world position: where it was hit and the face's outward direction, or None within 'max_distance' meters. Step back along the normal to build on it, or in to dig it"""
 
 
 def action_names() -> list[str]:

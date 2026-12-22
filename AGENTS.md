@@ -78,7 +78,7 @@ Run a single doctest case with `build/linux-debug/bin/BellowsTests -tc="*name*"`
 
 `BellowsTests/Source/FuzzTests.cpp` fuzzes every loader that reads a file a user or a download can
 hand the engine (images, glTF, fonts, audio, scenes, prefabs, materials, themes, `.bimport`,
-`.bproject`, `.bnav` navmeshes, `.bgi` baked GI, `.btex` imported textures, `.bmodel` imported models, `.bpak` asset packs, `.btileset` tilesets, `.bspriteframes` sprite frames, `.btimeline` timelines, `.bterrain` terrains, `.beffect` effects). It mutates valid files from a fixed seed, so a run is the same everywhere, and writes
+`.bproject`, `.bnav` navmeshes, `.bgi` baked GI, `.btex` imported textures, `.bmodel` imported models, `.bpak` asset packs, `.btileset` tilesets, `.bspriteframes` sprite frames, `.btimeline` timelines, `.bterrain` terrains, `.beffect` effects, `.bvoxel` voxel terrains). It mutates valid files from a fixed seed, so a run is the same everywhere, and writes
 each input to `TestOutput/Fuzz/<target>/` before loading it, so a crash leaves its file there. A
 loader that reads a new kind of file gets a fuzz test there too. CI runs a few hundred inputs per
 loader; before a release, or after changing a loader, run longer and under AddressSanitizer, which
@@ -93,8 +93,8 @@ cmake --build build/asan -j3 --target BellowsTests   # More jobs can run out of 
 cd build/asan/bin && ASAN_OPTIONS=detect_leaks=0 BELLOWS_FUZZ_MINUTES=3 ./BellowsTests -tc="Fuzz:*"
 ```
 
-A long run is capped at one hour (Ron, Dec 2 2026): `BELLOWS_FUZZ_MINUTES=3` gives each of the 19 fuzz
-tests three minutes (57 in all; four would go past the hour), and one test run alone (`-tc="Fuzz: damaged ForgeScript*"`, say) gets
+A long run is capped at one hour (Ron, Dec 2 2026): `BELLOWS_FUZZ_MINUTES=3` gives each of the 20 fuzz
+tests three minutes (60 in all; four would go past the hour), and one test run alone (`-tc="Fuzz: damaged ForgeScript*"`, say) gets
 `BELLOWS_FUZZ_MINUTES=60`. Each timed test says how many inputs it tried; post that count with the
 result. `BELLOWS_FUZZ_ITERATIONS=<number>` runs a set number of inputs instead, and
 `BELLOWS_FUZZ_SEED=<number>` tries different mutations. `BellowsTests/Data/CFFTest.otf`, the CFF font
@@ -385,6 +385,13 @@ namespace Bellows {
   Renderers and Mesh Instances at them every frame, without a GPU too. `PhysicsWorld::SyncMeshColliders` builds a
   mesh-collider body's shape again when its mesh or the mesh's version changed, keeping the body (`SetShape`), so
   contacts carry on; a script mesh with no triangles yet gets a stand-in shape.
+* Voxel terrains (`Scene/VoxelData.h`, `.bvoxel`): a grid in chunks of 32 voxels a side, each chunk one voxel
+  (uniform) or a full array, with a version that moves when a voxel in it or within two voxels of it changes.
+  `Scene/VoxelMesher.h` is pure: a chunk's faces (blocky) or its Surface Nets surface (smooth), owning only its
+  own voxels' faces and edges so chunks meet closed; `VoxelRenderData` meshes the stale chunks on the job system
+  into one `Mesh` per chunk (a submesh per material and face, each with its own `Material`), in
+  `Scene::UpdateVoxelTerrains` (without a GPU too), and `PhysicsWorld::SyncVoxelTerrains` keeps one static body
+  per chunk, rebuilt when its chunk's `Mesh` is. Play changes a copy (`Scene::GetEditableVoxelData`).
 * Effects (`.beffect`, `Scene/Effect.h`): an entity tree saved like a prefab's, and a length. An Effect
   component (`Scene/EffectSystem.h`) makes the tree under its entity as generated entities (`GeneratedComponent`,
   so saving, duplicating and the Hierarchy pass over them), made again when the effect's version changes, and

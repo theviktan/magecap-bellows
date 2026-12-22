@@ -149,6 +149,7 @@ namespace Bellows {
 		if (entity.HasComponent<MeshRendererComponent>()) return ICON_BOX;
 		if (entity.HasComponent<MeshInstancesComponent>()) return ICON_BOXES;
 		if (entity.HasComponent<TerrainComponent>()) return ICON_MAP;
+		if (entity.HasComponent<VoxelTerrainComponent>()) return ICON_BRICK_WALL;
 		if (entity.HasComponent<PathMeshComponent>() || entity.HasComponent<PathComponent>()) return ICON_ROUTE;
 		if (entity.HasComponent<PathSpawnerComponent>()) return ICON_BOXES;
 		if (entity.HasComponent<PathFollowerComponent>()) return ICON_MOVE;

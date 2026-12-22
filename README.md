@@ -69,6 +69,8 @@ can drive end to end.
 - **Textures scripts draw on**: a script makes a texture, sets and reads its pixels and saves it as a
   PNG, and it shows wherever an image goes (materials, sprites, UI images, particles). A camera can draw
   its view into one every frame, for a minimap, a security screen or a mirror.
+- **Voxel terrain**: ground made of voxels, drawn as blocks or as a smooth surface, with a top, side and
+  bottom look per material; scripts dig, fill and damage it, and it collides where it was changed.
 - **Meshes scripts build**: a script builds a mesh from points and triangles (with normals, UVs and point
   colors), moves its points as often as every frame (water, cloth, a deforming blob), collides with it, and
   saves it as a `.glb` model.

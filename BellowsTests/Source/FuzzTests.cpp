@@ -36,6 +36,7 @@
 #include "Bellows/Scene/TerrainData.h"
 #include "Bellows/Scene/Scene.h"
 #include "Bellows/Scene/SceneSerializer.h"
+#include "Bellows/Scene/VoxelMesher.h"
 #include "Bellows/Scene/TileMapSystem.h"
 #include "Bellows/Scene/SpriteFrames.h"
 #include "Bellows/Scene/TileSet.h"
@@ -830,6 +831,43 @@ TEST_CASE("Fuzz: damaged imported textures (.btex) are loaded or refused, never 
 			(void)sink;
 			width = std::max(width / 2, 1u);
 			height = std::max(height / 2, 1u);
+		}
+	});
+}
+
+TEST_CASE("Fuzz: damaged voxel terrain files are loaded or refused, never crash, and what loads digs and meshes")
+{
+	VoxelData voxels({ 40, 20, 36 });
+	voxels.SetBox({ 0.0f, 0.0f, 0.0f }, { 40.0f, 6.0f, 36.0f }, 2, false);
+	voxels.SetSphere({ 20.0f, 6.0f, 18.0f }, 5.0f, 1, true);
+	voxels.SetDamage({ 3, 2, 3 }, 2);
+	const std::vector<uint8_t> saved = voxels.Serialize();
+	const Bytes seed(saved.begin(), saved.end());
+	const std::filesystem::path folder = GetFuzzDirectory("Voxels");
+	const std::filesystem::path path = folder / "Ground.bvoxel";
+
+	RunFuzzer(0x7E45u, 600, 1, [&](Mutator& mutator, size_t)
+	{
+		const Bytes bytes = mutator.MutateBytes(seed);
+		WriteInput(path, bytes.data(), bytes.size());
+		const Ref<VoxelData> read = AssetManager::LoadVoxelsFile(path);
+		if (!read)
+			return;
+		// Whatever loads keeps to its limits, digs, and meshes both ways.
+		const glm::ivec3 size = read->GetSize();
+		REQUIRE(glm::all(glm::greaterThanEqual(size, glm::ivec3(1))));
+		REQUIRE(glm::all(glm::lessThanEqual(size, VoxelData::c_MaxSize)));
+		CHECK(read->CountSolid() <= static_cast<size_t>(size.x) * size.y * size.z);
+		read->SetSphere(glm::vec3(size) * 0.5f, 4.0f, 0, true);
+		for (VoxelStyle style : { VoxelStyle::Blocky, VoxelStyle::Smooth })
+		{
+			for (const VoxelMeshPart& part : VoxelMesher::BuildChunk(*read, { 0, 0, 0 }, style, 1.0f, glm::vec3(0.0f)))
+			{
+				for (uint32_t index : part.Indices)
+					REQUIRE(index < part.Vertices.size());
+				for (const Vertex& vertex : part.Vertices)
+					CHECK(std::isfinite(vertex.Position.x + vertex.Position.y + vertex.Position.z));
+			}
 		}
 	});
 }
