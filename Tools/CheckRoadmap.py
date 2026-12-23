@@ -5,7 +5,8 @@
     python Tools/CheckRoadmap.py --self-test      # checks this script on made-up tables
 
 The table sits between <!-- checklist:start --> and <!-- checklist:end -->, with the columns
-Feature | What it means | Release | Status | Notes. A release is a version (0.8, 1.0) or Later; a
+Feature | What it means | Release | Status | Notes. A release is a version (0.8, 1.0), Major (a big
+release whose number isn't chosen yet) or Later; a
 status is Planned, In progress or Done. CI runs it with --release when a version is tagged, and
 refuses to publish the release while any of that version's rows isn't Done. Exit code 0 when all
 is well, 1 otherwise, with one line per problem.
@@ -20,7 +21,7 @@ START = "<!-- checklist:start -->"
 END = "<!-- checklist:end -->"
 COLUMNS = ["Feature", "What it means", "Release", "Status", "Notes"]
 STATUSES = {"Planned", "In progress", "Done"}
-RELEASE_PATTERN = re.compile(r"^(\d+\.\d+|Later)$")
+RELEASE_PATTERN = re.compile(r"^(\d+\.\d+|Major|Later)$")
 
 
 def cells(line: str) -> list[str]:
@@ -55,7 +56,7 @@ def check(text: str, release: str | None) -> list[str]:
             problems.append(f"'{feature}' is listed twice")
         features.add(feature)
         if not RELEASE_PATTERN.match(planned):
-            problems.append(f"'{feature}': the release '{planned}' isn't a version like 0.8 or Later")
+            problems.append(f"'{feature}': the release '{planned}' isn't a version like 0.8, Major or Later")
         if status not in STATUSES:
             problems.append(f"'{feature}': the status '{status}' isn't one of Planned, In progress, Done")
         if status == "Done" and not notes:
@@ -67,7 +68,7 @@ def check(text: str, release: str | None) -> list[str]:
 
 def self_test() -> int:
     header = f"{START}\n| " + " | ".join(COLUMNS) + " |\n|---|---|---|---|---|\n"
-    good = header + "| Fog | Haze | 0.9 | Planned | |\n| Decals | Images | 0.7 | Done | 1e0354e |\n" + END
+    good = header + "| Fog | Haze | 0.9 | Planned | |\n| Decals | Images | 0.7 | Done | 1e0354e |\n| Web | Browsers | Major | Planned | |\n" + END
     assert check(good, None) == []
     assert check(good, "0.7.0") == []
     assert check(good, "v0.7.3") == []
