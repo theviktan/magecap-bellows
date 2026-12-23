@@ -20,7 +20,8 @@ namespace Bellows {
 		// Effect sizes in Godot's tags are pixels at its usual 16 pixel text; here they scale with the text.
 		constexpr float c_GodotTextSize = 16.0f;
 		constexpr float c_MaxRichOutline = 0.08f;	// ems
-		constexpr size_t c_MaxTagLength = 256;		// Characters between a tag's brackets
+		constexpr size_t c_MaxTagLength = 1024;		// Characters between a tag's brackets (a long [url=...] fits)
+		constexpr size_t c_MaxTagDepth = 512;		// Tags open inside each other
 		constexpr float c_MaxEffectValue = 10000.0f;	// Effect settings are kept to plus or minus this
 
 		std::string_view Trim(std::string_view text)
@@ -396,6 +397,9 @@ namespace Bellows {
 					AppendText(tag.Name == "lb" ? "[" : "]");
 					return true;
 				}
+				// Tags open inside each other only so deep, so a closing tag never searches far (chat full of [b]).
+				if (m_Stack.size() > c_MaxTagDepth && tag.Name != "img")
+					return false;
 
 				RichTextStyle style = m_Stack.back().Style;
 				const bool bare = !tag.Value && tag.Options.empty();
@@ -487,9 +491,13 @@ namespace Bellows {
 				else if (tag.Name == "img")
 				{
 					// [img]path[/img], [img=WxH]path[/img], [img width=W height=H color=...]path[/img]
-					const size_t end = FindClosingImage(markup, after);
+					// Once a search for "[/img]" has found none, no later [img] can find one past that point.
+					const size_t end = after >= m_NoClosingImageFrom ? std::string_view::npos : FindClosingImage(markup, after);
 					if (end == std::string_view::npos)
+					{
+						m_NoClosingImageFrom = std::min(m_NoClosingImageFrom, after);
 						return false;
+					}
 					RichTextImage image;
 					image.Path = std::string(Trim(markup.substr(after, end - after)));
 					if (image.Path.empty())
@@ -609,6 +617,7 @@ namespace Bellows {
 			RichText& m_Out;
 			std::vector<Open> m_Stack;
 			std::unordered_multimap<size_t, uint16_t> m_StyleIndices;
+			size_t m_NoClosingImageFrom = std::string_view::npos;
 		};
 
 	}
@@ -727,7 +736,7 @@ namespace Bellows {
 			if (style.Image >= 0 && static_cast<size_t>(style.Image) < text.Images.size())
 			{
 				const RichTextImage& image = text.Images[static_cast<size_t>(style.Image)];
-				float aspect = imageAspect ? imageAspect(image.Path) : 0.0f;
+				float aspect = imageAspect ? imageAspect(style.Image) : 0.0f;
 				if (!(aspect > 0.0f) || !std::isfinite(aspect))
 					aspect = 1.0f;
 				glm::vec2 size = image.Size * unitScale;
@@ -942,6 +951,9 @@ namespace Bellows {
 					if (fits)
 						break;
 				}
+				// A line cut by the box's height alone still drops its last spaces before the "...".
+				while (span.Count > 0 && IsSpace(characters[span.First + span.Count - 1].Codepoint))
+					span.Count--;
 				layout.Truncated = true;
 				ellipsisFor[l] = static_cast<uint32_t>(span.Count > 0 ? span.First + span.Count - 1 : span.First);
 			}

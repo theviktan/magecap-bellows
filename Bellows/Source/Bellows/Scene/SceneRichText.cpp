@@ -236,7 +236,9 @@ namespace Bellows {
 					}
 				}
 				const RichTextStyle& style = rich.Styles[bar.Style < rich.Styles.size() ? bar.Style : 0];
-				list.Rects.push_back({ bar.Min, max, style.HasColor ? style.Color : baseColor, {} });
+				// Bars fade with the text, as its colored letters do.
+				const glm::vec4 color = style.HasColor ? glm::vec4(glm::vec3(style.Color), style.Color.a * baseColor.a) : baseColor;
+				list.Rects.push_back({ bar.Min, max, color, -1 });
 			}
 			return list;
 		}
@@ -285,15 +287,12 @@ namespace Bellows {
 
 		RichImageAspect ImageAspectOf(const TextComponent& text)
 		{
-			return [&text](const std::string& path)
+			return [&text](int image)
 			{
-				for (size_t i = 0; i < text.RuntimeRich.Images.size() && i < text.RuntimeRichImages.size(); i++)
-				{
-					const Ref<Texture2D>& texture = text.RuntimeRichImages[i];
-					if (text.RuntimeRich.Images[i].Path == path && texture && texture->GetHeight() > 0)
-						return static_cast<float>(texture->GetWidth()) / static_cast<float>(texture->GetHeight());
-				}
-				return 0.0f;
+				const Ref<Texture2D> texture = RichImage(text, image);
+				if (!texture || texture->GetHeight() == 0)
+					return 0.0f;
+				return static_cast<float>(texture->GetWidth()) / static_cast<float>(texture->GetHeight());
 			};
 		}
 

@@ -250,7 +250,7 @@ TEST_CASE("Rich text lays out in each run's own face and size, like plain text w
 	SUBCASE("An image takes its picture's shape at the text's height, or its own size")
 	{
 		const RichTextLayout image = LayoutRichText(ParseRichText("a[img]Coin.png[/img]b[img=10x20]Gem.png[/img]"), InterFamily, Settings(32.0f),
-			[](const std::string& path) { return path == "Coin.png" ? 2.0f : 0.0f; });
+			[](int index) { return index == 0 ? 2.0f : 0.0f; });
 		REQUIRE(image.Glyphs.size() == 4);
 		const TextGlyphQuad& coin = image.Glyphs[1].Quad;
 		CHECK(coin.Max.y - coin.Min.y == doctest::Approx(32.0f));
@@ -311,6 +311,27 @@ TEST_CASE("Rich text stays quick and safe with hostile or unusual markup")
 		CHECK(seconds < 2.0);
 		CHECK(ParseRichText("[[b]x[/b]").Plain == "[x");
 		CHECK(ParseRichText("a [ b ] c").Plain == "a [ b ] c");
+	}
+	SUBCASE("Thousands of unclosed pictures, or tags opened inside each other, are read quickly")
+	{
+		std::string pictures;
+		for (int i = 0; i < 50000; i++)
+			pictures += "[img]";
+		std::string deep;
+		for (int i = 0; i < 100000; i++)
+			deep += "[b]";
+		for (int i = 0; i < 100000; i++)
+			deep += "[/zz]";
+		const auto start = std::chrono::steady_clock::now();
+		const RichText unclosed = ParseRichText(pictures);
+		const RichText nested = ParseRichText(deep);
+		const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+		CHECK(seconds < 5.0);
+		CHECK(unclosed.Plain == pictures);
+		CHECK(unclosed.Images.empty());
+		// Past 512 open tags, more show as written.
+		CHECK(StyleAt(nested, 0).Bold);
+		CHECK(nested.Plain.substr(0, 3) == "[b]");
 	}
 	SUBCASE("Thousands of links each get their own target, quickly")
 	{

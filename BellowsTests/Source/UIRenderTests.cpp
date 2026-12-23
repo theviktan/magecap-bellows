@@ -798,6 +798,10 @@ TEST_CASE("[gpu] Rich screen text draws each run in its own color, face and look
 	const Image underlined = Render(renderer, *scene);
 	underlined.SavePNG(BellowsTests::GetTestOutputDirectory() / "UI_RichText_Underline.png");
 	CHECK(count(underlined, isGreen, below, belowEnd) > 40);
+	// Faded out, the text takes its underline with it.
+	text.Color.a = 0.0f;
+	CHECK(count(Render(renderer, *scene), isGreen) == 0);
+	text.Color.a = 1.0f;
 
 	// A red drop shadow shows down and to the right of white letters.
 	text.Text = "[shadow color=#FF0000 x=3 y=3]HH[/shadow]";

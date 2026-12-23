@@ -88,8 +88,8 @@ namespace Bellows {
 	// The fonts a rich text draws with: a family's face, or nullptr to use the text's own family's.
 	// The text's own family is family -1; [font=...] families are their RichText::Fonts index.
 	using RichFontLookup = std::function<const Font*(int family, RichFontFace face)>;
-	// An image's width over its height, or 0 when it can't be loaded (it's then drawn square).
-	using RichImageAspect = std::function<float(const std::string& path)>;
+	// An image's width over its height, by its RichText::Images index, or 0 when it can't be loaded (it's then drawn square).
+	using RichImageAspect = std::function<float(int image)>;
 
 	// One laid-out character: a glyph quad, or an image's rectangle.
 	struct RichTextGlyph

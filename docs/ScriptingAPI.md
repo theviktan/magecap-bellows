@@ -1161,8 +1161,10 @@ Text drawn in the world, crisp at any distance (multi-channel signed distance fi
   `plain_text` (read-only): the text without its tags.
 
 **Rich text.** With `rich` on, Godot-style tags shape the text. A tag ends at its closing tag (which
-also ends every tag opened inside it), or at the end of the text. A tag that isn't one of these, or
-has a value that can't be read, shows as written.
+also ends every tag opened inside it), or at the end of the text. A tag that isn't one of these, has
+a value that can't be read, is longer than 1,024 characters between its brackets, or would be the
+513th open at once, shows as written. A picture is loaded when the text changes; one that's missing
+then stays out until the text changes again.
 
 | Tag | Does |
 | --- | --- |
@@ -1189,7 +1191,7 @@ changes nothing, since Bellows moves every letter on its own.
 
 Links work on screen text and world text alike. On screen, text with a link under the pointer stops
 the pointer like a button. `link clicked` goes to the text's scripts and its parents', like
-`clicked`. A link inside a button's label sends both: `link clicked`, then the button's `clicked`. A
+`clicked`. A link inside a button's label sends both: the button's `clicked`, then `link clicked`. A
 link that `visible_characters` hasn't reached yet, or that text cut off at its box hides, can't be
 clicked.
 
