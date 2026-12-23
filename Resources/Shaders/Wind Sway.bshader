@@ -1,0 +1,29 @@
+shader_type surface;
+
+// Sways a mesh in the wind: grass, plants, flags, small trees.
+// The model's base (height 0) stays put and its top moves the most, so model it standing on the ground.
+
+// How far the top moves, in meters.
+uniform float strength : range(0.0, 1.0) = 0.15;
+// How fast it sways.
+uniform float speed : range(0.0, 10.0) = 2.0;
+// How tall the model is, in meters: the height that moves the full strength.
+uniform float height = 1.0;
+// Which way the wind blows, along the ground (x and z).
+uniform vec2 direction = vec2(1.0, 0.0);
+
+void vertex() {
+	// 0 at the base, 1 at the top, curved so the stem stays stiff and the tip bends.
+	float bend = clamp(VERTEX.y / max(height, 0.001), 0.0, 1.0);
+	bend *= bend;
+
+	// Two waves at different speeds, offset across the model, so it never looks like a metronome.
+	float wave = sin(TIME * speed + VERTEX.x * 0.7 + VERTEX.z * 0.5)
+		+ 0.4 * sin(TIME * speed * 2.3 + VERTEX.z * 1.3);
+
+	vec2 wind = length(direction) > 0.0 ? normalize(direction) : vec2(0.0);
+	VERTEX.xz += wind * wave * strength * bend;
+}
+
+void surface() {
+}

@@ -90,3 +90,7 @@
 [submodule "vendor/accesskit-c"]
 	path = vendor/accesskit-c
 	url = https://github.com/AccessKit/accesskit-c.git
+[submodule "vendor/glslang"]
+	path = vendor/glslang
+	url = https://github.com/KhronosGroup/glslang
+	shallow = true

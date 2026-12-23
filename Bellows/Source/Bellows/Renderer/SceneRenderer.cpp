@@ -257,6 +257,9 @@ namespace Bellows {
 
 	void SceneRenderer::CreatePipelines()
 	{
+		m_PrepassInfo = nvrhi::FramebufferInfo();
+		m_SurfaceInfo = nvrhi::FramebufferInfo();
+		m_PrepassState = m_OpaqueState = m_TransparentState = m_ShadowState = nvrhi::RenderState();
 		nvrhi::IDevice* device = Renderer::GetDevice();
 
 		nvrhi::ShaderHandle meshVS = Renderer::GetShader("Mesh.vert");
@@ -339,78 +342,42 @@ namespace Bellows {
 		};
 		m_UIInputLayout = device->createInputLayout(uiAttributes, 7, uiVS);
 
-		auto createMeshPipeline = [&](nvrhi::IShader* vs, nvrhi::IShader* ps, nvrhi::IBindingLayout* passLayout, const nvrhi::FramebufferInfo& info,
-			const nvrhi::RenderState& state)
-		{
-			const bool skinned = vs == skinnedVS.Get() || vs == shadowSkinnedVS.Get();
-			nvrhi::GraphicsPipelineDesc desc;
-			desc.VS = vs;
-			desc.PS = ps;
-			desc.inputLayout = skinned ? m_SkinnedMeshInputLayout : m_MeshInputLayout;
-			desc.primType = nvrhi::PrimitiveType::TriangleList;
-			desc.bindingLayouts = { passLayout, Renderer::GetMaterialBindingLayout() };
-			if (skinned)
-				desc.bindingLayouts.push_back(Renderer::GetSkinBindingLayout());
-			desc.bindingLayouts.push_back(Renderer::GetMeshUVMapsBindingLayout());
-			desc.renderState = state;
-			return device->createGraphicsPipeline(desc, info);
-		};
-
 		// Meshes use counter-clockwise front faces (glTF convention) in Y-up clip space.
 		nvrhi::RasterState cullBack;
 		cullBack.setCullBack().setFrontCounterClockwise(true).setDepthClipEnable(true);
 		nvrhi::RasterState cullNone;
 		cullNone.setCullNone().setFrontCounterClockwise(true).setDepthClipEnable(true);
 
-		// Every pipeline of a mesh pass. A mirrored transform winds triangles the other way, so its
-		// front faces are clockwise (as glTF says for a node with a negative determinant).
-		auto createMeshPass = [&](nvrhi::IShader* ps, const nvrhi::FramebufferInfo& info, nvrhi::RenderState state)
-		{
-			MeshPassPipelines pass;
-			for (int skinned = 0; skinned < 2; skinned++)
-				for (int doubleSided = 0; doubleSided < 2; doubleSided++)
-					for (int mirrored = 0; mirrored < 2; mirrored++)
-					{
-						state.rasterState = doubleSided ? cullNone : cullBack;
-						state.rasterState.setFrontCounterClockwise(!mirrored);
-						pass.Pipelines[skinned][doubleSided][mirrored] = createMeshPipeline(skinned ? skinnedVS : meshVS, ps, Renderer::GetSceneBindingLayout(), info, state);
-					}
-			return pass;
-		};
-
 		// Shadow pass
 		{
-			nvrhi::RenderState state;
-			state.rasterState = cullNone;
-			state.rasterState.setDepthBias(1).setSlopeScaleDepthBias(1.75f);
-			state.depthStencilState.setDepthTestEnable(true).setDepthWriteEnable(true).setDepthFunc(nvrhi::ComparisonFunc::Less);
-			m_ShadowPipeline = createMeshPipeline(shadowVS, Renderer::GetShader("Shadow.frag"), Renderer::GetShadowBindingLayout(),
-				nvrhi::FramebufferInfo().setDepthFormat(c_DepthFormat), state);
-			m_ShadowSkinnedPipeline = createMeshPipeline(shadowSkinnedVS, Renderer::GetShader("Shadow.frag"), Renderer::GetShadowBindingLayout(),
-				nvrhi::FramebufferInfo().setDepthFormat(c_DepthFormat), state);
+			m_ShadowState.rasterState = cullNone;
+			m_ShadowState.rasterState.setDepthBias(1).setSlopeScaleDepthBias(1.75f);
+			m_ShadowState.depthStencilState.setDepthTestEnable(true).setDepthWriteEnable(true).setDepthFunc(nvrhi::ComparisonFunc::Less);
+			m_ShadowPipeline = CreateMeshPipeline(shadowVS, Renderer::GetShader("Shadow.frag"), false, Renderer::GetShadowBindingLayout(),
+				nvrhi::FramebufferInfo().setDepthFormat(c_DepthFormat), m_ShadowState);
+			m_ShadowSkinnedPipeline = CreateMeshPipeline(shadowSkinnedVS, Renderer::GetShader("Shadow.frag"), true, Renderer::GetShadowBindingLayout(),
+				nvrhi::FramebufferInfo().setDepthFormat(c_DepthFormat), m_ShadowState);
 		}
 
 		// Depth/normal/ID prepass
 		{
-			nvrhi::FramebufferInfo info;
-			info.addColorFormat(c_NormalFormat).addColorFormat(c_EntityIDFormat).addColorFormat(c_MotionFormat).setDepthFormat(c_DepthFormat);
-			nvrhi::RenderState state;
-			state.depthStencilState.setDepthTestEnable(true).setDepthWriteEnable(true).setDepthFunc(nvrhi::ComparisonFunc::Less);
-			m_PrepassPipelines = createMeshPass(Renderer::GetShader("DepthNormal.frag"), info, state);
+			m_PrepassInfo.addColorFormat(c_NormalFormat).addColorFormat(c_EntityIDFormat).addColorFormat(c_MotionFormat).setDepthFormat(c_DepthFormat);
+			m_PrepassState.depthStencilState.setDepthTestEnable(true).setDepthWriteEnable(true).setDepthFunc(nvrhi::ComparisonFunc::Less);
+			m_PrepassPipelines = CreateMeshPass(meshVS, skinnedVS, Renderer::GetShader("DepthNormal.frag"), m_PrepassInfo, m_PrepassState);
 		}
 
 		nvrhi::FramebufferInfo hdrDepthInfo;
 		hdrDepthInfo.addColorFormat(c_HDRFormat).setDepthFormat(c_DepthFormat);
 		// The surface passes also write what screen-space reflections need: the environment reflection
 		// each surface got and how much reflected light it lets through (the see-through pass masks them).
-		nvrhi::FramebufferInfo surfaceInfo;
-		surfaceInfo.addColorFormat(c_HDRFormat).addColorFormat(c_HDRFormat).addColorFormat(c_HDRFormat).setDepthFormat(c_DepthFormat);
+		m_SurfaceInfo.addColorFormat(c_HDRFormat).addColorFormat(c_HDRFormat).addColorFormat(c_HDRFormat).setDepthFormat(c_DepthFormat);
+		const nvrhi::FramebufferInfo& surfaceInfo = m_SurfaceInfo;
 
 		// Opaque lighting (depth EQUAL against the prepass)
 		{
-			nvrhi::RenderState state;
-			state.depthStencilState.setDepthTestEnable(true).setDepthWriteEnable(false).setDepthFunc(nvrhi::ComparisonFunc::Equal);
-			m_OpaquePipelines = createMeshPass(Renderer::GetShader("PBR.frag"), surfaceInfo, state);
+			m_OpaqueState.depthStencilState.setDepthTestEnable(true).setDepthWriteEnable(false).setDepthFunc(nvrhi::ComparisonFunc::Equal);
+			m_OpaquePipelines = CreateMeshPass(meshVS, skinnedVS, Renderer::GetShader("PBR.frag"), surfaceInfo, m_OpaqueState);
+			nvrhi::RenderState state = m_OpaqueState;
 
 			// Terrain chunks: static, one-sided, with the terrain's layers in set 1.
 			nvrhi::ShaderHandle terrainPS = Renderer::GetShader("Terrain.frag");
@@ -431,14 +398,14 @@ namespace Bellows {
 
 		// Transparent
 		{
-			nvrhi::RenderState state;
+			nvrhi::RenderState& state = m_TransparentState;
 			state.depthStencilState.setDepthTestEnable(true).setDepthWriteEnable(false).setDepthFunc(nvrhi::ComparisonFunc::LessOrEqual);
 			state.blendState.targets[0].setBlendEnable(true)
 				.setSrcBlend(nvrhi::BlendFactor::SrcAlpha).setDestBlend(nvrhi::BlendFactor::InvSrcAlpha)
 				.setSrcBlendAlpha(nvrhi::BlendFactor::One).setDestBlendAlpha(nvrhi::BlendFactor::InvSrcAlpha);
 			state.blendState.targets[1].setColorWriteMask(nvrhi::ColorMask(0));
 			state.blendState.targets[2].setColorWriteMask(nvrhi::ColorMask(0));
-			m_TransparentPipelines = createMeshPass(Renderer::GetShader("PBR.frag"), surfaceInfo, state);
+			m_TransparentPipelines = CreateMeshPass(meshVS, skinnedVS, Renderer::GetShader("PBR.frag"), surfaceInfo, state);
 		}
 
 		nvrhi::BlendState::RenderTarget alphaBlend;
@@ -1884,6 +1851,8 @@ namespace Bellows {
 		frame.AreaLightParams = glm::vec4(static_cast<float>(m_AreaLights.size()),
 			1.0f / static_cast<float>(m_AreaShadowMap ? m_AreaShadowMap->getDesc().width : 1u),
 			static_cast<float>(std::clamp(m_Settings.ShadowPCFSamples, 1u, 16u)), 0.0f);
+		// Custom shaders read true world positions (WORLD_POSITION) and TIME.
+		frame.CustomShaderParams = glm::vec4(m_RenderOrigin, CustomShaders::GetTime());
 
 		commandList->writeBuffer(m_FrameBuffer, &frame, sizeof(frame));
 
@@ -1994,7 +1963,7 @@ namespace Bellows {
 				const Submesh& submesh = draw.MeshPtr->GetSubmeshes()[draw.SubmeshIndex];
 
 				nvrhi::GraphicsState state;
-				state.pipeline = draw.Skinned ? m_ShadowSkinnedPipeline : m_ShadowPipeline;
+				state.pipeline = GetShadowPipeline(draw);
 				state.framebuffer = m_AreaShadowFramebuffers[face.Layer];
 				state.viewport.addViewportAndScissorRect(nvrhi::Viewport(static_cast<float>(size), static_cast<float>(size)));
 				state.bindings = { m_ShadowSet, draw.MaterialPtr->Prepare(commandList) };
@@ -2015,6 +1984,7 @@ namespace Bellows {
 				ShaderInterop::ShadowData push {};
 				push.LightViewProjection = face.ViewProjection;
 				push.Skin.x = draw.Skinned ? draw.JointOffset : 0;
+				push.CustomShaderParams = m_FrameData.CustomShaderParams;
 				commandList->setPushConstants(&push, sizeof(push));
 
 				nvrhi::DrawArguments args;
@@ -2186,6 +2156,7 @@ namespace Bellows {
 				for (const DrawCommand& draw : *draws)
 					draw.MaterialPtr->Prepare(commandList);
 			}
+			PruneCustomPipelines();
 			UpdateFrameConstants(commandList);
 			BuildInstanceBatches();		// After UpdateFrameConstants, which places the shadow cascades
 			UploadInstances(commandList);
@@ -2239,7 +2210,7 @@ namespace Bellows {
 				const Submesh& submesh = draw.MeshPtr->GetSubmeshes()[draw.SubmeshIndex];
 
 				nvrhi::GraphicsState state;
-				state.pipeline = draw.Skinned ? m_ShadowSkinnedPipeline : m_ShadowPipeline;
+				state.pipeline = GetShadowPipeline(draw);
 				state.framebuffer = m_ShadowFramebuffers[cascade];
 				state.viewport.addViewportAndScissorRect(nvrhi::Viewport(static_cast<float>(size), static_cast<float>(size)));
 				state.bindings = { m_ShadowSet, draw.MaterialPtr->Prepare(commandList) };
@@ -2260,6 +2231,7 @@ namespace Bellows {
 				ShaderInterop::ShadowData push {};
 				push.LightViewProjection = m_FrameData.CascadeViewProjection[cascade];
 				push.Skin.x = draw.Skinned ? draw.JointOffset : 0;
+				push.CustomShaderParams = m_FrameData.CustomShaderParams;
 				commandList->setPushConstants(&push, sizeof(push));
 
 				nvrhi::DrawArguments args;
@@ -2412,8 +2384,99 @@ namespace Bellows {
 		return true;
 	}
 
+	nvrhi::GraphicsPipelineHandle SceneRenderer::CreateMeshPipeline(nvrhi::IShader* vs, nvrhi::IShader* ps, bool skinned, nvrhi::IBindingLayout* passLayout,
+		const nvrhi::FramebufferInfo& info, const nvrhi::RenderState& state) const
+	{
+		nvrhi::GraphicsPipelineDesc desc;
+		desc.VS = vs;
+		desc.PS = ps;
+		desc.inputLayout = skinned ? m_SkinnedMeshInputLayout : m_MeshInputLayout;
+		desc.primType = nvrhi::PrimitiveType::TriangleList;
+		desc.bindingLayouts = { passLayout, Renderer::GetMaterialBindingLayout() };
+		if (skinned)
+			desc.bindingLayouts.push_back(Renderer::GetSkinBindingLayout());
+		desc.bindingLayouts.push_back(Renderer::GetMeshUVMapsBindingLayout());
+		desc.renderState = state;
+		return Renderer::GetDevice()->createGraphicsPipeline(desc, info);
+	}
+
+	SceneRenderer::MeshPassPipelines SceneRenderer::CreateMeshPass(nvrhi::IShader* staticVS, nvrhi::IShader* skinnedVS, nvrhi::IShader* ps,
+		const nvrhi::FramebufferInfo& info, nvrhi::RenderState state) const
+	{
+		// A mirrored transform winds triangles the other way, so its front faces are clockwise (as glTF says
+		// for a node with a negative determinant).
+		nvrhi::RasterState cullBack;
+		cullBack.setCullBack().setFrontCounterClockwise(true).setDepthClipEnable(true);
+		nvrhi::RasterState cullNone;
+		cullNone.setCullNone().setFrontCounterClockwise(true).setDepthClipEnable(true);
+
+		MeshPassPipelines pass;
+		for (int skinned = 0; skinned < 2; skinned++)
+			for (int doubleSided = 0; doubleSided < 2; doubleSided++)
+				for (int mirrored = 0; mirrored < 2; mirrored++)
+				{
+					state.rasterState = doubleSided ? cullNone : cullBack;
+					state.rasterState.setFrontCounterClockwise(!mirrored);
+					pass.Pipelines[skinned][doubleSided][mirrored] = CreateMeshPipeline(skinned ? skinnedVS : staticVS, ps, skinned != 0,
+						Renderer::GetSceneBindingLayout(), info, state);
+				}
+		return pass;
+	}
+
+	const SceneRenderer::CustomPipelines* SceneRenderer::GetCustomPipelines(const Material& material)
+	{
+		const Ref<CustomShader>& shader = material.GetShader();
+		if (!shader || !shader->IsReady())
+			return nullptr;
+		auto found = m_CustomPipelines.find(shader->GetID());
+		if (found == m_CustomPipelines.end())
+		{
+			CustomPipelines pipelines;
+			pipelines.Shader = shader;
+			nvrhi::IShader* meshVS = shader->GetShader(CustomShaderStage::MeshVertex);
+			nvrhi::IShader* skinnedVS = shader->GetShader(CustomShaderStage::SkinnedVertex);
+			nvrhi::IShader* prepassPS = shader->GetShader(CustomShaderStage::Prepass);
+			nvrhi::IShader* surfacePS = shader->GetShader(CustomShaderStage::Surface);
+			nvrhi::IShader* shadowVS = shader->GetShader(CustomShaderStage::ShadowVertex);
+			nvrhi::IShader* shadowSkinnedVS = shader->GetShader(CustomShaderStage::ShadowSkinnedVertex);
+			nvrhi::IShader* shadowPS = shader->GetShader(CustomShaderStage::Shadow);
+			if (shader->IsReady())
+			{
+				pipelines.Passes[static_cast<size_t>(MeshPass::Prepass)] = CreateMeshPass(meshVS, skinnedVS, prepassPS, m_PrepassInfo, m_PrepassState);
+				pipelines.Passes[static_cast<size_t>(MeshPass::Opaque)] = CreateMeshPass(meshVS, skinnedVS, surfacePS, m_SurfaceInfo, m_OpaqueState);
+				pipelines.Passes[static_cast<size_t>(MeshPass::Transparent)] = CreateMeshPass(meshVS, skinnedVS, surfacePS, m_SurfaceInfo, m_TransparentState);
+				const nvrhi::FramebufferInfo shadowInfo = nvrhi::FramebufferInfo().setDepthFormat(c_DepthFormat);
+				pipelines.Shadow[0] = CreateMeshPipeline(shadowVS, shadowPS, false, Renderer::GetShadowBindingLayout(), shadowInfo, m_ShadowState);
+				pipelines.Shadow[1] = CreateMeshPipeline(shadowSkinnedVS, shadowPS, true, Renderer::GetShadowBindingLayout(), shadowInfo, m_ShadowState);
+				pipelines.Complete = pipelines.Passes[0].IsComplete() && pipelines.Passes[1].IsComplete() && pipelines.Passes[2].IsComplete()
+					&& pipelines.Shadow[0] && pipelines.Shadow[1];
+			}
+			if (!pipelines.Complete)
+				BW_CORE_ERROR("The GPU couldn't make pipelines for the custom shader '{}': its material is drawn as it is", shader->GetPath());
+			found = m_CustomPipelines.emplace(shader->GetID(), std::move(pipelines)).first;
+		}
+		return found->second.Complete ? &found->second : nullptr;
+	}
+
+	nvrhi::IGraphicsPipeline* SceneRenderer::GetShadowPipeline(const DrawCommand& draw)
+	{
+		if (const CustomPipelines* custom = GetCustomPipelines(*draw.MaterialPtr))
+			return custom->Shadow[draw.Skinned ? 1 : 0];
+		return draw.Skinned ? m_ShadowSkinnedPipeline : m_ShadowPipeline;
+	}
+
+	void SceneRenderer::PruneCustomPipelines()
+	{
+		// A shader no material holds, or one that took on new code (a new ID), has no use for its pipelines.
+		std::erase_if(m_CustomPipelines, [](const auto& entry)
+		{
+			const Ref<CustomShader> shader = entry.second.Shader.lock();
+			return !shader || shader->GetID() != entry.first;
+		});
+	}
+
 	void SceneRenderer::DrawMeshes(nvrhi::ICommandList* commandList, const std::vector<DrawCommand>& draws, const std::vector<DrawBatch>& batches,
-		nvrhi::IFramebuffer* framebuffer, const MeshPassPipelines& pipelines, bool lightingPass)
+		nvrhi::IFramebuffer* framebuffer, const MeshPassPipelines& pipelines, MeshPass pass, bool lightingPass)
 	{
 		const nvrhi::Viewport viewport(static_cast<float>(m_RenderWidth), static_cast<float>(m_RenderHeight));
 		for (const DrawBatch& batch : batches)
@@ -2424,6 +2487,8 @@ namespace Bellows {
 
 			nvrhi::GraphicsState state;
 			state.pipeline = pipelines.Get(draw.Skinned, doubleSided, draw.Mirrored);
+			if (const CustomPipelines* custom = GetCustomPipelines(*draw.MaterialPtr))
+				state.pipeline = custom->Passes[static_cast<size_t>(pass)].Get(draw.Skinned, doubleSided, draw.Mirrored);
 			state.framebuffer = framebuffer;
 			state.viewport.addViewportAndScissorRect(viewport);
 			state.bindings = { m_SceneSet, draw.MaterialPtr->Prepare(commandList) };
@@ -2489,7 +2554,7 @@ namespace Bellows {
 		commandList->clearTextureFloat(m_NormalTexture, nvrhi::AllSubresources, nvrhi::Color(0.5f, 0.5f, 1.0f, 0.0f));
 		commandList->clearTextureUInt(m_EntityIDTexture, nvrhi::AllSubresources, 0);
 		commandList->clearTextureFloat(m_MotionTexture, nvrhi::AllSubresources, nvrhi::Color(c_NoMotion));
-		DrawMeshes(commandList, m_OpaqueDraws, m_OpaqueBatches, m_PrepassFramebuffer, m_PrepassPipelines);
+		DrawMeshes(commandList, m_OpaqueDraws, m_OpaqueBatches, m_PrepassFramebuffer, m_PrepassPipelines, MeshPass::Prepass);
 	}
 
 	SceneRenderer::FogShaderParams SceneRenderer::GetFogShaderParams() const
@@ -2655,7 +2720,7 @@ namespace Bellows {
 			commandList->clearTextureFloat(m_EnvironmentReflectionTexture, nvrhi::AllSubresources, nvrhi::Color(0.0f, 0.0f, 0.0f, 1.0f));
 			commandList->clearTextureFloat(m_ReflectionWeightTexture, nvrhi::AllSubresources, nvrhi::Color(0.0f));
 		}
-		DrawMeshes(commandList, m_OpaqueDraws, m_OpaqueBatches, m_SurfaceFramebuffer, m_OpaquePipelines, true);
+		DrawMeshes(commandList, m_OpaqueDraws, m_OpaqueBatches, m_SurfaceFramebuffer, m_OpaquePipelines, MeshPass::Opaque, true);
 	}
 
 	void SceneRenderer::RenderSkybox(nvrhi::ICommandList* commandList)
@@ -2679,7 +2744,7 @@ namespace Bellows {
 
 	void SceneRenderer::RenderTransparent(nvrhi::ICommandList* commandList)
 	{
-		DrawMeshes(commandList, m_TransparentDraws, m_TransparentBatches, m_SurfaceFramebuffer, m_TransparentPipelines);
+		DrawMeshes(commandList, m_TransparentDraws, m_TransparentBatches, m_SurfaceFramebuffer, m_TransparentPipelines, MeshPass::Transparent);
 	}
 
 	void SceneRenderer::RenderBloom(nvrhi::ICommandList* commandList)

@@ -1,12 +1,14 @@
 #pragma once
 
 #include "Bellows/Core/Base.h"
+#include "Bellows/Renderer/CustomShader.h"
 #include "Bellows/Renderer/Texture.h"
 
 #include <glm/glm.hpp>
 #include <nvrhi/nvrhi.h>
 
 #include <array>
+#include <map>
 #include <optional>
 #include <string>
 
@@ -122,6 +124,32 @@ namespace Bellows {
 		// Texture asset paths (project-relative) used for serialization.
 		std::string AlbedoMapPath, NormalMapPath, MetallicRoughnessMapPath, OcclusionMapPath, EmissiveMapPath, RoughnessMapPath, MetallicMapPath;
 
+		// A custom shader (.bshader) that changes the surface; null for the material as it is. One that
+		// isn't ready (it didn't compile) draws the material as it is too.
+		const Ref<CustomShader>& GetShader() const { return m_Shader; }
+		void SetShader(Ref<CustomShader> shader) { m_Shader = std::move(shader); m_BindingSetDirty = true; m_SettingsDirty = true; }
+		bool HasReadyShader() const { return m_Shader && m_Shader->IsReady(); }
+		std::string ShaderPath;		// Its asset path, for saving; kept when the file can't be loaded
+
+		// The shader's settings this material sets, by name: numbers in x to w (bool and int as 0 and 1,
+		// whole numbers), and textures with their asset paths. A setting it doesn't set reads its default.
+		// Values are kept for names the shader doesn't have (yet), so a file edited back keeps them.
+		const std::map<std::string, glm::vec4>& GetShaderValues() const { return m_ShaderValues; }
+		void SetShaderValue(const std::string& name, const glm::vec4& value) { m_ShaderValues[name] = value; m_SettingsDirty = true; }
+		void ClearShaderValue(const std::string& name) { m_ShaderValues.erase(name); m_SettingsDirty = true; }
+		// What a setting reads: this material's value, else the shader's default; nothing for a name the
+		// shader hasn't got.
+		std::optional<glm::vec4> GetShaderValue(const std::string& name) const;
+
+		struct ShaderTexture
+		{
+			std::string Path;
+			Ref<Texture2D> Texture;
+		};
+		const std::map<std::string, ShaderTexture>& GetShaderTextures() const { return m_ShaderTextures; }
+		void SetShaderTexture(const std::string& name, std::string path, Ref<Texture2D> texture);
+		void ClearShaderTexture(const std::string& name);
+
 		// Uploads changed parameters and returns the binding set for set 1 of the mesh passes.
 		nvrhi::IBindingSet* Prepare(nvrhi::ICommandList* commandList);
 
@@ -134,10 +162,17 @@ namespace Bellows {
 		MaterialProperties m_Properties;
 		Ref<Texture2D> m_AlbedoMap, m_NormalMap, m_MetallicRoughnessMap, m_OcclusionMap, m_EmissiveMap, m_RoughnessMap, m_MetallicMap;
 
+		Ref<CustomShader> m_Shader;
+		std::map<std::string, glm::vec4> m_ShaderValues;
+		std::map<std::string, ShaderTexture> m_ShaderTextures;
+
 		nvrhi::BufferHandle m_ConstantBuffer;
+		nvrhi::BufferHandle m_SettingsBuffer;	// The custom shader's settings, made when it has some
 		nvrhi::BindingSetHandle m_BindingSet;
+		uint64_t m_BoundShaderID = 0;			// The custom shader the binding set was made for (0 for none)
 		bool m_Dirty = true;
 		bool m_BindingSetDirty = true;
+		bool m_SettingsDirty = true;
 		nvrhi::ISampler* m_BoundSampler = nullptr;	// The sampler m_BindingSet has, to rebuild it when Filter or a wrap changes
 	};
 

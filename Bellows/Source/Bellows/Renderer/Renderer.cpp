@@ -4,6 +4,7 @@
 #include "Bellows/Core/FileSystem.h"
 #include "Bellows/Core/Platform.h"
 #include "Bellows/Renderer/AreaLights.h"
+#include "Bellows/Renderer/CustomShader.h"
 #include "Bellows/Renderer/RenderDevice.h"
 #include "Bellows/Renderer/ShaderInterop.h"
 
@@ -42,6 +43,7 @@ namespace Bellows {
 			nvrhi::SamplerHandle MaterialSamplers[2][3][3];		// [filter][wrap U][wrap V]
 
 			Ref<Texture2D> WhiteTexture;
+			nvrhi::BufferHandle EmptyCustomSettings;	// Bound at a plain material's custom settings slot
 			Ref<Texture2D> BlackTexture;
 			Ref<Texture2D> FlatNormalTexture;
 			nvrhi::TextureHandle BlackCube;
@@ -119,6 +121,10 @@ namespace Bellows {
 				// Separate roughness and metallic maps (downloaded texture sets) come after the sampler.
 				desc.addItem(nvrhi::BindingLayoutItem::Texture_SRV(7));
 				desc.addItem(nvrhi::BindingLayoutItem::Texture_SRV(8));
+				// A custom shader's settings and textures (CustomShader.h); plain materials bind zeros and white.
+				desc.addItem(nvrhi::BindingLayoutItem::ConstantBuffer(CustomShaders::c_SettingsBinding));
+				for (uint32_t slot = 0; slot < CustomShaders::c_MaxTextures; slot++)
+					desc.addItem(nvrhi::BindingLayoutItem::Texture_SRV(CustomShaders::c_FirstTextureBinding + slot));
 				s_Data->MaterialLayout = device->createBindingLayout(desc);
 			}
 			{
@@ -300,6 +306,12 @@ namespace Bellows {
 			Renderer::ExecuteImmediate([&](nvrhi::ICommandList* commandList) { commandList->writeBuffer(s_Data->NoUVMapsBuffer, noUVMaps, sizeof(noUVMaps)); });
 			s_Data->NoUVMapsSet = device->createBindingSet(nvrhi::BindingSetDesc().addItem(nvrhi::BindingSetItem::StructuredBuffer_SRV(0, s_Data->NoUVMapsBuffer)),
 				s_Data->MeshUVMapsLayout);
+
+			// A plain material's custom settings: zeros, which its shaders never read.
+			const std::vector<uint8_t> zeros(CustomShaders::c_MaxSettingsBytes, 0);
+			s_Data->EmptyCustomSettings = device->createBuffer(nvrhi::BufferDesc().setByteSize(zeros.size()).setIsConstantBuffer(true)
+				.setInitialState(nvrhi::ResourceStates::ConstantBuffer).setKeepInitialState(true).setDebugName("EmptyCustomSettings"));
+			Renderer::ExecuteImmediate([&](nvrhi::ICommandList* commandList) { commandList->writeBuffer(s_Data->EmptyCustomSettings, zeros.data(), zeros.size()); });
 
 			nvrhi::TextureDesc cubeDesc;
 			cubeDesc.width = 1;
@@ -566,6 +578,7 @@ namespace Bellows {
 	}
 
 	const Ref<Texture2D>& Renderer::GetWhiteTexture() { return s_Data->WhiteTexture; }
+	nvrhi::IBuffer* Renderer::GetEmptyCustomSettingsBuffer() { return s_Data->EmptyCustomSettings; }
 	const Ref<Texture2D>& Renderer::GetBlackTexture() { return s_Data->BlackTexture; }
 	const Ref<Texture2D>& Renderer::GetFlatNormalTexture() { return s_Data->FlatNormalTexture; }
 	nvrhi::ITexture* Renderer::GetBlackCubeTexture() { return s_Data->BlackCube; }

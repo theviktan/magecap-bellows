@@ -21,6 +21,9 @@ can drive end to end.
   Everything is drawn relative to the camera, so worlds many kilometers across stay sharp.
   Imported models get simpler levels of detail (meshoptimizer), drawn where the difference is under a pixel,
   and occlusion culling leaves out what the biggest things in view hide, without changing the picture.
+  **Custom shaders** (`.bshader`, Godot-style GLSL) give a material a look of its own: wind, dissolves,
+  toon shading, moving water, with settings in the Inspector and changes shown as soon as they're saved
+  ([docs/Shaders.md](docs/Shaders.md)).
 * **Terrain**: heightmap ground with up to eight painted texture layers (images, tints, normal maps),
   holes, shadows and collision, shaped and painted from scripts.
 * **Skeletal animation**: rigged, animated glTF models play their clips (walk, run, wave) through
@@ -153,7 +156,7 @@ can drive end to end.
   prompt (select and copy its lines), transform gizmos, picking, undo/redo, play/pause/step,
   linked prefabs (nested prefabs, variants, overrides you can apply or revert, and a prefab mode to edit
   them in), render settings, project manager, and **Export Game** (a standalone build with its own
-  Python runtime, its assets packed into one file with their imported textures and models). **Ctrl+K** (or the search box in the title bar) finds any command, entity, scene
+  Python runtime, its assets packed into one file with their compiled shaders and imported textures and models). **Ctrl+K** (or the search box in the title bar) finds any command, entity, scene
   or script by a few letters.
 * **Project Manager** like Godot's: every project in one list with search, sorting, favorites,
   New Project templates, Import and Scan. Panels can be closed from their tab and brought back from

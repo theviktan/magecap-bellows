@@ -13,6 +13,7 @@
 #include "Bellows/Core/InputMap.h"
 #include "Bellows/Core/Platform.h"
 #include "Bellows/Physics/PhysicsWorld.h"
+#include "Bellows/Renderer/CustomShader.h"
 #include "Bellows/Renderer/Image.h"
 #include "Bellows/Project/Project.h"
 #include "Bellows/Project/ProjectExporter.h"
@@ -22,9 +23,11 @@
 #include "Bellows/Scene/SpriteFrames.h"
 #include "Bellows/Scene/TileSet.h"
 #include "Bellows/Scripting/ScriptEngine.h"
+#include "ShaderCompiler.h"
 
 #include <stb_image.h>
 
+#include <algorithm>
 #include <cstdlib>
 #include <set>
 #include <vector>
@@ -468,6 +471,9 @@ class Checker(bellows.Script):
 	crateRenderer.MeshPath = "Builtin/Cube";
 	crateRenderer.MaterialPath = "Materials/Crate.bmat";
 	REQUIRE(SceneSerializer::Serialize(*scene, scenePath));
+	// Custom shaders: one that compiles is packed compiled; one with a mistake is packed as text only, with a warning.
+	REQUIRE(FileSystem::WriteTextFile(assets / "Shaders" / "Glow.bshader", "shader_type surface;\nuniform vec3 glow : color;\nvoid surface() { EMISSION += glow; }\n"));
+	REQUIRE(FileSystem::WriteTextFile(assets / "Shaders" / "Broken.bshader", "shader_type surface;\nvoid surface() { ALBEDO = 1; }\n"));
 
 	ExportOptions options;
 	options.OutputDirectory = BellowsTests::GetTestOutputDirectory() / "Exports" / "ExportTest";
@@ -492,7 +498,12 @@ class Checker(bellows.Script):
 			MeshImporter::GetCacheDetails(AssetManager::GetMeshImportSettings("Models/House.glb")), ".bmodel")));
 		CHECK(pack->Find(ImportCache::GetPackedPath("Textures/Crate.png", "texture", TextureImport::c_Version,
 			TextureImport::GetCacheDetails(std::nullopt, MaterialTextureUse::Color), ".btex")));
+		CHECK(pack->Find("Shaders/Glow.bshader"));
+		CHECK(pack->Find(ImportCache::GetPackedPath("Shaders/Glow.bshader", "shader", CustomShaders::c_ImportVersion, CustomShader::GetCacheDetails(), ".bshaderc")));
+		CHECK_FALSE(pack->Find(ImportCache::GetPackedPath("Shaders/Broken.bshader", "shader", CustomShaders::c_ImportVersion, CustomShader::GetCacheDetails(), ".bshaderc")));
 	}
+	CHECK(std::any_of(result.Messages.begin(), result.Messages.end(),
+		[](const std::string& message) { return message.find("Warning: the shader 'Shaders/Broken.bshader'") != std::string::npos && message.find("Broken.bshader:2:") != std::string::npos; }));
 
 	// The exported game's project, opened here, reads its pack: the texture and the model come from the
 	// imports it carries, though the game has no import cache of its own.
@@ -517,6 +528,13 @@ class Checker(bellows.Script):
 			textured = textured || material->GetAlbedoMap();
 		CHECK(textured);
 		CHECK(TextureImport::LoadCached(gameAssets / "Models" / "House.glb", 0, MaterialTextureUse::Color));
+		// A game has no shader compiler: its shaders come compiled from the pack, and one that wasn't packed says so.
+		CustomShaders::SetCompiler(nullptr);
+		CHECK(CustomShader::Load("Shaders/Glow.bshader", gameAssets / "Shaders" / "Glow.bshader")->IsReady());
+		const Ref<CustomShader> broken = CustomShader::Load("Shaders/Broken.bshader", gameAssets / "Shaders" / "Broken.bshader");
+		CHECK_FALSE(broken->IsReady());
+		CHECK_FALSE(broken->GetErrors().empty());
+		ShaderCompiler::Register();
 		Project::SetActive(nullptr);
 		CHECK_FALSE(FileSystem::HasMountedPacks());
 	}

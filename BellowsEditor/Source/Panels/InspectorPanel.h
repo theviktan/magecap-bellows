@@ -58,6 +58,8 @@ namespace Bellows {
 		void DrawBlendSpacePlot(AnimatorComponent& component, const BlendSpace& space, const MeshSkin& skin);
 		void DrawSpriteAnimator(Entity entity, SpriteAnimatorComponent& component);
 		bool DrawMaterialEditor(const Ref<Material>& material, const std::string& assetPath);
+		// A material's custom shader: a button to open it, its errors and its settings. True when one changed.
+		bool DrawMaterialShaderSettings(const Ref<Material>& material);
 		// A tileset's image, tile size, margin, spacing and filter, and its tiles to click solid or not.
 		// Changes are saved to its file when the mouse lets go.
 		void DrawTileSetEditor(const Ref<TileSet>& tileSet, const std::string& assetPath);

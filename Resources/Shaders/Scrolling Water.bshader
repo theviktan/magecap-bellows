@@ -1,0 +1,38 @@
+shader_type surface;
+
+// Moving water for a flat surface (a pond, a river, the sea): two copies of a ripple normal map slide
+// across each other, and gentle waves lift the surface. For see-through water, set the material's
+// Alpha Mode to Blend. Without a ripple texture it's smooth water with only the waves.
+
+uniform vec4 water_color : color = vec4(0.1, 0.35, 0.45, 0.85);
+// A water normal map; the material's Wrap U and Wrap V should be Repeat.
+uniform sampler2D ripples : normal;
+// How the ripples drift, in texture widths a second.
+uniform vec2 flow = vec2(0.03, 0.02);
+// How many times the ripples repeat across the surface.
+uniform float ripple_scale : range(0.1, 20.0) = 4.0;
+// How strongly the ripples catch the light.
+uniform float ripple_strength : range(0.0, 2.0) = 0.6;
+// How high the waves rise, in meters, and how fast they roll.
+uniform float wave_height : range(0.0, 1.0) = 0.05;
+uniform float wave_speed : range(0.0, 5.0) = 1.0;
+
+void vertex() {
+	VERTEX.y += sin(VERTEX.x * 2.0 + TIME * wave_speed) * cos(VERTEX.z * 1.7 + TIME * wave_speed * 0.8) * wave_height;
+}
+
+void surface() {
+	// Two copies of the ripples, at different sizes, drifting different ways.
+	vec2 uv_a = UV * ripple_scale + flow * TIME;
+	vec2 uv_b = UV * ripple_scale * 0.7 - flow.yx * TIME * 1.3;
+	vec2 tilt_a = texture(ripples, uv_a).xy * 2.0 - 1.0;
+	vec2 tilt_b = texture(ripples, uv_b).xy * 2.0 - 1.0;
+	vec2 tilt = (tilt_a + tilt_b) * 0.5 * ripple_strength;
+
+	// The surface lies flat, so the ripples tilt its normal along the ground (x and z).
+	NORMAL = normalize(NORMAL + vec3(tilt.x, 0.0, tilt.y));
+	ALBEDO = water_color.rgb;
+	ALPHA = water_color.a;
+	METALLIC = 0.0;
+	ROUGHNESS = 0.05;
+}

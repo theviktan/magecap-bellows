@@ -216,6 +216,7 @@ namespace Bellows {
 		// Every linked copy in the edited scene made again from its prefab file as it is now (after a
 		// prefab was saved here or changed on disk). While playing, it waits until play stops.
 		void RefreshPrefabCopies();
+		void ReloadChangedShaders();
 
 		// Prefab mode: a prefab opened in place of the scene (the editor shows one scene at a time). The
 		// scene is put aside with its undo steps and comes back as it was, its copies updated.
@@ -541,6 +542,10 @@ namespace Bellows {
 		static constexpr float c_PrefabWatchInterval = 1.0f;
 		FileWatcher m_PrefabWatcher;
 		float m_PrefabWatchElapsed = 0.0f;
+		// Custom shaders saved on disk (in the script editor or another one) are compiled again, in play too.
+		static constexpr float c_ShaderWatchInterval = 1.0f;
+		FileWatcher m_ShaderWatcher;
+		float m_ShaderWatchElapsed = 0.0f;
 		// Declared before the panels, which use it, so it outlives them.
 		ScriptDebugger m_ScriptDebugger;
 		bool m_DebugStopPending = false;	// A script stopped; the game pauses at the end of the update

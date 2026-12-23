@@ -29,23 +29,45 @@ layout(location = 12) out vec4 v_Color;		// The point color (white for none)
 // The prepass and lighting pass must produce bit-identical depth for EQUAL depth testing.
 invariant gl_Position;
 
+#ifdef BELLOWS_CUSTOM
+// A custom shader (Bellows compiles this file again with the .bshader's code; the built-in build has none).
+#include "BellowsCustom.glsl"
+#endif
+
 void main()
 {
+	vec3 position = a_Position;
+	vec3 objectNormal = a_Normal;
+	vec2 texCoord = a_TexCoord;
+	vec4 color = LoadColor();
+#ifdef BELLOWS_CUSTOM
+	// The custom shader's vertex() moves the point (and its normal, UV and color) in the mesh's own space.
+	VERTEX = position;
+	NORMAL = objectNormal;
+	UV = texCoord;
+	COLOR = color;
+	TIME = u_Frame.CustomShaderParams.w;
+	BellowsCustomVertex();
+	position = VERTEX;
+	objectNormal = NORMAL;
+	texCoord = UV;
+	color = COLOR;
+#endif
 	mat4 skin = SkinMatrix(u_Object.JointOffset, a_Joints, a_Weights);
-	vec4 worldPosition = skin * vec4(a_Position, 1.0);
+	vec4 worldPosition = skin * vec4(position, 1.0);
 
 	v_WorldPosition = worldPosition.xyz;
-	v_Normal = normalize(SkinNormalMatrix(skin) * a_Normal);
+	v_Normal = normalize(SkinNormalMatrix(skin) * objectNormal);
 	// A mirrored pose flips the bitangent the fragment shader rebuilds from the normal and tangent.
 	v_Tangent = vec4(normalize(mat3(skin) * a_Tangent.xyz), determinant(mat3(skin)) < 0.0 ? -a_Tangent.w : a_Tangent.w);
-	v_TexCoord = a_TexCoord;
+	v_TexCoord = texCoord;
 	LoadUVMaps(a_TexCoord, v_UVMaps);
-	v_Color = LoadColor();
+	v_Color = color;
 	v_ViewDepth = -(u_Frame.View * worldPosition).z;
 	v_EntityID = u_Object.EntityID;
 
 	v_CurrentClip = u_Frame.UnjitteredViewProjection * worldPosition;
-	v_PreviousClip = u_Frame.PreviousViewProjection * (SkinMatrix(u_Object.PreviousJointOffset, a_Joints, a_Weights) * vec4(a_Position, 1.0));
+	v_PreviousClip = u_Frame.PreviousViewProjection * (SkinMatrix(u_Object.PreviousJointOffset, a_Joints, a_Weights) * vec4(position, 1.0));
 
 	gl_Position = u_Frame.ViewProjection * worldPosition;
 }

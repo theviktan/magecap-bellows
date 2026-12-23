@@ -1028,6 +1028,7 @@ namespace Bellows::UI {
 			case AssetType::Terrain:		return ICON_MAP;
 			case AssetType::Effect:			return ICON_SPARKLES;
 			case AssetType::Voxels:			return ICON_BRICK_WALL;
+			case AssetType::Shader:			return ICON_BRACES;
 			default:						return ICON_FILE;
 		}
 	}
@@ -1052,6 +1053,7 @@ namespace Bellows::UI {
 			case AssetType::Terrain:		return IM_COL32(150, 190, 110, 255);
 			case AssetType::Effect:			return IM_COL32(255, 176, 84, 255);
 			case AssetType::Voxels:			return IM_COL32(170, 140, 100, 255);
+			case AssetType::Shader:			return IM_COL32(196, 150, 255, 255);
 			default:						return Theme::TextMuted;
 		}
 	}

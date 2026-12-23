@@ -47,6 +47,7 @@ struct FrameData
 	vec4 TemporalParams;			// x = 1 when TAA is on (the prepass writes motion vectors), y = texture mip bias (upscaling)
 
 	vec4 AreaLightParams;			// x = area light count, y = area shadow map texel size, z = PCF sample count
+	vec4 CustomShaderParams;		// Custom shaders only: xyz = the render origin (world positions are relative to it), w = TIME
 };
 
 struct PointLight

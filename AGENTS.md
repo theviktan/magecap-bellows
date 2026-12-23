@@ -21,7 +21,7 @@ fully scriptable so agents can build games through it.
 | `Python/` | The Python package games import (`bellows/__init__.py`, `bellows/editor.py`) and `_bellows.pyi`, the generated type stub of the native module (for editors and type checkers). |
 | `Projects/FeatureTest/` | Sample project using every component; `Assets/Scripts/FeatureTest.py` tests the whole scripting API, after `FeatureTest.forge` tests it from ForgeScript. Rebuilt by `Tools/BuildFeatureTest.py`. |
 | `Projects/FeatureTest2D/` | The 2D sample: a 2D project whose scene puts the 2D engine to work (camera, sprites, animation, tilemaps, every 2D body and collider, triggers, one-way platforms); `FeatureTest2D.forge` checks how it behaves and `FeatureTest2D.py` reports. Rebuilt by `Tools/BuildFeatureTest2D.py`. |
-| `Resources/` | Editor fonts and icons; the app icon (`Icons/Bellows.svg`, its source, and the generated `Bellows.png` and `Bellows.ico`; the build adds ForgeScript's `Icons/ForgeScript.png` from `ForgeScript/Icons`, shown on `.forge` files); `Effects/`, the starter effects the Content panel offers (made by `Tools/BuildStarterEffects.py`) and their models; `forgescript-api.json`, the generated script API description `forgescript --lsp` reads (copied next to the programs). |
+| `Resources/` | Editor fonts and icons; the app icon (`Icons/Bellows.svg`, its source, and the generated `Bellows.png` and `Bellows.ico`; the build adds ForgeScript's `Icons/ForgeScript.png` from `ForgeScript/Icons`, shown on `.forge` files); `Effects/`, the starter effects the Content panel offers (made by `Tools/BuildStarterEffects.py`) and their models; `Shaders/`, the starter custom shaders it offers (written by hand, compiled by a unit test); `forgescript-api.json`, the generated script API description `forgescript --lsp` reads (copied next to the programs). |
 | `Tools/` | `bellows_cli.py` (agent client), `BuildFeatureTest.py`, `BuildFeatureTest2D.py`, `GenerateIconHeader.py`, `GenerateTestFonts.py` (writes the CFF test font), `GenerateTestModels.py` (writes the skinned, animated test models), `GenerateEffectModels.py` (writes the rock and crate models the starter effects use, `Resources/Effects/Models`), `BuildStarterEffects.py` (run in the editor: makes the starter effects, `Resources/Effects/*.beffect` and `Starters.json`, through the effect tab), `GenerateAppIcon.py` (rebuilds an app icon's PNG and ICO from its SVG; by default `Resources/Icons/Bellows.svg`), `GeneratePythonStubs.py` (writes `Python/_bellows.pyi`), `LTC/GenerateLTCTables.cpp` (writes the area lights' tables, `Bellows/Source/Bellows/Renderer/LTCTables.inl`; built with the tests as `GenerateLTCTables`), `PackageRelease.py` (ready-to-run package with bundled Python; CI uploads it for Windows), `CheckNoAiStamps.py` (rule 7: no tool notices or AI co-authors in tracked files or commit messages, Assisted-by lines only in the agreed form, no AI names or addresses on commits, no C2PA stamps in images), `Installer/MageCapBellows.iss` (the Windows setup program, Inno Setup 6), `WriteUpdateManifest.py` (writes a release's `update.json`), `UpdateServer/` (the Cloudflare Worker at updates.magecapgames.com that serves updates from the GitHub releases; see `docs/Updates.md`), `CheckRoadmap.py` (checks `docs/Roadmap.md`'s feature checklist, and at a release that every row planned for it is Done). |
 | `docs/` | `ScriptingAPI.md`, `EditorAutomation.md`, `ForgeScript/` (language guide, reference, C++ API), `ReleaseNotes/<version>.md` (the text of each GitHub Release), images. |
 | `vendor/` | Third-party code as git submodules plus `vendor/CMakeLists.txt`. Never edit submodule contents. The one change to third-party code, GLFW's `win32_window.c` on Windows, is a copy `vendor/CMakeLists.txt` makes at configure time (`ThirdPartyNotices.md` says what and why). |
@@ -80,7 +80,7 @@ Run a single doctest case with `build/linux-debug/bin/BellowsTests -tc="*name*"`
 
 `BellowsTests/Source/FuzzTests.cpp` fuzzes every loader that reads a file a user or a download can
 hand the engine (images, glTF, fonts, audio, scenes, prefabs, materials, themes, `.bimport`,
-`.bproject`, `.bnav` navmeshes, `.bgi` baked GI, `.btex` imported textures, `.bmodel` imported models, `.bpak` asset packs, `.btileset` tilesets, `.bspriteframes` sprite frames, `.btimeline` timelines, `.bterrain` terrains, `.beffect` effects, `.bvoxel` voxel terrains, and a player's `Settings/Accessibility.json` and `Settings/Controls.json`). It mutates valid files from a fixed seed, so a run is the same everywhere, and writes
+`.bproject`, `.bnav` navmeshes, `.bgi` baked GI, `.btex` imported textures, `.bmodel` imported models, `.bpak` asset packs, `.btileset` tilesets, `.bspriteframes` sprite frames, `.btimeline` timelines, `.bterrain` terrains, `.beffect` effects, `.bvoxel` voxel terrains, `.bshader` custom shaders and their compiled `.bshaderc`, and a player's `Settings/Accessibility.json` and `Settings/Controls.json`). It mutates valid files from a fixed seed, so a run is the same everywhere, and writes
 each input to `TestOutput/Fuzz/<target>/` before loading it, so a crash leaves its file there. A
 loader that reads a new kind of file gets a fuzz test there too. CI runs a few hundred inputs per
 loader; before a release, or after changing a loader, run longer and under AddressSanitizer, which
@@ -407,6 +407,19 @@ namespace Bellows {
   so saving, duplicating and the Hierarchy pass over them), made again when the effect's version changes, and
   `EffectSystem::Update` (before the particles) turns each layer (a root's child with an `EffectLayerComponent`)
   on and off at its times. Scripts hear `effect finished` after every effect has stepped.
+* Custom shaders (`.bshader`, `Renderer/CustomShader.h`, `docs/Shaders.md`): Godot-style GLSL whose
+  settings and `vertex()`/`surface()` code go into the engine's own mesh shaders. Seven of them (`Mesh.vert`,
+  `MeshSkinned.vert`, `DepthNormal.frag`, `PBR.frag`, `Shadow.vert`, `ShadowSkinned.vert`, `Shadow.frag`) have
+  `#ifdef BELLOWS_CUSTOM` paths that include `BellowsCustom.glsl`, which `CustomShaders::MakeInclude` writes per
+  shader; the build's own SPIR-V never defines it, so built-in output doesn't change. They're compiled while the
+  editor runs by `BellowsShaderCompiler` (`Bellows/ShaderCompiler/`, glslang), a library only the editor and the
+  tests link, which registers itself with `CustomShaders::SetCompiler`; games load the results from the import
+  cache or their pack (`.bshaderc`, named with a hash of the seven shaders and `Include/`, so a change to them
+  compiles every custom shader again). A material's custom settings are set 1's bindings 9 (a std140 block) and
+  10 to 13 (textures); `FrameData::CustomShaderParams` and `ShadowData::CustomShaderParams` carry the render
+  origin and `TIME`. `SceneRenderer` makes each shader's pipelines when a draw first needs them, with the same
+  states as the built-in passes. A change to one of the seven keeps both paths compiling (the custom-shader
+  tests compile every starter).
 * The CPU profiler (`Core/Profiler.h`, shown in **View → Profiler**) times the main thread's frame.
   A new part of the frame gets a `BW_PROFILE_SCOPE("Name")`; a name built at run time (a script's
   file) goes through `Profiler::Intern` once and is kept. Scopes on other threads are ignored.

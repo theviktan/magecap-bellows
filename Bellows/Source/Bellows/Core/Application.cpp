@@ -8,6 +8,7 @@
 #include "Bellows/Core/Profiler.h"
 #include "Bellows/ImGui/ImGuiLayer.h"
 #include "Bellows/Renderer/Blitter.h"
+#include "Bellows/Renderer/CustomShader.h"
 #include "Bellows/Renderer/RenderDevice.h"
 #include "Bellows/Renderer/Renderer.h"
 #include "Bellows/Scripting/ScriptEngine.h"
@@ -191,6 +192,7 @@ namespace Bellows {
 		timestep = std::min(timestep, 0.1f);
 		m_LastFrameTime = timestep;
 		m_Time += timestep;
+		CustomShaders::AdvanceTime(timestep);
 
 		Profiler::BeginFrame(m_FrameCount);
 		Input::BeginFrame();

@@ -52,6 +52,7 @@ namespace Bellows::ShaderInterop {
 		glm::vec4 TemporalParams;
 
 		glm::vec4 AreaLightParams;
+		glm::vec4 CustomShaderParams;	// Custom shaders: xyz = the render origin (positions are relative to it), w = TIME
 	};
 
 	struct PointLight
@@ -157,6 +158,7 @@ namespace Bellows::ShaderInterop {
 	{
 		glm::mat4 LightViewProjection;
 		glm::uvec4 Skin;		// Skinned casters: x = the first of the draw's joint matrices
+		glm::vec4 CustomShaderParams;	// As FrameData's, for custom shaders' shadows
 	};
 
 	struct MaterialData
@@ -229,7 +231,7 @@ namespace Bellows::ShaderInterop {
 	};
 
 	static_assert(sizeof(FrameData) % 16 == 0, "FrameData must be 16-byte aligned for std140");
-	static_assert(sizeof(FrameData) == 6 * 64 + 3 * 16 + 2 * 16 + 4 * 64 + 4 * 16 + 3 * 16 + 3 * 16 + 3 * 16 + 2 * 64 + 16 + 16, "FrameData layout mismatch");
+	static_assert(sizeof(FrameData) == 6 * 64 + 3 * 16 + 2 * 16 + 4 * 64 + 4 * 16 + 3 * 16 + 3 * 16 + 3 * 16 + 2 * 64 + 16 + 16 + 16, "FrameData layout mismatch");
 	static_assert(sizeof(LightData) == MaxPointLights * 32 + MaxSpotLights * 64 + MaxAreaLights * 96, "LightData layout mismatch");
 	static_assert(sizeof(AreaShadowData) == MaxShadowedAreaLights * 6 * 64, "AreaShadowData layout mismatch");
 	static_assert(sizeof(Decal) == 112, "Decal layout mismatch");
@@ -240,7 +242,7 @@ namespace Bellows::ShaderInterop {
 	static_assert(sizeof(DecalData) == 16 + MaxDecals * 112, "DecalData layout mismatch");
 	static_assert(sizeof(ObjectData) == 16, "ObjectData layout mismatch");
 	static_assert(sizeof(InstanceData) == 144, "InstanceData layout mismatch");
-	static_assert(sizeof(ShadowData) == 80, "ShadowData layout mismatch");
+	static_assert(sizeof(ShadowData) == 96, "ShadowData layout mismatch");
 	static_assert(sizeof(MaterialData) == 80, "MaterialData layout mismatch");
 	static_assert(sizeof(TerrainShaderData) == 288, "TerrainShaderData layout mismatch");
 	static_assert(sizeof(GpuParticleData) == 64 + 16 * 14 + 16 * 2 * MaxGpuParticleKeys + 16 * (MaxGpuParticleKeys / 4), "GpuParticleData layout mismatch");

@@ -485,6 +485,23 @@ namespace Bellows {
 			bool IsComplete() const;
 		};
 
+		// The mesh passes a material is drawn in (a custom shader has its own pipelines for each).
+		enum class MeshPass : uint8_t
+		{
+			Prepass = 0,
+			Opaque,
+			Transparent,
+		};
+
+		// A custom shader's pipelines: every mesh pass's, and the shadows'.
+		struct CustomPipelines
+		{
+			std::weak_ptr<CustomShader> Shader;
+			MeshPassPipelines Passes[3];		// [MeshPass]
+			nvrhi::GraphicsPipelineHandle Shadow[2];	// [skinned]
+			bool Complete = false;
+		};
+
 		struct LineVertex
 		{
 			glm::vec3 Position;
@@ -653,7 +670,18 @@ namespace Bellows {
 		void DrawFullscreen(nvrhi::ICommandList* commandList, nvrhi::IGraphicsPipeline* pipeline, nvrhi::IFramebuffer* framebuffer,
 			nvrhi::IBindingSet* bindingSet, uint32_t width, uint32_t height);
 		void DrawMeshes(nvrhi::ICommandList* commandList, const std::vector<DrawCommand>& draws, const std::vector<DrawBatch>& batches,
-			nvrhi::IFramebuffer* framebuffer, const MeshPassPipelines& pipelines, bool lightingPass = false);
+			nvrhi::IFramebuffer* framebuffer, const MeshPassPipelines& pipelines, MeshPass pass, bool lightingPass = false);
+		nvrhi::GraphicsPipelineHandle CreateMeshPipeline(nvrhi::IShader* vs, nvrhi::IShader* ps, bool skinned, nvrhi::IBindingLayout* passLayout,
+			const nvrhi::FramebufferInfo& info, const nvrhi::RenderState& state) const;
+		// Every pipeline of a mesh pass: static or skinned, one- or two-sided, as made or mirrored.
+		MeshPassPipelines CreateMeshPass(nvrhi::IShader* staticVS, nvrhi::IShader* skinnedVS, nvrhi::IShader* ps, const nvrhi::FramebufferInfo& info,
+			nvrhi::RenderState state) const;
+		// A custom shader's pipelines for every mesh pass and the shadows, made on first use; null when its
+		// material should be drawn as it is (the shader isn't ready, or the GPU refused it).
+		const CustomPipelines* GetCustomPipelines(const Material& material);
+		// The shadow pipeline for a caster: its material's custom shader's, or the plain one.
+		nvrhi::IGraphicsPipeline* GetShadowPipeline(const DrawCommand& draw);
+		void PruneCustomPipelines();
 		// Groups a sorted draw list into batches, writing each static batch's copies to m_Instances.
 		// 'sameWinding' keeps mirrored copies apart, for passes that cull back faces.
 		void BuildBatches(const std::vector<DrawCommand>& draws, std::vector<DrawBatch>& batches, bool sameWinding);
@@ -869,6 +897,12 @@ namespace Bellows {
 		nvrhi::GraphicsPipelineHandle m_ShadowPipeline;
 		nvrhi::GraphicsPipelineHandle m_ShadowSkinnedPipeline;
 		MeshPassPipelines m_PrepassPipelines, m_OpaquePipelines, m_TransparentPipelines;
+		// What the mesh passes draw into and how, kept to make a custom shader's pipelines the same way.
+		nvrhi::FramebufferInfo m_PrepassInfo, m_SurfaceInfo;
+		nvrhi::RenderState m_PrepassState, m_OpaqueState, m_TransparentState, m_ShadowState;
+		// Each custom shader's pipelines, made the first time a material with it is drawn, by shader ID.
+		// One whose shader is gone is let go (PruneCustomPipelines); one that couldn't be made stays empty.
+		std::unordered_map<uint64_t, CustomPipelines> m_CustomPipelines;
 		nvrhi::GraphicsPipelineHandle m_TerrainPipelines[2];	// The lighting pass of terrain chunks: [mirrored]
 		nvrhi::GraphicsPipelineHandle m_SkyboxPipeline;
 		nvrhi::GraphicsPipelineHandle m_SSAOPipeline, m_SSAOBlurPipeline;

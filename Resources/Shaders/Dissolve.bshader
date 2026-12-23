@@ -1,0 +1,49 @@
+shader_type surface;
+
+// Burns the surface away in a cloudy pattern with a glowing edge: for things that vanish or appear.
+// Move amount from 0 (whole) to 1 (gone), in the Inspector or from a script. Its shadow burns away too.
+
+// How much has burned away.
+uniform float amount : range(0.0, 1.0) = 0.5;
+// The size of the pattern: bigger numbers make smaller patches.
+uniform float pattern_scale : range(1.0, 40.0) = 8.0;
+// How wide the glowing edge is.
+uniform float edge_width : range(0.0, 0.3) = 0.08;
+uniform vec3 edge_color : color = vec3(1.0, 0.45, 0.1);
+// How bright the edge glows.
+uniform float edge_glow : range(0.0, 20.0) = 6.0;
+
+// A number from 0 to 1 that looks random for each grid cell.
+float cell_random(vec2 cell) {
+	return fract(sin(dot(cell, vec2(127.1, 311.7))) * 43758.5453);
+}
+
+// Smooth noise: the random numbers of the four nearest cells, blended.
+float smooth_noise(vec2 point) {
+	vec2 cell = floor(point);
+	vec2 inside = fract(point);
+	vec2 blend = inside * inside * (3.0 - 2.0 * inside);
+	float a = cell_random(cell);
+	float b = cell_random(cell + vec2(1.0, 0.0));
+	float c = cell_random(cell + vec2(0.0, 1.0));
+	float d = cell_random(cell + vec2(1.0, 1.0));
+	return mix(mix(a, b, blend.x), mix(c, d, blend.x), blend.y);
+}
+
+// Clouds: four sizes of noise added together, from 0 to 1.
+float clouds(vec2 point) {
+	float total = smooth_noise(point) * 0.5 + smooth_noise(point * 2.0) * 0.25
+		+ smooth_noise(point * 4.0) * 0.125 + smooth_noise(point * 8.0) * 0.0625;
+	return total / 0.9375;
+}
+
+void surface() {
+	float pattern = clouds(UV * pattern_scale);
+	if (pattern < amount)
+		discard;
+
+	// Glows where the pattern is just above amount: the edge of the hole.
+	float edge = 1.0 - smoothstep(0.0, edge_width, pattern - amount);
+	edge *= step(0.001, amount);
+	EMISSION += edge_color * edge * edge_glow;
+}

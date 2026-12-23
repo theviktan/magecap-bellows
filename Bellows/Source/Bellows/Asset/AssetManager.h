@@ -42,6 +42,7 @@ namespace Bellows {
 		Terrain,		// .bterrain
 		Effect,			// .beffect
 		Voxels,			// .bvoxel
+		Shader,			// .bshader
 	};
 
 	const char* AssetTypeToString(AssetType type);
@@ -87,6 +88,13 @@ namespace Bellows {
 		static void SetDefaultModelFront(ModelFront front);
 		static ModelFront GetDefaultModelFront();
 		static Ref<Material> GetMaterial(const std::string& assetPath);
+		// A custom shader (.bshader, CustomShader.h). Never null for a path that isn't empty: a shader that
+		// can't be read or compiled comes back not ready, with its errors, and materials draw the plain look.
+		static Ref<CustomShader> GetShader(const std::string& assetPath);
+		// Loads a changed .bshader again. The shader already loaded takes on the new code in place, so every
+		// material holding it updates (loaded ones, ones scripts made, copies); loaded materials load its
+		// textures again too, in case a setting's hint changed. Its errors are logged.
+		static Ref<CustomShader> ReloadShader(const std::string& assetPath);
 		// A path "Runtime/Textures/<name>.png" is a texture a script made (RuntimeTextures.h), here as for
 		// GetMaterialTexture.
 		static Ref<Texture2D> GetTexture(const std::string& assetPath, TextureColorSpace colorSpace);
@@ -95,9 +103,11 @@ namespace Bellows {
 		static Ref<Texture2D> GetMaterialTexture(const std::string& assetPath, MaterialTextureUse use);
 		// A script-made texture's GPU texture; reported once and null when no texture has that path.
 		static Ref<Texture2D> GetRuntimeTexture(const std::string& assetPath, TextureColorSpace colorSpace);
-		// A material file's maps (each texture's asset path and use), as loading it reads them; a file that
-		// can't be read adds nothing. Preloading and exporting use it.
-		static void AddMaterialFileTextures(const std::filesystem::path& absolutePath, std::vector<std::pair<std::string, MaterialTextureUse>>& textures);
+		// A material file's maps and its custom shader's textures (each texture's asset path and use), as
+		// loading it reads them; a file that can't be read adds nothing. Preloading and exporting use it.
+		// 'assetDirectory' is the folder its paths are in (empty for the open project's).
+		static void AddMaterialFileTextures(const std::filesystem::path& absolutePath, std::vector<std::pair<std::string, MaterialTextureUse>>& textures,
+			const std::filesystem::path& assetDirectory = {});
 		static Ref<Environment> GetEnvironment(const std::string& assetPath);
 		// A font with its distance-field atlas. An empty path is the built-in font (Inter, shipped in
 		// Resources/Fonts next to the programs and in exported games), and BuiltinFontFaces its bold and

@@ -6,6 +6,7 @@
 #include "Bellows/Audio/AudioEngine.h"
 #include "Bellows/Core/Log.h"
 #include "Bellows/Scripting/ScriptEngine.h"
+#include "ShaderCompiler.h"
 
 namespace {
 
@@ -38,6 +39,9 @@ int main(int argc, char** argv)
 	logSpecification.LogFilePath = "BellowsTests.log";
 	Bellows::Log::Init(logSpecification);
 	Bellows::Log::SetBreakOnAssert(false);
+
+	// Custom shaders compile as they do in the editor.
+	Bellows::ShaderCompiler::Register();
 
 	// Audio (silent null device) and Python live for the whole run; the shared GPU application reuses them.
 	Bellows::AudioEngine::Init(true);

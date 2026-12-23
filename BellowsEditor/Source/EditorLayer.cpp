@@ -277,6 +277,7 @@ namespace Bellows {
 		m_UndoHistory.Clear();
 		m_PrefabMode.reset();
 		m_PrefabWatcher.Stop();
+		m_ShaderWatcher.Stop();
 		ScriptEngine::SetContextScene(nullptr);
 		m_RuntimeScene.reset();
 		m_EditorScene.reset();
@@ -322,6 +323,8 @@ namespace Bellows {
 		PrefabInstances::ClearCache();
 		m_PrefabWatcher.Start(project->GetAssetDirectory(), { ".bprefab" });
 		m_PrefabWatchElapsed = 0.0f;
+		m_ShaderWatcher.Start(project->GetAssetDirectory(), { ".bshader" });
+		m_ShaderWatchElapsed = 0.0f;
 		// A 2D project opens in the 2D view, a 3D one in the 3D view (before the scene frames its camera).
 		m_Camera.Set2D(project->GetConfig().Dimension == ProjectDimension::TwoD);
 
@@ -2239,6 +2242,16 @@ namespace Bellows {
 			}
 		}
 
+		if (m_ShaderWatcher.IsWatching())
+		{
+			m_ShaderWatchElapsed += timestep.GetSeconds();
+			if (m_ShaderWatchElapsed >= c_ShaderWatchInterval)
+			{
+				m_ShaderWatchElapsed = 0.0f;
+				ReloadChangedShaders();
+			}
+		}
+
 		// Prefab files changed on disk: polled while editing; changes made during play wait for its end.
 		if (m_PrefabWatcher.IsWatching() && m_SceneState == SceneState::Edit)
 		{
@@ -2289,6 +2302,17 @@ namespace Bellows {
 				BW_INFO("Reloaded {}", path);
 			else
 				BW_WARN("{} was not reloaded; the game keeps running the old code", path);
+		}
+	}
+
+	void EditorLayer::ReloadChangedShaders()
+	{
+		for (const std::string& path : m_ShaderWatcher.Poll())
+		{
+			if (AssetManager::ReloadShader(path)->IsReady())
+				BW_INFO("Compiled {}", path);
+			else
+				BW_WARN("{} has errors (above); its materials draw without it until it's fixed", path);
 		}
 	}
 

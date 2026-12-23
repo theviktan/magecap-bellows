@@ -21,45 +21,11 @@ layout(location = 0) out vec4 o_Color;
 layout(location = 1) out vec4 o_EnvironmentReflection;	// For screen-space reflections (the opaque pass only)
 layout(location = 2) out vec4 o_ReflectionWeight;
 
-vec3 ComputeNormal(vec2 uv)
-{
-	vec3 N = normalize(v_Normal);
-	if (!gl_FrontFacing)
-		N = -N;
-
-	if ((u_Material.Flags.y & TEXTURE_NORMAL) == 0u)
-		return N;
-
-	// Only x and y are read: imported normal maps are BC5, which keeps two channels. z is what makes the
-	// normal a unit vector, which a normal map's z is anyway.
-	vec2 normalXY = texture(sampler2D(u_NormalMap, s_Material), uv, u_Frame.TemporalParams.y).xy * 2.0 - 1.0;
-	vec3 tangentNormal = vec3(normalXY, sqrt(max(1.0 - dot(normalXY, normalXY), 0.0)));
-	tangentNormal.xy *= u_Material.Params.z;
-
-	vec3 T;
-	vec3 B;
-	if (abs(v_Tangent.w) > 0.5)
-	{
-		T = normalize(v_Tangent.xyz - N * dot(N, v_Tangent.xyz));
-		B = cross(N, T) * v_Tangent.w;
-	}
-	else
-	{
-		// No tangents in the mesh: derive a frame from screen-space derivatives.
-		vec3 dp1 = dFdx(v_WorldPosition);
-		vec3 dp2 = dFdy(v_WorldPosition);
-		vec2 duv1 = dFdx(uv);
-		vec2 duv2 = dFdy(uv);
-		vec3 dp2perp = cross(dp2, N);
-		vec3 dp1perp = cross(N, dp1);
-		T = dp2perp * duv1.x + dp1perp * duv2.x;
-		B = dp2perp * duv1.y + dp1perp * duv2.y;
-		float invMax = inversesqrt(max(dot(T, T), dot(B, B)) + 1e-12);
-		T *= invMax;
-		B *= invMax;
-	}
-	return normalize(mat3(T, B, N) * tangentNormal);
-}
+#ifdef BELLOWS_CUSTOM
+// A custom shader (Bellows compiles this file again with the .bshader's code; the built-in build has none).
+#include "BellowsCustom.glsl"
+#endif
+#include "MaterialSurface.glsl"
 
 // The UV texture 'texture' (UV_ALBEDO and so on) reads: each can be on any of the mesh's UV maps.
 vec2 TextureUV(uint texture)
@@ -67,6 +33,38 @@ vec2 TextureUV(uint texture)
 	return MaterialTextureUV(texture, v_TexCoord, v_UVMaps);
 }
 
+#ifdef BELLOWS_CUSTOM
+// A custom shader's surface: the material's surface at the point, changed by its surface(), then lit as a
+// material's is.
+void main()
+{
+	uint alphaMode = u_Material.Flags.x;
+	MaterialSurface surface = LoadMaterialSurface(SampleAlbedo(TextureUV(UV_ALBEDO)) * v_Color, v_TexCoord, v_UVMaps, v_Normal, v_Tangent,
+		v_WorldPosition);
+	surface = RunCustomSurface(surface, v_TexCoord, v_UVMaps, v_Color, v_WorldPosition, gl_FrontFacing);
+	if (alphaMode == 1u && surface.Alpha < u_Material.Params.w)
+		discard;
+	float alpha = alphaMode == 2u ? clamp(surface.Alpha, 0.0, 1.0) : 1.0;
+
+	if (u_Material.Flags.z == 1u || BELLOWS_CUSTOM_UNLIT)
+	{
+		o_Color = vec4(ApplySceneFog(surface.Albedo + surface.Emission, v_WorldPosition), alpha);
+		o_EnvironmentReflection = vec4(0.0, 0.0, 0.0, 1.0);
+		o_ReflectionWeight = vec4(0.0);
+		return;
+	}
+
+	float roughness = clamp(surface.Roughness, 0.045, 1.0);
+	float metallic = clamp(surface.Metallic, 0.0, 1.0);
+	vec3 geometricNormal = normalize(v_Normal) * (gl_FrontFacing ? 1.0 : -1.0);
+	vec3 color = ShadeSurface(v_WorldPosition, v_ViewDepth, surface.Albedo, surface.Normal, geometricNormal, metallic, roughness,
+		surface.Occlusion, alphaMode != 2u, alphaMode != 2u);
+	color += surface.Emission;
+
+	o_Color = vec4(ApplySceneFog(color, v_WorldPosition), alpha);
+	ReflectionTargets(v_WorldPosition, o_EnvironmentReflection, o_ReflectionWeight);
+}
+#else
 void main()
 {
 	vec4 albedoSample = SampleAlbedo(TextureUV(UV_ALBEDO)) * v_Color;
@@ -109,7 +107,7 @@ void main()
 	if ((u_Material.Flags.y & TEXTURE_OCCLUSION) != 0u)
 		occlusion = texture(sampler2D(u_OcclusionMap, s_Material), TextureUV(UV_OCCLUSION), u_Frame.TemporalParams.y).r;
 
-	vec3 N = ComputeNormal(TextureUV(UV_NORMAL));
+	vec3 N = ComputeSurfaceNormal(TextureUV(UV_NORMAL), v_Normal, v_Tangent, v_WorldPosition);
 	vec3 geometricNormal = normalize(v_Normal) * (gl_FrontFacing ? 1.0 : -1.0);
 	// Transparent surfaces take no SSAO or decals (a decal would float over what's behind them).
 	vec3 color = ShadeSurface(v_WorldPosition, v_ViewDepth, albedo, N, geometricNormal, metallic, roughness, occlusion,
@@ -124,3 +122,4 @@ void main()
 	o_Color = vec4(ApplySceneFog(color, v_WorldPosition), alpha);
 	ReflectionTargets(v_WorldPosition, o_EnvironmentReflection, o_ReflectionWeight);
 }
+#endif
