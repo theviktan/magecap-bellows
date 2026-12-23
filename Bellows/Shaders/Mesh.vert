@@ -53,6 +53,21 @@ void main()
 	texCoord = UV;
 	color = COLOR;
 #endif
+	// Where the point was last frame, for TAA's motion vectors: a custom vertex() that moves points over
+	// time runs again with last frame's TIME.
+	vec3 previousPosition = position;
+#ifdef BELLOWS_CUSTOM
+	if (u_Frame.TemporalParams.x > 0.5)
+	{
+		VERTEX = a_Position;
+		NORMAL = a_Normal;
+		UV = a_TexCoord;
+		COLOR = LoadColor();
+		TIME = u_Frame.CustomShaderPrevious.x;
+		BellowsCustomVertex();
+		previousPosition = VERTEX;
+	}
+#endif
 	vec4 worldPosition = a_Model * vec4(position, 1.0);
 	// The cofactor matrix carries normals through any scale, mirrored or squashed flat, without an inverse.
 	mat3 model = mat3(a_Model);
@@ -71,7 +86,7 @@ void main()
 	v_EntityID = a_EntityID;
 
 	v_CurrentClip = u_Frame.UnjitteredViewProjection * worldPosition;
-	v_PreviousClip = u_Frame.PreviousViewProjection * (a_PreviousModel * vec4(position, 1.0));
+	v_PreviousClip = u_Frame.PreviousViewProjection * (a_PreviousModel * vec4(previousPosition, 1.0));
 
 	gl_Position = u_Frame.ViewProjection * worldPosition;
 }

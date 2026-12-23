@@ -5108,6 +5108,10 @@ namespace Bellows {
 				material->SetShader(AssetManager::GetShader(material->ShaderPath));
 				changed = true;
 			}
+			if (material->GetShader() && material->GetShader()->GetDescription().HasVertex)
+				changed |= UI::Property("Cull Margin", properties.CullMargin, 0.05f, 0.0f, Material::MaxCullMargin, "%.2f m",
+					"How far its shader's vertex() can move the mesh's points, in meters. Culling gives the mesh this much more room, "
+					"so a swaying top isn't cut off at the screen's edge or lost from shadows. Bigger costs a little drawing time");
 			UI::EndPropertyGrid();
 		}
 		changed |= DrawMaterialShaderSettings(material);

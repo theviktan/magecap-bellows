@@ -1917,6 +1917,14 @@ namespace Bellows::Scripting {
 		material.Property("unlit", [](const ScriptMaterial& m) { return m.Instance->GetProperties().Unlit; },
 			[](const ScriptMaterial& m, bool v) { m.Instance->EditProperties().Unlit = v; },
 			"Shown as its albedo (and emissive) with no lights, shade or shadows on it, for flat-shaded art and sprites. It still casts shadows");
+		material.Property("cull_margin", [](const ScriptMaterial& m) { return m.Instance->GetProperties().CullMargin; },
+			[](const ScriptMaterial& m, float v)
+			{
+				if (!std::isfinite(v) || v < 0.0f || v > Material::MaxCullMargin)
+					throw ScriptValueError("A material's cull_margin is 0 to " + std::to_string(static_cast<int>(Material::MaxCullMargin)) + " meters");
+				m.Instance->EditProperties().CullMargin = v;
+			},
+			"How far, in meters, its custom shader's vertex() may move the mesh's points: culling gives the mesh that much more room");
 		material.Property("texture_filter", [](const ScriptMaterial& m) { return std::string(TextureFilterToString(m.Instance->GetProperties().Filter)); },
 			[](const ScriptMaterial& m, const std::string& v)
 			{

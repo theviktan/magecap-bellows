@@ -48,6 +48,7 @@ struct FrameData
 
 	vec4 AreaLightParams;			// x = area light count, y = area shadow map texel size, z = PCF sample count
 	vec4 CustomShaderParams;		// Custom shaders only: xyz = the render origin (world positions are relative to it), w = TIME
+	vec4 CustomShaderPrevious;		// Custom shaders only: x = last frame's TIME (TAA's motion vectors)
 };
 
 struct PointLight

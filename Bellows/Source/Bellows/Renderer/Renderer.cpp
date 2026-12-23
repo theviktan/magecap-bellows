@@ -708,7 +708,7 @@ namespace Bellows {
 
 		const nvrhi::TextureDesc& sourceDesc = texture->getDesc();
 		const nvrhi::Format format = sourceDesc.format;
-		if (format != nvrhi::Format::RGBA16_FLOAT && format != nvrhi::Format::RGBA32_FLOAT)
+		if (format != nvrhi::Format::RGBA16_FLOAT && format != nvrhi::Format::RGBA32_FLOAT && format != nvrhi::Format::RG16_FLOAT)
 		{
 			BW_CORE_ERROR("ReadbackTextureFloat: unsupported format {}", static_cast<int>(format));
 			return pixels;
@@ -744,6 +744,11 @@ namespace Bellows {
 				glm::vec4& pixel = pixels[static_cast<size_t>(y) * sourceDesc.width + x];
 				if (format == nvrhi::Format::RGBA32_FLOAT)
 					std::memcpy(&pixel, row + x * sizeof(glm::vec4), sizeof(glm::vec4));
+				else if (format == nvrhi::Format::RG16_FLOAT)
+				{
+					const auto* halves = reinterpret_cast<const uint16_t*>(row) + x * 2;
+					pixel = glm::vec4(HalfToFloat(halves[0]), HalfToFloat(halves[1]), 0.0f, 1.0f);
+				}
 				else
 				{
 					const auto* halves = reinterpret_cast<const uint16_t*>(row) + x * 4;

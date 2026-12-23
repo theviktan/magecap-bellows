@@ -339,6 +339,7 @@ void surface() { EMISSION += tint * strength * texture(mask, UV).r; }
 	material->SetShaderValue("pulse", glm::vec4(0.0f));
 	material->SetShaderValue("removed", glm::vec4(1.0f, 2.0f, 3.0f, 4.0f));	// A setting the shader no longer has
 	material->SetShaderTexture("mask", "Textures/Mask.png", nullptr);
+	material->EditProperties().CullMargin = 2.5f;
 	REQUIRE(AssetManager::SaveMaterial(material, "Materials/Glow.bmat"));
 
 	// The file keeps each value in its setting's shape.
@@ -354,6 +355,7 @@ void surface() { EMISSION += tint * strength * texture(mask, UV).r; }
 	REQUIRE(loaded);
 	CHECK(loaded->ShaderPath == "Shaders/Glow.bshader");
 	CHECK(loaded->HasReadyShader());
+	CHECK(loaded->GetProperties().CullMargin == doctest::Approx(2.5f));
 	CHECK(loaded->GetShaderValue("strength")->x == doctest::Approx(0.75f));
 	CHECK(*loaded->GetShaderValue("tint") == glm::vec4(1.0f, 0.5f, 0.25f, 0.0f));
 	CHECK(loaded->GetShaderValue("pulse")->x == 0.0f);
@@ -372,6 +374,9 @@ void surface() { EMISSION += tint * strength * texture(mask, UV).r; }
 	Ref<Material> bad = AssetManager::LoadMaterialFile(assets / "Materials" / "Bad.bmat");
 	REQUIRE(bad);
 	CHECK(bad->GetShaderValues().empty());
+	CHECK(bad->GetProperties().CullMargin == doctest::Approx(1.0f));		// Older files: the default
+	REQUIRE(FileSystem::WriteTextFile(assets / "Materials" / "Far.bmat", R"({ "Name": "Far", "CullMargin": 1e9 })"));
+	CHECK(AssetManager::LoadMaterialFile(assets / "Materials" / "Far.bmat")->GetProperties().CullMargin == doctest::Approx(Material::MaxCullMargin));
 	CHECK(bad->GetShaderValue("strength")->x == doctest::Approx(1.0f));
 
 	// A material whose shader is missing loads, keeps its path, and draws without it.
@@ -614,5 +619,132 @@ TEST_CASE("[gpu] A custom shader draws skinned meshes through their skinned shad
 	}
 	CHECK(columnPixels > 20);
 	CHECK(lifted.CenterID != 7u);
+	CHECK(RenderDevice::GetValidationErrorCount() == 0);
+}
+
+namespace {
+
+	// A small scene for culling: a camera at (0, 1, 6) looking at (0, 0.5, 0), a floor, and the given
+	// draws. Returns the entity ID at each point asked about.
+	struct CullingDraw
+	{
+		Ref<Material> MaterialPtr;
+		glm::vec3 Position;
+		glm::vec3 Scale { 1.0f };
+		uint32_t EntityID = 0;
+	};
+
+	std::vector<uint32_t> RenderCulling(const std::vector<CullingDraw>& draws, const std::vector<glm::uvec2>& points, const char* name,
+		bool occlusion = true)
+	{
+		SceneRenderer renderer;
+		renderer.SetViewportSize(320, 180);
+		renderer.GetSettings().OcclusionCulling = occlusion;
+		for (int frame = 0; frame < 2; frame++)
+		{
+			RenderCamera camera;
+			camera.Position = glm::vec3(0.0f, 1.0f, 6.0f);
+			camera.View = glm::lookAt(camera.Position, glm::vec3(0.0f, 0.5f, 0.0f), glm::vec3(0.0f, 1.0f, 0.0f));
+			camera.NearClip = 0.1f;
+			camera.FarClip = 200.0f;
+			camera.Projection = Math::PerspectiveProjection(glm::radians(50.0f), 320.0f / 180.0f, camera.NearClip, camera.FarClip);
+			renderer.BeginScene(camera);
+			DirectionalLightData sun;
+			sun.Direction = glm::normalize(glm::vec3(-0.4f, -1.0f, -0.3f));
+			sun.Intensity = 3.0f;
+			renderer.SubmitDirectionalLight(sun);
+			for (const CullingDraw& draw : draws)
+				renderer.SubmitMesh(Renderer::GetPrimitiveMesh(PrimitiveMesh::Cube), glm::scale(glm::translate(glm::mat4(1.0f), draw.Position), draw.Scale),
+					draw.EntityID, draw.MaterialPtr);
+			renderer.SubmitMesh(Renderer::GetPrimitiveMesh(PrimitiveMesh::Plane), glm::scale(glm::mat4(1.0f), glm::vec3(30.0f)), 1);
+			renderer.EndScene();
+		}
+		Renderer::ReadbackTexture(renderer.GetFinalImage()).SavePNG(BellowsTests::GetTestOutputDirectory() / (std::string("CustomShader_") + name + ".png"));
+		std::vector<uint32_t> ids;
+		for (const glm::uvec2& point : points)
+			ids.push_back(renderer.ReadEntityID(point.x, point.y));
+		return ids;
+	}
+
+}
+
+TEST_CASE("[gpu] A mesh a custom vertex() moves is culled by its material's Cull Margin, and occlusion culling leaves it alone")
+{
+	Application& application = BellowsTests::GetTestApplication();
+	REQUIRE(application.IsValid());
+	RenderDevice::ResetValidationErrorCount();
+	const glm::uvec2 center(160, 90);
+
+	// A cube placed 10 m to the left, out of view, that vertex() moves back to the middle.
+	Ref<Material> moved = ShadedMaterial("Moved", "shader_type surface;\nvoid vertex() { VERTEX.x += 10.0; }\nvoid surface() {}\n");
+	moved->EditProperties().CullMargin = 10.5f;
+	CHECK(RenderCulling({ { moved, glm::vec3(-10.0f, 0.5f, 0.0f), glm::vec3(1.0f), 7 } }, { center }, "CullMargin")[0] == 7u);
+	// With no margin, its own bounds are out of view, so it's culled: the margin is what kept it.
+	moved->EditProperties().CullMargin = 0.0f;
+	CHECK(RenderCulling({ { moved, glm::vec3(-10.0f, 0.5f, 0.0f), glm::vec3(1.0f), 7 } }, { center }, "NoCullMargin")[0] != 7u);
+
+	// Behind a wall, a cube vertex() moves out to the side is drawn: it's never hidden by where its
+	// triangles were, even with no margin.
+	Ref<Material> wallMaterial = CreateRef<Material>("Wall");
+	Ref<Material> beside = ShadedMaterial("Beside", "shader_type surface;\nvoid vertex() { VERTEX.x += 2.5; }\nvoid surface() {}\n");
+	beside->EditProperties().CullMargin = 0.0f;
+	const CullingDraw wall { wallMaterial, glm::vec3(0.0f, 1.0f, 2.0f), glm::vec3(2.0f, 2.0f, 0.2f), 5 };
+	const glm::uvec2 besideWall(229, 88);	// Where the moved cube shows, right of the wall (which ends near x = 208)
+	const std::vector<uint32_t> shown = RenderCulling({ wall, { beside, glm::vec3(0.0f, 0.5f, -1.0f), glm::vec3(1.0f), 7 } }, { center, besideWall },
+		"MovedFromBehindWall");
+	CHECK(shown[0] == 5u);
+	CHECK(shown[1] == 7u);
+	// Nor does a wall vertex() moves away hide what was behind where it stood.
+	Ref<Material> movedWall = ShadedMaterial("MovedWall", "shader_type surface;\nvoid vertex() { VERTEX.y += 40.0; }\nvoid surface() {}\n");
+	movedWall->EditProperties().CullMargin = 0.0f;
+	const std::vector<uint32_t> uncovered = RenderCulling({ { movedWall, wall.Position, wall.Scale, 5 }, { wallMaterial, glm::vec3(0.0f, 0.5f, -1.0f),
+		glm::vec3(1.0f), 7 } }, { center }, "WallMovedAway");
+	CHECK(uncovered[0] == 7u);
+	CHECK(RenderDevice::GetValidationErrorCount() == 0);
+}
+
+TEST_CASE("[gpu] With TAA, a custom vertex() that moves points over time gives them motion vectors")
+{
+	Application& application = BellowsTests::GetTestApplication();
+	REQUIRE(application.IsValid());
+	RenderDevice::ResetValidationErrorCount();
+
+	// The middle of the screen's motion vector after a few frames of TAA, the shader's TIME moving 0.05 s a frame.
+	const auto motionAtCenter = [](const Ref<Material>& material)
+	{
+		SceneRenderer renderer;
+		renderer.SetViewportSize(160, 90);
+		renderer.GetSettings().TAAEnabled = true;
+		// TIME from about 0, so the slide below stays in view.
+		CustomShaders::AdvanceTime(CustomShaders::c_TimeRollover - CustomShaders::GetTime());
+		for (int frame = 0; frame < 4; frame++)
+		{
+			CustomShaders::AdvanceTime(0.05);
+			RenderCamera camera;
+			camera.Position = glm::vec3(0.0f, 0.5f, 4.0f);
+			camera.View = glm::lookAt(camera.Position, glm::vec3(0.0f, 0.5f, 0.0f), glm::vec3(0.0f, 1.0f, 0.0f));
+			camera.NearClip = 0.1f;
+			camera.FarClip = 100.0f;
+			camera.Projection = Math::PerspectiveProjection(glm::radians(50.0f), 160.0f / 90.0f, camera.NearClip, camera.FarClip);
+			renderer.BeginScene(camera);
+			renderer.SubmitMesh(Renderer::GetPrimitiveMesh(PrimitiveMesh::Cube), glm::scale(glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 0.5f, 0.0f)),
+				glm::vec3(2.0f)), 7, material);
+			renderer.EndScene();
+		}
+		const std::vector<glm::vec4> motion = Renderer::ReadbackTextureFloat(renderer.GetMotionTexture());
+		REQUIRE(motion.size() == 160u * 90u);
+		return glm::vec2(motion[45u * 160u + 80u]);
+	};
+
+	Ref<Material> still = CreateRef<Material>("Still");
+	const glm::vec2 stillMotion = motionAtCenter(still);
+	CHECK(glm::length(stillMotion) < 1e-3f);
+	// It slides along x by 0.2 m a frame (TIME * 4): the motion vector says so, though the entity stands still.
+	Ref<Material> sliding = ShadedMaterial("Sliding", "shader_type surface;\nvoid vertex() { VERTEX.x += TIME * 4.0 / 2.0; }\nvoid surface() {}\n");
+	sliding->EditProperties().CullMargin = 1000.0f;
+	const glm::vec2 slidingMotion = motionAtCenter(sliding);
+	INFO("motion " << slidingMotion.x << ", " << slidingMotion.y);
+	CHECK(std::abs(slidingMotion.x) > 0.005f);
+	CHECK(std::abs(slidingMotion.y) < std::abs(slidingMotion.x) * 0.2f);
 	CHECK(RenderDevice::GetValidationErrorCount() == 0);
 }

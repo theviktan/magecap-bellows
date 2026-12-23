@@ -135,6 +135,19 @@ namespace Bellows {
 			glm::uvec4 SelectedIDs[8];
 		};
 
+		// A mesh pass's rasterizing: back faces culled or not, and a mirrored transform winding triangles the
+		// other way, so its front faces are clockwise (as glTF says for a node with a negative determinant).
+		nvrhi::RasterState MeshRasterState(bool doubleSided, bool mirrored)
+		{
+			nvrhi::RasterState state;
+			if (doubleSided)
+				state.setCullNone();
+			else
+				state.setCullBack();
+			state.setFrontCounterClockwise(!mirrored).setDepthClipEnable(true);
+			return state;
+		}
+
 		struct FrustumPlanes
 		{
 			std::array<glm::vec4, 6> Planes;
@@ -1484,7 +1497,7 @@ namespace Bellows {
 		std::vector<Candidate> candidates;
 		for (const DrawCommand& draw : m_OpaqueDraws)
 		{
-			if (draw.Skinned || draw.MaterialPtr->GetProperties().Mode != AlphaMode::Opaque)
+			if (draw.Skinned || draw.MovedByShader || draw.MaterialPtr->GetProperties().Mode != AlphaMode::Opaque)
 				continue;
 			const float radius = glm::length(draw.Bounds.GetExtents());
 			const float distance = glm::length(draw.Bounds.GetCenter() - m_Camera.Position);
@@ -1601,6 +1614,20 @@ namespace Bellows {
 
 	void SceneRenderer::PrepareDraw(DrawCommand& draw) const
 	{
+		// A custom shader's vertex() may move points outside the mesh's own bounds, as far as the material's
+		// Cull Margin says, so the draw is culled by the bounds grown that much.
+		const Ref<CustomShader>& shader = draw.MaterialPtr->GetShader();
+		draw.MovedByShader = shader && shader->IsReady() && shader->GetDescription().HasVertex;
+		if (draw.MovedByShader)
+		{
+			const float margin = draw.MaterialPtr->GetProperties().CullMargin;
+			if (std::isfinite(margin) && margin > 0.0f)
+			{
+				draw.Bounds.Min -= glm::vec3(margin);
+				draw.Bounds.Max += glm::vec3(margin);
+			}
+		}
+
 		const glm::vec3 center = draw.Bounds.GetCenter();
 		draw.SortKey = glm::dot(center - m_Camera.Position, center - m_Camera.Position);
 
@@ -1851,8 +1878,12 @@ namespace Bellows {
 		frame.AreaLightParams = glm::vec4(static_cast<float>(m_AreaLights.size()),
 			1.0f / static_cast<float>(m_AreaShadowMap ? m_AreaShadowMap->getDesc().width : 1u),
 			static_cast<float>(std::clamp(m_Settings.ShadowPCFSamples, 1u, 16u)), 0.0f);
-		// Custom shaders read true world positions (WORLD_POSITION) and TIME.
-		frame.CustomShaderParams = glm::vec4(m_RenderOrigin, CustomShaders::GetTime());
+		// Custom shaders read true world positions (WORLD_POSITION) and TIME, and last frame's TIME for TAA's
+		// motion vectors (this frame's on the first, so nothing seems to move).
+		const float shaderTime = CustomShaders::GetTime();
+		frame.CustomShaderParams = glm::vec4(m_RenderOrigin, shaderTime);
+		frame.CustomShaderPrevious = glm::vec4(m_LastShaderTime.value_or(shaderTime), 0.0f, 0.0f, 0.0f);
+		m_LastShaderTime = shaderTime;
 
 		commandList->writeBuffer(m_FrameBuffer, &frame, sizeof(frame));
 
@@ -2101,6 +2132,9 @@ namespace Bellows {
 			const size_t before = m_OpaqueDraws.size() + m_TransparentDraws.size();
 			const auto hidden = [this](const DrawCommand& draw)
 			{
+				// What a custom vertex() moves isn't where its triangles say: never hidden on their account.
+				if (draw.MovedByShader)
+					return false;
 				// Bounds are in world space and the buffer is relative to the camera; the subtraction
 				// rounds, so the box grows by more than it could move.
 				AABB box(ToRelative(draw.Bounds.Min), ToRelative(draw.Bounds.Max));
@@ -2403,66 +2437,75 @@ namespace Bellows {
 	SceneRenderer::MeshPassPipelines SceneRenderer::CreateMeshPass(nvrhi::IShader* staticVS, nvrhi::IShader* skinnedVS, nvrhi::IShader* ps,
 		const nvrhi::FramebufferInfo& info, nvrhi::RenderState state) const
 	{
-		// A mirrored transform winds triangles the other way, so its front faces are clockwise (as glTF says
-		// for a node with a negative determinant).
-		nvrhi::RasterState cullBack;
-		cullBack.setCullBack().setFrontCounterClockwise(true).setDepthClipEnable(true);
-		nvrhi::RasterState cullNone;
-		cullNone.setCullNone().setFrontCounterClockwise(true).setDepthClipEnable(true);
-
 		MeshPassPipelines pass;
 		for (int skinned = 0; skinned < 2; skinned++)
 			for (int doubleSided = 0; doubleSided < 2; doubleSided++)
 				for (int mirrored = 0; mirrored < 2; mirrored++)
 				{
-					state.rasterState = doubleSided ? cullNone : cullBack;
-					state.rasterState.setFrontCounterClockwise(!mirrored);
+					state.rasterState = MeshRasterState(doubleSided != 0, mirrored != 0);
 					pass.Pipelines[skinned][doubleSided][mirrored] = CreateMeshPipeline(skinned ? skinnedVS : staticVS, ps, skinned != 0,
 						Renderer::GetSceneBindingLayout(), info, state);
 				}
 		return pass;
 	}
 
-	const SceneRenderer::CustomPipelines* SceneRenderer::GetCustomPipelines(const Material& material)
+	SceneRenderer::CustomPipelines* SceneRenderer::FindCustomPipelines(const Ref<CustomShader>& shader)
 	{
-		const Ref<CustomShader>& shader = material.GetShader();
 		if (!shader || !shader->IsReady())
 			return nullptr;
-		auto found = m_CustomPipelines.find(shader->GetID());
-		if (found == m_CustomPipelines.end())
+		auto [found, added] = m_CustomPipelines.try_emplace(shader->GetID());
+		if (added)
+			found->second.Shader = shader;
+		return found->second.Failed ? nullptr : &found->second;
+	}
+
+	nvrhi::IGraphicsPipeline* SceneRenderer::GetCustomPipeline(const Material& material, MeshPass pass, bool skinned, bool doubleSided, bool mirrored)
+	{
+		const Ref<CustomShader>& shader = material.GetShader();
+		CustomPipelines* found = FindCustomPipelines(shader);
+		if (!found)
+			return nullptr;
+		CustomPipelines& custom = *found;
+		nvrhi::GraphicsPipelineHandle& pipeline = custom.Passes[static_cast<size_t>(pass)].Pipelines[skinned][doubleSided][mirrored];
+		if (!pipeline)
 		{
-			CustomPipelines pipelines;
-			pipelines.Shader = shader;
-			nvrhi::IShader* meshVS = shader->GetShader(CustomShaderStage::MeshVertex);
-			nvrhi::IShader* skinnedVS = shader->GetShader(CustomShaderStage::SkinnedVertex);
-			nvrhi::IShader* prepassPS = shader->GetShader(CustomShaderStage::Prepass);
-			nvrhi::IShader* surfacePS = shader->GetShader(CustomShaderStage::Surface);
-			nvrhi::IShader* shadowVS = shader->GetShader(CustomShaderStage::ShadowVertex);
-			nvrhi::IShader* shadowSkinnedVS = shader->GetShader(CustomShaderStage::ShadowSkinnedVertex);
-			nvrhi::IShader* shadowPS = shader->GetShader(CustomShaderStage::Shadow);
-			if (shader->IsReady())
+			nvrhi::RenderState state = pass == MeshPass::Prepass ? m_PrepassState : pass == MeshPass::Opaque ? m_OpaqueState : m_TransparentState;
+			state.rasterState = MeshRasterState(doubleSided, mirrored);
+			pipeline = CreateMeshPipeline(shader->GetShader(skinned ? CustomShaderStage::SkinnedVertex : CustomShaderStage::MeshVertex),
+				shader->GetShader(pass == MeshPass::Prepass ? CustomShaderStage::Prepass : CustomShaderStage::Surface), skinned,
+				Renderer::GetSceneBindingLayout(), pass == MeshPass::Prepass ? m_PrepassInfo : m_SurfaceInfo, state);
+			if (!pipeline)
 			{
-				pipelines.Passes[static_cast<size_t>(MeshPass::Prepass)] = CreateMeshPass(meshVS, skinnedVS, prepassPS, m_PrepassInfo, m_PrepassState);
-				pipelines.Passes[static_cast<size_t>(MeshPass::Opaque)] = CreateMeshPass(meshVS, skinnedVS, surfacePS, m_SurfaceInfo, m_OpaqueState);
-				pipelines.Passes[static_cast<size_t>(MeshPass::Transparent)] = CreateMeshPass(meshVS, skinnedVS, surfacePS, m_SurfaceInfo, m_TransparentState);
-				const nvrhi::FramebufferInfo shadowInfo = nvrhi::FramebufferInfo().setDepthFormat(c_DepthFormat);
-				pipelines.Shadow[0] = CreateMeshPipeline(shadowVS, shadowPS, false, Renderer::GetShadowBindingLayout(), shadowInfo, m_ShadowState);
-				pipelines.Shadow[1] = CreateMeshPipeline(shadowSkinnedVS, shadowPS, true, Renderer::GetShadowBindingLayout(), shadowInfo, m_ShadowState);
-				pipelines.Complete = pipelines.Passes[0].IsComplete() && pipelines.Passes[1].IsComplete() && pipelines.Passes[2].IsComplete()
-					&& pipelines.Shadow[0] && pipelines.Shadow[1];
+				custom.Failed = true;
+				BW_CORE_ERROR("The GPU couldn't make a pipeline for the custom shader '{}': its materials are drawn as they are", shader->GetPath());
+				return nullptr;
 			}
-			if (!pipelines.Complete)
-				BW_CORE_ERROR("The GPU couldn't make pipelines for the custom shader '{}': its material is drawn as it is", shader->GetPath());
-			found = m_CustomPipelines.emplace(shader->GetID(), std::move(pipelines)).first;
 		}
-		return found->second.Complete ? &found->second : nullptr;
+		return pipeline;
 	}
 
 	nvrhi::IGraphicsPipeline* SceneRenderer::GetShadowPipeline(const DrawCommand& draw)
 	{
-		if (const CustomPipelines* custom = GetCustomPipelines(*draw.MaterialPtr))
-			return custom->Shadow[draw.Skinned ? 1 : 0];
-		return draw.Skinned ? m_ShadowSkinnedPipeline : m_ShadowPipeline;
+		nvrhi::IGraphicsPipeline* plain = draw.Skinned ? m_ShadowSkinnedPipeline.Get() : m_ShadowPipeline.Get();
+		const Ref<CustomShader>& shader = draw.MaterialPtr->GetShader();
+		CustomPipelines* found = FindCustomPipelines(shader);
+		if (!found)
+			return plain;
+		CustomPipelines& custom = *found;
+		nvrhi::GraphicsPipelineHandle& pipeline = custom.Shadow[draw.Skinned ? 1 : 0];
+		if (!pipeline)
+		{
+			pipeline = CreateMeshPipeline(shader->GetShader(draw.Skinned ? CustomShaderStage::ShadowSkinnedVertex : CustomShaderStage::ShadowVertex),
+				shader->GetShader(CustomShaderStage::Shadow), draw.Skinned, Renderer::GetShadowBindingLayout(),
+				nvrhi::FramebufferInfo().setDepthFormat(c_DepthFormat), m_ShadowState);
+			if (!pipeline)
+			{
+				custom.Failed = true;
+				BW_CORE_ERROR("The GPU couldn't make a pipeline for the custom shader '{}': its materials are drawn as they are", shader->GetPath());
+				return plain;
+			}
+		}
+		return pipeline;
 	}
 
 	void SceneRenderer::PruneCustomPipelines()
@@ -2487,8 +2530,8 @@ namespace Bellows {
 
 			nvrhi::GraphicsState state;
 			state.pipeline = pipelines.Get(draw.Skinned, doubleSided, draw.Mirrored);
-			if (const CustomPipelines* custom = GetCustomPipelines(*draw.MaterialPtr))
-				state.pipeline = custom->Passes[static_cast<size_t>(pass)].Get(draw.Skinned, doubleSided, draw.Mirrored);
+			if (nvrhi::IGraphicsPipeline* custom = GetCustomPipeline(*draw.MaterialPtr, pass, draw.Skinned, doubleSided, draw.Mirrored))
+				state.pipeline = custom;
 			state.framebuffer = framebuffer;
 			state.viewport.addViewportAndScissorRect(viewport);
 			state.bindings = { m_SceneSet, draw.MaterialPtr->Prepare(commandList) };

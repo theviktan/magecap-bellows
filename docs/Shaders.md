@@ -104,6 +104,14 @@ Right-click a setting in the Inspector and choose **Use the shader's default** t
 Runs for each corner of the mesh before it's drawn, in the model's own space (before the entity's
 position, rotation and scale).
 
+Bellows doesn't draw what's off screen, and it judges that by the mesh's own size. When `vertex()` moves
+points further out (a treetop swaying, a wave rising), set the material's **Cull Margin** (it appears under
+the Shader field) to how far, in meters, they can go: the mesh gets that much more room, so it isn't cut off
+at the screen's edge or lost from shadows. It's 1 m to start; more costs a little drawing time. A mesh whose
+shader has `vertex()` is also left out of occlusion culling, so it never hides anything, nor is hidden.
+With TAA on, `vertex()` runs a second time with last frame's `TIME`, so movement over time gets its own
+motion vectors and doesn't smear.
+
 | Name | Type | |
 |------|------|-|
 | `VERTEX` | `vec3` | The corner's position. Change it to move the corner. |

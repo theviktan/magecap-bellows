@@ -2252,7 +2252,8 @@ print(glass.shader_parameters)                       # ['amount', 'pattern_scale
 value)` sets one for this material: `True`/`False` for a `bool`, a number for a `float` or an `int` (a whole
 one), a `Vec2`, `Vec3`, `Vec4` or `Color` (or a list of 2 to 4 numbers) for a vector, and a texture's path for a
 `sampler2D` (`""` for none). A name the shader hasn't got, or a value of the wrong kind, raises `ValueError`.
-`get_shader_parameter(name)` gives the material's value, or the shader's default: a number, `True`/`False`, a
+`cull_margin` (meters, 0 to 1000, 1 to start) is how far its shader's `vertex()` may move the mesh's points;
+culling gives the mesh that much more room. `get_shader_parameter(name)` gives the material's value, or the shader's default: a number, `True`/`False`, a
 `Vec3` for a `vec3`, a list of numbers for a `vec2` or `vec4`, a path for a texture. `shader_errors` lists why
 the shader isn't drawn (`"Dissolve.bshader:12: ..."`), empty when it compiled. In the editor a shader saved
 during Play compiles again at once, and `shader_errors` and `shader_parameters` read the new file from then on,

@@ -1586,6 +1586,11 @@ class Material:
     @unlit.setter
     def unlit(self, value: bool) -> None: ...
     @property
+    def cull_margin(self) -> float:
+        """How far, in meters, its custom shader's vertex() may move the mesh's points: culling gives the mesh that much more room"""
+    @cull_margin.setter
+    def cull_margin(self, value: float) -> None: ...
+    @property
     def texture_filter(self) -> str:
         """How its textures are read between pixels: "Linear" (smooth) or "Nearest" (pixelated, for pixel art and palettes)"""
     @texture_filter.setter

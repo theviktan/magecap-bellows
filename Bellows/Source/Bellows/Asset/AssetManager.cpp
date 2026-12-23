@@ -713,6 +713,7 @@ namespace Bellows {
 		json["AlphaCutoff"] = properties.AlphaCutoff;
 		json["DoubleSided"] = properties.DoubleSided;
 		json["Unlit"] = properties.Unlit;
+		json["CullMargin"] = properties.CullMargin;
 		json["TextureFilter"] = TextureFilterToString(properties.Filter);
 		json["WrapU"] = TextureWrapToString(properties.WrapU);
 		json["WrapV"] = TextureWrapToString(properties.WrapV);
@@ -776,6 +777,12 @@ namespace Bellows {
 		JsonRead(json, "AlphaCutoff", properties.AlphaCutoff);
 		JsonRead(json, "DoubleSided", properties.DoubleSided);
 		JsonRead(json, "Unlit", properties.Unlit);
+		JsonRead(json, "CullMargin", properties.CullMargin);
+		if (!std::isfinite(properties.CullMargin) || properties.CullMargin < 0.0f || properties.CullMargin > Material::MaxCullMargin)
+		{
+			BW_CORE_WARN("Material '{}': its CullMargin is held to 0 to {} meters", material->GetName(), Material::MaxCullMargin);
+			properties.CullMargin = std::isfinite(properties.CullMargin) ? std::clamp(properties.CullMargin, 0.0f, Material::MaxCullMargin) : 1.0f;
+		}
 		JsonRead(json, "UVTiling", properties.UVTiling);
 		JsonRead(json, "UVOffset", properties.UVOffset);
 		if (const auto uvMaps = json.find("UVMaps"); uvMaps != json.end() && uvMaps->is_object())

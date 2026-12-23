@@ -417,8 +417,10 @@ namespace Bellows {
   cache or their pack (`.bshaderc`, named with a hash of the seven shaders and `Include/`, so a change to them
   compiles every custom shader again). A material's custom settings are set 1's bindings 9 (a std140 block) and
   10 to 13 (textures); `FrameData::CustomShaderParams` and `ShadowData::CustomShaderParams` carry the render
-  origin and `TIME`. `SceneRenderer` makes each shader's pipelines when a draw first needs them, with the same
-  states as the built-in passes. A change to one of the seven keeps both paths compiling (the custom-shader
+  origin and `TIME`. `SceneRenderer` makes each of a shader's pipelines when a draw first needs it, with the same
+  states as the built-in passes. A draw whose shader has `vertex()` is culled by its bounds grown by the
+  material's `CullMargin` and stays out of occlusion culling (`DrawCommand::MovedByShader`), and with TAA its
+  `vertex()` runs again with last frame's TIME (`FrameData::CustomShaderPrevious`) for its motion vectors. A change to one of the seven keeps both paths compiling (the custom-shader
   tests compile every starter).
 * The CPU profiler (`Core/Profiler.h`, shown in **View → Profiler**) times the main thread's frame.
   A new part of the frame gets a `BW_PROFILE_SCOPE("Name")`; a name built at run time (a script's

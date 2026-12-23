@@ -83,6 +83,10 @@ namespace Bellows {
 		// Which of the mesh's UV maps each texture uses, 0 (the first) to Mesh::MaxUVMaps - 1, as a glTF
 		// texture's texCoord says. A map the mesh doesn't have reads the first.
 		std::array<uint8_t, c_MaterialTextureCount> UVMaps {};
+		// How far, in meters, a custom shader's vertex() may move the mesh's points: culling gives the mesh
+		// that much more room, so a swaying top isn't cut off at the screen's edge or lost from shadows.
+		// Unused without a shader that has vertex().
+		float CullMargin = 1.0f;
 
 		uint8_t GetUVMap(MaterialTexture texture) const { return UVMaps[static_cast<size_t>(texture)]; }
 		bool operator==(const MaterialProperties&) const = default;
@@ -94,6 +98,9 @@ namespace Bellows {
 	{
 	public:
 		explicit Material(std::string name = "Material");
+
+		// The most room a material's Cull Margin can give (meters).
+		static constexpr float MaxCullMargin = 1000.0f;
 
 		const std::string& GetName() const { return m_Name; }
 		void SetName(const std::string& name) { m_Name = name; }

@@ -53,6 +53,21 @@ void main()
 	texCoord = UV;
 	color = COLOR;
 #endif
+	// Where the point was last frame, for TAA's motion vectors: a custom vertex() that moves points over
+	// time runs again with last frame's TIME.
+	vec3 previousPosition = position;
+#ifdef BELLOWS_CUSTOM
+	if (u_Frame.TemporalParams.x > 0.5)
+	{
+		VERTEX = a_Position;
+		NORMAL = a_Normal;
+		UV = a_TexCoord;
+		COLOR = LoadColor();
+		TIME = u_Frame.CustomShaderPrevious.x;
+		BellowsCustomVertex();
+		previousPosition = VERTEX;
+	}
+#endif
 	mat4 skin = SkinMatrix(u_Object.JointOffset, a_Joints, a_Weights);
 	vec4 worldPosition = skin * vec4(position, 1.0);
 
@@ -67,7 +82,7 @@ void main()
 	v_EntityID = u_Object.EntityID;
 
 	v_CurrentClip = u_Frame.UnjitteredViewProjection * worldPosition;
-	v_PreviousClip = u_Frame.PreviousViewProjection * (SkinMatrix(u_Object.PreviousJointOffset, a_Joints, a_Weights) * vec4(position, 1.0));
+	v_PreviousClip = u_Frame.PreviousViewProjection * (SkinMatrix(u_Object.PreviousJointOffset, a_Joints, a_Weights) * vec4(previousPosition, 1.0));
 
 	gl_Position = u_Frame.ViewProjection * worldPosition;
 }

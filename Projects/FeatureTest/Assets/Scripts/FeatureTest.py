@@ -1299,6 +1299,10 @@ class FeatureTest(bellows.Script):
         self.check(shaded.get_shader_parameter("glow") == "", "a shader texture is cleared with \"\"")
         self.check(raises(lambda: setattr(shaded, "shader", "Textures/GroundTiles.png"), ValueError), "only .bshader files are shaders")
         self.check(isinstance(shaded.shader_errors, list), "Material shader_errors")
+        self.check(close(shaded.cull_margin, 1.0), "a material's cull margin starts at 1 m")
+        shaded.cull_margin = 2.5
+        self.check(close(shaded.cull_margin, 2.5) and raises(lambda: setattr(shaded, "cull_margin", -1.0), ValueError),
+                   "Material cull_margin, and a negative one is refused")
         shaded.shader = ""
         self.check(shaded.shader == "" and shaded.shader_parameters == []
                    and raises(lambda: shaded.get_shader_parameter("speed"), ValueError), "clearing a material's shader")

@@ -19,6 +19,7 @@
 
 #include <functional>
 #include <memory>
+#include <optional>
 #include <span>
 #include <unordered_map>
 #include <vector>
@@ -424,6 +425,8 @@ namespace Bellows {
 		void EndScene();
 
 		nvrhi::ITexture* GetFinalImage() const;
+		// TAA's motion vectors (RG16F, in UV units per frame), as the last frame's prepass wrote them.
+		nvrhi::ITexture* GetMotionTexture() const { return m_MotionTexture; }
 		// What the finished frame is for: an HDR screen, or SDR (the default). With HDR on, the final
 		// image's highlights go above 1.0 (UI white) up to the peak, for the HDR10 pass to send on.
 		void SetDisplayOutput(const HDR::DisplayOutput& output) { m_DisplayOutput = output; }
@@ -456,6 +459,9 @@ namespace Bellows {
 			bool Skinned = false;
 			bool Mirrored = false;			// Its transform turns space inside out (a negative scale), so its triangles wind clockwise
 			bool CastShadows = true;
+			// Its material's custom shader moves points in vertex(): Bounds include the material's Cull
+			// Margin, and occlusion culling leaves it alone (it neither hides nor is hidden).
+			bool MovedByShader = false;
 			float SortKey = 0.0f;
 			nvrhi::IBindingSet* TerrainSet = nullptr;	// A terrain chunk: its layers, for the lighting pass
 			const TerrainRenderData::Chunk* TerrainChunk = nullptr;	// A terrain chunk: itself
@@ -493,13 +499,14 @@ namespace Bellows {
 			Transparent,
 		};
 
-		// A custom shader's pipelines: every mesh pass's, and the shadows'.
+		// A custom shader's pipelines: every mesh pass's, and the shadows', each made when a draw first needs
+		// it (a material uses few of the variants, so a shader's first frame makes only those).
 		struct CustomPipelines
 		{
 			std::weak_ptr<CustomShader> Shader;
 			MeshPassPipelines Passes[3];		// [MeshPass]
 			nvrhi::GraphicsPipelineHandle Shadow[2];	// [skinned]
-			bool Complete = false;
+			bool Failed = false;				// The GPU refused one: its materials are drawn as they are
 		};
 
 		struct LineVertex
@@ -676,9 +683,12 @@ namespace Bellows {
 		// Every pipeline of a mesh pass: static or skinned, one- or two-sided, as made or mirrored.
 		MeshPassPipelines CreateMeshPass(nvrhi::IShader* staticVS, nvrhi::IShader* skinnedVS, nvrhi::IShader* ps, const nvrhi::FramebufferInfo& info,
 			nvrhi::RenderState state) const;
-		// A custom shader's pipelines for every mesh pass and the shadows, made on first use; null when its
-		// material should be drawn as it is (the shader isn't ready, or the GPU refused it).
-		const CustomPipelines* GetCustomPipelines(const Material& material);
+		// A custom shader's pipelines (made empty the first time), or null when its materials should be drawn as
+		// they are (no shader, it isn't ready, or the GPU refused one of its pipelines).
+		CustomPipelines* FindCustomPipelines(const Ref<CustomShader>& shader);
+		// The pipeline of a material's custom shader for one pass and variant, made on first use; null when the
+		// material should be drawn as it is (no shader, it isn't ready, or the GPU refused one of its pipelines).
+		nvrhi::IGraphicsPipeline* GetCustomPipeline(const Material& material, MeshPass pass, bool skinned, bool doubleSided, bool mirrored);
 		// The shadow pipeline for a caster: its material's custom shader's, or the plain one.
 		nvrhi::IGraphicsPipeline* GetShadowPipeline(const DrawCommand& draw);
 		void PruneCustomPipelines();
@@ -724,6 +734,7 @@ namespace Bellows {
 		std::unordered_map<uint64_t, std::vector<glm::mat4>> m_MotionPoses[2];
 		std::unordered_map<uint64_t, uint32_t> m_MotionKeyCounts;
 		uint32_t m_MotionCurrent = 0;					// Which of the pairs is this frame's
+		std::optional<float> m_LastShaderTime;			// Custom shaders' TIME in the last frame drawn
 		EnvironmentSettings m_Environment;
 		Ref<Environment> m_BoundEnvironment;
 		DirectionalLightData m_DirectionalLight;

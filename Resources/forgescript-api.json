@@ -1679,6 +1679,12 @@
 					"doc": "Shown as its albedo (and emissive) with no lights, shade or shadows on it, for flat-shaded art and sprites. It still casts shadows"
 				},
 				{
+					"name": "cull_margin",
+					"kind": "property",
+					"type": "float",
+					"doc": "How far, in meters, its custom shader's vertex() may move the mesh's points: culling gives the mesh that much more room"
+				},
+				{
 					"name": "texture_filter",
 					"kind": "property",
 					"type": "str",
