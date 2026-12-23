@@ -166,3 +166,39 @@ TEST_CASE("[gpu] Text facing the camera stays readable from any side")
 	CHECK(Render(renderer, *scene.SceneRef).RedPixels == 0);
 	CHECK(RenderDevice::GetValidationErrorCount() == 0);
 }
+
+TEST_CASE("[gpu] Rich world text draws its runs in their colors, and only the characters shown")
+{
+	Application& application = BellowsTests::GetTestApplication();
+	REQUIRE(application.IsValid());
+	RenderDevice::ResetValidationErrorCount();
+
+	SceneRenderer renderer;
+	renderer.SetViewportSize(c_Size, c_Size);
+	TextScene scene;
+	scene.Text().Rich = true;
+	scene.Text().Size = 1.5f;
+	scene.Text().Color = glm::vec4(1.0f);
+	scene.Text().Text = "[color=#FF1A1A]H[/color][color=#00FF00]H[/color]";
+
+	const Rendered both = Render(renderer, *scene.SceneRef);
+	both.Color.SavePNG(BellowsTests::GetTestOutputDirectory() / "Text_WorldRich.png");
+	INFO("red " << both.RedPixels << ", green " << both.GreenPixels);
+	CHECK(both.RedPixels > 300);
+	CHECK(both.GreenPixels > 300);
+	// The red letter is the left one.
+	CHECK(both.RedPixel.x < c_Size / 2);
+	CHECK(renderer.ReadEntityID(both.RedPixel.x, both.RedPixel.y) == scene.Label.GetRenderID());
+
+	scene.Text().VisibleCharacters = 1;
+	const Rendered first = Render(renderer, *scene.SceneRef);
+	CHECK(first.RedPixels == doctest::Approx(both.RedPixels).epsilon(0.02));
+	CHECK(first.GreenPixels == 0);
+
+	scene.Text().VisibleCharacters = 0;
+	const Rendered none = Render(renderer, *scene.SceneRef);
+	CHECK(none.RedPixels == 0);
+	CHECK(none.GreenPixels == 0);
+
+	CHECK(RenderDevice::GetValidationErrorCount() == 0);
+}

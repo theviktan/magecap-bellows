@@ -23,6 +23,7 @@
 #include "Bellows/Scene/VoxelData.h"
 #include "Bellows/Scene/VoxelMesher.h"
 #include "Bellows/Text/Font.h"
+#include "Bellows/Text/RichText.h"
 #include "Bellows/Text/TextLayout.h"
 #include "Bellows/UI/UILayout.h"
 #include "Bellows/UI/UIStyle.h"
@@ -1040,6 +1041,15 @@ namespace Bellows {
 		// (and, with ThemeColor, its color, outside a widget) in place of Size and FontPath. None: its own.
 		UITextStyleKind Style = UITextStyleKind::None;
 		bool Visible = true;
+		// Godot-style tags ([b], [color=red], [url], [wave]...) shape the text; off, brackets show as typed.
+		bool Rich = false;
+		// Rich text's bold and italic faces of FontPath's family. Empty: a file beside it named like it
+		// (Lato-Regular.ttf's Lato-Bold.ttf), Inter's for the built-in font, or FontPath itself.
+		std::string BoldFontPath;
+		std::string ItalicFontPath;
+		std::string BoldItalicFontPath;
+		int VisibleCharacters = -1;		// Characters shown from the start (a typewriter); -1 for all
+		float TypingSpeed = 0.0f;		// Characters a second VisibleCharacters grows by while the game runs; 0 for none
 
 		// The size and font it's drawn with: its theme style's on a canvas, otherwise its own.
 		float GetDrawnSize() const { return RuntimeStyleSize > 0.0f ? RuntimeStyleSize : Size; }
@@ -1053,6 +1063,19 @@ namespace Bellows {
 		glm::vec4 RuntimeStyleColor { 1.0f };
 		TextLayout RuntimeLayout;
 		uint64_t RuntimeLayoutKey = 0;
+		// Rich text (and plain text shown a character at a time) is drawn from these.
+		RichText RuntimeRich;
+		RichTextLayout RuntimeRichLayout;
+		uint64_t RuntimeRichKey = 0;
+		std::vector<Ref<Font>> RuntimeRichFonts;	// (family + 1) * 4 + face; family -1 is its own
+		uint64_t RuntimeRichFontsKey = 0;
+		std::vector<Ref<Texture2D>> RuntimeRichImages;	// One per RuntimeRich.Images, loaded once per text (a missing one stays empty)
+		uint64_t RuntimeRichImagesKey = 0;
+		float RuntimeTyped = 0.0f;					// Characters typed so far, with the part of the next one
+		glm::mat4 RuntimeWorldTransform { 1.0f };	// World text: layout to world, as last drawn (for clicking links)
+
+		// Whether it's drawn through the rich text path.
+		bool UsesRichLayout() const { return Rich || VisibleCharacters >= 0; }
 	};
 
 	enum class ParticleShape : uint8_t

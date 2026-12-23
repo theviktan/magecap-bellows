@@ -5382,6 +5382,56 @@
 					"type": "Vec3",
 					"readonly": true,
 					"doc": "The size the text takes up (x width, y height; meters, or reference pixels on a UI), for fitting boxes and backgrounds to it"
+				},
+				{
+					"name": "rich",
+					"kind": "property",
+					"type": "bool",
+					"doc": "Godot-style tags shape the text: [b], [i], [u], [s], [color=red], [size=24], [font=...], [outline_size=2], [shadow], [url=...] (clicks say 'link clicked'), [img]...[/img], [wave], [shake], [rainbow], [pulse], [fade], [tornado]; off, brackets show as typed"
+				},
+				{
+					"name": "bold_font",
+					"kind": "property",
+					"type": "str",
+					"doc": "Rich text's bold face of font's family: a .ttf or .otf; empty finds one beside font named like it (Lato-Bold.ttf beside Lato-Regular.ttf), or Inter's for the built-in font"
+				},
+				{
+					"name": "italic_font",
+					"kind": "property",
+					"type": "str",
+					"doc": "Rich text's italic face of font's family, found like bold_font when empty"
+				},
+				{
+					"name": "bold_italic_font",
+					"kind": "property",
+					"type": "str",
+					"doc": "Rich text's bold italic face of font's family, found like bold_font when empty"
+				},
+				{
+					"name": "visible_characters",
+					"kind": "property",
+					"type": "int",
+					"doc": "How many characters show from the start, for text that types itself out (with typing_speed) or is revealed by a script; -1 shows them all"
+				},
+				{
+					"name": "typing_speed",
+					"kind": "property",
+					"type": "float",
+					"doc": "Characters a second visible_characters grows by while the game runs, from where it is, until all show; then it's -1 and the text says 'typed'. Set visible_characters to 0 to type again; 0 for no typing"
+				},
+				{
+					"name": "character_count",
+					"kind": "property",
+					"type": "int",
+					"readonly": true,
+					"doc": "How many characters visible_characters counts when all show (rich text's tags left out, an image one character)"
+				},
+				{
+					"name": "plain_text",
+					"kind": "property",
+					"type": "str",
+					"readonly": true,
+					"doc": "The words without rich text's tags (and images)"
 				}
 			]
 		},
@@ -9037,6 +9087,30 @@
 				}
 			],
 			"doc": "Sent up from a focused widget (or a modal canvas) when the player presses Esc or the gamepad's B"
+		},
+		{
+			"name": "link clicked",
+			"values": [
+				{
+					"name": "target",
+					"type": "str"
+				},
+				{
+					"name": "text",
+					"type": "Entity"
+				}
+			],
+			"doc": "Sent up from a Text with rich on when the player clicks one of its [url] links: the link's target, and the text"
+		},
+		{
+			"name": "typed",
+			"values": [
+				{
+					"name": "text",
+					"type": "Entity"
+				}
+			],
+			"doc": "Sent up from a Text when its typing_speed has shown its last character"
 		}
 	],
 	"event_files": [

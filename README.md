@@ -110,7 +110,9 @@ can drive end to end.
   beside Master, Music and Effects, with low-pass and high-pass filters, reverb, delay, a compressor
   and a limiter, set up in Project Settings and changed by scripts while the game plays.
 * **Text**: crisp world-space text from any .ttf/.otf font (multi-channel signed distance fields),
-  with wrapping, alignment, clipping, ellipsis, outlines and camera-facing labels.
+  with wrapping, alignment, clipping, ellipsis, outlines and camera-facing labels. Rich text takes
+  Godot-style tags (bold, italic, colors, sizes, fonts, shadows, pictures, clickable links, and wave,
+  shake, rainbow, pulse, fade and tornado effects), and text can type itself out letter by letter.
 * **Game UI**: screen canvases that scale with the screen, rects anchored and stretched like Godot's,
   rounded panels with borders and images, and screen text, drawn crisp over the game. The editor's
   **UI view** shows the game's screen at a chosen size (1080p, 4K, portrait, ...) with handles to move

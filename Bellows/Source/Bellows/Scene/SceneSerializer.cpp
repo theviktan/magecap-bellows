@@ -1601,6 +1601,14 @@ namespace Bellows {
 				JsonRead(*it, "Text", component.Text);
 				JsonRead(*it, "Font", component.FontPath);
 				JsonRead(*it, "Size", component.Size);
+				JsonRead(*it, "Rich", component.Rich);
+				JsonRead(*it, "BoldFont", component.BoldFontPath);
+				JsonRead(*it, "ItalicFont", component.ItalicFontPath);
+				JsonRead(*it, "BoldItalicFont", component.BoldItalicFontPath);
+				JsonRead(*it, "VisibleCharacters", component.VisibleCharacters);
+				component.VisibleCharacters = std::max(component.VisibleCharacters, -1);
+				JsonRead(*it, "TypingSpeed", component.TypingSpeed);
+				component.TypingSpeed = std::isfinite(component.TypingSpeed) ? std::clamp(component.TypingSpeed, 0.0f, 10000.0f) : 0.0f;
 				JsonRead(*it, "Color", component.Color);
 				std::string alignment = TextAlignmentToString(component.Alignment);
 				JsonRead(*it, "Alignment", alignment);
@@ -2576,6 +2584,19 @@ namespace Bellows {
 				j["ThemeColor"] = true;
 			if (c->Style != UITextStyleKind::None)
 				j["Style"] = UITextStyleKindToString(c->Style);
+			// Rich text's settings are written only when used, so older scenes and plain text stay as they were.
+			if (c->Rich)
+				j["Rich"] = true;
+			if (!c->BoldFontPath.empty())
+				j["BoldFont"] = c->BoldFontPath;
+			if (!c->ItalicFontPath.empty())
+				j["ItalicFont"] = c->ItalicFontPath;
+			if (!c->BoldItalicFontPath.empty())
+				j["BoldItalicFont"] = c->BoldItalicFontPath;
+			if (c->VisibleCharacters >= 0)
+				j["VisibleCharacters"] = c->VisibleCharacters;
+			if (c->TypingSpeed > 0.0f)
+				j["TypingSpeed"] = c->TypingSpeed;
 			j["Visible"] = c->Visible;
 		}
 

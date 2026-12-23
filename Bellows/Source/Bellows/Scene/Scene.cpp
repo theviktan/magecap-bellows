@@ -1241,6 +1241,7 @@ namespace Bellows {
 			UpdateTrails(deltaTime);
 			UpdateBeams(deltaTime);
 			UpdateEffectShapes(deltaTime);
+			UpdateTypingTexts(deltaTime);
 		}
 
 		if (m_Audio)
@@ -1299,6 +1300,8 @@ namespace Bellows {
 
 	glm::vec2 Scene::MeasureTextSize(TextComponent& text)
 	{
+		if (text.UsesRichLayout())
+			return MeasureRichTextComponent(text, MakeTextLayoutSettings(text, text.GetDrawnSize(), glm::vec2(text.BoxSize.x, 0.0f)));
 		if (!EnsureTextFont(text))
 			return glm::vec2(0.0f);
 		return MeasureText(*text.RuntimeFont, text.Text, MakeTextLayoutSettings(text, text.GetDrawnSize(), glm::vec2(text.BoxSize.x, 0.0f)));
@@ -1306,6 +1309,8 @@ namespace Bellows {
 
 	const TextLayout* Scene::LayoutTextComponent(TextComponent& text, float size, const glm::vec2& boxSize)
 	{
+		if (text.UsesRichLayout())
+			return LayoutRichTextComponent(text, MakeTextLayoutSettings(text, size, boxSize)) ? &text.RuntimeLayout : nullptr;
 		if (!EnsureTextFont(text))
 			return nullptr;
 
@@ -3876,12 +3881,18 @@ namespace Bellows {
 			const glm::mat4 boxToLocal = glm::scale(glm::mat4(1.0f), glm::vec3(1.0f, -1.0f, 1.0f))
 				* glm::translate(glm::mat4(1.0f), glm::vec3(-box.x * 0.5f, -box.y * 0.5f, 0.0f));
 
+			const glm::vec4 clip(0.0f, 0.0f, box.x, box.y);
+			const bool clipped = text.Overflow == TextOverflow::Clip && text.BoxSize.x > 0.0f && text.BoxSize.y > 0.0f;
+			text.RuntimeWorldTransform = world * boxToLocal;
+			if (text.UsesRichLayout())
+			{
+				SubmitRichTextWorld(renderer, text, world * boxToLocal, entity.GetRenderID(), clipped ? &clip : nullptr);
+				continue;
+			}
 			TextStyle style;
 			style.Color = text.Color;
 			style.OutlineColor = text.OutlineColor;
 			style.OutlineWidth = text.OutlineWidth;
-			const glm::vec4 clip(0.0f, 0.0f, box.x, box.y);
-			const bool clipped = text.Overflow == TextOverflow::Clip && text.BoxSize.x > 0.0f && text.BoxSize.y > 0.0f;
 			renderer.SubmitText(text.RuntimeFont, *layout, world * boxToLocal, style, entity.GetRenderID(), clipped ? &clip : nullptr);
 		}
 

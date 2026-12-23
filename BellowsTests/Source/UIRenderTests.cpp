@@ -721,3 +721,102 @@ TEST_CASE("[gpu] Previews can force a widget's state and show a tooltip without 
 	CHECK(Near(again.GetPixel(180, 30), style.Get(UIWidgetState::Normal).Background));
 	CHECK(RenderDevice::GetValidationErrorCount() == 0);
 }
+
+TEST_CASE("[gpu] Rich screen text draws each run in its own color, face and look")
+{
+	Application& application = BellowsTests::GetTestApplication();
+	REQUIRE(application.IsValid());
+	RenderDevice::ResetValidationErrorCount();
+
+	SceneRenderer renderer;
+	renderer.SetViewportSize(c_Size, c_Size);
+	Ref<Scene> scene = CreateRef<Scene>("Rich text");
+	Entity canvas = scene->CreateEntity("Canvas");
+	canvas.AddComponent<UICanvasComponent>().ScaleMode = UIScaleMode::ConstantPixels;
+	Entity back = CreateRect(*scene, "Back", canvas, { 0.0f, 0.0f }, { 256.0f, 256.0f });
+	back.AddComponent<UIImageComponent>().Color = glm::vec4(0.0f, 0.0f, 0.0f, 1.0f);
+	Entity label = CreateRect(*scene, "Label", canvas, { 8.0f, 8.0f }, { 248.0f, 248.0f });
+	TextComponent& text = label.AddComponent<TextComponent>();
+	text.Rich = true;
+	text.Size = 48.0f;
+	text.Alignment = TextAlignment::Left;
+	text.VerticalAlignment = TextVerticalAlignment::Top;
+
+	const auto count = [](const Image& image, const std::function<bool(const glm::u8vec4&)>& test, glm::uvec2 min = glm::uvec2(0),
+		glm::uvec2 max = glm::uvec2(c_Size))
+	{
+		uint32_t found = 0;
+		for (uint32_t y = min.y; y < max.y; y++)
+		{
+			for (uint32_t x = min.x; x < max.x; x++)
+				found += test(image.GetPixel(x, y)) ? 1 : 0;
+		}
+		return found;
+	};
+	const auto isGreen = [](const glm::u8vec4& p) { return p.g > 200 && p.r < 80 && p.b < 80; };
+	const auto isBlue = [](const glm::u8vec4& p) { return p.b > 200 && p.r < 80 && p.g < 80; };
+	const auto isRed = [](const glm::u8vec4& p) { return p.r > 200 && p.g < 80 && p.b < 80; };
+	const auto isLit = [](const glm::u8vec4& p) { return p.r > 128 || p.g > 128 || p.b > 128; };
+
+	// Two runs in two colors: green letters on the left, blue on the right, in exactly those colors.
+	text.Text = "[color=#00FF00]HH[/color][color=#0000FF]HH[/color]";
+	const Image colors = Render(renderer, *scene);
+	colors.SavePNG(BellowsTests::GetTestOutputDirectory() / "UI_RichText_Colors.png");
+	const TextComponent& laidOut = label.GetComponent<TextComponent>();
+	REQUIRE(laidOut.RuntimeRichLayout.Glyphs.size() == 4);
+	const uint32_t middle = 8 + static_cast<uint32_t>(laidOut.RuntimeRichLayout.Glyphs[2].Quad.Min.x);
+	const uint32_t green = count(colors, isGreen, glm::uvec2(0), glm::uvec2(middle, c_Size));
+	const uint32_t blue = count(colors, isBlue, glm::uvec2(middle, 0), glm::uvec2(c_Size));
+	INFO("green " << green << ", blue " << blue);
+	CHECK(green > 400);
+	CHECK(blue > 400);
+	CHECK(count(colors, isBlue, glm::uvec2(0), glm::uvec2(middle, c_Size)) == 0);
+	CHECK(count(colors, isGreen, glm::uvec2(middle, 0), glm::uvec2(c_Size)) == 0);
+
+	// Only the first two characters show: no blue at all.
+	text.VisibleCharacters = 2;
+	const Image typed = Render(renderer, *scene);
+	CHECK(count(typed, isBlue) == 0);
+	CHECK(count(typed, isGreen) == doctest::Approx(green).epsilon(0.02));
+	text.VisibleCharacters = -1;
+
+	// Bold letters come from the bold face: more ink in the same color.
+	text.Text = "[color=#00FF00]HH[/color]";
+	const uint32_t regularInk = count(Render(renderer, *scene), isGreen);
+	text.Text = "[b][color=#00FF00]HH[/color][/b]";
+	const Image bold = Render(renderer, *scene);
+	bold.SavePNG(BellowsTests::GetTestOutputDirectory() / "UI_RichText_Bold.png");
+	INFO("regular " << regularInk << ", bold " << count(bold, isGreen));
+	CHECK(count(bold, isGreen) > regularInk * 5 / 4);
+
+	// An underline draws a bar below the letters' baseline, across both letters.
+	text.Text = "[color=#00FF00]HH[/color]";
+	const float baseline = 8.0f + label.GetComponent<TextComponent>().RuntimeRichLayout.Glyphs[0].Baseline;
+	const glm::uvec2 below(0, static_cast<uint32_t>(baseline) + 1), belowEnd(c_Size, static_cast<uint32_t>(baseline) + 10);
+	CHECK(count(Render(renderer, *scene), isGreen, below, belowEnd) == 0);
+	text.Text = "[u][color=#00FF00]HH[/color][/u]";
+	const Image underlined = Render(renderer, *scene);
+	underlined.SavePNG(BellowsTests::GetTestOutputDirectory() / "UI_RichText_Underline.png");
+	CHECK(count(underlined, isGreen, below, belowEnd) > 40);
+	// Faded out, the text takes its underline with it.
+	text.Color.a = 0.0f;
+	CHECK(count(Render(renderer, *scene), isGreen) == 0);
+	text.Color.a = 1.0f;
+
+	// A red drop shadow shows down and to the right of white letters.
+	text.Text = "[shadow color=#FF0000 x=3 y=3]HH[/shadow]";
+	const Image shadowed = Render(renderer, *scene);
+	shadowed.SavePNG(BellowsTests::GetTestOutputDirectory() / "UI_RichText_Shadow.png");
+	CHECK(count(shadowed, isRed) > 100);
+	CHECK(count(shadowed, [](const glm::u8vec4& p) { return p.r > 220 && p.g > 220 && p.b > 220; }) > 300);
+
+	// With Rich Text off the brackets show: more letters than the two H's.
+	text.Rich = false;
+	text.Text = "[b]H[/b]";
+	const uint32_t literal = count(Render(renderer, *scene), isLit);
+	text.Rich = true;
+	const uint32_t tagged = count(Render(renderer, *scene), isLit);
+	CHECK(literal > tagged * 2);
+
+	CHECK(RenderDevice::GetValidationErrorCount() == 0);
+}

@@ -2786,14 +2786,19 @@ namespace Bellows {
 				uvMax = newUVMax;
 			}
 
+			const glm::vec4 color = style.Color * glyph.Color;
+			const bool ownOutline = glyph.OutlineWidth >= 0.0f;
+			const glm::vec4 outlineColor = ownOutline ? glyph.OutlineColor : style.OutlineColor;
+			const float glyphOutline = ownOutline ? std::clamp(glyph.OutlineWidth * font->GetGlyphSize() / font->GetDistanceRange(), 0.0f, 0.49f)
+				: outlineWidth;
 			const auto vertex = [&](float x, float y, float u, float v)
 			{
 				TextVertex result;
 				result.Position = glm::vec3(layoutToWorld * glm::vec4(x, y, 0.0f, 1.0f));
 				result.TexCoord = glm::vec2(u, v);
-				result.Color = style.Color;
-				result.OutlineColor = glm::vec4(glm::vec3(style.OutlineColor), style.OutlineColor.a * style.Color.a);
-				result.OutlineWidth = outlineWidth;
+				result.Color = color;
+				result.OutlineColor = glm::vec4(glm::vec3(outlineColor), outlineColor.a * color.a);
+				result.OutlineWidth = glyphOutline;
 				result.EntityID = entityID;
 				m_TextVertices.push_back(result);
 			};
@@ -3618,9 +3623,13 @@ namespace Bellows {
 			return;
 		nvrhi::IBindingSet* set = GetTextBindingSet(font);
 		const float outlineWidth = std::clamp(style.OutlineWidth * font->GetGlyphSize() / font->GetDistanceRange(), 0.0f, 0.49f);
-		const glm::vec4 params(0.0f, 0.0f, outlineWidth, 1.0f);
 		for (const TextGlyphQuad& glyph : layout.Quads)
 		{
+			const glm::vec4 color = style.Color * glyph.Color;
+			const bool ownOutline = glyph.OutlineWidth >= 0.0f;
+			const glm::vec4 outlineColor = ownOutline ? glyph.OutlineColor : style.OutlineColor;
+			const glm::vec4 params(0.0f, 0.0f,
+				ownOutline ? std::clamp(glyph.OutlineWidth * font->GetGlyphSize() / font->GetDistanceRange(), 0.0f, 0.49f) : outlineWidth, 1.0f);
 			const glm::vec2 min = origin + glyph.Min, max = origin + glyph.Max;
 			const glm::vec2 positions[4] = { min, { max.x, min.y }, max, { min.x, max.y } };
 			const glm::vec2 texCoords[4] = { glyph.UVMin, { glyph.UVMax.x, glyph.UVMin.y }, glyph.UVMax, { glyph.UVMin.x, glyph.UVMax.y } };
@@ -3629,8 +3638,8 @@ namespace Bellows {
 			{
 				corners[i].Position = positions[i];
 				corners[i].TexCoord = texCoords[i];
-				corners[i].Color = style.Color;
-				corners[i].Color2 = glm::vec4(glm::vec3(style.OutlineColor), style.OutlineColor.a * style.Color.a);
+				corners[i].Color = color;
+				corners[i].Color2 = glm::vec4(glm::vec3(outlineColor), outlineColor.a * color.a);
 				corners[i].Shape = glm::vec4(0.0f);
 				corners[i].Params = params;
 				corners[i].EntityID = entityID;

@@ -9,6 +9,7 @@
 #include "Bellows/Renderer/SceneRenderer.h"
 #include "Bellows/Scene/CameraShake.h"
 #include "Bellows/Scene/SceneGroups.h"
+#include "Bellows/Text/RichText.h"
 #include "Bellows/UI/UILayout.h"
 #include "Bellows/UI/UITheme.h"
 
@@ -247,6 +248,12 @@ namespace Bellows {
 		// The size the text takes at its own Size, wrapped at BoxSize.x when that is set (meters for
 		// world text, reference pixels for screen text). Leaves the cached layout alone.
 		static glm::vec2 MeasureTextSize(TextComponent& text);
+		// How many characters a Text shows when all show: what VisibleCharacters counts (rich text's
+		// tags left out, an image one character).
+		static size_t GetTextCharacterCount(TextComponent& text);
+		// The [url] link of a Text's rich text at a point of its layout (its box's top-left is (0, 0), y
+		// down, in its own units), from the last layout; -1 for none.
+		static int FindRichTextLink(const TextComponent& text, const glm::vec2& point);
 		// Submits every renderable, light, the environment and the screen UI. Uses 'camera' as the view.
 		// 'submitExtras' runs before the frame is finished (editor overlays, debug lines). With
 		// 'editorView', groups hidden in the editor leave out their entities' meshes, lights and world text.
@@ -469,6 +476,17 @@ namespace Bellows {
 		void UpdateBeams(float seconds);
 		void UpdateEffectShapes(float seconds);
 		static const TextLayout* LayoutTextComponent(TextComponent& text, float size, const glm::vec2& boxSize);
+		// Rich text (and text shown a character at a time), SceneRichText.cpp: laid out into
+		// TextComponent::RuntimeRichLayout (and its lines and size into RuntimeLayout), measured, and drawn
+		// with this moment's effects into the UI or into the world.
+		static const RichTextLayout* LayoutRichTextComponent(TextComponent& text, const TextLayoutSettings& settings);
+		static glm::vec2 MeasureRichTextComponent(TextComponent& text, const TextLayoutSettings& settings);
+		void SubmitRichTextUI(SceneRenderer& renderer, const TextComponent& text, const glm::vec2& origin, const glm::vec4& baseColor,
+			uint32_t entityID, const glm::vec4* clip);
+		void SubmitRichTextWorld(SceneRenderer& renderer, const TextComponent& text, const glm::mat4& layoutToWorld, uint32_t entityID,
+			const glm::vec4* clip);
+		// Grows the VisibleCharacters of Texts with a typing speed, and says 'typed' when one has shown all.
+		void UpdateTypingTexts(float seconds);
 		void SubmitUI(SceneRenderer& renderer);
 
 		// A visible UI entity and where it is drawn, in drawing order.
@@ -557,6 +575,16 @@ namespace Bellows {
 		bool m_UITooltipDismissed = false;						// A press hides it until the pointer moves to other UI
 		bool m_UITooltipPreview = false;						// PreviewUITooltip's: shown without waiting
 		std::unordered_map<UUID, UIWidgetState> m_UIStateOverrides;	// SetUIStateOverride's
+		// A rich text link: the Text's entity and the link's index among its links.
+		struct TextLink
+		{
+			UUID Entity = 0;
+			int Link = -1;
+			bool operator==(const TextLink&) const = default;
+		};
+		TextLink m_LinkHovered;									// The link under the pointer, on screen or in the world
+		TextLink m_LinkPressed;									// The link a held press started on
+		TextLink FindTextLinkAt(const glm::vec2& pointer, const glm::vec2& screen, UUID uiTarget);
 		InputCapture m_UICapture;
 
 		bool m_IsRunning = false;

@@ -45,6 +45,8 @@ LOADED_FILES = (
     "Resources/Fonts/Inter/Inter-Regular.ttf",
     "Resources/Fonts/Inter/Inter-SemiBold.ttf",
     "Resources/Fonts/Inter/Inter-Bold.ttf",
+    "Resources/Fonts/Inter/Inter-Italic.ttf",
+    "Resources/Fonts/Inter/Inter-BoldItalic.ttf",
     "Resources/Fonts/JetBrainsMono/JetBrainsMono-Regular.ttf",
     "Resources/Fonts/Lucide/lucide.ttf",
     "Resources/Icons/Bellows.png",

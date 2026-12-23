@@ -128,7 +128,8 @@ namespace Bellows {
 		{
 			const auto& builtins = GetBuiltinMeshPaths();
 			return std::find(builtins.begin(), builtins.end(), assetPath) != builtins.end() || assetPath == "Builtin/DefaultMaterial"
-				|| GetBuiltinUITheme(assetPath);
+				|| GetBuiltinUITheme(assetPath)
+				|| std::find(GetBuiltinFontFaces().begin(), GetBuiltinFontFaces().end(), assetPath) != GetBuiltinFontFaces().end();
 		}
 		return !assetPath.empty() && FileSystem::Exists(GetAbsolutePath(assetPath));
 	}
@@ -661,6 +662,12 @@ namespace Bellows {
 		return Platform::GetExecutableDirectory() / "Resources" / "Fonts" / "Inter" / "Inter-Regular.ttf";
 	}
 
+	const std::vector<std::string>& AssetManager::GetBuiltinFontFaces()
+	{
+		static const std::vector<std::string> c_Faces { "Builtin/Inter-Bold.ttf", "Builtin/Inter-Italic.ttf", "Builtin/Inter-BoldItalic.ttf" };
+		return c_Faces;
+	}
+
 	Ref<Font> AssetManager::GetFont(const std::string& assetPath)
 	{
 		AssetCache& cache = GetCache();
@@ -668,7 +675,12 @@ namespace Bellows {
 		if (it != cache.Fonts.end())
 			return it->second;
 
-		Ref<Font> font = Font::LoadFromFile(assetPath.empty() ? GetDefaultFontFile() : GetAbsolutePath(assetPath));
+		const auto& faces = GetBuiltinFontFaces();
+		const bool builtinFace = std::find(faces.begin(), faces.end(), assetPath) != faces.end();
+		const std::filesystem::path file = assetPath.empty() ? GetDefaultFontFile()
+			: builtinFace ? GetDefaultFontFile().parent_path() / std::filesystem::path(assetPath).filename()
+			: GetAbsolutePath(assetPath);
+		Ref<Font> font = Font::LoadFromFile(file);
 		if (!font)
 		{
 			ReportMissing(assetPath.empty() ? std::string("(built-in font)") : assetPath, "Font");

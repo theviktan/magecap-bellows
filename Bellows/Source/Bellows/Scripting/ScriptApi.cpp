@@ -783,6 +783,10 @@ namespace Bellows::Scripting {
 				"Sent up from a widget when keyboard or gamepad focus moves away from it" },
 			{ "cancelled", { { "widget", "Entity" } },
 				"Sent up from a focused widget (or a modal canvas) when the player presses Esc or the gamepad's B" },
+			{ "link clicked", { { "target", "str" }, { "text", "Entity" } },
+				"Sent up from a Text with rich on when the player clicks one of its [url] links: the link's target, and the text" },
+			{ "typed", { { "text", "Entity" } },
+				"Sent up from a Text when its typing_speed has shown its last character" },
 		};
 		return s_Events;
 	}

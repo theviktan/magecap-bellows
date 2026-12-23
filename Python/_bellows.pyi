@@ -3080,6 +3080,42 @@ class Text:
     @property
     def measured_size(self) -> Vec3:
         """The size the text takes up (x width, y height; meters, or reference pixels on a UI), for fitting boxes and backgrounds to it"""
+    @property
+    def rich(self) -> bool:
+        """Godot-style tags shape the text: [b], [i], [u], [s], [color=red], [size=24], [font=...], [outline_size=2], [shadow], [url=...] (clicks say 'link clicked'), [img]...[/img], [wave], [shake], [rainbow], [pulse], [fade], [tornado]; off, brackets show as typed"""
+    @rich.setter
+    def rich(self, value: bool) -> None: ...
+    @property
+    def bold_font(self) -> str:
+        """Rich text's bold face of font's family: a .ttf or .otf; empty finds one beside font named like it (Lato-Bold.ttf beside Lato-Regular.ttf), or Inter's for the built-in font"""
+    @bold_font.setter
+    def bold_font(self, value: str) -> None: ...
+    @property
+    def italic_font(self) -> str:
+        """Rich text's italic face of font's family, found like bold_font when empty"""
+    @italic_font.setter
+    def italic_font(self, value: str) -> None: ...
+    @property
+    def bold_italic_font(self) -> str:
+        """Rich text's bold italic face of font's family, found like bold_font when empty"""
+    @bold_italic_font.setter
+    def bold_italic_font(self, value: str) -> None: ...
+    @property
+    def visible_characters(self) -> int:
+        """How many characters show from the start, for text that types itself out (with typing_speed) or is revealed by a script; -1 shows them all"""
+    @visible_characters.setter
+    def visible_characters(self, value: int) -> None: ...
+    @property
+    def typing_speed(self) -> float:
+        """Characters a second visible_characters grows by while the game runs, from where it is, until all show; then it's -1 and the text says 'typed'. Set visible_characters to 0 to type again; 0 for no typing"""
+    @typing_speed.setter
+    def typing_speed(self, value: float) -> None: ...
+    @property
+    def character_count(self) -> int:
+        """How many characters visible_characters counts when all show (rich text's tags left out, an image one character)"""
+    @property
+    def plain_text(self) -> str:
+        """The words without rich text's tags (and images)"""
 
 
 class Texture:

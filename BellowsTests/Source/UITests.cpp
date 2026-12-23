@@ -14,6 +14,7 @@
 #include "Bellows/UI/UILayout.h"
 #include "Bellows/UI/UIWidgets.h"
 
+#include <algorithm>
 #include <cstring>
 #include <filesystem>
 #include <functional>
@@ -1415,4 +1416,127 @@ TEST_CASE("The game's UI theme draws every canvas without its own, and scripts s
 	}
 	Scene::ResetGameUITheme();
 	AssetManager::SetAssetDirectory({});
+}
+
+TEST_CASE("Clicking a link in rich screen text sends 'link clicked' with its target")
+{
+	UIInputScene ui;
+	Entity label = ui.AddRect("Label", ui.Panel, { 50.0f, 220.0f }, { 390.0f, 250.0f });
+	auto& text = label.AddComponent<TextComponent>();
+	text.Rich = true;
+	text.Text = "Go to [url=shop]the shop[/url] now";
+	text.Size = 20.0f;
+	text.Alignment = TextAlignment::Left;
+	text.VerticalAlignment = TextVerticalAlignment::Top;
+	const glm::vec2 origin(150.0f, 320.0f);
+
+	ui.Frame([] { Input::InjectMousePosition(glm::vec2(10.0f, 10.0f)); });
+	REQUIRE(text.RuntimeRichLayout.LinkAreas.size() == 1);
+	const RichTextLinkArea area = text.RuntimeRichLayout.LinkAreas[0];
+	const glm::vec2 onLink = origin + (area.Min + area.Max) * 0.5f;
+
+	SUBCASE("On the link: the press is the UI's, and letting go there clicks it")
+	{
+		ui.Frame([&] { Input::InjectMousePosition(onLink); Input::InjectMouseButton(MouseButton::Left, true); });
+		CHECK(ui.SceneRef->UIWantsPointer());
+		CHECK_FALSE(Input::IsMouseButtonPressed(MouseButton::Left));
+		ui.Frame([] { Input::InjectMouseButton(MouseButton::Left, false); });
+		std::vector<UUID> targets;
+		for (const auto& event : ui.Events)
+		{
+			if (event.Name != "link clicked")
+				continue;
+			REQUIRE(event.Values.size() == 2);
+			CHECK(event.Values[0] == Scripting::ScriptValue(std::string("shop")));
+			CHECK(event.Values[1] == Scripting::ScriptValue(Scripting::ScriptEntity(label)));
+			CHECK(event.Source == label.GetUUID());
+			targets.push_back(event.Target);
+		}
+		// It climbs from the text through its parents, like 'clicked'.
+		CHECK(targets == std::vector<UUID> { label.GetUUID(), ui.Panel.GetUUID(), ui.Canvas.GetUUID() });
+	}
+	SUBCASE("Beside the link, or letting go off it, clicks no link")
+	{
+		ui.Click(origin + glm::vec2(area.Min.x * 0.5f, (area.Min.y + area.Max.y) * 0.5f));
+		ui.Frame([&] { Input::InjectMousePosition(onLink); Input::InjectMouseButton(MouseButton::Left, true); });
+		ui.Frame([] { Input::InjectMousePosition(glm::vec2(700.0f, 500.0f)); Input::InjectMouseButton(MouseButton::Left, false); });
+		for (const auto& event : ui.Events)
+			CHECK(event.Name != "link clicked");
+	}
+	SUBCASE("A link under a button in front of it can't be clicked")
+	{
+		Entity cover = ui.AddRect("Cover", ui.Canvas, origin - glm::vec2(10.0f), origin + glm::vec2(400.0f, 40.0f));
+		cover.GetComponent<UIRectComponent>().Focusable = true;
+		ui.Click(onLink);
+		CHECK(ui.EventsFrom(cover) == Names { "focused", "clicked" });
+		for (const auto& event : ui.Events)
+			CHECK(event.Name != "link clicked");
+	}
+	SUBCASE("A link that typing hasn't reached yet can't be clicked")
+	{
+		text.VisibleCharacters = 6;	// "Go to " shows; the link starts at the 7th character
+		ui.Click(onLink);
+		for (const auto& event : ui.Events)
+			CHECK(event.Name != "link clicked");
+		text.VisibleCharacters = 7;
+		ui.Click(onLink);
+		CHECK(std::count_if(ui.Events.begin(), ui.Events.end(), [](const auto& event) { return event.Name == "link clicked"; }) == 3);
+	}
+	SUBCASE("Plain text doesn't read the tags, so it has no links")
+	{
+		text.Rich = false;
+		ui.Click(onLink);
+		CHECK(ui.EventsFrom(ui.Panel) == Names { "clicked" });
+		for (const auto& event : ui.Events)
+			CHECK(event.Name != "link clicked");
+	}
+}
+
+TEST_CASE("Text types itself out at its typing speed, then says 'typed'")
+{
+	UIInputScene ui;
+	Entity label = ui.AddRect("Dialog", ui.Panel, { 50.0f, 220.0f }, { 390.0f, 250.0f });
+	auto& text = label.AddComponent<TextComponent>();
+	text.Rich = true;
+	text.Text = "[b]Hi[/b] there";	// 8 characters
+	text.VisibleCharacters = 0;
+	text.TypingSpeed = 30.0f;	// One every other frame at 60 frames a second
+
+	CHECK(ui.SceneRef->GetTextCharacterCount(text) == 8);
+	// Turning Rich Text off and on alone reads the same words again: the tags count, then don't.
+	text.Rich = false;
+	CHECK(ui.SceneRef->GetTextCharacterCount(text) == 15);
+	text.Rich = true;
+	CHECK(ui.SceneRef->GetTextCharacterCount(text) == 8);
+	ui.Frame();
+	CHECK(text.VisibleCharacters == 0);
+	ui.Frame();
+	CHECK(text.VisibleCharacters == 1);
+	for (int frame = 0; frame < 12; frame++)
+		ui.Frame();
+	CHECK(text.VisibleCharacters == 7);
+	CHECK(ui.EventsFrom(label).empty());
+	ui.Frame();
+	ui.Frame();
+	CHECK(text.VisibleCharacters == -1);
+	CHECK(ui.EventsFrom(label) == Names { "typed" });
+	for (int frame = 0; frame < 10; frame++)
+		ui.Frame();
+	CHECK(ui.EventsFrom(label) == Names { "typed" });
+
+	SUBCASE("A script setting the count types on from there")
+	{
+		text.VisibleCharacters = 6;
+		ui.Frame();
+		ui.Frame();
+		CHECK(text.VisibleCharacters == 7);
+	}
+	SUBCASE("Without a typing speed, the count stays where it's set")
+	{
+		text.TypingSpeed = 0.0f;
+		text.VisibleCharacters = 2;
+		for (int frame = 0; frame < 10; frame++)
+			ui.Frame();
+		CHECK(text.VisibleCharacters == 2);
+	}
 }

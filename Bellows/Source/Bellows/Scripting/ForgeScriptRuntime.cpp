@@ -752,7 +752,7 @@ namespace Bellows::Scripting {
 		for (const ForgeScript::ScriptVariable& variable : ForgeScript::FindScriptVariables(source))
 			outInfo.Fields.push_back({ variable.Name, VariableToField(variable) });
 		// The events SceneUI and the text input raise.
-		static const std::vector<std::string> s_UIEvents = { "clicked", "changed", "submitted", "focused", "unfocused", "cancelled" };
+		static const std::vector<std::string> s_UIEvents = { "clicked", "changed", "submitted", "focused", "unfocused", "cancelled", "link clicked" };
 		outInfo.WaitingUIHandlers.clear();
 		for (const ForgeScript::WaitingHandler& handler : ForgeScript::FindHandlersThatWait(source, s_UIEvents))
 			outInfo.WaitingUIHandlers.push_back({ handler.Event, handler.Line });

@@ -2581,7 +2581,18 @@ namespace Bellows {
 			if (UI::BeginPropertyGrid("Text"))
 			{
 				UI::PropertyMultiline("Text", c.Text);
+				UI::Property("Rich Text", c.Rich,
+					"Godot-style tags shape the text: [b]bold[/b], [i], [u], [s], [color=red], [size=24] or [size=150%], [font=...], "
+					"[outline_size=1], [outline_color=...], [shadow], [url=...], [img]...[/img], and the effects [wave], [shake], [rainbow], "
+					"[pulse], [fade] and [tornado]. [lb] and [rb] are the brackets themselves. Off, brackets show as typed");
 				UI::PropertyAsset("Font", c.FontPath, AssetType::Font, "A .ttf or .otf font; empty uses the built-in font (Inter)");
+				if (c.Rich)
+				{
+					UI::PropertyAsset("Bold Font", c.BoldFontPath, AssetType::Font,
+						"Rich text's bold face; empty finds one beside Font named like it (Lato-Bold.ttf beside Lato-Regular.ttf), or Inter's");
+					UI::PropertyAsset("Italic Font", c.ItalicFontPath, AssetType::Font, "Rich text's italic face; empty finds one like Bold Font");
+					UI::PropertyAsset("Bold Italic Font", c.BoldItalicFontPath, AssetType::Font, "Rich text's bold italic face; empty finds one like Bold Font");
+				}
 				if (screenText)
 					UI::Property("Size", c.Size, 0.5f, 0.0f, 1000.0f, "%.1f", "The height of one em, in reference pixels (a line is about 1.2 em)");
 				else
@@ -2618,6 +2629,13 @@ namespace Bellows {
 						"None uses this text's own Size and Font"))
 						c.Style = static_cast<UITextStyleKind>(style);
 				}
+				if (UI::Property("Visible Characters", c.VisibleCharacters, -1, 1000000,
+					"How many characters show from the start: a typewriter. -1 shows them all"))
+					c.VisibleCharacters = std::max(c.VisibleCharacters, -1);
+				if (UI::Property("Typing Speed", c.TypingSpeed, 0.5f, 0.0f, 10000.0f, "%.1f",
+					"Characters a second Visible Characters grows by while the game runs, until all show (then it's -1 and scripts hear 'typed'). "
+					"Set Visible Characters to 0 to type from the start; 0 for no typing"))
+					c.TypingSpeed = std::clamp(c.TypingSpeed, 0.0f, 10000.0f);
 				UI::Property("Visible", c.Visible);
 				UI::EndPropertyGrid();
 			}
