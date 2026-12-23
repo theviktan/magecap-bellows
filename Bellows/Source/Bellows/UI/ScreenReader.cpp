@@ -125,6 +125,16 @@ namespace Bellows {
 
 	}
 
+	// What AccessKit's handlers are given. Freeing an adapter doesn't stop its handlers at once (on Linux
+	// they run on AccessKit's own thread, and a call can still be on its way), so they can't be given the
+	// state itself: they get a Link, which is never freed (one per window, a few bytes), and which the
+	// screen reader cuts before its state goes. A handler holds the Link's lock while it uses the state.
+	struct ScreenReaderLink
+	{
+		std::mutex Mutex;
+		ScreenReader::State* Target = nullptr;
+	};
+
 	struct ScreenReader::State
 	{
 		GLFWwindow* Window = nullptr;
@@ -136,6 +146,7 @@ namespace Bellows {
 		std::atomic<bool> Active { false };
 		std::atomic<bool> Resend { false };		// Activated since the last update: send the tree even if unchanged
 		bool HasTree = false;
+		ScreenReaderLink* Link = nullptr;		// Never freed: see ScreenReaderLink
 
 #if defined(BW_PLATFORM_WINDOWS)
 		accesskit_windows_subclassing_adapter* Adapter = nullptr;
@@ -145,13 +156,18 @@ namespace Bellows {
 
 		static accesskit_tree_update* OnActivate(void* userdata)
 		{
-			State& state = *static_cast<State*>(userdata);
+			ScreenReaderLink& link = *static_cast<ScreenReaderLink*>(userdata);
+			std::lock_guard linkLock(link.Mutex);
+			if (!link.Target)
+				return MakeTreeUpdate(MakeEmptyTree(), {});
+			State& state = *link.Target;
 			state.Active = true;
 			state.Resend = true;
 			std::lock_guard lock(state.Mutex);
 			return MakeTreeUpdate(state.Tree, state.WindowName);
 		}
 
+		// Called by the update the main thread asks for, never after the link is cut.
 		static accesskit_tree_update* OnUpdate(void* userdata)
 		{
 			State& state = *static_cast<State*>(userdata);
@@ -161,12 +177,14 @@ namespace Bellows {
 
 		static void OnDeactivate(void* userdata)
 		{
-			static_cast<State*>(userdata)->Active = false;
+			ScreenReaderLink& link = *static_cast<ScreenReaderLink*>(userdata);
+			std::lock_guard linkLock(link.Mutex);
+			if (link.Target)
+				link.Target->Active = false;
 		}
 
 		static void OnAction(accesskit_action_request* request, void* userdata)
 		{
-			State& state = *static_cast<State*>(userdata);
 			AccessAction action;
 			action.Target = request->target_node;
 			bool known = true;
@@ -197,10 +215,14 @@ namespace Bellows {
 			accesskit_action_request_free(request);
 			if (!known)
 				return;
-			std::lock_guard lock(state.Mutex);
+			ScreenReaderLink& link = *static_cast<ScreenReaderLink*>(userdata);
+			std::lock_guard linkLock(link.Mutex);
+			if (!link.Target)
+				return;
+			std::lock_guard lock(link.Target->Mutex);
 			// A stuck or flooding tool can't make the list grow without end.
-			if (state.Actions.size() < 256)
-				state.Actions.push_back(std::move(action));
+			if (link.Target->Actions.size() < 256)
+				link.Target->Actions.push_back(std::move(action));
 		}
 	};
 
@@ -209,19 +231,28 @@ namespace Bellows {
 	{
 		m_State->Window = window;
 		m_State->WindowName = windowName;
+		m_State->Link = new ScreenReaderLink;
+		m_State->Link->Target = m_State.get();
 #if defined(BW_PLATFORM_WINDOWS)
 		m_State->Adapter = accesskit_windows_subclassing_adapter_new(glfwGetWin32Window(window),
-			&State::OnActivate, m_State.get(), &State::OnAction, m_State.get());
+			&State::OnActivate, m_State->Link, &State::OnAction, m_State->Link);
 #elif defined(BW_PLATFORM_LINUX)
-		m_State->Adapter = accesskit_unix_adapter_new(&State::OnActivate, m_State.get(),
-			&State::OnAction, m_State.get(), &State::OnDeactivate, m_State.get());
+		m_State->Adapter = accesskit_unix_adapter_new(&State::OnActivate, m_State->Link,
+			&State::OnAction, m_State->Link, &State::OnDeactivate, m_State->Link);
 		UpdateWindowBounds();
+		// The window may already have focus, before its focus callback could say so.
+		SetWindowFocused(glfwGetWindowAttrib(window, GLFW_FOCUSED) == GLFW_TRUE);
 #endif
 	}
 
 	ScreenReader::~ScreenReader()
 	{
-		// Freeing the adapter stops its handlers before the state they use goes.
+		// Cut the link first: a handler that runs after this (or is running now, which this waits for) finds
+		// no state. Then let go of the window.
+		{
+			std::lock_guard linkLock(m_State->Link->Mutex);
+			m_State->Link->Target = nullptr;
+		}
 #if defined(BW_PLATFORM_WINDOWS)
 		if (m_State->Adapter)
 			accesskit_windows_subclassing_adapter_free(m_State->Adapter);

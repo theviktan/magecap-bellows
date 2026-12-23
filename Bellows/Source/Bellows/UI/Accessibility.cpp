@@ -16,7 +16,6 @@ namespace Bellows {
 		struct State
 		{
 			AccessibilitySettings Settings;
-			uint64_t Version = 1;
 			bool Playing = false;
 			std::filesystem::path PlayerFile;
 		};
@@ -123,15 +122,9 @@ namespace Bellows {
 			if (clamped == state.Settings)
 				return;
 			state.Settings = clamped;
-			state.Version++;
 			if (state.Playing && !state.PlayerFile.empty() && !FileSystem::WriteTextFile(state.PlayerFile, clamped.ToJson().dump(1, '\t')))
 				BW_CORE_WARN("Couldn't save the player's accessibility settings to {}: the folder isn't writable or the disk is full",
 					state.PlayerFile.string());
-		}
-
-		uint64_t GetVersion()
-		{
-			return GetState().Version;
 		}
 
 		void BeginPlay(const AccessibilitySettings& defaults, const std::filesystem::path& playerFile)
@@ -173,7 +166,6 @@ namespace Bellows {
 			}
 			state.Playing = false;
 			Set(settings);
-			state.Version++;
 			state.PlayerFile = playerFile;
 			state.Playing = true;
 		}

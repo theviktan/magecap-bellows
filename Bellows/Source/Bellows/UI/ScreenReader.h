@@ -41,6 +41,8 @@ namespace Bellows {
 		static std::string DescribeTree(const AccessTree& tree, const std::string& windowName);
 	private:
 		struct State;
+		// What AccessKit's handlers hold instead of the state (ScreenReader.cpp says why).
+		friend struct ScreenReaderLink;
 		std::unique_ptr<State> m_State;
 	};
 

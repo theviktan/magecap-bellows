@@ -47,11 +47,17 @@ namespace Bellows {
 			const auto* text = m_Registry.try_get<TextComponent>(handle);
 			return text ? PlainText(*text) : std::string();
 		};
-		// The first words inside an element (a button's label is often a child Text).
+		// The first words inside an element (a button's label is often a child Text). A text field's words are
+		// what the player typed (a password, maybe), never a name for what holds it, so its subtree is passed over.
 		const auto firstTextIn = [this, &textOf](size_t index) -> std::string
 		{
 			for (size_t i = index + 1; i < m_UIElements[index].SubtreeEnd; i++)
 			{
+				if (m_Registry.all_of<UITextInputComponent>(m_UIElements[i].Handle))
+				{
+					i = m_UIElements[i].SubtreeEnd - 1;
+					continue;
+				}
 				if (std::string words = textOf(m_UIElements[i].Handle); !words.empty())
 					return words;
 			}
@@ -63,8 +69,8 @@ namespace Bellows {
 			return tag ? tag->Tag : std::string();
 		};
 
-		// Behind a modal canvas nothing can be used, so nothing is read: start at the modal canvas.
-		size_t start = 0;
+		// While a modal canvas shows, every input goes to it: nothing else can be used, so nothing else is read.
+		size_t start = 0, end = m_UIElements.size();
 		if (m_UIModalCanvas != entt::null)
 		{
 			for (size_t i = 0; i < m_UIElements.size(); i++)
@@ -72,6 +78,7 @@ namespace Bellows {
 				if (m_UIElements[i].Handle == m_UIModalCanvas)
 				{
 					start = i;
+					end = m_UIElements[i].SubtreeEnd;
 					break;
 				}
 			}
@@ -79,7 +86,7 @@ namespace Bellows {
 
 		// The nodes whose descendants are still being visited, with the element index after their subtree.
 		std::vector<std::pair<size_t, size_t>> open;
-		for (size_t i = start; i < m_UIElements.size(); i++)
+		for (size_t i = start; i < end; i++)
 		{
 			const UIElement& element = m_UIElements[i];
 			while (!open.empty() && open.back().second <= i)
@@ -282,16 +289,9 @@ namespace Bellows {
 			}
 			element = option >= 0 ? FindUIElement(target) : nullptr;
 		}
-		if (!element || !element->Interactable)
+		// Only the modal canvas can be used while one shows, as with the player's own input.
+		if (!element || !element->Interactable || (m_UIModalCanvas != entt::null && element->Canvas != m_UIModalCanvas))
 			return;
-		if (m_UIModalCanvas != entt::null)
-		{
-			// Only the modal canvas and the canvases drawn over it can be used.
-			const auto modal = std::find_if(m_UIElements.begin(), m_UIElements.end(),
-				[this](const UIElement& candidate) { return candidate.Handle == m_UIModalCanvas; });
-			if (modal != m_UIElements.end() && element < &*modal)
-				return;
-		}
 
 		Entity entity = TryGetEntityByUUID(target);
 		std::vector<UIEvent> events;

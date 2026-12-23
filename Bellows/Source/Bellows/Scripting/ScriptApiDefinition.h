@@ -1708,13 +1708,20 @@ namespace Bellows::Scripting {
 				const std::optional<InputBinding> parsed = InputBinding::Parse(binding);
 				if (!parsed)
 					throw ScriptValueError("Unknown input '" + binding + "': give it as \"Key:Space\", \"Mouse:Left\" or \"Gamepad:A\"");
+				const std::string& known = Detail::RequireAction(action);
+				if (!PlayerControls::IsPlaying())
+					throw ScriptValueError("rebind_action works only while the game plays: outside play the actions are the project's");
 				std::string takenFrom;
-				PlayerControls::Rebind(Detail::RequireAction(action), *parsed, &takenFrom);
+				PlayerControls::Rebind(known, *parsed, &takenFrom);
 				return takenFrom;
 			}, "Binds the input to the action in place of the one on its side (keyboard or gamepad), and saves it for the player. An action "
-			"that had the same input loses it; its name is returned (\"\" when none)", Arg("action"), Arg("binding"));
-		api.Function("reset_controls", []() { PlayerControls::Reset(); },
-			"Puts every input action back to the project's (Project Settings > Input), and saves that for the player");
+			"that had the same input loses it; its name is returned (\"\" when none). Only while the game plays", Arg("action"), Arg("binding"));
+		api.Function("reset_controls", []()
+			{
+				if (!PlayerControls::IsPlaying())
+					throw ScriptValueError("reset_controls works only while the game plays: outside play the actions are the project's");
+				PlayerControls::Reset();
+			}, "Puts every input action back to the project's (Project Settings > Input), and saves that for the player. Only while the game plays");
 		api.Function("pressed_binding", []()
 			{
 				const std::optional<InputBinding> pressed = PlayerControls::GetPressedBinding();

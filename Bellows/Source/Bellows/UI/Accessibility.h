@@ -56,8 +56,6 @@ namespace Bellows {
 		const AccessibilitySettings& Get();
 		// Clamps, and saves the player's file when a game is playing.
 		void Set(const AccessibilitySettings& settings);
-		// Moves on every change, so whatever depends on the settings knows to look again.
-		uint64_t GetVersion();
 
 		// Play starts: the project's defaults, then the player's file over them (a damaged one is moved
 		// aside to '<name>.damaged.json' with a warning, and the defaults are used).

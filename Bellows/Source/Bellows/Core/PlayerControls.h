@@ -14,8 +14,7 @@ namespace Bellows {
 	namespace PlayerControls {
 
 		enum class Side : uint8_t { Keyboard = 0, Gamepad };
-		// "keyboard" or "gamepad".
-		const char* SideToString(Side side);
+		// "keyboard" or "gamepad", in any letter case.
 		std::optional<Side> SideFromString(const std::string& text);
 		Side SideOf(const InputBinding& binding);
 
@@ -24,11 +23,14 @@ namespace Bellows {
 		void BeginPlay(const InputActionMap& projectActions, const std::filesystem::path& playerFile);
 		// Play stops: the project's actions again, saving nothing.
 		void EndPlay(const InputActionMap& projectActions);
+		// Between BeginPlay and EndPlay. Rebinding and resetting work only then, so the editor's actions
+		// are never changed outside play.
 		bool IsPlaying();
 		// <user folder>/Settings/Controls.json.
 		std::filesystem::path GetPlayerFile(const std::filesystem::path& userFolder);
 
 		// Binds 'binding' to the action, in place of whatever was on that side, and saves it for the player.
+		// False, with nothing changed, outside play.
 		// An action that had the same input loses it (one input does one thing), except the UI's own ui_
 		// actions, which keep theirs; the name of the action that lost it is returned ("" when none). False
 		// for an unknown action, with nothing changed.

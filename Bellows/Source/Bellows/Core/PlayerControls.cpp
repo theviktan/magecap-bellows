@@ -81,11 +81,6 @@ namespace Bellows {
 
 	namespace PlayerControls {
 
-		const char* SideToString(Side side)
-		{
-			return side == Side::Gamepad ? "gamepad" : "keyboard";
-		}
-
 		std::optional<Side> SideFromString(const std::string& text)
 		{
 			std::string lower(text);
@@ -170,6 +165,8 @@ namespace Bellows {
 		{
 			if (outTakenFrom)
 				outTakenFrom->clear();
+			if (!GetState().Playing)
+				return false;
 			InputActionMap actions = InputMap::GetActions();
 			auto target = actions.find(action);
 			if (target == actions.end())
@@ -214,6 +211,8 @@ namespace Bellows {
 		void Reset()
 		{
 			State& state = GetState();
+			if (!state.Playing)
+				return;
 			InputMap::SetActions(state.Project);
 			Save();
 		}

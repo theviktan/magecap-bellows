@@ -29,7 +29,7 @@ namespace Bellows {
 		// The offset to apply to the camera, in its own space (right-multiply the camera's world transform),
 		// its moves and turns scaled by 'scale' (a quarter for a player who asked for less motion).
 		glm::mat4 GetOffset(float scale = 1.0f) const;
-		static constexpr float ReducedMotionScale = 0.25f;
+		static constexpr float c_ReducedMotionScale = 0.25f;
 	private:
 		float m_Strength = 0.0f;
 		float m_Duration = 0.0f;

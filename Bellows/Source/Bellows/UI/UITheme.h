@@ -2,10 +2,9 @@
 
 #include <glm/glm.hpp>
 
-#include <memory>
-
 #include <filesystem>
 #include <map>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>

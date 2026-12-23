@@ -183,8 +183,8 @@ Members: `w x y z`, `q1 * q2`, `q * vec3` (rotates the vector), `to_euler()`,
 | `action_names()` | The project's input actions, sorted by name. |
 | `action_binding(action, side="keyboard")` | The input bound to the action on that side (`"keyboard"`: keys and mouse buttons, or `"gamepad"`), as `"Key:Space"`, `"Mouse:Left"` or `"Gamepad:A"`; `""` when it has none. |
 | `binding_label(binding)` | A name to show players: `"Key:LeftShift"` is `"Left Shift"`, `"Mouse:Right"` `"Right Mouse"`, `"Gamepad:A"` `"Gamepad A"`. |
-| `rebind_action(action, binding)` | Binds the input to the action in place of the one on its side, and saves it for the player (below). Another action that had the same input loses it, and its name is returned (`""` when none); the UI's own `ui_` actions keep theirs, so menus always work. |
-| `reset_controls()` | Puts every action back to the project's, and saves that for the player. |
+| `rebind_action(action, binding)` | Binds the input to the action in place of the one on its side, and saves it for the player (below). Another action that had the same input loses it, and its name is returned (`""` when none); the UI's own `ui_` actions keep theirs, so menus always work. Only while the game plays (outside play it raises an error). |
+| `reset_controls()` | Puts every action back to the project's, and saves that for the player. Only while the game plays (outside play it raises an error). |
 | `pressed_binding()` | The key, mouse button or gamepad button pressed this frame, as `"Key:W"`, even while the UI takes input; `""` when none was. For a controls screen of your own. |
 | `is_gamepad_down(button)` / `is_gamepad_pressed(button)` / `is_gamepad_released(button)` | Buttons of the first gamepad by name: `"A"`, `"B"`, `"X"`, `"Y"`, `"LeftBumper"`, `"RightBumper"`, `"Back"`, `"Start"`, `"Guide"`, `"LeftThumb"`, `"RightThumb"`, `"DPadUp"`, `"DPadRight"`, `"DPadDown"`, `"DPadLeft"` (Xbox names; any capitalization). Unknown names raise `ValueError`. |
 | `gamepad_connected()` | True while a gamepad is connected. |
@@ -1881,8 +1881,8 @@ screen once a screen reader asks (so a game without one running pays nothing). T
 mode isn't read; test with **Play in a game window**, or an exported game.
 
 * Every shown canvas is read, with its buttons, toggles (check boxes), sliders, dropdowns (whose
-  options are read as a list), text fields and text. While a modal canvas shows, only it and the
-  canvases above it are read, as only they can be used. Focus follows the UI's focus both ways.
+  options are read as a list), text fields and text. While a modal canvas shows, only it is read, as
+  only it can be used. Focus follows the UI's focus both ways.
 * A widget is named by its words: its own Text, or for a button the first Text inside it. A slider, an
   image button or anything else without words needs `UIRect.accessible_name` (**Accessible Name** in
   the Inspector), which also replaces a widget's words when set; without either, the entity's name is

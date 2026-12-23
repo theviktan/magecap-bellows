@@ -189,8 +189,9 @@ set_target_properties(BellowsBC7Enc PROPERTIES POSITION_INDEPENDENT_CODE ON)
 # AccessKit is written in Rust: cargo builds its static library from the submodule, so a build needs
 # Rust (rustup.rs). Its crates are downloaded once from crates.io, at the versions in its Cargo.lock.
 # The release profile is the submodule's except that it leaves out debug information (the library
-# shrinks from about 45 MB to about 14 MB) and unwinds on a panic: a bug in the thread that talks to Linux's
-# accessibility bus then ends that thread, not the game. Only the static library is built.
+# shrinks from about 45 MB to about 14 MB) and unwinds on a panic instead of aborting at once, so a
+# panic on AccessKit's own thread (the one that talks to Linux's accessibility bus) doesn't end the game
+# by itself. Only the static library is built, always in release.
 find_program(BELLOWS_CARGO cargo HINTS "$ENV{CARGO_HOME}/bin" "$ENV{USERPROFILE}/.cargo/bin" "$ENV{HOME}/.cargo/bin")
 if(NOT BELLOWS_CARGO)
 	message(FATAL_ERROR "MageCap Bellows needs Rust to build its screen reader support (AccessKit). Install it from https://rustup.rs, then configure again.")
@@ -220,6 +221,11 @@ target_link_libraries(BellowsAccessKit INTERFACE "${BELLOWS_ACCESSKIT_LIBRARY}")
 if(WIN32)
 	target_link_libraries(BellowsAccessKit INTERFACE kernel32 advapi32 ntdll userenv ws2_32 dbghelp bcrypt synchronization
 		user32 ole32 oleaut32 uiautomationcore)
+	# The library is built against the release C runtime; a Debug build links the debug one in its place,
+	# instead of loading both. Nothing allocated on one side is freed on the other (AccessKit frees its own).
+	if(MSVC)
+		target_link_options(BellowsAccessKit INTERFACE "$<$<CONFIG:Debug>:/NODEFAULTLIB:msvcrt.lib>")
+	endif()
 else()
 	find_package(Threads REQUIRED)
 	target_link_libraries(BellowsAccessKit INTERFACE Threads::Threads ${CMAKE_DL_LIBS} m rt util)

@@ -917,6 +917,33 @@ editor.run_frames(1)
 check(panel.get_component(bellows.UIImage).theme_style, "a new panel is drawn in its theme's style")
 editor.create_ui_theme("Themes/AutomationNight.btheme", "Dark")
 check(pathlib.Path(editor.asset_directory(), "Themes", "AutomationNight.btheme").exists(), "create_ui_theme writes the theme")
+editor.create_ui_theme("Themes/AutomationContrast.btheme", "High Contrast")
+check(pathlib.Path(editor.asset_directory(), "Themes", "AutomationContrast.btheme").exists(), "create_ui_theme starts from the High Contrast look")
+controls = editor.create_ui("controls_screen")
+check(controls.name == "Controls Screen" and controls.get_component(bellows.UICanvas).modal, "create_ui makes a modal Controls Screen")
+reset_button = bellows.find_entity("Reset Controls")
+check(reset_button is not None and reset_button.get_component(bellows.UIBinding).kind == "reset", "the Controls Screen's reset button")
+check(bellows.find_entity("Jump") is not None, "the Controls Screen has a row for the project's jump action")
+controls.get_component(bellows.UICanvas).visible = False
+editor.commit("Add the controls screen")
+try:
+    bellows.rebind_action("jump", "Key:E")
+    check(False, "rebind_action refuses to change the editor's actions outside play")
+except ValueError:
+    pass
+
+# A rebind made in one play is the player's, and the next play starts with it
+editor.play()
+editor.run_frames(1)
+bellows.reset_controls()
+bellows.rebind_action("jump", "Key:E")
+editor.stop()
+check(bellows.action_binding("jump") == "Key:Space", "outside play the actions are the project's again")
+editor.play()
+editor.run_frames(1)
+check(bellows.action_binding("jump") == "Key:E", f"the next play starts with the player's rebind ({bellows.action_binding('jump')!r})")
+bellows.reset_controls()
+editor.stop()
 for bad_theme in (lambda: editor.create_ui_theme("Themes/AutomationNight.btheme", "Light"),
                   lambda: editor.create_ui_theme("Themes/Neon.btheme", "Neon"),
                   lambda: editor.create_ui_theme("Themes/Night.json")):

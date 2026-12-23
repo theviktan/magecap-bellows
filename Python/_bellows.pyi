@@ -4343,7 +4343,7 @@ def real_time() -> float:
     """Real-world seconds since January 1, 1970 (UTC); keeps counting while the game is closed, unlike time()"""
 
 def rebind_action(action: str, binding: str) -> str:
-    """Binds the input to the action in place of the one on its side (keyboard or gamepad), and saves it for the player. An action that had the same input loses it; its name is returned ("" when none)"""
+    """Binds the input to the action in place of the one on its side (keyboard or gamepad), and saves it for the player. An action that had the same input loses it; its name is returned ("" when none). Only while the game plays"""
 
 def reduce_motion() -> bool:
     """Whether the player asked for less motion: the engine then skips UI and theme fades, stills rich text's moving letters and calms camera shake; read it to calm your own effects too"""
@@ -4355,7 +4355,7 @@ def reset_accessibility() -> None:
     """Puts every accessibility setting back to the project's defaults (Project Settings > Accessibility), and saves that for the player"""
 
 def reset_controls() -> None:
-    """Puts every input action back to the project's (Project Settings > Input), and saves that for the player"""
+    """Puts every input action back to the project's (Project Settings > Input), and saves that for the player. Only while the game plays"""
 
 def save_data(name: str, value: typing.Any) -> bool:
     """Saves a value (nothing, true/false, numbers, text, vectors, lists and maps) as user_folder()/Saves/<name>.json; false when it can't be written"""

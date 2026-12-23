@@ -8,6 +8,7 @@
 #include "Bellows/UI/UITheme.h"
 
 #include <array>
+#include <cctype>
 
 namespace Bellows {
 

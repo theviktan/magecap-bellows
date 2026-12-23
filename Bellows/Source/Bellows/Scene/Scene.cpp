@@ -13,6 +13,7 @@
 #include "Bellows/Navigation/SceneNavigation.h"
 #include "Bellows/Physics/Physics2DWorld.h"
 #include "Bellows/Physics/PhysicsWorld.h"
+#include "Bellows/Renderer/ColorBlindFilter.h"
 #include "Bellows/Renderer/GpuParticles.h"
 #include "Bellows/Renderer/Renderer.h"
 #include "Bellows/Renderer/TerrainRenderData.h"
@@ -35,7 +36,6 @@
 #include "Bellows/Scene/Tweens.h"
 #include "Bellows/Scripting/ScriptApi.h"
 #include "Bellows/Scripting/ScriptEngine.h"
-#include "Bellows/Renderer/ColorBlindFilter.h"
 #include "Bellows/UI/Accessibility.h"
 
 #include <glm/gtc/matrix_transform.hpp>
@@ -1329,8 +1329,11 @@ namespace Bellows {
 		combine(std::hash<std::string>()(text.GetDrawnFontPath()));
 		combine((text.Rich ? 0x10u : 0u) | (text.Wrap ? 0x100u : 0u));
 		key |= 1u;
-		if (key == text.RuntimeTextGrowthKey)
-			return text.RuntimeTextGrowth;
+		for (int slot = 0; slot < 2; slot++)
+		{
+			if (key == text.RuntimeTextGrowthKey[slot])
+				return text.RuntimeTextGrowth[slot];
+		}
 
 		const auto measure = [&](float size, float boxWidth)
 		{
@@ -1367,9 +1370,12 @@ namespace Bellows {
 		{
 			growth = glm::max(measure(size * scale, 0.0f) - measure(size, 0.0f), glm::vec2(0.0f));
 		}
-		text.RuntimeTextGrowth = growth;
-		text.RuntimeTextGrowthKey = key;
-		return text.RuntimeTextGrowth;
+		// The newer measurement goes first; the older one stays for the other width.
+		text.RuntimeTextGrowth[1] = text.RuntimeTextGrowth[0];
+		text.RuntimeTextGrowthKey[1] = text.RuntimeTextGrowthKey[0];
+		text.RuntimeTextGrowth[0] = growth;
+		text.RuntimeTextGrowthKey[0] = key;
+		return growth;
 	}
 
 	const TextLayout* Scene::LayoutTextComponent(TextComponent& text, float size, const glm::vec2& boxSize)
@@ -3467,7 +3473,7 @@ namespace Bellows {
 		// it goes on when the game does.
 		if (withShake && m_IsRunning && !m_GamePaused && m_CameraShake.IsShaking())
 		{
-			const glm::mat4 cameraTransform = glm::inverse(outCamera.View) * m_CameraShake.GetOffset(Accessibility::Get().ReduceMotion ? CameraShake::ReducedMotionScale : 1.0f);
+			const glm::mat4 cameraTransform = glm::inverse(outCamera.View) * m_CameraShake.GetOffset(Accessibility::Get().ReduceMotion ? CameraShake::c_ReducedMotionScale : 1.0f);
 			outCamera.View = glm::inverse(cameraTransform);
 			outCamera.Position = glm::vec3(cameraTransform[3]);
 		}
@@ -3608,9 +3614,10 @@ namespace Bellows {
 		RuntimeMeshes::UploadChanged();
 		if (m_IsRunning && !editorView && !m_RenderingCameraTextures)
 			RenderCameraTextures(renderer.GetSettings());
-		// The player's color-blind filter, over the game's view only (the editor's scene view stays true).
+		// The player's color-blind filter, over the game's view only: the editor's scene view stays true, and
+		// cameras drawing into textures do too, as the view that shows them is corrected as a whole.
 		const AccessibilitySettings& accessibility = Accessibility::Get();
-		renderer.SetColorFilter(m_IsRunning && !editorView ? ColorBlindFilter::GetCorrection(accessibility.ColorBlind, accessibility.ColorBlindStrength)
+		renderer.SetColorFilter(m_IsRunning && !editorView && !m_RenderingCameraTextures ? ColorBlindFilter::GetCorrection(accessibility.ColorBlind, accessibility.ColorBlindStrength)
 			: glm::mat3(1.0f));
 		RefreshActiveStates();
 		UpdateRuntimeCaches();

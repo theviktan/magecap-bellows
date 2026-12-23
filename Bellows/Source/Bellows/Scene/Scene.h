@@ -319,7 +319,7 @@ namespace Bellows {
 
 		// Screen readers (SceneAccess.cpp). What the shown game UI is, for a screen reader: canvases, their widgets
 		// and text, with the subtitles as a line read aloud when it changes. Built from the last layout; behind a
-		// modal canvas, only the modal canvas and what's above it. Bounds are in the view's pixels.
+		// modal canvas, only the modal canvas. Bounds are in the view's pixels.
 		AccessTree BuildAccessTree() const;
 		// Does what a screen reader asked, as the player would by focusing or clicking the widget (its events
 		// and sounds included). A node that's gone, hidden or behind a modal canvas is passed over.

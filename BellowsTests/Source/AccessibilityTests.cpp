@@ -2,13 +2,25 @@
 
 #include "TestUtilities.h"
 
+#include "Bellows/Asset/AssetManager.h"
+#include "Bellows/Asset/RuntimeTextures.h"
+#include "Bellows/Core/Application.h"
 #include "Bellows/Core/FileSystem.h"
+#include "Bellows/Renderer/Image.h"
+#include "Bellows/Renderer/Material.h"
+#include "Bellows/Renderer/RenderDevice.h"
+#include "Bellows/Renderer/Renderer.h"
+#include "Bellows/Renderer/SceneRenderer.h"
 #include "Bellows/Renderer/ColorBlindFilter.h"
 #include "Bellows/Scene/CameraShake.h"
+#include "Bellows/Scene/Components.h"
+#include "Bellows/Scene/Entity.h"
 #include "Bellows/Scene/Scene.h"
 #include "Bellows/Text/RichText.h"
 #include "Bellows/UI/Accessibility.h"
 #include "Bellows/UI/UITheme.h"
+
+#include <glm/gtc/matrix_transform.hpp>
 
 #include <cmath>
 #include <filesystem>
@@ -87,12 +99,11 @@ TEST_CASE("A player's accessibility choices are loaded when play starts and save
 		CHECK(Accessibility::Get() == defaults);
 		CHECK_FALSE(std::filesystem::exists(file));
 
-		const uint64_t version = Accessibility::GetVersion();
 		AccessibilitySettings changed = Accessibility::Get();
 		changed.ReduceMotion = true;
 		changed.TextScale = 2.0f;
 		Accessibility::Set(changed);
-		CHECK(Accessibility::GetVersion() > version);
+		CHECK(Accessibility::Get() == changed);
 		REQUIRE(std::filesystem::exists(file));
 
 		// Play stops: the editor is back to the defaults, and the player's file stays as it was.
@@ -185,7 +196,7 @@ TEST_CASE("Reduce motion skips theme fades, calms camera shake and stills moving
 		shake.Start(1.0f, 1.0f);
 		shake.Update(0.1f);
 		const glm::vec3 full(shake.GetOffset()[3]);
-		const glm::vec3 calmed(shake.GetOffset(CameraShake::ReducedMotionScale)[3]);
+		const glm::vec3 calmed(shake.GetOffset(CameraShake::c_ReducedMotionScale)[3]);
 		REQUIRE(glm::length(full) > 0.0f);
 		CHECK(glm::length(calmed) == doctest::Approx(glm::length(full) * 0.25f).epsilon(0.01));
 	}
@@ -238,4 +249,95 @@ TEST_CASE("Subtitles show for their time, the newest at the bottom, three at mos
 	scene->ShowSubtitle("Again", 10.0f);
 	scene->OnRuntimeStop();
 	CHECK(scene->GetSubtitles().empty());
+}
+
+TEST_CASE("[gpu] The color-blind filter corrects the game's view as its C++ copy does, once, and leaves camera textures true")
+{
+	Application& application = BellowsTests::GetTestApplication();
+	REQUIRE(application.IsValid());
+	RenderDevice::ResetValidationErrorCount();
+	RuntimeTextures::Clear();
+	AssetManager::SetAssetDirectory(BellowsTests::GetTestOutputDirectory() / "ColorFilterRender");
+	const AccessibilitySettings before = Accessibility::Get();
+
+	Ref<Scene> scene = CreateRef<Scene>("Color filter");
+	SceneRendererSettings& settings = scene->GetSettings().Rendering;
+	settings.BloomEnabled = false;
+	settings.FXAAEnabled = false;
+	settings.Vignette = 0.0f;
+
+	// A green panel over the view, and far off a red cube that a camera draws into a texture.
+	Entity canvas = scene->CreateEntity("Canvas");
+	canvas.AddComponent<UICanvasComponent>().ScaleMode = UIScaleMode::ConstantPixels;
+	Entity panel = scene->CreateEntity("Panel");
+	scene->SetParent(panel, canvas);
+	auto& rect = panel.AddComponent<UIRectComponent>();
+	rect.AnchorMin = rect.AnchorMax = glm::vec2(0.0f);
+	rect.OffsetMin = glm::vec2(10.0f);
+	rect.OffsetMax = glm::vec2(60.0f);
+	const glm::vec4 green(0.3f, 0.7f, 0.2f, 1.0f);
+	panel.AddComponent<UIImageComponent>().Color = green;
+
+	Ref<Material> red = CreateRef<Material>("Red");
+	red->EditProperties().Unlit = true;
+	red->EditProperties().AlbedoColor = glm::vec4(0.9f, 0.1f, 0.1f, 1.0f);
+	AssetManager::RegisterMaterial("Materials/Red.bmat", red);
+	Entity cube = scene->CreateEntity("Red Cube");
+	cube.GetTransform().Translation = { 100.0f, 0.0f, 0.0f };
+	cube.GetTransform().Scale = glm::vec3(4.0f);
+	auto& cubeRenderer = cube.AddComponent<MeshRendererComponent>();
+	cubeRenderer.MeshPath = "Builtin/Cube";
+	cubeRenderer.MaterialPath = "Materials/Red.bmat";
+	std::string error;
+	Ref<RuntimeTexture> texture = RuntimeTextures::Create("Mirror", 32, 32, glm::u8vec4(0), error);
+	REQUIRE(texture);
+	Entity mirror = scene->CreateEntity("Mirror Camera");
+	mirror.GetTransform().Translation = { 100.0f, 0.0f, 4.0f };
+	mirror.AddComponent<CameraComponent>().TargetTexture = "Mirror";
+
+	scene->OnRuntimeStart();
+	SceneRenderer renderer;
+	renderer.SetViewportSize(96, 96);
+	RenderCamera camera;
+	camera.Position = glm::vec3(0.0f, 0.0f, 5.0f);
+	camera.View = glm::lookAt(camera.Position, glm::vec3(0.0f), glm::vec3(0.0f, 1.0f, 0.0f));
+	camera.Projection = glm::perspective(glm::radians(45.0f), 1.0f, 0.1f, 500.0f);
+	const auto render = [&](ColorBlindMode mode, glm::u8vec4& cameraPixel)
+	{
+		AccessibilitySettings chosen = before;
+		chosen.ColorBlind = mode;
+		chosen.ColorBlindStrength = 1.0f;
+		Accessibility::Set(chosen);
+		for (int frame = 0; frame < 2; frame++)
+			scene->OnRender(renderer, camera);
+		cameraPixel = texture->GetPixel(16, 16);
+		return Renderer::ReadbackTexture(renderer.GetFinalImage());
+	};
+
+	glm::u8vec4 trueCamera, filteredCamera;
+	const Image plain = render(ColorBlindMode::None, trueCamera);
+	const Image filtered = render(ColorBlindMode::Deuteranopia, filteredCamera);
+	Accessibility::Set(before);
+	REQUIRE(plain.IsValid());
+	REQUIRE(filtered.IsValid());
+	filtered.SavePNG(BellowsTests::GetTestOutputDirectory() / "ColorFilter.png");
+
+	// The panel's pixel is what the C++ copy makes of the unfiltered one.
+	const glm::u8vec4 source = plain.GetPixel(35, 35);
+	const glm::vec3 expected = ColorBlindFilter::Apply(glm::vec3(source) / 255.0f,
+		ColorBlindFilter::GetCorrection(ColorBlindMode::Deuteranopia, 1.0f));
+	const glm::u8vec4 result = filtered.GetPixel(35, 35);
+	INFO("source ", int(source.r), " ", int(source.g), " ", int(source.b), " result ", int(result.r), " ", int(result.g), " ", int(result.b));
+	for (int channel = 0; channel < 3; channel++)
+		CHECK(std::abs(static_cast<int>(result[channel]) - static_cast<int>(std::round(std::clamp(expected[channel], 0.0f, 1.0f) * 255.0f))) <= 2);
+	CHECK(result != source);
+
+	// A camera's texture is part of the game's view, which is corrected once as a whole.
+	CHECK(trueCamera.r > 150);
+	CHECK(filteredCamera == trueCamera);
+
+	scene->OnRuntimeStop();
+	RuntimeTextures::Clear();
+	AssetManager::SetAssetDirectory({});
+	CHECK(RenderDevice::GetValidationErrorCount() == 0);
 }

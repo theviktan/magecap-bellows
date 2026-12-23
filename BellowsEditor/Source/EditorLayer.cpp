@@ -1131,13 +1131,6 @@ namespace Bellows {
 			m_DialogMessage = "A prefab can't be played on its own: go back to the scene to play.";
 			return;
 		}
-		// The player's accessibility choices from earlier plays (saved in the game's user folder, as an
-		// exported game keeps them), over the project's defaults.
-		if (const Ref<Project> project = Project::GetActive())
-		{
-			Accessibility::BeginPlay(project->GetConfig().AccessibilityDefaults, Accessibility::GetPlayerFile(Scripting::GetUserFolder()));
-			PlayerControls::BeginPlay(project->GetConfig().InputActions, PlayerControls::GetPlayerFile(Scripting::GetUserFolder()));
-		}
 		// The game starts from the scene as it is, not as a timeline's preview shows it.
 		m_TimelinePanel->EndPreview();
 		FinishTerrainStroke();
@@ -1149,6 +1142,11 @@ namespace Bellows {
 		m_Project->ApplyAudioSettings();
 		m_Project->ApplyInputSettings();
 		m_Project->ApplyImportSettings();
+		// The player's accessibility choices and controls from earlier plays (saved in the game's user folder,
+		// as an exported game keeps them), over the project's. After the input settings, which put the
+		// project's actions back.
+		Accessibility::BeginPlay(m_Project->GetConfig().AccessibilityDefaults, Accessibility::GetPlayerFile(Scripting::GetUserFolder()));
+		PlayerControls::BeginPlay(m_Project->GetConfig().InputActions, PlayerControls::GetPlayerFile(Scripting::GetUserFolder()));
 
 		m_RuntimeScene = Scene::Copy(m_EditorScene);
 		m_RuntimeScene->OnViewportResize(static_cast<uint32_t>(m_ViewportSize.x), static_cast<uint32_t>(m_ViewportSize.y));

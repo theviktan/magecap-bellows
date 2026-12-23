@@ -27,7 +27,6 @@ namespace Bellows {
 		ScrollView,
 		Image,			// An image with a name of its own
 	};
-	const char* AccessRoleToString(AccessRole role);
 
 	struct AccessNode
 	{

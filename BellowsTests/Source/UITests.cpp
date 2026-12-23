@@ -1793,7 +1793,7 @@ TEST_CASE("Screen readers are given the shown UI: widgets with their names, valu
 	CHECK(low->Label == "Low");
 	CHECK(low->Selected == std::optional<bool>(false));
 
-	// A password's characters are never given out.
+	// A password's characters are never given out, not even as the name of what holds the field.
 	CHECK(node(password).Role == AccessRole::PasswordInput);
 	CHECK(node(password).Label == "Password");
 	CHECK(node(password).Value.empty());
@@ -1811,7 +1811,7 @@ TEST_CASE("Screen readers are given the shown UI: widgets with their names, valu
 	CHECK(ui.SceneRef->BuildAccessTree() == tree);
 }
 
-TEST_CASE("Screen readers read only a modal canvas and what's above it, and subtitles as a live line")
+TEST_CASE("Screen readers read only a modal canvas while one shows, and subtitles as a live line")
 {
 	UIInputScene ui;
 	ui.Play.AddComponent<UIButtonComponent>();
@@ -1823,6 +1823,11 @@ TEST_CASE("Screen readers read only a modal canvas and what's above it, and subt
 	Entity yes = ui.AddRect("Yes", dialog, { 10.0f, 10.0f }, { 110.0f, 60.0f });
 	yes.AddComponent<UIButtonComponent>();
 	yes.AddComponent<TextComponent>().Text = "Yes";
+	// A canvas drawn over the dialog can't be used while the dialog shows, so it isn't read either.
+	Entity overlay = ui.SceneRef->CreateEntity("Overlay");
+	overlay.AddComponent<UICanvasComponent>().SortOrder = 9;
+	Entity tip = ui.AddRect("Tip", overlay, { 300.0f, 10.0f }, { 400.0f, 60.0f });
+	tip.AddComponent<UIButtonComponent>();
 	ui.SceneRef->ShowSubtitle("Over here!", 3.0f, "Mara");
 	ui.Frame();
 
@@ -1834,6 +1839,7 @@ TEST_CASE("Screen readers read only a modal canvas and what's above it, and subt
 	CHECK(modal->Role == AccessRole::Dialog);
 	CHECK(modal->Label == "Quit Dialog");
 	CHECK(tree.Find(static_cast<uint64_t>(yes.GetUUID())));
+	CHECK_FALSE(tree.Find(static_cast<uint64_t>(tip.GetUUID())));
 	const AccessNode* subtitles = tree.Find(AccessTree::c_SubtitlesId);
 	REQUIRE(subtitles);
 	CHECK(subtitles->Live);
@@ -1842,7 +1848,9 @@ TEST_CASE("Screen readers read only a modal canvas and what's above it, and subt
 
 	// The game behind the dialog can't be used from a screen reader either.
 	ui.SceneRef->DoAccessAction({ AccessActionKind::Focus, static_cast<uint64_t>(ui.Play.GetUUID()) });
+	ui.SceneRef->DoAccessAction({ AccessActionKind::Click, static_cast<uint64_t>(tip.GetUUID()) });
 	CHECK_FALSE(ui.SceneRef->GetUIFocused());
+	CHECK(std::none_of(ui.Events.begin(), ui.Events.end(), [&](const UIInputScene::Received& received) { return received.Name == "clicked"; }));
 	ui.SceneRef->DoAccessAction({ AccessActionKind::Focus, static_cast<uint64_t>(yes.GetUUID()) });
 	CHECK(ui.SceneRef->GetUIFocused() == yes);
 
@@ -1949,4 +1957,45 @@ TEST_CASE("Screen readers hear a binding button's action, side and key")
 	CHECK(binding.RuntimeListening);
 	CHECK(ui.SceneRef->IsUIBindingListening());
 	ui.SceneRef->StopUIBindingListen();
+}
+
+TEST_CASE("Outside play, rebinding and resetting leave the editor's actions as they are")
+{
+	InputMap::SetActions(InputMap::GetDefaultActions());
+	REQUIRE_FALSE(PlayerControls::IsPlaying());
+	const InputActionMap before = InputMap::GetActions();
+	CHECK_FALSE(PlayerControls::Rebind("jump", InputBinding::Key(KeyCode::E)));
+	PlayerControls::Reset();
+	CHECK(InputMap::GetActions() == before);
+	InputMap::SetActions({});
+}
+
+TEST_CASE("A password inside a button or a focusable group never becomes its name for a screen reader")
+{
+	UIInputScene ui;
+	// Play is focusable with no words of its own; its first child is a password field.
+	Entity field = ui.AddRect("Field", ui.Play, { 0.0f, 0.0f }, { 200.0f, 30.0f });
+	field.AddComponent<UITextInputComponent>().Password = true;
+	field.AddComponent<TextComponent>().Text = "hunter2";
+	Entity caption = ui.AddRect("Caption", ui.Play, { 0.0f, 30.0f }, { 200.0f, 50.0f });
+	caption.AddComponent<TextComponent>().Text = "Sign in";
+	ui.Quit.AddComponent<UIButtonComponent>();
+	Entity secret = ui.AddRect("Secret", ui.Quit, { 0.0f, 0.0f }, { 200.0f, 30.0f });
+	secret.AddComponent<UITextInputComponent>().Password = true;
+	secret.AddComponent<TextComponent>().Text = "hunter2";
+	ui.Frame();
+
+	const AccessTree tree = ui.SceneRef->BuildAccessTree();
+	for (const AccessNode& node : tree.Nodes)
+	{
+		CHECK(node.Label.find("hunter2") == std::string::npos);
+		CHECK(node.Value.find("hunter2") == std::string::npos);
+	}
+	const AccessNode* group = tree.Find(static_cast<uint64_t>(ui.Play.GetUUID()));
+	REQUIRE(group);
+	CHECK(group->Label == "Sign in");
+	const AccessNode* button = tree.Find(static_cast<uint64_t>(ui.Quit.GetUUID()));
+	REQUIRE(button);
+	CHECK(button->Label == "Quit");
+	CHECK(ScreenReader::DescribeTree(tree, "Game").find("hunter2") == std::string::npos);
 }

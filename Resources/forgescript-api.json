@@ -173,13 +173,13 @@
 				}
 			],
 			"returns": "str",
-			"doc": "Binds the input to the action in place of the one on its side (keyboard or gamepad), and saves it for the player. An action that had the same input loses it; its name is returned (\"\" when none)"
+			"doc": "Binds the input to the action in place of the one on its side (keyboard or gamepad), and saves it for the player. An action that had the same input loses it; its name is returned (\"\" when none). Only while the game plays"
 		},
 		{
 			"name": "reset_controls",
 			"params": [],
 			"returns": "None",
-			"doc": "Puts every input action back to the project's (Project Settings > Input), and saves that for the player"
+			"doc": "Puts every input action back to the project's (Project Settings > Input), and saves that for the player. Only while the game plays"
 		},
 		{
 			"name": "pressed_binding",
