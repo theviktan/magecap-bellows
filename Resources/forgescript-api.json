@@ -7615,6 +7615,12 @@
 					"doc": "Text shown in a small box by the pointer once it rests here (for its theme's tooltip delay); \"\" for none"
 				},
 				{
+					"name": "accessible_name",
+					"kind": "property",
+					"type": "str",
+					"doc": "What screen readers call it; \"\" uses its text (or its first child's, for a button). Name sliders and image buttons here"
+				},
+				{
 					"name": "tooltip_shown",
 					"kind": "property",
 					"type": "bool",

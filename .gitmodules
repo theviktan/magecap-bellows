@@ -87,3 +87,6 @@
 [submodule "vendor/bc7enc_rdo"]
 	path = vendor/bc7enc_rdo
 	url = https://github.com/richgel999/bc7enc_rdo.git
+[submodule "vendor/accesskit-c"]
+	path = vendor/accesskit-c
+	url = https://github.com/AccessKit/accesskit-c.git

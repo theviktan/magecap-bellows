@@ -1785,6 +1785,9 @@ namespace Bellows {
 		bool Focusable = false;					// Can take keyboard and gamepad focus (widgets are by default)
 		std::string StyleClass;					// A named style of the canvas's theme ("primary"); empty for the plain one
 		std::string Tooltip;					// Words shown in a small box when the pointer rests on it; empty for none
+		// What a screen reader calls it; empty uses its text (or its first child's, for a button). Name a
+		// slider, an image button or anything else without words here.
+		std::string AccessibleName;
 		// Inside a UILayoutComponent: keep the size from the offsets, or share the space left over. The
 		// layout places the rect and ignores its anchors and offsets otherwise.
 		UISizing WidthSizing = UISizing::Fixed;

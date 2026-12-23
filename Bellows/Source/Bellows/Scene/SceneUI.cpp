@@ -1473,7 +1473,12 @@ namespace Bellows {
 				hoverEntered = m_UIHovered;
 		}
 		PlayUISounds(events, hoverEntered, navigated);
-		// A click on a UIBinding starts it waiting for an input, or puts the controls back.
+		ApplyUIBindingClicks(events);
+		EmitUIEvents(events);
+	}
+
+	void Scene::ApplyUIBindingClicks(std::vector<UIEvent>& events)
+	{
 		const size_t clicks = events.size();
 		for (size_t i = 0; i < clicks; i++)
 		{
@@ -1494,7 +1499,6 @@ namespace Bellows {
 				m_UIListening = events[i].Source;
 			}
 		}
-		EmitUIEvents(events);
 	}
 
 	void Scene::UpdateUIBindingListen(std::vector<UIEvent>& events)

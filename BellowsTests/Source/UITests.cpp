@@ -12,8 +12,10 @@
 #include "Bellows/Scene/Entity.h"
 #include "Bellows/Scene/Scene.h"
 #include "Bellows/Scripting/ScriptApi.h"
+#include "Bellows/UI/AccessTree.h"
 #include "Bellows/UI/Accessibility.h"
 #include "Bellows/UI/UILayout.h"
+#include "Bellows/UI/ScreenReader.h"
 #include "Bellows/UI/UIWidgets.h"
 
 #include <algorithm>
@@ -1707,4 +1709,244 @@ TEST_CASE("Input names read well for players")
 	CHECK(PlayerControls::GetLabel(InputBinding::Gamepad(GamepadButton::DPadUp)) == "Gamepad D-Pad Up");
 	CHECK(PlayerControls::SideFromString("Gamepad") == PlayerControls::Side::Gamepad);
 	CHECK_FALSE(PlayerControls::SideFromString("joystick"));
+}
+
+TEST_CASE("Screen readers are given the shown UI: widgets with their names, values and states, and the focus")
+{
+	UIInputScene ui;
+	ui.Play.AddComponent<UIButtonComponent>();
+	Entity playText = ui.AddRect("Label", ui.Play, { 0.0f, 0.0f }, { 300.0f, 50.0f });
+	playText.AddComponent<TextComponent>().Text = "Play";
+	ui.Quit.AddComponent<UIButtonComponent>();
+	ui.Quit.AddComponent<TextComponent>().Text = "[b]Quit[/b]";
+	ui.Quit.GetComponent<TextComponent>().Rich = true;
+	ui.Quit.GetComponent<UIRectComponent>().Tooltip = "Leave the game";
+
+	Entity music = ui.AddRect("Music", ui.Panel, { 50.0f, 210.0f }, { 350.0f, 240.0f });
+	music.AddComponent<UIToggleComponent>().On = true;
+	music.AddComponent<TextComponent>().Text = "Music";
+	Entity volume = ui.AddRect("VolumeSlider", ui.Panel, { 50.0f, 250.0f }, { 350.0f, 270.0f });
+	auto& slider = volume.AddComponent<UISliderComponent>();
+	slider.Min = 0.0f;
+	slider.Max = 10.0f;
+	slider.Step = 1.0f;
+	slider.Value = 4.0f;
+	volume.GetComponent<UIRectComponent>().AccessibleName = "Volume";
+	Entity quality = ui.AddRect("Quality", ui.Panel, { 50.0f, 280.0f }, { 350.0f, 300.0f });
+	quality.AddComponent<UIDropdownComponent>().Options = { "Low", "High" };
+	quality.GetComponent<UIDropdownComponent>().Selected = 1;
+	quality.GetComponent<UIRectComponent>().AccessibleName = "Quality";
+	Entity password = ui.AddRect("Password", ui.Panel, { 50.0f, 310.0f }, { 350.0f, 330.0f });
+	password.AddComponent<UITextInputComponent>().Password = true;
+	password.GetComponent<UITextInputComponent>().Placeholder = "Password";
+	password.AddComponent<TextComponent>().Text = "hunter2";
+	Entity heading = ui.AddRect("Heading", ui.Panel, { 50.0f, 0.0f }, { 350.0f, 40.0f });
+	heading.AddComponent<TextComponent>().Text = "  Main Menu [img]Missing.png[/img] ";
+	heading.GetComponent<TextComponent>().Rich = true;
+	ui.Frame();
+	REQUIRE(ui.SceneRef->SetUIFocus(volume));
+
+	const AccessTree tree = ui.SceneRef->BuildAccessTree();
+	const auto node = [&](Entity entity) -> const AccessNode&
+	{
+		const AccessNode* found = tree.Find(static_cast<uint64_t>(entity.GetUUID()));
+		REQUIRE(found);
+		return *found;
+	};
+	REQUIRE(!tree.Nodes.empty());
+	CHECK(tree.Nodes[0].Role == AccessRole::Window);
+	CHECK(tree.Nodes[0].Bounds.Max == glm::vec2(800.0f, 600.0f));
+	CHECK(tree.Focus == static_cast<uint64_t>(volume.GetUUID()));
+
+	// The canvas holds the widgets; the panel (an unnamed image) isn't a node of its own.
+	const AccessNode& canvas = node(ui.Canvas);
+	CHECK(canvas.Role == AccessRole::Group);
+	CHECK(tree.Nodes[0].Children == std::vector<uint64_t> { canvas.Id });
+	CHECK_FALSE(tree.Find(static_cast<uint64_t>(ui.Panel.GetUUID())));
+	CHECK(std::find(canvas.Children.begin(), canvas.Children.end(), static_cast<uint64_t>(ui.Play.GetUUID())) != canvas.Children.end());
+
+	// A button is named by its words, its own or a child's, which aren't read again.
+	CHECK(node(ui.Play).Role == AccessRole::Button);
+	CHECK(node(ui.Play).Label == "Play");
+	CHECK(node(ui.Play).Focusable);
+	CHECK(node(ui.Play).Bounds.Min == glm::vec2(150.0f, 150.0f));
+	CHECK_FALSE(tree.Find(static_cast<uint64_t>(playText.GetUUID())));
+	CHECK(node(ui.Quit).Label == "Quit");
+	CHECK(node(ui.Quit).Description == "Leave the game");
+
+	CHECK(node(music).Role == AccessRole::CheckBox);
+	CHECK(node(music).Toggled == std::optional<bool>(true));
+	CHECK(node(music).Label == "Music");
+	CHECK(node(volume).Role == AccessRole::Slider);
+	CHECK(node(volume).Label == "Volume");
+	CHECK(node(volume).NumericValue == std::optional<double>(4.0));
+	CHECK(node(volume).MaxValue == 10.0);
+	CHECK(node(volume).Step == 1.0);
+
+	// A dropdown's options are its children, the chosen one selected.
+	CHECK(node(quality).Role == AccessRole::ComboBox);
+	CHECK(node(quality).Value == "High");
+	REQUIRE(node(quality).Children.size() == 2);
+	const AccessNode* low = tree.Find(AccessTree::GetOptionId(static_cast<uint64_t>(quality.GetUUID()), 0));
+	REQUIRE(low);
+	CHECK(low->Role == AccessRole::ListOption);
+	CHECK(low->Label == "Low");
+	CHECK(low->Selected == std::optional<bool>(false));
+
+	// A password's characters are never given out.
+	CHECK(node(password).Role == AccessRole::PasswordInput);
+	CHECK(node(password).Label == "Password");
+	CHECK(node(password).Value.empty());
+
+	// Text is read without its tags, images or the spaces around it.
+	CHECK(node(heading).Role == AccessRole::Label);
+	CHECK(node(heading).Value == "Main Menu");
+
+	// AccessKit takes the tree: the names reach it, and a second identical build changes nothing.
+	const std::string description = ScreenReader::DescribeTree(tree, "Feature Game");
+	CHECK(description.find("Feature Game") != std::string::npos);
+	CHECK(description.find("Volume") != std::string::npos);
+	CHECK(description.find("Leave the game") != std::string::npos);
+	CHECK(description.find("hunter2") == std::string::npos);
+	CHECK(ui.SceneRef->BuildAccessTree() == tree);
+}
+
+TEST_CASE("Screen readers read only a modal canvas and what's above it, and subtitles as a live line")
+{
+	UIInputScene ui;
+	ui.Play.AddComponent<UIButtonComponent>();
+	Entity dialog = ui.SceneRef->CreateEntity("Quit Dialog");
+	auto& canvas = dialog.AddComponent<UICanvasComponent>();
+	canvas.ScaleMode = UIScaleMode::ConstantPixels;
+	canvas.Modal = true;
+	canvas.SortOrder = 5;
+	Entity yes = ui.AddRect("Yes", dialog, { 10.0f, 10.0f }, { 110.0f, 60.0f });
+	yes.AddComponent<UIButtonComponent>();
+	yes.AddComponent<TextComponent>().Text = "Yes";
+	ui.SceneRef->ShowSubtitle("Over here!", 3.0f, "Mara");
+	ui.Frame();
+
+	AccessTree tree = ui.SceneRef->BuildAccessTree();
+	CHECK_FALSE(tree.Find(static_cast<uint64_t>(ui.Play.GetUUID())));
+	CHECK_FALSE(tree.Find(static_cast<uint64_t>(ui.Canvas.GetUUID())));
+	const AccessNode* modal = tree.Find(static_cast<uint64_t>(dialog.GetUUID()));
+	REQUIRE(modal);
+	CHECK(modal->Role == AccessRole::Dialog);
+	CHECK(modal->Label == "Quit Dialog");
+	CHECK(tree.Find(static_cast<uint64_t>(yes.GetUUID())));
+	const AccessNode* subtitles = tree.Find(AccessTree::c_SubtitlesId);
+	REQUIRE(subtitles);
+	CHECK(subtitles->Live);
+	CHECK(subtitles->Value == "Mara: Over here!");
+	CHECK(tree.Nodes[0].Children.back() == AccessTree::c_SubtitlesId);
+
+	// The game behind the dialog can't be used from a screen reader either.
+	ui.SceneRef->DoAccessAction({ AccessActionKind::Focus, static_cast<uint64_t>(ui.Play.GetUUID()) });
+	CHECK_FALSE(ui.SceneRef->GetUIFocused());
+	ui.SceneRef->DoAccessAction({ AccessActionKind::Focus, static_cast<uint64_t>(yes.GetUUID()) });
+	CHECK(ui.SceneRef->GetUIFocused() == yes);
+
+	// With the dialog hidden, the menu is read again.
+	canvas.Visible = false;
+	ui.SceneRef->ClearSubtitles();
+	ui.Frame();
+	tree = ui.SceneRef->BuildAccessTree();
+	CHECK(tree.Find(static_cast<uint64_t>(ui.Play.GetUUID())));
+	CHECK_FALSE(tree.Find(AccessTree::c_SubtitlesId));
+}
+
+TEST_CASE("Screen reader actions work widgets as the player would, with their events")
+{
+	UIInputScene ui;
+	ui.Play.AddComponent<UIButtonComponent>();
+	ui.Quit.AddComponent<UIToggleComponent>();
+	Entity volume = ui.AddRect("Volume", ui.Panel, { 50.0f, 250.0f }, { 350.0f, 270.0f });
+	auto& slider = volume.AddComponent<UISliderComponent>();
+	slider.Max = 10.0f;
+	slider.Step = 1.0f;
+	slider.Value = 4.0f;
+	Entity quality = ui.AddRect("Quality", ui.Panel, { 50.0f, 280.0f }, { 350.0f, 300.0f });
+	quality.AddComponent<UIDropdownComponent>().Options = { "Low", "High" };
+	Entity name = ui.AddRect("Name", ui.Panel, { 50.0f, 310.0f }, { 350.0f, 330.0f });
+	name.AddComponent<UITextInputComponent>().MaxLength = 5;
+	name.AddComponent<TextComponent>();
+	ui.Frame();
+
+	const auto id = [](Entity entity) { return static_cast<uint64_t>(entity.GetUUID()); };
+	const auto count = [&](const char* event, Entity source)
+	{
+		return std::count_if(ui.Events.begin(), ui.Events.end(),
+			[&](const UIInputScene::Received& received) { return received.Name == event && received.Source == source.GetUUID() && received.Target == source.GetUUID(); });
+	};
+
+	ui.SceneRef->DoAccessAction({ AccessActionKind::Click, id(ui.Play) });
+	CHECK(count("clicked", ui.Play) == 1);
+	CHECK(ui.SceneRef->GetUIFocused() == ui.Play);
+	ui.SceneRef->DoAccessAction({ AccessActionKind::Click, id(ui.Quit) });
+	CHECK(ui.Quit.GetComponent<UIToggleComponent>().On);
+	CHECK(count("changed", ui.Quit) == 1);
+
+	ui.SceneRef->DoAccessAction({ AccessActionKind::Increment, id(volume) });
+	CHECK(slider.Value == 5.0f);
+	ui.SceneRef->DoAccessAction({ AccessActionKind::Decrement, id(volume) });
+	ui.SceneRef->DoAccessAction({ AccessActionKind::Decrement, id(volume) });
+	CHECK(slider.Value == 3.0f);
+	AccessAction set { AccessActionKind::SetNumericValue, id(volume) };
+	set.Number = 42.0;
+	ui.SceneRef->DoAccessAction(set);
+	CHECK(slider.Value == 10.0f);
+	CHECK(count("changed", volume) == 4);
+
+	// Clicking an option picks it; a click on the dropdown itself doesn't open its list.
+	ui.SceneRef->DoAccessAction({ AccessActionKind::Click, AccessTree::GetOptionId(id(quality), 1) });
+	CHECK(quality.GetComponent<UIDropdownComponent>().Selected == 1);
+	CHECK(count("changed", quality) == 1);
+	ui.SceneRef->DoAccessAction({ AccessActionKind::Click, id(quality) });
+	CHECK(count("clicked", quality) == 1);
+	ui.Frame([] { Input::InjectKey(KeyCode::Down, true); });
+	CHECK(quality.GetComponent<UIDropdownComponent>().Selected == 1);
+
+	// Text set by a screen reader keeps the field's limits.
+	AccessAction type { AccessActionKind::SetValue, id(name) };
+	type.Text = "Rowena\n";
+	ui.SceneRef->DoAccessAction(type);
+	CHECK(name.GetComponent<TextComponent>().Text == "Rowen");
+	CHECK(count("changed", name) == 1);
+	ui.SceneRef->DoAccessAction(type);
+	CHECK(count("changed", name) == 1);
+
+	// Gone or unknown targets are passed over.
+	ui.SceneRef->DoAccessAction({ AccessActionKind::Click, 12345 });
+	ui.Play.GetComponent<UIRectComponent>().Interactable = false;
+	ui.Frame();
+	ui.SceneRef->DoAccessAction({ AccessActionKind::Click, id(ui.Play) });
+	CHECK(count("clicked", ui.Play) == 1);
+}
+
+TEST_CASE("Screen readers hear a binding button's action, side and key")
+{
+	UIInputScene ui;
+	const InputActionMap project = InputMap::GetActions();
+	PlayerControls::BeginPlay(project, BellowsTests::GetTestOutputDirectory() / "ScreenReaderControls" / "Controls.json");
+	struct Reset { InputActionMap Project; ~Reset() { PlayerControls::EndPlay(Project); } } reset { project };
+
+	auto& binding = ui.Quit.AddComponent<UIBindingComponent>();
+	ui.Quit.AddComponent<UIButtonComponent>();
+	ui.Quit.AddComponent<TextComponent>();
+	binding.Action = "move_left";
+	binding.Kind = UIBindingKind::Keyboard;
+	// The button's words are the key, as drawing sets them.
+	ui.Quit.GetComponent<TextComponent>().Text = "A";
+	ui.Frame();
+	const AccessTree tree = ui.SceneRef->BuildAccessTree();
+	const AccessNode* node = tree.Find(static_cast<uint64_t>(ui.Quit.GetUUID()));
+	REQUIRE(node);
+	CHECK(node->Role == AccessRole::Button);
+	CHECK(node->Label == "Move Left, keyboard: A");
+
+	// A screen reader's click starts it waiting, as the player's does.
+	ui.SceneRef->DoAccessAction({ AccessActionKind::Click, static_cast<uint64_t>(ui.Quit.GetUUID()) });
+	CHECK(binding.RuntimeListening);
+	CHECK(ui.SceneRef->IsUIBindingListening());
+	ui.SceneRef->StopUIBindingListen();
 }

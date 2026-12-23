@@ -12,6 +12,7 @@
 #include "Bellows/Scene/SceneSerializer.h"
 #include "Bellows/Scripting/ScriptApi.h"
 #include "Bellows/Scripting/ScriptEngine.h"
+#include "Bellows/UI/ScreenReader.h"
 
 #include <glm/gtc/matrix_transform.hpp>
 
@@ -146,6 +147,14 @@ namespace Bellows {
 		m_Renderer->SetViewportSize(width, height);
 		m_Renderer->SetDisplayOutput(device.GetDisplayOutput());
 
+		// What a screen reader asked for happens as the player's own input does, before the frame runs.
+		ScreenReader* screenReader = application.GetWindow() ? application.GetWindow()->GetScreenReader() : nullptr;
+		if (screenReader)
+		{
+			for (const AccessAction& action : screenReader->TakeActions())
+				m_Scene->DoAccessAction(action);
+		}
+
 		m_Scene->OnUpdateRuntime(timestep);
 
 		RenderCamera camera;
@@ -160,6 +169,8 @@ namespace Bellows {
 		m_Renderer->GetSettings().ShowSelectionOutline = false;
 		m_Scene->OnRender(*m_Renderer, camera);
 		m_HasRenderedFrame = true;
+		if (screenReader && screenReader->IsActive())
+			screenReader->Update(m_Scene->BuildAccessTree());
 
 		m_CommandList->open();
 		m_Blitter->Blit(m_CommandList, m_Renderer->GetFinalImage(), device.GetCurrentFramebuffer());

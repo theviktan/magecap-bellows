@@ -4751,6 +4751,8 @@ namespace Bellows::Scripting {
 			"A named style of its canvas's theme (\"primary\", \"danger\"); \"\" for the theme's plain style");
 		rect.Property("tooltip", [](const UIRectRef& r) { return r.Get().Tooltip; }, [](const UIRectRef& r, const std::string& v) { r.Get().Tooltip = v; },
 			"Text shown in a small box by the pointer once it rests here (for its theme's tooltip delay); \"\" for none");
+		rect.Property("accessible_name", [](const UIRectRef& r) { return r.Get().AccessibleName; }, [](const UIRectRef& r, const std::string& v) { r.Get().AccessibleName = v; },
+			"What screen readers call it; \"\" uses its text (or its first child's, for a button). Name sliders and image buttons here");
 		rect.ReadOnly("tooltip_shown", [](const UIRectRef& r) { Entity e = r.GetEntity(); r.Get(); return e.GetScene()->GetShownUITooltip() == e.GetUUID(); },
 			"True while its tooltip is showing");
 		rect.ReadOnly("hovered", [](const UIRectRef& r) { Entity e = r.GetEntity(); r.Get(); return e.GetScene()->GetUIHovered() == e; },

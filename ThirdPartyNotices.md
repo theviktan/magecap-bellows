@@ -26,6 +26,7 @@ Exported games include the runtime libraries marked with *.
 | [stb](https://github.com/nothings/stb) * | master | Image loading and writing; font outlines and kerning (stb_truetype), atlas packing (stb_rect_pack); Ogg Vorbis decoding (stb_vorbis) | MIT / Public domain |
 | [msdfgen](https://github.com/Chlumsky/msdfgen) * | 1.9.2 (core only) | Multi-channel signed distance fields for crisp text | MIT |
 | [Recast & Detour](https://github.com/recastnavigation/recastnavigation) * | 1.6.0 (Recast, Detour, DetourCrowd) | Navigation meshes, pathfinding and crowds | zlib |
+| [AccessKit](https://github.com/AccessKit/accesskit-c) * | 0.24.0 (C bindings), with its Rust crates (below) | Screen readers reading and using game UI (UI Automation on Windows, AT-SPI on Linux) | MIT or Apache-2.0 (parts from Chromium, BSD-3-Clause: `LICENSE.chromium`) |
 | [meshoptimizer](https://github.com/zeux/meshoptimizer) * | 1.3 | Simpler meshes for levels of detail | MIT |
 | [bc7enc_rdo](https://github.com/richgel999/bc7enc_rdo) | master (bc7enc and rgbcx only) | Compressing imported textures to BC7 and BC5 (the editor; exported games load them already compressed) | MIT (or public domain, Unlicense) |
 | [tinyexr](https://github.com/syoyo/tinyexr) * | 3.4.0 | OpenEXR image loading | BSD-3-Clause (includes OpenEXR code, BSD-3-Clause) |
@@ -33,6 +34,12 @@ Exported games include the runtime libraries marked with *.
 | [portable-file-dialogs](https://github.com/samhocevar/portable-file-dialogs) | master | Native file dialogs in the editor | WTFPL / public domain |
 | [doctest](https://github.com/doctest/doctest) | 2.5.3 | Unit tests (not shipped) | MIT |
 | [Inno Setup](https://jrsoftware.org/isinfo.php) | 6 | Builds the Windows setup program (its setup and uninstall code is in the setup program, not in Bellows) | Inno Setup License (zlib-style: use for any purpose, commercial included; since 6.5 its authors ask commercial users to buy a license) |
+
+**AccessKit's Rust crates.** Cargo builds AccessKit's C bindings from the submodule, with the crates
+its `Cargo.lock` names, downloaded from crates.io: on Windows `accesskit_windows` and the `windows`
+crates, on Linux `accesskit_unix`, `zbus` and their async runtime. Every crate built into a game is
+MIT, Apache-2.0, Zlib or Unlicense licensed (most give the choice of MIT or Apache-2.0); each one's
+license is in its folder under Cargo's registry, and `cargo metadata` in `vendor/accesskit-c` lists them.
 
 **GLFW is changed on Windows.** The build compiles a copy of `src/win32_window.c` in which the
 check for stuck Shift and Windows keys skips a window another program owns, instead of reading that

@@ -10,6 +10,7 @@
 #include "Bellows/Scene/CameraShake.h"
 #include "Bellows/Scene/SceneGroups.h"
 #include "Bellows/Text/RichText.h"
+#include "Bellows/UI/AccessTree.h"
 #include "Bellows/UI/UILayout.h"
 #include "Bellows/UI/UITheme.h"
 
@@ -316,6 +317,14 @@ namespace Bellows {
 		// A canvas theme setting ("" for the game's) as the theme to draw with now, mid-fade included.
 		static Ref<const UITheme> ResolveCanvasTheme(const std::string& canvasTheme);
 
+		// Screen readers (SceneAccess.cpp). What the shown game UI is, for a screen reader: canvases, their widgets
+		// and text, with the subtitles as a line read aloud when it changes. Built from the last layout; behind a
+		// modal canvas, only the modal canvas and what's above it. Bounds are in the view's pixels.
+		AccessTree BuildAccessTree() const;
+		// Does what a screen reader asked, as the player would by focusing or clicking the widget (its events
+		// and sounds included). A node that's gone, hidden or behind a modal canvas is passed over.
+		void DoAccessAction(const AccessAction& action);
+
 		// Subtitles (SceneSubtitles.cpp): lines shown over everything at the bottom of the game's view, for
 		// 'seconds' of game time, with an optional speaker in bold, while the player has subtitles on
 		// (AccessibilitySettings::Subtitles, their size and box too). Up to c_MaxSubtitles show at once,
@@ -543,6 +552,8 @@ namespace Bellows {
 
 		const UIElement* FindUIElement(UUID id) const;
 		void UpdateUIBindingListen(std::vector<UIEvent>& events);
+		// A click on a UIBinding among 'events' starts it waiting for an input, or puts the controls back.
+		void ApplyUIBindingClicks(std::vector<UIEvent>& events);
 		bool CanTakeUIFocus(UUID id) const;
 		void ChangeUIFocus(UUID id, std::vector<UIEvent>& events);
 		void ScrollUIIntoView(UUID id);
@@ -651,6 +662,7 @@ namespace Bellows {
 		float m_VoxelNavQuiet = 0.0f;				// Seconds since a voxel terrain last changed
 
 		std::vector<Subtitle> m_Subtitles;
+		UIRectangle m_SubtitleBounds;		// Where the subtitles were last drawn, for screen readers; empty when none were
 		Ref<TextComponent> m_SubtitleText;	// How the subtitles are laid out and drawn (rich text, the bold speakers); made when first shown
 
 		static Scene* s_ActiveScene;

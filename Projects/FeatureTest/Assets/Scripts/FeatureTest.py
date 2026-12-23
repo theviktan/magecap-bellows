@@ -1036,6 +1036,10 @@ class FeatureTest(bellows.Script):
         rect.tooltip = "Opens the map"
         self.check(rect.tooltip == "Opens the map", "UIRect.tooltip")
         rect.tooltip = ""
+        self.check(rect.accessible_name == "", "UIRect.accessible_name is empty by default")
+        rect.accessible_name = "Map"
+        self.check(rect.accessible_name == "Map", "UIRect.accessible_name")
+        rect.accessible_name = ""
         self.test_accessibility()
         self.check(bellows.ui_theme() == "", "ui_theme() starts as the project's (the built-in one here)")
         bellows.set_ui_theme("Builtin/MageCap.btheme", 0.25)

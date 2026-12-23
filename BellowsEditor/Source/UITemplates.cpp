@@ -1,13 +1,13 @@
 #include "UITemplates.h"
 
 #include "Bellows/Core/InputMap.h"
+#include "Bellows/Core/PlayerControls.h"
 #include "Bellows/Scene/Components.h"
 #include "Bellows/Scene/Scene.h"
 #include "Bellows/UI/UIStyle.h"
 #include "Bellows/UI/UITheme.h"
 
 #include <array>
-#include <cctype>
 
 namespace Bellows {
 
@@ -273,25 +273,6 @@ namespace Bellows {
 
 	namespace {
 
-		// "move_left" -> "Move Left": an action's name as players read it.
-		std::string ActionTitle(const std::string& action)
-		{
-			std::string title;
-			bool start = true;
-			for (char c : action)
-			{
-				if (c == '_' || c == '-' || c == ' ')
-				{
-					title += ' ';
-					start = true;
-					continue;
-				}
-				title += start ? static_cast<char>(std::toupper(static_cast<unsigned char>(c))) : c;
-				start = false;
-			}
-			return title;
-		}
-
 		// A title, a row for each of the project's input actions (but the UI's own, ui_*) with a button for
 		// its keyboard input and one for its gamepad input, and Reset and Back buttons. The binding buttons
 		// are UIBindings, so the screen works with no script; a game's script answers Back's 'clicked'.
@@ -342,7 +323,7 @@ namespace Bellows {
 			{
 				if (action.rfind("ui_", 0) == 0)
 					continue;
-				Entity row = scene.CreateChildEntity(list, ActionTitle(action));
+				Entity row = scene.CreateChildEntity(list, PlayerControls::GetActionTitle(action));
 				Place(row, glm::vec2(0.0f), glm::vec2(0.0f), glm::vec2(width - 88.0f, rowHeight)).WidthSizing = UISizing::Fill;
 				UILayoutComponent& rowLayout = row.AddComponent<UILayoutComponent>();
 				rowLayout.Direction = UILayoutDirection::Horizontal;
@@ -350,7 +331,7 @@ namespace Bellows {
 				rowLayout.CrossAlignment = UIAlignment::Center;
 				Entity name = scene.CreateChildEntity(row, "Name");
 				Place(name, glm::vec2(0.0f), glm::vec2(0.0f), glm::vec2(columnWidth, rowHeight)).WidthSizing = UISizing::Fill;
-				AddLabel(name, ActionTitle(action), 26.0f, TextAlignment::Left);
+				AddLabel(name, PlayerControls::GetActionTitle(action), 26.0f, TextAlignment::Left);
 				for (UIBindingKind kind : { UIBindingKind::Keyboard, UIBindingKind::Gamepad })
 				{
 					Entity button = CreateWidget(scene, row, UITemplate::Button);

@@ -2705,6 +2705,8 @@ namespace Bellows {
 				UI::Property("Style Class", c.StyleClass, "A named style of the canvas's theme, like primary or danger; empty for the plain style");
 				UI::PropertyMultiline("Tooltip", c.Tooltip, 2,
 					"Shown in a small box by the pointer once it rests here (for the theme's tooltip delay); empty for none");
+				UI::Property("Accessible Name", c.AccessibleName,
+					"What screen readers call it; empty uses its text (or its first child's, for a button). Name sliders and image buttons here");
 				UI::EndPropertyGrid();
 			}
 		});

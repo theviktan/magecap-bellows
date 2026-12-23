@@ -38,6 +38,8 @@ namespace Bellows {
 		// Every action back to the project's, and the player's file with it.
 		void Reset();
 
+		// An action's name as players read it: "move_left" -> "Move Left".
+		std::string GetActionTitle(const std::string& action);
 		// A name for players: "Space", "W", "Left Mouse", "Gamepad A".
 		std::string GetLabel(const InputBinding& binding);
 		// The key, mouse button or gamepad button that went down this frame (raw, so menus that take all

@@ -2,6 +2,7 @@
 #include "Bellows/Core/Window.h"
 
 #include "Bellows/Core/Input.h"
+#include "Bellows/UI/ScreenReader.h"
 
 #define GLFW_INCLUDE_NONE
 #include <GLFW/glfw3.h>
@@ -56,8 +57,18 @@ namespace Bellows {
 		glfwWindowHint(GLFW_RESIZABLE, specification.Resizable ? GLFW_TRUE : GLFW_FALSE);
 		glfwWindowHint(GLFW_MAXIMIZED, specification.StartMaximized ? GLFW_TRUE : GLFW_FALSE);
 
+		// AccessKit's Windows adapter must attach to a window that hasn't been shown yet, and a fullscreen
+		// window is always shown at once: such a window opens hidden and windowed, and goes fullscreen and
+		// shows once the screen reader is attached. Linux's adapter attaches at any time.
+#if defined(BW_PLATFORM_WINDOWS)
+		const bool showAfterReader = specification.ScreenReader;
+#else
+		const bool showAfterReader = false;
+#endif
+		glfwWindowHint(GLFW_VISIBLE, showAfterReader ? GLFW_FALSE : GLFW_TRUE);
+
 		GLFWmonitor* monitor = nullptr;
-		if (specification.Fullscreen)
+		if (specification.Fullscreen && !showAfterReader)
 		{
 			monitor = glfwGetPrimaryMonitor();
 			if (const GLFWvidmode* mode = glfwGetVideoMode(monitor))
@@ -69,6 +80,7 @@ namespace Bellows {
 
 		m_Window = glfwCreateWindow(static_cast<int>(m_Data.Width), static_cast<int>(m_Data.Height),
 			m_Data.Title.c_str(), monitor, nullptr);
+		glfwWindowHint(GLFW_VISIBLE, GLFW_TRUE);
 		if (!m_Window)
 		{
 			BW_CORE_CRITICAL("Failed to create window '{}'", m_Data.Title);
@@ -106,6 +118,8 @@ namespace Bellows {
 			WindowData& data = *static_cast<WindowData*>(glfwGetWindowUserPointer(window));
 			data.Width = static_cast<uint32_t>(newWidth);
 			data.Height = static_cast<uint32_t>(newHeight);
+			if (data.Reader)
+				data.Reader->UpdateWindowBounds();
 			WindowResizeEvent event(data.Width, data.Height);
 			if (data.EventCallback)
 				data.EventCallback(event);
@@ -122,6 +136,8 @@ namespace Bellows {
 		glfwSetWindowFocusCallback(m_Window, [](GLFWwindow* window, int focused)
 		{
 			WindowData& data = *static_cast<WindowData*>(glfwGetWindowUserPointer(window));
+			if (data.Reader)
+				data.Reader->SetWindowFocused(focused == GLFW_TRUE);
 			WindowFocusEvent event(focused == GLFW_TRUE);
 			if (data.EventCallback)
 				data.EventCallback(event);
@@ -206,6 +222,24 @@ namespace Bellows {
 			if (data.EventCallback)
 				data.EventCallback(event);
 		});
+
+		if (specification.ScreenReader)
+		{
+			glfwSetWindowPosCallback(m_Window, [](GLFWwindow* window, int, int)
+			{
+				WindowData& data = *static_cast<WindowData*>(glfwGetWindowUserPointer(window));
+				if (data.Reader)
+					data.Reader->UpdateWindowBounds();
+			});
+			m_ScreenReader = std::make_unique<ScreenReader>(m_Window, m_Data.Title);
+			m_Data.Reader = m_ScreenReader.get();
+		}
+		if (showAfterReader)
+		{
+			if (specification.Fullscreen)
+				SetFullscreen(true);
+			glfwShowWindow(m_Window);
+		}
 	}
 
 	Window::~Window()
@@ -213,6 +247,9 @@ namespace Bellows {
 		if (m_Window)
 		{
 			Input::SetClipboardHandlers(nullptr, nullptr);
+			// The screen reader lets go of the window first.
+			m_Data.Reader = nullptr;
+			m_ScreenReader.reset();
 			glfwDestroyWindow(m_Window);
 		}
 	}
@@ -271,6 +308,8 @@ namespace Bellows {
 	{
 		m_Data.Title = title;
 		glfwSetWindowTitle(m_Window, title.c_str());
+		if (m_ScreenReader)
+			m_ScreenReader->SetWindowName(title);
 	}
 
 	void Window::Maximize()

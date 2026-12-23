@@ -1722,6 +1722,8 @@ the label keeps its own `color`, at half strength while its widget isn't interac
   other UI. The box uses the theme's `Tooltip` style and the `Caption` text style's size and font,
   wraps long text, and stays on the screen. `UIRect.tooltip_shown` (read-only) says whether it's
   showing.
+* `UIRect.accessible_name`: what screen readers call the rect; `""` uses its text (or its first child's,
+  for a button). See [Screen readers](#accessibility).
 * `UIRect.style_class`: one of the theme's named styles; `""` or a name the theme doesn't have uses its
   plain style. The built-in theme has `"primary"` (an orange button with navy text) and `"danger"` (a
   red button) for buttons. Classes can't change the focus ring, so focus always shows the same way.
@@ -1872,6 +1874,25 @@ class Settings(bellows.Script):
 project's actions (but the `ui_` ones) with a keyboard and a gamepad binding button, a **Reset to
 Defaults** button and a **Back** button for your script to answer. It lists the actions the project has
 when it's made; add a row for a later one by duplicating a row and changing its buttons' `action`.
+
+**Screen readers.** A game's UI can be read aloud and used by screen readers (Narrator and NVDA on
+Windows, Orca on Linux), through AccessKit, with no script: the game player tells the system what's on
+screen once a screen reader asks (so a game without one running pays nothing). The editor's own play
+mode isn't read; test with **Play in a game window**, or an exported game.
+
+* Every shown canvas is read, with its buttons, toggles (check boxes), sliders, dropdowns (whose
+  options are read as a list), text fields and text. While a modal canvas shows, only it and the
+  canvases above it are read, as only they can be used. Focus follows the UI's focus both ways.
+* A widget is named by its words: its own Text, or for a button the first Text inside it. A slider, an
+  image button or anything else without words needs `UIRect.accessible_name` (**Accessible Name** in
+  the Inspector), which also replaces a widget's words when set; without either, the entity's name is
+  read. A tooltip is read after the name. A password field's characters are never read out.
+* A binding button is read with its action, side and input ("Jump, keyboard: Space").
+* Subtitles are read aloud as they change, while the player has subtitles on.
+* What a screen reader does happens as the player's own input would, with the same events: a click
+  raises `clicked` (and flips a toggle, or starts a binding button waiting), choosing a dropdown's
+  option raises `changed`, a slider steps as the arrow keys move it, and setting a text field's words
+  raises `changed` once, within its `max_length`.
 
 ### Physics
 * `RigidBody`: `type` (`"Static"`, `"Dynamic"`, `"Kinematic"`), `mass`, `friction`, `restitution`,

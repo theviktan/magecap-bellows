@@ -3746,6 +3746,11 @@ class UIRect:
     @tooltip.setter
     def tooltip(self, value: str) -> None: ...
     @property
+    def accessible_name(self) -> str:
+        """What screen readers call it; "" uses its text (or its first child's, for a button). Name sliders and image buttons here"""
+    @accessible_name.setter
+    def accessible_name(self, value: str) -> None: ...
+    @property
     def tooltip_shown(self) -> bool:
         """True while its tooltip is showing"""
     @property

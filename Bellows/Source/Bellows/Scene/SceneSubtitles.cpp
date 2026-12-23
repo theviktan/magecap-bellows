@@ -61,6 +61,7 @@ namespace Bellows {
 
 	void Scene::SubmitSubtitles(SceneRenderer& renderer)
 	{
+		m_SubtitleBounds = {};
 		const AccessibilitySettings& accessibility = Accessibility::Get();
 		if (m_Subtitles.empty() || !accessibility.Subtitles || m_ViewportWidth == 0 || m_ViewportHeight == 0)
 			return;
@@ -116,6 +117,7 @@ namespace Bellows {
 		}
 		const float padding = size * c_Padding;
 		const glm::vec2 origin((view.x - maxWidth) * 0.5f, view.y * (1.0f - c_BottomMargin) - padding - layout->Size.y);
+		m_SubtitleBounds = { origin + glm::vec2(left - padding, -padding), origin + glm::vec2(right + padding, layout->Size.y + padding) };
 		if (accessibility.SubtitleBackground > 0.0f)
 		{
 			UIRectStyle box;

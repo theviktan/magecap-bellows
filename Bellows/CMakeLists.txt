@@ -34,7 +34,9 @@ target_link_libraries(Bellows
 		BellowsMeshoptimizer
 		BellowsBC7Enc
 		Threads::Threads
-		${CMAKE_DL_LIBS})
+		${CMAKE_DL_LIBS}
+	PRIVATE
+		BellowsAccessKit)
 
 if(WIN32)
 	target_link_libraries(Bellows PUBLIC ws2_32 bcrypt winhttp)

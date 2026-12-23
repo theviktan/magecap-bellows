@@ -1658,6 +1658,7 @@ namespace Bellows {
 				JsonRead(*it, "Focusable", component.Focusable);
 				JsonRead(*it, "StyleClass", component.StyleClass);
 				JsonRead(*it, "Tooltip", component.Tooltip);
+				JsonRead(*it, "AccessibleName", component.AccessibleName);
 				std::string widthSizing = UISizingToString(component.WidthSizing), heightSizing = UISizingToString(component.HeightSizing);
 				JsonRead(*it, "WidthSizing", widthSizing);
 				JsonRead(*it, "HeightSizing", heightSizing);
@@ -2638,6 +2639,8 @@ namespace Bellows {
 				j["StyleClass"] = c->StyleClass;
 			if (!c->Tooltip.empty())
 				j["Tooltip"] = c->Tooltip;
+			if (!c->AccessibleName.empty())
+				j["AccessibleName"] = c->AccessibleName;
 			j["WidthSizing"] = UISizingToString(c->WidthSizing);
 			j["HeightSizing"] = UISizingToString(c->HeightSizing);
 		}

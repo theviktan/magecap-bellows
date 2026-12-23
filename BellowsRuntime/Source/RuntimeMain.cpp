@@ -66,6 +66,8 @@ int main(int argc, char** argv)
 	specification.Window.Width = static_cast<uint32_t>(std::stoul(args.GetValue("--width", std::to_string(config.WindowWidth))));
 	specification.Window.Height = static_cast<uint32_t>(std::stoul(args.GetValue("--height", std::to_string(config.WindowHeight))));
 	specification.Window.Fullscreen = config.Fullscreen && !args.Has("--windowed");
+	// Screen readers can read the game's UI; nothing runs until one asks.
+	specification.Window.ScreenReader = true;
 	specification.VSync = config.VSync;
 	specification.Headless = args.Has("--headless");
 	specification.HeadlessWidth = specification.Window.Width;

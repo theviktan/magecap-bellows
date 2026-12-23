@@ -218,6 +218,24 @@ namespace Bellows {
 			Save();
 		}
 
+		std::string GetActionTitle(const std::string& action)
+		{
+			std::string title;
+			bool start = true;
+			for (char c : action)
+			{
+				if (c == '_' || c == '-' || c == ' ')
+				{
+					title += ' ';
+					start = true;
+					continue;
+				}
+				title += start ? static_cast<char>(std::toupper(static_cast<unsigned char>(c))) : c;
+				start = false;
+			}
+			return title;
+		}
+
 		std::string GetLabel(const InputBinding& binding)
 		{
 			switch (binding.Source)
