@@ -8,9 +8,12 @@
 #include "Bellows/Audio/AudioEngine.h"
 #include "Bellows/Core/Application.h"
 #include "Bellows/Core/InputNames.h"
+#include "Bellows/Core/PlayerControls.h"
 #include "Bellows/Navigation/SceneNavigation.h"
 #include "Bellows/Renderer/HDROutput.h"
 #include "Bellows/Renderer/RenderDevice.h"
+#include "Bellows/Scripting/ScriptApi.h"
+#include "Bellows/UI/Accessibility.h"
 
 #include <imgui.h>
 #include <imgui_stdlib.h>
@@ -394,8 +397,12 @@ namespace Bellows {
 		if (DrawInputActions(config.InputActions))
 		{
 			changed = true;
-			// Play mode and scripts see the change right away.
-			project->ApplyInputSettings();
+			// Play mode and scripts see the change right away. During play the player's rebinds stay on top,
+			// and their file keeps only what differs from the edited actions.
+			if (PlayerControls::IsPlaying())
+				PlayerControls::BeginPlay(config.InputActions, PlayerControls::GetPlayerFile(Scripting::GetUserFolder()));
+			else
+				project->ApplyInputSettings();
 		}
 		m_ProjectDirty |= changed;
 		ImGui::Spacing();

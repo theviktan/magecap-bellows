@@ -80,7 +80,7 @@ Run a single doctest case with `build/linux-debug/bin/BellowsTests -tc="*name*"`
 
 `BellowsTests/Source/FuzzTests.cpp` fuzzes every loader that reads a file a user or a download can
 hand the engine (images, glTF, fonts, audio, scenes, prefabs, materials, themes, `.bimport`,
-`.bproject`, `.bnav` navmeshes, `.bgi` baked GI, `.btex` imported textures, `.bmodel` imported models, `.bpak` asset packs, `.btileset` tilesets, `.bspriteframes` sprite frames, `.btimeline` timelines, `.bterrain` terrains, `.beffect` effects, `.bvoxel` voxel terrains). It mutates valid files from a fixed seed, so a run is the same everywhere, and writes
+`.bproject`, `.bnav` navmeshes, `.bgi` baked GI, `.btex` imported textures, `.bmodel` imported models, `.bpak` asset packs, `.btileset` tilesets, `.bspriteframes` sprite frames, `.btimeline` timelines, `.bterrain` terrains, `.beffect` effects, `.bvoxel` voxel terrains, and a player's `Settings/Accessibility.json` and `Settings/Controls.json`). It mutates valid files from a fixed seed, so a run is the same everywhere, and writes
 each input to `TestOutput/Fuzz/<target>/` before loading it, so a crash leaves its file there. A
 loader that reads a new kind of file gets a fuzz test there too. CI runs a few hundred inputs per
 loader; before a release, or after changing a loader, run longer and under AddressSanitizer, which

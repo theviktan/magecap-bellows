@@ -932,18 +932,39 @@ try:
 except ValueError:
     pass
 
-# A rebind made in one play is the player's, and the next play starts with it
+# A rebind made in one play is the player's, and the next play starts with it; the game's quitting
+# handlers still see it when play stops, as an exported game's do
+probe_scripts = pathlib.Path(editor.asset_directory()) / "Scripts"
+probe_scripts.mkdir(parents=True, exist_ok=True)
+(probe_scripts / "QuitProbe.py").write_text(
+    "import pathlib\n"
+    "import bellows\n\n\n"
+    "class QuitProbe(bellows.Script):\n"
+    "    def on_event(self, name, *values):\n"
+    "        if name == \"game quitting\":\n"
+    "            pathlib.Path(bellows.user_folder(), \"QuitProbe.txt\").write_text(bellows.action_binding(\"jump\"))\n",
+    encoding="utf-8")
+quit_probe = pathlib.Path(bellows.user_folder(), "QuitProbe.txt")
+if quit_probe.exists():
+    quit_probe.unlink()
+probe = bellows.create_entity("Quit Probe")
+probe.add_component(bellows.ScriptComponent).path = "Scripts/QuitProbe.py"
+editor.commit("Add quit probe")
 editor.play()
 editor.run_frames(1)
 bellows.reset_controls()
 bellows.rebind_action("jump", "Key:E")
 editor.stop()
 check(bellows.action_binding("jump") == "Key:Space", "outside play the actions are the project's again")
+check(quit_probe.exists() and quit_probe.read_text() == "Key:E", "the game's quitting handlers still see the player's controls")
 editor.play()
 editor.run_frames(1)
 check(bellows.action_binding("jump") == "Key:E", f"the next play starts with the player's rebind ({bellows.action_binding('jump')!r})")
 bellows.reset_controls()
 editor.stop()
+bellows.find_entity("Quit Probe").destroy()
+editor.commit("Remove quit probe")
+quit_probe.unlink()
 for bad_theme in (lambda: editor.create_ui_theme("Themes/AutomationNight.btheme", "Light"),
                   lambda: editor.create_ui_theme("Themes/Neon.btheme", "Neon"),
                   lambda: editor.create_ui_theme("Themes/Night.json")):

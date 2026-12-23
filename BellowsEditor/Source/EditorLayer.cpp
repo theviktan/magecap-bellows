@@ -1219,11 +1219,6 @@ namespace Bellows {
 		if (m_SceneState == SceneState::Edit)
 			return;
 		Scene::ResetGameUITheme();
-		if (const Ref<Project> project = Project::GetActive())
-		{
-			Accessibility::EndPlay(project->GetConfig().AccessibilityDefaults);
-			PlayerControls::EndPlay(project->GetConfig().InputActions);
-		}
 		m_ScriptWatcher.Stop();
 		// The runtime ends a stop when play stops (the held code does not go on).
 		m_DebugStopPending = false;
@@ -1237,6 +1232,13 @@ namespace Bellows {
 			m_RuntimeScene->OnRuntimeStop();
 		}
 		m_RuntimeScene.reset();
+		// After the game's quitting handlers, which still see the player's settings and controls, as an
+		// exported game's do.
+		if (const Ref<Project> project = Project::GetActive())
+		{
+			Accessibility::EndPlay(project->GetConfig().AccessibilityDefaults);
+			PlayerControls::EndPlay(project->GetConfig().InputActions);
+		}
 		m_SceneState = SceneState::Edit;
 		m_PendingSceneLoad.reset();
 		// A game's bellows.set_python_time_limit lasts for its play only; the Console gets the editor's again.

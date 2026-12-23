@@ -12,6 +12,7 @@
 #include "Bellows/Scene/Entity.h"
 #include "Bellows/Scene/Scene.h"
 #include "Bellows/Scripting/ScriptApi.h"
+#include "Bellows/Serialization/JsonUtils.h"
 #include "Bellows/UI/AccessTree.h"
 #include "Bellows/UI/Accessibility.h"
 #include "Bellows/UI/UILayout.h"
@@ -1961,6 +1962,8 @@ TEST_CASE("Screen readers hear a binding button's action, side and key")
 
 TEST_CASE("Outside play, rebinding and resetting leave the editor's actions as they are")
 {
+	// The last play's project actions are empty, so a reset that went ahead would empty the map.
+	PlayerControls::EndPlay({});
 	InputMap::SetActions(InputMap::GetDefaultActions());
 	REQUIRE_FALSE(PlayerControls::IsPlaying());
 	const InputActionMap before = InputMap::GetActions();
@@ -1998,4 +2001,34 @@ TEST_CASE("A password inside a button or a focusable group never becomes its nam
 	REQUIRE(button);
 	CHECK(button->Label == "Quit");
 	CHECK(ScreenReader::DescribeTree(tree, "Game").find("hunter2") == std::string::npos);
+}
+
+TEST_CASE("Project actions edited during play keep the player's rebinds on top, and their file keeps only what differs")
+{
+	const std::filesystem::path file = BellowsTests::GetTestOutputDirectory() / "PlayerControlsEdit" / "Controls.json";
+	std::error_code error;
+	std::filesystem::remove_all(file.parent_path(), error);
+	InputActionMap project = InputMap::GetDefaultActions();
+	PlayerControls::BeginPlay(project, file);
+	struct Stop { ~Stop() { PlayerControls::EndPlay({}); } } stop;
+	REQUIRE(PlayerControls::Rebind("pause", InputBinding::Key(KeyCode::F)));
+
+	// The developer changes jump's key while the game plays: the editor lays the player's file over it again.
+	project["jump"] = { InputBinding::Key(KeyCode::Q), InputBinding::Gamepad(GamepadButton::A) };
+	PlayerControls::BeginPlay(project, file);
+	CHECK(PlayerControls::GetBinding("jump", PlayerControls::Side::Keyboard) == InputBinding::Key(KeyCode::Q));
+	CHECK(PlayerControls::GetBinding("pause", PlayerControls::Side::Keyboard) == InputBinding::Key(KeyCode::F));
+
+	// The next rebind saves only the player's own changes, not the developer's edit.
+	REQUIRE(PlayerControls::Rebind("interact", InputBinding::Key(KeyCode::G)));
+	const std::optional<std::string> text = FileSystem::ReadTextFile(file);
+	REQUIRE(text);
+	const Json saved = Json::parse(*text);
+	CHECK(saved["Actions"].contains("pause"));
+	CHECK(saved["Actions"].contains("interact"));
+	CHECK_FALSE(saved["Actions"].contains("jump"));
+	// A reset goes back to the edited actions.
+	PlayerControls::Reset();
+	CHECK(PlayerControls::GetBinding("jump", PlayerControls::Side::Keyboard) == InputBinding::Key(KeyCode::Q));
+	CHECK(InputMap::GetActions() == project);
 }

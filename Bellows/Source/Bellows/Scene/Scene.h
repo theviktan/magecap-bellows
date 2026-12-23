@@ -322,7 +322,7 @@ namespace Bellows {
 		// modal canvas, only the modal canvas. Bounds are in the view's pixels.
 		AccessTree BuildAccessTree() const;
 		// Does what a screen reader asked, as the player would by focusing or clicking the widget (its events
-		// and sounds included). A node that's gone, hidden or behind a modal canvas is passed over.
+		// and sounds included). A node that's gone, hidden or outside the modal canvas while one shows is passed over.
 		void DoAccessAction(const AccessAction& action);
 
 		// Subtitles (SceneSubtitles.cpp): lines shown over everything at the bottom of the game's view, for
