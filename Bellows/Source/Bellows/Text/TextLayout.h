@@ -39,6 +39,10 @@ namespace Bellows {
 		glm::vec2 UVMin = glm::vec2(0.0f);
 		glm::vec2 UVMax = glm::vec2(0.0f);
 		uint32_t Line = 0;
+		// Rich text sets these per glyph: a color that multiplies the drawn text's, and an outline of its own.
+		glm::vec4 Color = glm::vec4(1.0f);
+		glm::vec4 OutlineColor = glm::vec4(0.0f);
+		float OutlineWidth = -1.0f;		// Ems; below 0 the drawn text's own
 	};
 
 	struct TextLine

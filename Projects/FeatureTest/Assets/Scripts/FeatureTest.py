@@ -947,6 +947,24 @@ class FeatureTest(bellows.Script):
         self.check(measured.x > 0.5 and close(measured.y, text.size * 1.5 * 2.0, 0.2), f"Text.measured_size ({measured})")
         self.check(raises(lambda: setattr(text, "alignment", "justify"), ValueError), "Text rejects unknown alignments")
         self.check(raises(lambda: setattr(text, "overflow", "scroll"), ValueError), "Text rejects unknown overflow")
+        self.check(not text.rich and text.visible_characters == -1 and close(text.typing_speed, 0.0), "Text rich text defaults")
+        self.check(text.bold_font == "" and text.italic_font == "" and text.bold_italic_font == "", "Text font faces default to none")
+        plain_width = text.measured_size.x
+        text.text = "[b]Gold[/b] [color=gold]coins[/color] [lb]x[rb]"
+        self.check(text.character_count == len(text.text) and text.plain_text == text.text, "Text without rich shows its tags")
+        text.rich = True
+        self.check(text.rich and text.plain_text == "Gold coins [x]" and text.character_count == 14, f"Text.plain_text and character_count ({text.plain_text!r})")
+        text.text = "[img=8x8]Textures/Missing.png[/img] [url=shop]Shop[/url]"
+        self.check(text.character_count == 6 and text.plain_text == " Shop", "an image counts as one character")
+        text.bold_font, text.italic_font, text.bold_italic_font = "Fonts/A-Bold.ttf", "Fonts/A-Italic.ttf", "Fonts/A-BoldItalic.ttf"
+        self.check(text.bold_font == "Fonts/A-Bold.ttf" and text.italic_font == "Fonts/A-Italic.ttf" and text.bold_italic_font == "Fonts/A-BoldItalic.ttf", "Text font faces")
+        text.bold_font = text.italic_font = text.bold_italic_font = ""
+        text.visible_characters, text.typing_speed = 3, 40.0
+        self.check(text.visible_characters == 3 and close(text.typing_speed, 40.0), "Text typewriter")
+        self.check(raises(lambda: setattr(text, "typing_speed", 20000.0), ValueError) and close(text.typing_speed, 40.0), "Text rejects typing speeds over 10000")
+        self.check(raises(lambda: setattr(text, "visible_characters", -2), ValueError) and text.visible_characters == 3, "Text rejects visible_characters below -1")
+        text.visible_characters, text.typing_speed, text.rich = -1, 0.0, False
+        self.check(plain_width > 0.0, "Text measured before rich text")
 
         canvas = entity.add_component(bellows.UICanvas)
         self.check(close(canvas.reference_size, (1920.0, 1080.0, 0.0)) and canvas.scale_mode == "expand" and not canvas.modal, "UICanvas defaults")

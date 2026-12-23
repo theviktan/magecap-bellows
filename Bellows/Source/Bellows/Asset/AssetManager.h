@@ -100,9 +100,12 @@ namespace Bellows {
 		static void AddMaterialFileTextures(const std::filesystem::path& absolutePath, std::vector<std::pair<std::string, MaterialTextureUse>>& textures);
 		static Ref<Environment> GetEnvironment(const std::string& assetPath);
 		// A font with its distance-field atlas. An empty path is the built-in font (Inter, shipped in
-		// Resources/Fonts next to the programs and in exported games). Fonts load without a GPU.
+		// Resources/Fonts next to the programs and in exported games), and BuiltinFontFaces its bold and
+		// italic faces. Fonts load without a GPU.
 		static Ref<Font> GetFont(const std::string& assetPath);
 		static std::filesystem::path GetDefaultFontFile();
+		// "Builtin/Inter-Bold.ttf", "Builtin/Inter-Italic.ttf", "Builtin/Inter-BoldItalic.ttf".
+		static const std::vector<std::string>& GetBuiltinFontFaces();
 		// A UI theme (.btheme). Empty or "Builtin/MageCap.btheme" is the built-in default; a theme that
 		// can't be loaded is reported once and the default is used. Never null.
 		static Ref<const UITheme> GetUITheme(const std::string& assetPath);

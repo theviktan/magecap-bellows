@@ -3582,6 +3582,43 @@ namespace Bellows::Scripting {
 		text.Property("visible", [](const TextRef& r) { return r.Get().Visible; }, [](const TextRef& r, bool v) { r.Get().Visible = v; }, "");
 		text.ReadOnly("measured_size", [](const TextRef& r) { return glm::vec3(Scene::MeasureTextSize(r.Get()), 0.0f); },
 			"The size the text takes up (x width, y height; meters, or reference pixels on a UI), for fitting boxes and backgrounds to it");
+		text.Property("rich", [](const TextRef& r) { return r.Get().Rich; }, [](const TextRef& r, bool v) { r.Get().Rich = v; },
+			"Godot-style tags shape the text: [b], [i], [u], [s], [color=red], [size=24], [font=...], [outline_size=2], [shadow], "
+			"[url=...] (clicks say 'link clicked'), [img]...[/img], [wave], [shake], [rainbow], [pulse], [fade], [tornado]; "
+			"off, brackets show as typed");
+		text.Property("bold_font", [](const TextRef& r) { return r.Get().BoldFontPath; }, [](const TextRef& r, const std::string& v) { r.Get().BoldFontPath = v; },
+			"Rich text's bold face of font's family: a .ttf or .otf; empty finds one beside font named like it (Lato-Bold.ttf beside "
+			"Lato-Regular.ttf), or Inter's for the built-in font");
+		text.Property("italic_font", [](const TextRef& r) { return r.Get().ItalicFontPath; }, [](const TextRef& r, const std::string& v) { r.Get().ItalicFontPath = v; },
+			"Rich text's italic face of font's family, found like bold_font when empty");
+		text.Property("bold_italic_font", [](const TextRef& r) { return r.Get().BoldItalicFontPath; },
+			[](const TextRef& r, const std::string& v) { r.Get().BoldItalicFontPath = v; },
+			"Rich text's bold italic face of font's family, found like bold_font when empty");
+		text.Property("visible_characters", [](const TextRef& r) { return r.Get().VisibleCharacters; },
+			[](const TextRef& r, int v)
+			{
+				if (v < -1)
+					throw ScriptValueError("visible_characters is 0 or more, or -1 for all");
+				r.Get().VisibleCharacters = v;
+			},
+			"How many characters show from the start, for text that types itself out (with typing_speed) or is revealed by a script; "
+			"-1 shows them all");
+		text.Property("typing_speed", [](const TextRef& r) { return r.Get().TypingSpeed; },
+			[](const TextRef& r, float v)
+			{
+				if (!std::isfinite(v) || v < 0.0f || v > 10000.0f)
+					throw ScriptValueError("typing_speed is 0 to 10000 characters a second");
+				r.Get().TypingSpeed = v;
+			},
+			"Characters a second visible_characters grows by while the game runs, from where it is, until all show; then it's -1 "
+			"and the text says 'typed'. Set visible_characters to 0 to type again; 0 for no typing");
+		text.ReadOnly("character_count", [](const TextRef& r) { return static_cast<int>(Scene::GetTextCharacterCount(r.Get())); },
+			"How many characters visible_characters counts when all show (rich text's tags left out, an image one character)");
+		text.ReadOnly("plain_text", [](const TextRef& r)
+			{
+				const TextComponent& c = r.Get();
+				return c.Rich ? StripRichText(c.Text) : c.Text;
+			}, "The words without rich text's tags (and images)");
 
 		// --- UI -----------------------------------------------------------------
 		using Limits = ParticleEmitterComponent;

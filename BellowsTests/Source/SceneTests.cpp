@@ -98,6 +98,12 @@ namespace {
 		text.OutlineWidth = 0.05f;
 		text.OutlineColor = glm::vec4(0.0f, 0.0f, 0.2f, 1.0f);
 		text.FaceCamera = true;
+		text.Rich = true;
+		text.BoldFontPath = "Fonts/Title-Bold.ttf";
+		text.ItalicFontPath = "Fonts/Title-Italic.ttf";
+		text.BoldItalicFontPath = "Fonts/Title-BoldItalic.ttf";
+		text.VisibleCharacters = 3;
+		text.TypingSpeed = 25.0f;
 		text.Style = UITextStyleKind::Heading;
 		text.Visible = false;
 
@@ -392,6 +398,12 @@ TEST_CASE("Scene serialization round-trips every component")
 	CHECK(text.OutlineWidth == doctest::Approx(0.05f));
 	CHECK(text.OutlineColor == glm::vec4(0.0f, 0.0f, 0.2f, 1.0f));
 	CHECK(text.FaceCamera);
+	CHECK(text.Rich);
+	CHECK(text.BoldFontPath == "Fonts/Title-Bold.ttf");
+	CHECK(text.ItalicFontPath == "Fonts/Title-Italic.ttf");
+	CHECK(text.BoldItalicFontPath == "Fonts/Title-BoldItalic.ttf");
+	CHECK(text.VisibleCharacters == 3);
+	CHECK(text.TypingSpeed == doctest::Approx(25.0f));
 	CHECK(text.Style == UITextStyleKind::Heading);
 	CHECK_FALSE(text.Visible);
 

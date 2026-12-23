@@ -4,6 +4,7 @@
 #include "Bellows/Asset/AssetManager.h"
 #include "Bellows/Audio/AudioEngine.h"
 #include "Bellows/Core/InputMap.h"
+#include "Bellows/Math/Math.h"
 #include "Bellows/Project/Project.h"
 #include "Bellows/Scene/Entity.h"
 #include "Bellows/Scripting/ScriptApi.h"
@@ -674,13 +675,20 @@ namespace Bellows {
 			{
 				if (const TextLayout* layout = LayoutTextComponent(*text, text->GetDrawnSize() * element.Scale, labelArea.GetSize()))
 				{
-					TextStyle style;
-					style.Color = GetUITextColor(element, *text);
-					style.OutlineColor = text->OutlineColor;
-					style.OutlineWidth = text->OutlineWidth;
 					const UIRectangle textClip = text->Overflow == TextOverflow::Clip ? element.Clip.Intersect(labelArea) : element.Clip;
 					const glm::vec4 clipRect(textClip.Min, textClip.Max);
-					renderer.SubmitUIText(text->RuntimeFont, *layout, labelArea.Min, style, entity.GetRenderID(), &clipRect);
+					if (text->UsesRichLayout())
+					{
+						SubmitRichTextUI(renderer, *text, labelArea.Min, GetUITextColor(element, *text), entity.GetRenderID(), &clipRect);
+					}
+					else
+					{
+						TextStyle style;
+						style.Color = GetUITextColor(element, *text);
+						style.OutlineColor = text->OutlineColor;
+						style.OutlineWidth = text->OutlineWidth;
+						renderer.SubmitUIText(text->RuntimeFont, *layout, labelArea.Min, style, entity.GetRenderID(), &clipRect);
+					}
 				}
 			}
 
@@ -701,6 +709,77 @@ namespace Bellows {
 		flushScrollbars(m_UIElements.size());
 		SubmitUIDropdownList(renderer);
 		SubmitUITooltip(renderer);
+	}
+
+	Scene::TextLink Scene::FindTextLinkAt(const glm::vec2& pointer, const glm::vec2& screen, UUID uiTarget)
+	{
+		// Screen text first, front to back, until UI that stops the pointer is in front of it.
+		const bool modal = m_UIModalCanvas != entt::null;
+		for (auto it = m_UIElements.rbegin(); it != m_UIElements.rend(); ++it)
+		{
+			if ((modal && it->Canvas != m_UIModalCanvas) || !it->Clip.Contains(pointer))
+				continue;
+			const UUID id = m_Registry.get<IDComponent>(it->Handle).ID;
+			auto* text = m_Registry.try_get<TextComponent>(it->Handle);
+			if (it->Interactable && text && text->Rich && text->Visible && !text->Text.empty()
+				&& !m_Registry.all_of<UITextInputComponent>(it->Handle))
+			{
+				// Laid out here as SubmitUI draws it (the layout is cached), so a click needs no frame drawn first.
+				UIRectangle labelArea = it->Rect;
+				if (m_Registry.all_of<UIToggleComponent>(it->Handle))
+					labelArea = ComputeUIToggleLabelArea(it->Rect, it->Scale);
+				else if (m_Registry.all_of<UIDropdownComponent>(it->Handle))
+					labelArea = ComputeUIDropdownLabelArea(it->Rect, it->Scale);
+				if (LayoutTextComponent(*text, text->GetDrawnSize() * it->Scale, labelArea.GetSize()) && !text->RuntimeRich.Links.empty())
+				{
+					const UIRectangle textClip = text->Overflow == TextOverflow::Clip ? it->Clip.Intersect(labelArea) : it->Clip;
+					if (textClip.Contains(pointer))
+					{
+						if (const int link = FindRichTextLink(*text, pointer - labelArea.Min); link >= 0)
+							return { id, link };
+					}
+				}
+			}
+			if (id == uiTarget)
+				return {};
+		}
+		if (uiTarget || modal)
+			return {};
+
+		// Then world text, the nearest link the camera's ray through the pointer meets in a text's plane.
+		std::vector<entt::entity> linked;
+		for (auto [handle, text] : m_Registry.view<TextComponent>(entt::exclude<InactiveComponent>).each())
+		{
+			if (text.Rich && text.Visible && !text.RuntimeRich.Links.empty() && !m_UIEntities.contains(handle))
+				linked.push_back(handle);
+		}
+		RenderCamera view;
+		if (linked.empty() || screen.x <= 0.0f || screen.y <= 0.0f || !GetPrimaryCamera(screen.x / screen.y, view))
+			return {};
+		glm::vec3 origin(0.0f), direction(0.0f);
+		Math::ScreenPointToRay(pointer, screen, glm::inverse(view.Projection * view.View), origin, direction);
+		TextLink nearest;
+		float nearestDistance = std::numeric_limits<float>::max();
+		for (entt::entity handle : linked)
+		{
+			const TextComponent& text = m_Registry.get<TextComponent>(handle);
+			const glm::mat4& toWorld = text.RuntimeWorldTransform;
+			const glm::vec3 planePoint(toWorld[3]);
+			const glm::vec3 normal = glm::cross(glm::vec3(toWorld[0]), glm::vec3(toWorld[1]));
+			const float facing = glm::dot(direction, normal);
+			if (std::abs(facing) < 1e-6f)
+				continue;
+			const float distance = glm::dot(planePoint - origin, normal) / facing;
+			if (distance <= 0.0f || distance >= nearestDistance)
+				continue;
+			const glm::vec4 local = glm::inverse(toWorld) * glm::vec4(origin + direction * distance, 1.0f);
+			if (const int link = FindRichTextLink(text, glm::vec2(local)); link >= 0)
+			{
+				nearest = { m_Registry.get<IDComponent>(handle).ID, link };
+				nearestDistance = distance;
+			}
+		}
+		return nearest;
 	}
 
 	UUID Scene::FindUITooltipOwner(const glm::vec2& pointer) const
@@ -1075,6 +1154,8 @@ namespace Bellows {
 		m_UITooltipOwner = 0;
 		m_UITooltipDismissed = false;
 		m_UITooltipPreview = false;
+		m_LinkHovered = {};
+		m_LinkPressed = {};
 		m_UIPointer = glm::vec2(-1.0f);
 		m_UIPointerOwner = UIPointerOwner::None;
 		m_UICapture = InputCapture();
@@ -1117,6 +1198,8 @@ namespace Bellows {
 		}
 		m_UIHovered = target;
 		m_UIPointer = pointer;
+		m_LinkHovered = m_UIOpenDropdown ? TextLink {} : FindTextLinkAt(pointer, screen, target);
+		const bool overLink = m_LinkHovered.Link >= 0;
 
 		// A tooltip waits for the pointer to rest on its UI; a press hides it until the pointer goes to other UI.
 		if (const UUID tooltip = m_UIOpenDropdown ? UUID(0) : FindUITooltipOwner(pointer); tooltip != m_UITooltipOwner)
@@ -1167,8 +1250,9 @@ namespace Bellows {
 		{
 			// A press belongs to whatever it started on until the button is let go, so a drag that starts
 			// in the game and ends over a panel still reaches the game.
-			m_UIPointerOwner = target || modal ? UIPointerOwner::UI : UIPointerOwner::Game;
+			m_UIPointerOwner = target || modal || overLink ? UIPointerOwner::UI : UIPointerOwner::Game;
 			m_UIPressed = target;
+			m_LinkPressed = m_LinkHovered;
 			ChangeUIFocus(target && CanTakeUIFocus(target) ? target : UUID(0), events);
 			if (const UIElement* element = FindUIElement(target); element && m_Registry.all_of<UITextInputComponent>(element->Handle))
 			{
@@ -1190,7 +1274,7 @@ namespace Bellows {
 		}
 
 		InputCapture capture;
-		capture.Pointer = modal || m_UIPointerOwner == UIPointerOwner::UI || (m_UIPointerOwner == UIPointerOwner::None && target);
+		capture.Pointer = modal || m_UIPointerOwner == UIPointerOwner::UI || (m_UIPointerOwner == UIPointerOwner::None && (target || overLink));
 		capture.Keyboard = modal;
 		capture.Gamepad = modal;
 
@@ -1211,13 +1295,23 @@ namespace Bellows {
 				events.push_back({ "clicked", target });
 				ActivateUIWidget(target, events);
 			}
+			// A link is clicked when the press and the release are both on it.
+			if (overLink && m_LinkPressed == m_LinkHovered)
+			{
+				Entity source = TryGetEntityByUUID(m_LinkHovered.Entity);
+				const auto* text = source ? source.TryGetComponent<TextComponent>() : nullptr;
+				if (text && static_cast<size_t>(m_LinkHovered.Link) < text->RuntimeRich.Links.size())
+					events.push_back({ "link clicked", m_LinkHovered.Entity, text->RuntimeRich.Links[static_cast<size_t>(m_LinkHovered.Link)] });
+			}
 			m_UIPressed = 0;
+			m_LinkPressed = {};
 			m_UIPointerOwner = UIPointerOwner::None;
 		}
 		else if (!Input::IsMouseButtonDown(MouseButton::Left, InputAccess::Raw))
 		{
 			// The press ended without a release this frame (input was reset), so nobody holds it.
 			m_UIPressed = 0;
+			m_LinkPressed = {};
 			m_UIPointerOwner = UIPointerOwner::None;
 		}
 

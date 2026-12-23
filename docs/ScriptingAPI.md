@@ -1149,6 +1149,59 @@ Text drawn in the world, crisp at any distance (multi-channel signed distance fi
   text style of its canvas's theme, and its color too with `theme_color` on; `""` uses the text's own
   `size` and `font`; anything else raises `ValueError`).
 * `measured_size` (read-only `Vec3`): the laid-out text's width and height in meters.
+* `rich`: read tags in `text` (see Rich text below); off, brackets show as typed. `bold_font`,
+  `italic_font`, `bold_italic_font`: the faces rich text uses (empty finds a file beside `font`
+  named like it, such as `Lato-Bold.ttf` beside `Lato-Regular.ttf`, or Inter's own faces).
+* `visible_characters`: how many characters show, counted from the start (an image counts as one);
+  -1 shows them all, and anything below -1 raises `ValueError`. `typing_speed` (characters a second,
+  0 to 10000): while the game runs, `visible_characters` grows by this much until every character
+  shows, then becomes -1 and the text sends `typed (entity)`. Set `visible_characters` to 0 to type
+  from the start; 0 means no typing.
+* `character_count` (read-only): the characters the text shows when all are visible, tags left out.
+  `plain_text` (read-only): the text without its tags.
+
+**Rich text.** With `rich` on, Godot-style tags shape the text. A tag ends at its closing tag (which
+also ends every tag opened inside it), or at the end of the text. A tag that isn't one of these, or
+has a value that can't be read, shows as written.
+
+| Tag | Does |
+| --- | --- |
+| `[b]` `[i]` `[u]` `[s]` | Bold, italic, underline, strikethrough. |
+| `[color=red]`, `[color=#RRGGBB]` | Color: a name or `#RGB`, `#RGBA`, `#RRGGBB`, `#RRGGBBAA`; multiplied by `color`. |
+| `[size=24]`, `[size=150%]` | Size in the text's own units (like `size`), or a percentage of `size`. |
+| `[font=Fonts/Lato.ttf]` | Another font (its bold and italic faces are found beside it). |
+| `[outline_size=1]`, `[outline_color=black]` | An outline 1/16 em wide (at most 1.28, which is 0.08 em), and its color. |
+| `[shadow]`, `[shadow color=#00000080 x=2 y=2]` | A drop shadow, offset in sixteenths of an em. |
+| `[url=shop]Buy[/url]`, `[url]https://...[/url]` | A link, underlined; clicking it sends `link clicked (target, entity)`. |
+| `[img]Icons/Coin.png[/img]`, `[img=24x24]...`, `[img width=24 height=24 color=red]...` | A picture in the line, as tall as the text and as wide as its shape, or the given size (0 keeps the shape). |
+| `[wave amp=50 freq=5]` | Letters bob up and down. |
+| `[shake rate=20 level=5]` | Letters jitter. |
+| `[rainbow freq=1 sat=0.8 val=0.8]` | Colors cycle through the rainbow. |
+| `[pulse color=#ffffff40 freq=1 ease=-2]` | The color pulses toward `color`. |
+| `[fade start=4 length=14]` | Letters fade out from `start` characters into the tag over `length` characters. |
+| `[tornado radius=10 freq=1]` | Letters circle in place. |
+| `[lb]` `[rb]` | The brackets `[` and `]` themselves. |
+
+Effect values are Godot's, scaled to the text: an amplitude of 50 at a size of 16 moves a letter as
+far as it does in Godot. Every effect value is optional and any order works.
+
+Links work on screen text and world text alike. On screen, text with a link under the pointer stops
+the pointer like a button. `link clicked` goes to the text's scripts and its parents', like
+`clicked`.
+
+```python
+dialog = entity.get_component("Text")
+dialog.rich = True
+dialog.text = "[b]Old Dan:[/b] The [color=gold]seeds[/color] are [wave]ready[/wave]. [url=shop]Open the shop[/url]"
+dialog.visible_characters = 0
+dialog.typing_speed = 40
+
+def on_event(self, name, *values):
+    if name == "link clicked" and values[0] == "shop":
+        open_shop()
+    elif name == "typed":
+        show_continue_arrow()
+```
 
 The text is centered on the entity and faces its forward axis (-Z) unless `face_camera` is set; the
 entity's scale and rotation apply. Unknown alignment or overflow names raise `ValueError`. A font
