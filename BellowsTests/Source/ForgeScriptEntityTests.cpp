@@ -185,6 +185,10 @@ TEST_CASE("ForgeScript errors are reported with their line and never crash the e
 	CHECK_EQ(ScriptEngine::GetErrorCount(), 13u);
 	CHECK(ScriptEngine::GetLastError().find("Faulty.forge") != std::string::npos);
 	CHECK(ScriptEngine::GetLastError().find("line 4") != std::string::npos);
+	// A reset forgets the last error too, so a later test's message can't show this one.
+	ScriptEngine::ResetErrorCount();
+	CHECK_EQ(ScriptEngine::GetErrorCount(), 0u);
+	CHECK(ScriptEngine::GetLastError().empty());
 	scene->OnRuntimeStop();
 	CHECK(broken);
 	CHECK(faulty);

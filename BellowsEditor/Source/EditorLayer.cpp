@@ -1130,6 +1130,10 @@ namespace Bellows {
 			m_DialogMessage = "A prefab can't be played on its own: go back to the scene to play.";
 			return;
 		}
+		// The player's accessibility choices from earlier plays (saved in the game's user folder, as an
+		// exported game keeps them), over the project's defaults.
+		if (const Ref<Project> project = Project::GetActive())
+			Accessibility::BeginPlay(project->GetConfig().AccessibilityDefaults, Accessibility::GetPlayerFile(Scripting::GetUserFolder()));
 		// The game starts from the scene as it is, not as a timeline's preview shows it.
 		m_TimelinePanel->EndPreview();
 		FinishTerrainStroke();
@@ -1213,6 +1217,8 @@ namespace Bellows {
 		if (m_SceneState == SceneState::Edit)
 			return;
 		Scene::ResetGameUITheme();
+		if (const Ref<Project> project = Project::GetActive())
+			Accessibility::EndPlay(project->GetConfig().AccessibilityDefaults);
 		m_ScriptWatcher.Stop();
 		// The runtime ends a stop when play stops (the held code does not go on).
 		m_DebugStopPending = false;

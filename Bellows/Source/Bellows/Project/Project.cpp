@@ -88,6 +88,9 @@ namespace Bellows {
 				BW_CORE_ERROR("The game's assets in '{}' can't be read: the file {}", pack.filename().string(), error);
 		}
 		AssetManager::SetAssetDirectory(project ? project->GetAssetDirectory() : std::filesystem::path());
+		// Until a game plays, the project's accessibility defaults are in force (the editor shows them).
+		if (!Accessibility::IsPlaying())
+			Accessibility::EndPlay(project ? project->GetConfig().AccessibilityDefaults : AccessibilitySettings {});
 	}
 
 	std::filesystem::path Project::GetAssetDirectory() const
@@ -220,6 +223,9 @@ namespace Bellows {
 			JsonRead(*it, "Theme", config.UITheme);
 		if (auto it = json.find("Audio"); it != json.end())
 			config.Mixer = AudioMixerConfig::FromJson(*it);
+		// Files from before 0.11 have none: the defaults.
+		if (auto it = json.find("Accessibility"); it != json.end())
+			config.AccessibilityDefaults = AccessibilitySettings::FromJson(*it);
 		if (auto input = json.find("Input"); input != json.end())
 		{
 			if (auto actions = input->find("Actions"); actions != input->end() && actions->is_object())
@@ -304,6 +310,7 @@ namespace Bellows {
 		runtime["HDRUIBrightness"] = m_Config.HDRUIBrightness;
 		json["UI"]["Theme"] = m_Config.UITheme;
 		json["Audio"] = m_Config.Mixer.ToJson();
+		json["Accessibility"] = m_Config.AccessibilityDefaults.ToJson();
 		json["Import"]["ModelFrontFaces"] = ModelFrontToString(m_Config.ModelFrontFaces);
 		Json& actions = json["Input"]["Actions"];
 		actions = Json::object();

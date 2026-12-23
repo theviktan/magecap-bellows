@@ -8,6 +8,7 @@
 #include "Bellows/Scene/Entity.h"
 #include "Bellows/Scripting/ScriptApi.h"
 #include "Bellows/Text/Font.h"
+#include "Bellows/UI/Accessibility.h"
 
 #include <algorithm>
 #include <filesystem>
@@ -188,7 +189,8 @@ namespace Bellows {
 			const RichTextLayout& layout = text.RuntimeRichLayout;
 			for (const RichTextGlyph& glyph : layout.Glyphs)
 			{
-				const RichTextCharacterLook look = GetRichTextCharacterLook(rich, glyph, baseColor, time, text.VisibleCharacters);
+				const RichTextCharacterLook look = GetRichTextCharacterLook(rich, glyph, baseColor, time, text.VisibleCharacters,
+					Accessibility::Get().ReduceMotion);
 				if (!look.Visible || look.Color.a <= 0.0f)
 					continue;
 				const RichTextStyle& style = rich.Styles[glyph.Style < rich.Styles.size() ? glyph.Style : 0];

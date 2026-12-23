@@ -1071,6 +1071,8 @@ namespace Bellows {
 		uint64_t RuntimeRichFontsKey = 0;
 		std::vector<Ref<Texture2D>> RuntimeRichImages;	// One per RuntimeRich.Images, loaded once per text (a missing one stays empty)
 		uint64_t RuntimeRichImagesKey = 0;
+		glm::vec2 RuntimeTextGrowth { 0.0f };		// Screen text: how much bigger the player's text size makes it, in reference pixels
+		uint64_t RuntimeTextGrowthKey = 0;
 		float RuntimeTyped = 0.0f;					// Characters typed so far, with the part of the next one
 		glm::mat4 RuntimeWorldTransform { 1.0f };	// World text: layout to world, as last drawn (for clicking links)
 

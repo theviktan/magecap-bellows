@@ -11,6 +11,7 @@
 #include "Bellows/Scene/Entity.h"
 #include "Bellows/Scene/Scene.h"
 #include "Bellows/Scripting/ScriptApi.h"
+#include "Bellows/UI/Accessibility.h"
 #include "Bellows/UI/UILayout.h"
 #include "Bellows/UI/UIWidgets.h"
 
@@ -1539,4 +1540,72 @@ TEST_CASE("Text types itself out at its typing speed, then says 'typed'")
 			ui.Frame();
 		CHECK(text.VisibleCharacters == 2);
 	}
+}
+
+TEST_CASE("The player's text size grows screen text and the layouts around it")
+{
+	UIInputScene ui;
+	struct Reset { ~Reset() { Accessibility::EndPlay({}); } } reset;
+	// A list of two wrapped labels in a vertical layout, and a button placed by its own anchors.
+	Entity list = ui.AddRect("List", ui.Canvas, { 500.0f, 50.0f }, { 780.0f, 150.0f });
+	auto& layout = list.AddComponent<UILayoutComponent>();
+	layout.Direction = UILayoutDirection::Vertical;
+	layout.Spacing = 0.0f;
+	Entity rows[2];
+	for (int i = 0; i < 2; i++)
+	{
+		rows[i] = ui.AddRect(i == 0 ? "First" : "Second", list, { 0.0f, 0.0f }, { 280.0f, 30.0f });
+		auto& text = rows[i].AddComponent<TextComponent>();
+		text.Text = "Words that wrap onto more lines";
+		text.Size = 20.0f;
+		text.Wrap = true;
+	}
+	Entity button = ui.AddRect("Button", ui.Canvas, { 500.0f, 400.0f }, { 640.0f, 440.0f });
+	auto& label = button.AddComponent<TextComponent>();
+	label.Text = "Continue";
+	label.Size = 20.0f;
+	label.Wrap = true;		// One word: it grows wide rather than breaking
+
+	// A panel with no layout around a label: it grows with what's inside it.
+	Entity box = ui.AddRect("Box", ui.Canvas, { 500.0f, 300.0f }, { 700.0f, 360.0f });
+	Entity inside = ui.AddRect("Inside", box, { 10.0f, 10.0f }, { 190.0f, 50.0f });
+	auto& insideText = inside.AddComponent<TextComponent>();
+	insideText.Text = "Inside";
+	insideText.Size = 20.0f;
+	insideText.Wrap = false;
+
+	ui.Frame();
+	const UIRectangle second = rows[1].GetComponent<UIRectComponent>().RuntimeRect;
+	const UIRectangle boxRect = box.GetComponent<UIRectComponent>().RuntimeRect;
+	const UIRectangle buttonRect = button.GetComponent<UIRectComponent>().RuntimeRect;
+	CHECK(second.Min.y == doctest::Approx(80.0f));
+	CHECK(buttonRect.GetSize() == glm::vec2(140.0f, 40.0f));
+
+	AccessibilitySettings big;
+	big.TextScale = 2.0f;
+	Accessibility::Set(big);
+	ui.Frame();
+	ui.Frame();
+	const UIRectangle firstBig = rows[0].GetComponent<UIRectComponent>().RuntimeRect;
+	const UIRectangle secondBig = rows[1].GetComponent<UIRectComponent>().RuntimeRect;
+	const UIRectangle buttonBig = button.GetComponent<UIRectComponent>().RuntimeRect;
+	// The first row is taller (its text wraps onto more lines at double size), so the second moves down.
+	CHECK(firstBig.GetSize().y > 60.0f);
+	CHECK(firstBig.GetSize().x == doctest::Approx(280.0f));
+	CHECK(secondBig.Min.y == doctest::Approx(firstBig.Max.y));
+	// The button grows right and down with its one word, and keeps its corner.
+	CHECK(buttonBig.Min == buttonRect.Min);
+	CHECK(buttonBig.GetSize().x > buttonRect.GetSize().x);
+	CHECK(buttonBig.GetSize().y > buttonRect.GetSize().y);
+	const UIRectangle boxBig = box.GetComponent<UIRectComponent>().RuntimeRect;
+	const UIRectangle insideBig = inside.GetComponent<UIRectComponent>().RuntimeRect;
+	CHECK(boxBig.GetSize().y > boxRect.GetSize().y);
+	CHECK(insideBig.Max.y <= boxBig.Max.y + 0.5f);
+	CHECK(boxBig.GetSize().y - boxRect.GetSize().y == doctest::Approx(insideBig.GetSize().y - 40.0f));
+
+	// Back at normal size, everything is as it was.
+	Accessibility::Set({});
+	ui.Frame();
+	CHECK(rows[1].GetComponent<UIRectComponent>().RuntimeRect.Min.y == doctest::Approx(80.0f));
+	CHECK(button.GetComponent<UIRectComponent>().RuntimeRect.GetSize() == glm::vec2(140.0f, 40.0f));
 }

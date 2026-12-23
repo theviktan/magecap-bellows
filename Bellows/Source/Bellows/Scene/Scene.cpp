@@ -35,6 +35,8 @@
 #include "Bellows/Scene/Tweens.h"
 #include "Bellows/Scripting/ScriptApi.h"
 #include "Bellows/Scripting/ScriptEngine.h"
+#include "Bellows/Renderer/ColorBlindFilter.h"
+#include "Bellows/UI/Accessibility.h"
 
 #include <glm/gtc/matrix_transform.hpp>
 
@@ -951,6 +953,7 @@ namespace Bellows {
 		// After the scripts stopped, so a tween started in on_destroy goes too.
 		m_Tweens.reset();
 		m_CameraShake.Clear();
+		m_Subtitles.clear();
 		m_Audio.reset();
 		m_NavAgents.reset();
 		m_PhysicsWorld.reset();
@@ -1242,6 +1245,7 @@ namespace Bellows {
 			UpdateBeams(deltaTime);
 			UpdateEffectShapes(deltaTime);
 			UpdateTypingTexts(deltaTime);
+			UpdateSubtitles(deltaTime);
 		}
 
 		if (m_Audio)
@@ -1305,6 +1309,67 @@ namespace Bellows {
 		if (!EnsureTextFont(text))
 			return glm::vec2(0.0f);
 		return MeasureText(*text.RuntimeFont, text.Text, MakeTextLayoutSettings(text, text.GetDrawnSize(), glm::vec2(text.BoxSize.x, 0.0f)));
+	}
+
+	float Scene::GetUITextScale()
+	{
+		return Accessibility::Get().TextScale;
+	}
+
+	glm::vec2 Scene::MeasureUITextGrowth(TextComponent& text, float width)
+	{
+		const float scale = GetUITextScale();
+		if (scale == 1.0f || text.Text.empty())
+			return glm::vec2(0.0f);
+		// Measured once per change of what shapes it, not every frame.
+		uint64_t key = std::hash<std::string>()(text.Text);
+		const auto combine = [&key](uint64_t value) { key ^= value + 0x9E3779B97F4A7C15ull + (key << 6) + (key >> 2); };
+		for (float value : { scale, width, text.GetDrawnSize(), text.LineSpacing })
+			combine(std::hash<float>()(value));
+		combine(std::hash<std::string>()(text.GetDrawnFontPath()));
+		combine((text.Rich ? 0x10u : 0u) | (text.Wrap ? 0x100u : 0u));
+		key |= 1u;
+		if (key == text.RuntimeTextGrowthKey)
+			return text.RuntimeTextGrowth;
+
+		const auto measure = [&](float size, float boxWidth)
+		{
+			const TextLayoutSettings settings = MakeTextLayoutSettings(text, size, glm::vec2(boxWidth, 0.0f));
+			if (text.Rich)
+				return MeasureRichTextComponent(text, settings);
+			return EnsureTextFont(text) ? MeasureText(*text.RuntimeFont, text.Text, settings) : glm::vec2(0.0f);
+		};
+		const float size = text.GetDrawnSize();
+		glm::vec2 growth(0.0f);
+		if (text.Wrap && width > 0.0f)
+		{
+			// Wrapped text keeps its width and grows down, unless its longest word no longer fits on a line
+			// (a button's one-word label): then it grows wide enough for that word, rather than breaking it.
+			float longest = 0.0f;
+			if (EnsureTextFont(text))
+			{
+				const std::string words = text.Rich ? StripRichText(text.Text) : text.Text;
+				TextLayoutSettings single = MakeTextLayoutSettings(text, size * scale, glm::vec2(0.0f));
+				single.Wrap = false;
+				size_t start = 0;
+				while (start < words.size())
+				{
+					const size_t end = std::min(words.find_first_of(" \t\n", start), words.size());
+					if (end > start)
+						longest = std::max(longest, MeasureText(*text.RuntimeFont, words.substr(start, end - start), single).x);
+					start = end + 1;
+				}
+			}
+			growth.x = std::max(longest - width, 0.0f);
+			growth.y = std::max(measure(size * scale, width + growth.x).y - measure(size, width).y, 0.0f);
+		}
+		else
+		{
+			growth = glm::max(measure(size * scale, 0.0f) - measure(size, 0.0f), glm::vec2(0.0f));
+		}
+		text.RuntimeTextGrowth = growth;
+		text.RuntimeTextGrowthKey = key;
+		return text.RuntimeTextGrowth;
 	}
 
 	const TextLayout* Scene::LayoutTextComponent(TextComponent& text, float size, const glm::vec2& boxSize)
@@ -3402,7 +3467,7 @@ namespace Bellows {
 		// it goes on when the game does.
 		if (withShake && m_IsRunning && !m_GamePaused && m_CameraShake.IsShaking())
 		{
-			const glm::mat4 cameraTransform = glm::inverse(outCamera.View) * m_CameraShake.GetOffset();
+			const glm::mat4 cameraTransform = glm::inverse(outCamera.View) * m_CameraShake.GetOffset(Accessibility::Get().ReduceMotion ? CameraShake::ReducedMotionScale : 1.0f);
 			outCamera.View = glm::inverse(cameraTransform);
 			outCamera.Position = glm::vec3(cameraTransform[3]);
 		}
@@ -3543,6 +3608,10 @@ namespace Bellows {
 		RuntimeMeshes::UploadChanged();
 		if (m_IsRunning && !editorView && !m_RenderingCameraTextures)
 			RenderCameraTextures(renderer.GetSettings());
+		// The player's color-blind filter, over the game's view only (the editor's scene view stays true).
+		const AccessibilitySettings& accessibility = Accessibility::Get();
+		renderer.SetColorFilter(m_IsRunning && !editorView ? ColorBlindFilter::GetCorrection(accessibility.ColorBlind, accessibility.ColorBlindStrength)
+			: glm::mat3(1.0f));
 		RefreshActiveStates();
 		UpdateRuntimeCaches();
 		UpdateHiddenParts();
@@ -4026,6 +4095,7 @@ namespace Bellows {
 		}
 
 		SubmitUI(renderer);
+		SubmitSubtitles(renderer);
 
 		if (submitExtras)
 			submitExtras(renderer);

@@ -697,14 +697,18 @@ namespace Bellows {
 	Ref<const UITheme> AssetManager::GetUITheme(const std::string& assetPath)
 	{
 		static const Ref<const UITheme> c_Default = CreateRef<const UITheme>(GetDefaultUITheme());
-		static const Ref<const UITheme> c_Light = CreateRef<const UITheme>(*GetBuiltinUITheme(c_LightUIThemePath));
-		static const Ref<const UITheme> c_Dark = CreateRef<const UITheme>(*GetBuiltinUITheme(c_DarkUIThemePath));
 		if (assetPath.empty() || assetPath == c_DefaultUIThemePath)
 			return c_Default;
-		if (assetPath == c_LightUIThemePath)
-			return c_Light;
-		if (assetPath == c_DarkUIThemePath)
-			return c_Dark;
+		// The other built-in themes, each made once.
+		static const std::map<std::string, Ref<const UITheme>> c_Builtins = []()
+		{
+			std::map<std::string, Ref<const UITheme>> builtins;
+			for (const std::string& path : GetBuiltinUIThemePaths())
+				builtins[path] = CreateRef<const UITheme>(*GetBuiltinUITheme(path));
+			return builtins;
+		}();
+		if (auto it = c_Builtins.find(assetPath); it != c_Builtins.end())
+			return it->second;
 
 		AssetCache& cache = GetCache();
 		if (auto it = cache.Themes.find(assetPath); it != cache.Themes.end())

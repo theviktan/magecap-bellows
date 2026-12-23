@@ -23,6 +23,7 @@
 #include "Bellows/Math/Easing.h"
 #include "Bellows/Math/Math.h"
 #include "Bellows/Navigation/NavAgents.h"
+#include "Bellows/Project/Project.h"
 #include "Bellows/Renderer/GpuParticles.h"
 #include "Bellows/Renderer/Mesh.h"
 #include "Bellows/Renderer/Renderer.h"
@@ -46,6 +47,7 @@
 #include "Bellows/Scripting/ScriptApi.h"
 #include "Bellows/Scripting/TweenProperties.h"
 #include "Bellows/Text/TextLayout.h"
+#include "Bellows/UI/Accessibility.h"
 #include "Bellows/UI/UILayout.h"
 #include "Bellows/UI/UIWidgets.h"
 
@@ -53,6 +55,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <format>
 #include <functional>
 #include <optional>
 #include <stdexcept>
@@ -5517,6 +5520,17 @@ namespace Bellows::Scripting {
 			"Shakes the game camera's view, fading out over 'seconds' (at most 10): strength 1 moves it up to 0.15 m and turns it up to 1.5 degrees "
 			"(at most 10). Only the picture moves, not the camera's Transform; a stronger shake replaces a weaker one, and a paused game holds it",
 			Arg("strength", 0.3), Arg("seconds", 0.4));
+		api.Function("show_subtitle", [](const std::string& words, float seconds, const std::string& speaker)
+			{
+				if (words.empty())
+					throw ScriptValueError("show_subtitle needs words to show");
+				if (!std::isfinite(seconds) || seconds <= 0.0f || seconds > Scene::c_MaxSubtitleSeconds)
+					throw ScriptValueError("show_subtitle's seconds are more than 0 and at most 600");
+				RequireContextScene().ShowSubtitle(words, seconds, speaker);
+			}, "Shows a subtitle line at the bottom of the game's view for 'seconds' of game time, with 'speaker' in bold before it "
+			"when given. Up to 3 show at once, the newest at the bottom. Players choose whether they show and how big (subtitles_on, "
+			"subtitle_scale, subtitle_background); brackets show as written", Arg("text"), Arg("seconds", 3.0f), Arg("speaker", std::string()));
+		api.Function("clear_subtitles", []() { RequireContextScene().ClearSubtitles(); }, "Takes every subtitle line off the screen");
 		api.Function("find_tagged", [](const std::string& tag)
 			{
 				std::vector<ScriptEntity> result;
@@ -5671,13 +5685,86 @@ namespace Bellows::Scripting {
 				if (!std::isfinite(fade) || fade < 0.0f || fade > 60.0f)
 					throw ScriptValueError("set_ui_theme's fade is 0 to 60 seconds");
 				if (!theme.empty() && (!AssetManager::Exists(theme) || AssetManager::GetAssetType(theme) != AssetType::Theme))
-					throw ScriptValueError("No UI theme '" + theme + "': give a .btheme asset's path, a built-in theme (\"Builtin/MageCap.btheme\", \"Builtin/Light.btheme\" or \"Builtin/Dark.btheme\"), or \"\" for the built-in MageCap theme");
+					throw ScriptValueError("No UI theme '" + theme + "': give a .btheme asset's path, a built-in theme (\"Builtin/MageCap.btheme\", \"Builtin/Light.btheme\", \"Builtin/Dark.btheme\" or \"Builtin/HighContrast.btheme\"), or \"\" for the built-in MageCap theme");
 				Scene::SetGameUITheme(theme, fade);
 			}, "Switches the game's UI theme, which every canvas without a theme of its own is drawn with, over 'fade' seconds of real time "
 			"(0 switches at once). It lasts across scenes until play stops; play starts with the project's (Project Settings > Game UI)",
 			Arg("theme"), Arg("fade", 0.0f));
 		api.Function("ui_theme", []() { return Scene::GetGameUITheme(); },
 			"The game's UI theme: what set_ui_theme last set, or the project's; \"\" is the built-in MageCap theme");
+		// --- Accessibility: the player's choices, saved for them as they change --------
+		const auto changeAccessibility = [](const auto& change)
+		{
+			AccessibilitySettings settings = Accessibility::Get();
+			change(settings);
+			Accessibility::Set(settings);
+		};
+		const auto checkScale = [](const char* name, float scale, float low, float high)
+		{
+			if (!std::isfinite(scale) || scale < low || scale > high)
+				throw ScriptValueError(std::string(name) + " takes " + std::format("{:g}", low) + " to " + std::format("{:g}", high) + " (1 is normal size)");
+		};
+		api.Function("text_scale", []() { return Accessibility::Get().TextScale; },
+			"How big the player wants game UI text, 0.5 to 3 (1 is normal size); layouts grow with it");
+		api.Function("set_text_scale", [changeAccessibility, checkScale](float scale)
+			{
+				checkScale("set_text_scale", scale, AccessibilitySettings::c_MinTextScale, AccessibilitySettings::c_MaxTextScale);
+				changeAccessibility([scale](AccessibilitySettings& a) { a.TextScale = scale; });
+			}, "Sets how big game UI text is, 0.5 to 3 (1 is normal size), and saves it for the player", Arg("scale"));
+		api.Function("color_blind_mode", []() { return std::string(ColorBlindModeToString(Accessibility::Get().ColorBlind)); },
+			"The color-blind filter the screen is drawn with: \"none\", \"protanopia\" (red-weak), \"deuteranopia\" (green-weak) or "
+			"\"tritanopia\" (blue-weak)");
+		api.Function("color_blind_strength", []() { return Accessibility::Get().ColorBlindStrength; },
+			"How strongly the color-blind filter corrects colors, 0 to 1");
+		api.Function("set_color_blind_mode", [changeAccessibility](const std::string& mode, float strength)
+			{
+				const std::optional<ColorBlindMode> parsed = ColorBlindModeFromString(mode);
+				if (!parsed)
+					throw ScriptValueError("Unknown color-blind mode '" + mode + "'. Modes: none, protanopia, deuteranopia, tritanopia");
+				if (!std::isfinite(strength) || strength < 0.0f || strength > 1.0f)
+					throw ScriptValueError("set_color_blind_mode's strength is 0 to 1");
+				changeAccessibility([&](AccessibilitySettings& a) { a.ColorBlind = *parsed; a.ColorBlindStrength = strength; });
+			}, "Draws the screen with a filter that shifts colors so a player with that kind of color blindness can tell them apart, "
+			"'strength' 0 to 1, and saves it for the player; \"none\" turns it off", Arg("mode"), Arg("strength", 1.0f));
+		api.Function("reduce_motion", []() { return Accessibility::Get().ReduceMotion; },
+			"Whether the player asked for less motion: the engine then skips UI and theme fades, stills rich text's moving letters "
+			"and calms camera shake; read it to calm your own effects too");
+		api.Function("set_reduce_motion", [changeAccessibility](bool on)
+			{
+				changeAccessibility([on](AccessibilitySettings& a) { a.ReduceMotion = on; });
+			}, "Turns reduce motion on or off, and saves it for the player", Arg("on"));
+		api.Function("high_contrast", []() { return Accessibility::Get().HighContrast; },
+			"Whether UI that uses the game's theme is drawn with the High Contrast theme");
+		api.Function("set_high_contrast", [changeAccessibility](bool on)
+			{
+				changeAccessibility([on](AccessibilitySettings& a) { a.HighContrast = on; });
+			}, "Turns the High Contrast theme on or off for UI that uses the game's theme, and saves it for the player", Arg("on"));
+		api.Function("subtitles_on", []() { return Accessibility::Get().Subtitles; }, "Whether subtitles show");
+		api.Function("set_subtitles_on", [changeAccessibility](bool on)
+			{
+				changeAccessibility([on](AccessibilitySettings& a) { a.Subtitles = on; });
+			}, "Shows or hides subtitles, and saves it for the player", Arg("on"));
+		api.Function("subtitle_scale", []() { return Accessibility::Get().SubtitleScale; },
+			"How big subtitles are, 0.5 to 3 (1 is normal size)");
+		api.Function("set_subtitle_scale", [changeAccessibility, checkScale](float scale)
+			{
+				checkScale("set_subtitle_scale", scale, AccessibilitySettings::c_MinSubtitleScale, AccessibilitySettings::c_MaxSubtitleScale);
+				changeAccessibility([scale](AccessibilitySettings& a) { a.SubtitleScale = scale; });
+			}, "Sets how big subtitles are, 0.5 to 3 (1 is normal size), and saves it for the player", Arg("scale"));
+		api.Function("subtitle_background", []() { return Accessibility::Get().SubtitleBackground; },
+			"How solid the box behind subtitles is, 0 (none) to 1");
+		api.Function("set_subtitle_background", [changeAccessibility](float opacity)
+			{
+				if (!std::isfinite(opacity) || opacity < 0.0f || opacity > 1.0f)
+					throw ScriptValueError("set_subtitle_background takes 0 (no box) to 1 (solid)");
+				changeAccessibility([opacity](AccessibilitySettings& a) { a.SubtitleBackground = opacity; });
+			}, "Sets how solid the box behind subtitles is, 0 (none) to 1, and saves it for the player", Arg("opacity"));
+		api.Function("reset_accessibility", []()
+			{
+				const Ref<Project> project = Project::GetActive();
+				Accessibility::Set(project ? project->GetConfig().AccessibilityDefaults : AccessibilitySettings {});
+			}, "Puts every accessibility setting back to the project's defaults (Project Settings > Accessibility), and saves that for the player");
+
 		api.Function("set_time_scale", [](float scale)
 			{
 				if (!(scale >= Scene::c_MinTimeScale && scale <= Scene::c_MaxTimeScale))

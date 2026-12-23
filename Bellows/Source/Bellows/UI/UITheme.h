@@ -2,6 +2,8 @@
 
 #include <glm/glm.hpp>
 
+#include <memory>
+
 #include <filesystem>
 #include <map>
 #include <optional>
@@ -86,6 +88,11 @@ namespace Bellows {
 		// styles, starting from the theme's own and changed by the file.
 		std::map<std::string, std::map<UIThemeWidget, UIWidgetStyle>> Classes;
 		UIThemeSounds Sounds;
+		// Colors used while the player has a color-blind filter on: the file's "ColorBlind" section, the
+		// same keys as a theme, over this one (ColorBlindSection keeps its text so a save writes it back).
+		// Null when the theme has none.
+		std::string ColorBlindSection;
+		std::shared_ptr<const UITheme> ColorBlind;
 
 		const UIWidgetStyle& Get(UIThemeWidget widget) const { return Widgets[static_cast<size_t>(widget)]; }
 		UIWidgetStyle& Get(UIThemeWidget widget) { return Widgets[static_cast<size_t>(widget)]; }
@@ -99,12 +106,14 @@ namespace Bellows {
 	// Built-in alternatives games can use as they are or start their own from (Ron approved their look, Dec 22).
 	constexpr const char* c_LightUIThemePath = "Builtin/Light.btheme";
 	constexpr const char* c_DarkUIThemePath = "Builtin/Dark.btheme";
+	// Black, white and yellow, for players who turn on High Contrast (text at least 7:1, WCAG AAA).
+	constexpr const char* c_HighContrastUIThemePath = "Builtin/HighContrast.btheme";
 
 	// The MageCap look: navy, slate, off-white and an orange accent, matching the icon family.
 	const UITheme& GetDefaultUITheme();
-	// A built-in theme by its path (the MageCap default, Light or Dark), or nullptr for any other path.
+	// A built-in theme by its path (the MageCap default, Light, Dark or High Contrast), or nullptr for any other path.
 	const UITheme* GetBuiltinUITheme(std::string_view path);
-	// The built-in themes' paths: MageCap, Light, Dark.
+	// The built-in themes' paths: MageCap, Light, Dark, High Contrast.
 	const std::vector<std::string>& GetBuiltinUIThemePaths();
 
 	const char* UIWidgetStateToString(UIWidgetState state);

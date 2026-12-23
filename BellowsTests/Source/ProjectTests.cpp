@@ -208,6 +208,10 @@ TEST_CASE("Projects are created, saved and loaded")
 	project->GetConfig().Mixer.Find("Music")->Volume = 0.3f;
 	CHECK(project->GetConfig().UITheme.empty());	// The built-in MageCap look unless a project picks one
 	project->GetConfig().UITheme = "Builtin/Dark.btheme";
+	CHECK(project->GetConfig().AccessibilityDefaults == AccessibilitySettings {});
+	project->GetConfig().AccessibilityDefaults.TextScale = 1.5f;
+	project->GetConfig().AccessibilityDefaults.ColorBlind = ColorBlindMode::Deuteranopia;
+	project->GetConfig().AccessibilityDefaults.Subtitles = false;
 	// New projects start with the default input actions.
 	CHECK(project->GetConfig().InputActions == InputMap::GetDefaultActions());
 	project->GetConfig().InputActions["dash"] = { InputBinding::Key(KeyCode::LeftShift), InputBinding::Gamepad(GamepadButton::RightBumper) };
@@ -225,6 +229,12 @@ TEST_CASE("Projects are created, saved and loaded")
 	CHECK(loaded->GetConfig().HDRUIBrightness == doctest::Approx(240.0f));
 	CHECK(loaded->GetConfig().Mixer.Find("Music")->Volume == doctest::Approx(0.3f));
 	CHECK(loaded->GetConfig().UITheme == "Builtin/Dark.btheme");
+	CHECK(loaded->GetConfig().AccessibilityDefaults.TextScale == 1.5f);
+	CHECK(loaded->GetConfig().AccessibilityDefaults.ColorBlind == ColorBlindMode::Deuteranopia);
+	CHECK_FALSE(loaded->GetConfig().AccessibilityDefaults.Subtitles);
+	// Opening a project puts its defaults in force until a game plays.
+	CHECK(Accessibility::Get().TextScale == 1.5f);
+	Accessibility::EndPlay({});		// Later tests start from the defaults
 	CHECK(loaded->GetConfig().Mixer.Find("Effects")->Volume == doctest::Approx(1.0f));
 	CHECK(loaded->GetConfig().InputActions == project->GetConfig().InputActions);
 	loaded->ApplyInputSettings();

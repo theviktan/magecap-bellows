@@ -4,6 +4,7 @@
 
 #include "Bellows/Asset/AssetManager.h"
 #include "Bellows/Core/FileSystem.h"
+#include "Bellows/Renderer/ColorBlindFilter.h"
 #include "Bellows/Scene/Components.h"
 #include "Bellows/UI/UIStyle.h"
 #include "Bellows/UI/UITheme.h"
@@ -302,7 +303,8 @@ namespace {
 
 TEST_CASE("The built-in Light and Dark themes load by name and keep text and controls readable")
 {
-	CHECK(GetBuiltinUIThemePaths() == std::vector<std::string> { "Builtin/MageCap.btheme", "Builtin/Light.btheme", "Builtin/Dark.btheme" });
+	CHECK(GetBuiltinUIThemePaths() == std::vector<std::string> { "Builtin/MageCap.btheme", "Builtin/Light.btheme", "Builtin/Dark.btheme",
+		"Builtin/HighContrast.btheme" });
 	CHECK(GetBuiltinUITheme("Builtin/Other.btheme") == nullptr);
 	CHECK(GetBuiltinUITheme(c_DefaultUIThemePath) == &GetDefaultUITheme());
 	for (const char* path : { c_LightUIThemePath, c_DarkUIThemePath })
@@ -340,4 +342,138 @@ TEST_CASE("The built-in Light and Dark themes load by name and keep text and con
 		CHECK(Contrast(tooltip.Text, tooltip.Background) >= 4.5f);
 		CHECK(Contrast(theme->Accent, panel) >= 3.0f);	// The focus ring
 	}
+}
+
+TEST_CASE("The High Contrast theme keeps text at 7:1 and every edge at 3:1")
+{
+	const UITheme* theme = GetBuiltinUITheme(c_HighContrastUIThemePath);
+	REQUIRE(theme);
+	CHECK(AssetManager::Exists(c_HighContrastUIThemePath));
+	CHECK(WriteUITheme(*AssetManager::GetUITheme(c_HighContrastUIThemePath)) == WriteUITheme(*theme));
+	const glm::vec4 panel = theme->Get(UIThemeWidget::Panel).Get(UIWidgetState::Normal).Background;
+	for (UITextStyleKind kind : { UITextStyleKind::Title, UITextStyleKind::Heading, UITextStyleKind::Body, UITextStyleKind::Caption })
+		CHECK(Contrast(theme->GetTextStyle(kind).Color, panel) >= 7.0f);
+	// Every widget's label on its own background, in every state but Disabled (WCAG exempts it, but it still reads at 4.5:1).
+	for (size_t w = 0; w < UIThemeWidgetCount; w++)
+	{
+		const UIThemeWidget widget = static_cast<UIThemeWidget>(w);
+		if (widget == UIThemeWidget::Scrollbar || widget == UIThemeWidget::Slider)
+			continue;
+		for (size_t s = 0; s < UIWidgetStateCount; s++)
+		{
+			const UIWidgetState state = static_cast<UIWidgetState>(s);
+			const UIStateStyle& style = theme->Get(widget).Get(state);
+			CAPTURE(UIThemeWidgetToString(widget));
+			CAPTURE(UIWidgetStateToString(state));
+			CHECK(Contrast(style.Text, style.Background) >= (state == UIWidgetState::Disabled ? 4.5f : 7.0f));
+			if (style.BorderWidth > 0.0f)
+				CHECK(Contrast(style.Border, panel) >= 3.0f);
+		}
+	}
+	for (const char* styleClass : { "primary", "danger" })
+	{
+		const UIStateStyle& special = theme->Get(UIThemeWidget::Button, styleClass).Get(UIWidgetState::Normal);
+		CHECK(Contrast(special.Text, special.Background) >= 7.0f);
+		CHECK(Contrast(special.Border, panel) >= 3.0f);
+	}
+	CHECK(Contrast(theme->Accent, panel) >= 3.0f);
+}
+
+namespace {
+
+	// CIE L*a*b* (D65) of an sRGB color, to judge how different two colors look.
+	glm::vec3 ToLab(const glm::vec3& linear)
+	{
+		const glm::mat3 toXYZ = glm::transpose(glm::mat3(glm::vec3(0.4124f, 0.3576f, 0.1805f), glm::vec3(0.2126f, 0.7152f, 0.0722f),
+			glm::vec3(0.0193f, 0.1192f, 0.9505f)));
+		glm::vec3 xyz = toXYZ * linear / glm::vec3(0.95047f, 1.0f, 1.08883f);
+		const auto f = [](float t) { return t > 0.008856f ? std::cbrt(t) : 7.787f * t + 16.0f / 116.0f; };
+		const glm::vec3 g(f(xyz.x), f(xyz.y), f(xyz.z));
+		return glm::vec3(116.0f * g.y - 16.0f, 500.0f * (g.x - g.y), 200.0f * (g.y - g.z));
+	}
+
+	glm::vec3 Linear(const glm::vec4& color)
+	{
+		glm::vec3 out;
+		for (int i = 0; i < 3; i++)
+			out[i] = color[i] <= 0.04045f ? color[i] / 12.92f : std::pow((color[i] + 0.055f) / 1.055f, 2.4f);
+		return out;
+	}
+
+	// How different two colors look to a player with that kind of color blindness (CIE76 delta E).
+	float SeenDifference(const glm::vec4& a, const glm::vec4& b, ColorBlindMode mode)
+	{
+		const glm::mat3 simulation = ColorBlindFilter::GetSimulation(mode);
+		return glm::length(ToLab(glm::clamp(simulation * Linear(a), 0.0f, 1.0f)) - ToLab(glm::clamp(simulation * Linear(b), 0.0f, 1.0f)));
+	}
+
+	glm::vec4 Seen(const glm::vec4& color, ColorBlindMode mode)
+	{
+		const glm::vec3 linear = glm::clamp(ColorBlindFilter::GetSimulation(mode) * Linear(color), 0.0f, 1.0f);
+		glm::vec4 out(0.0f, 0.0f, 0.0f, color.a);
+		for (int i = 0; i < 3; i++)
+			out[i] = linear[i] <= 0.0031308f ? linear[i] * 12.92f : 1.055f * std::pow(linear[i], 1.0f / 2.4f) - 0.055f;
+		return out;
+	}
+
+}
+
+TEST_CASE("The built-in themes stay readable and their buttons distinct for every kind of color blindness")
+{
+	for (const std::string& path : GetBuiltinUIThemePaths())
+	{
+		const UITheme* theme = GetBuiltinUITheme(path);
+		REQUIRE(theme);
+		const glm::vec4 panel = theme->Get(UIThemeWidget::Panel).Get(UIWidgetState::Normal).Background;
+		const UIStateStyle& primary = theme->Get(UIThemeWidget::Button, "primary").Get(UIWidgetState::Normal);
+		const UIStateStyle& danger = theme->Get(UIThemeWidget::Button, "danger").Get(UIWidgetState::Normal);
+		const UIStateStyle& button = theme->Get(UIThemeWidget::Button).Get(UIWidgetState::Normal);
+		for (ColorBlindMode mode : { ColorBlindMode::Protanopia, ColorBlindMode::Deuteranopia, ColorBlindMode::Tritanopia })
+		{
+			CAPTURE(path);
+			CAPTURE(ColorBlindModeToString(mode));
+			// A primary and a danger button (or their borders, where they're outlined) look clearly different.
+			const float fills = SeenDifference(primary.Background, danger.Background, mode);
+			const float edges = SeenDifference(primary.Border, danger.Border, mode);
+			INFO("fills " << fills << ", edges " << edges);
+			CHECK(std::max(fills, edges) >= 20.0f);
+			// Text still reads as it's seen.
+			CHECK(Contrast(Seen(button.Text, mode), Seen(button.Background, mode)) >= 4.5f);
+			CHECK(Contrast(Seen(theme->TextColor, mode), Seen(panel, mode)) >= 4.5f);
+			// The focus ring is still seen against the panel.
+			CHECK(Contrast(Seen(theme->Accent, mode), Seen(panel, mode)) >= 2.0f);
+		}
+	}
+}
+
+TEST_CASE("A theme's ColorBlind section changes its colors while a filter is on, and is written back")
+{
+	std::string warnings;
+	const std::optional<UITheme> theme = ParseUITheme(R"({
+		"Accent": "#FF0000",
+		"Button": { "Normal": { "Background": "#202020" } },
+		"ColorBlind": { "Accent": "#0072B2", "Classes": { "danger": { "Button": { "Normal": { "Background": "#D55E00" } } } } }
+	})", nullptr, &warnings);
+	REQUIRE(theme);
+	CHECK(warnings.empty());
+	REQUIRE(theme->ColorBlind);
+	CHECK(Near(theme->Accent, glm::vec4(1.0f, 0.0f, 0.0f, 1.0f)));
+	CHECK(Near(theme->ColorBlind->Accent, glm::vec4(0.0f, 0x72 / 255.0f, 0xB2 / 255.0f, 1.0f)));
+	// Over the file's own theme, not the default: the button keeps its background.
+	CHECK(Near(theme->ColorBlind->Get(UIThemeWidget::Button).Get(UIWidgetState::Normal).Background, glm::vec4(0x20 / 255.0f, 0x20 / 255.0f, 0x20 / 255.0f, 1.0f)));
+	CHECK(Near(theme->ColorBlind->Get(UIThemeWidget::Button, "danger").Get(UIWidgetState::Normal).Background,
+		glm::vec4(0xD5 / 255.0f, 0x5E / 255.0f, 0.0f, 1.0f)));
+	CHECK_FALSE(theme->ColorBlind->ColorBlind);
+
+	// Written and read again, the section is still there.
+	const std::optional<UITheme> again = ParseUITheme(WriteUITheme(*theme));
+	REQUIRE(again);
+	REQUIRE(again->ColorBlind);
+	CHECK(Near(again->ColorBlind->Accent, theme->ColorBlind->Accent));
+
+	// A section that isn't an object is reported, and the theme still loads.
+	const std::optional<UITheme> wrong = ParseUITheme(R"({ "ColorBlind": 3 })", nullptr, &warnings);
+	REQUIRE(wrong);
+	CHECK_FALSE(wrong->ColorBlind);
+	CHECK(warnings.find("ColorBlind") != std::string::npos);
 }

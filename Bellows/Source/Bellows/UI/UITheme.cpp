@@ -415,6 +415,52 @@ namespace Bellows {
 	}
 })BTHEME";
 
+		// High Contrast: black panels, white text and edges, a yellow accent. Text is at least 7:1 against what
+		// it sits on (WCAG AAA) and every edge and the accent at least 3:1, as UIThemeTests checks.
+		constexpr const char* c_HighContrastThemeText = R"BTHEME({
+	"TextColor": "#FFFFFF",
+	"Accent": "#FFE600",
+	"AccentLight": "#FFF27A",
+	"FocusRingWidth": 3,
+	"ScrollbarWidth": 8,
+	"Panel": { "CornerRadius": 8, "Normal": { "Background": "#000000", "Border": "#FFFFFF", "BorderWidth": 2, "Text": "#FFFFFF" } },
+	"Button": { "CornerRadius": 8,
+		"Normal": { "Background": "#000000", "Border": "#FFFFFF", "BorderWidth": 2, "Text": "#FFFFFF" },
+		"Hover": { "Background": "#262626", "Border": "#FFE600" }, "Pressed": { "Background": "#FFE600", "Border": "#FFE600", "Text": "#000000" },
+		"Disabled": { "Background": "#000000", "Border": "#8C8C8C", "Text": "#A6A6A6" } },
+	"Toggle": { "CornerRadius": 4,
+		"Normal": { "Background": "#000000", "Border": "#FFFFFF", "BorderWidth": 2, "Text": "#FFFFFF" },
+		"Disabled": { "Border": "#8C8C8C", "Text": "#A6A6A6" } },
+	"Slider": { "Normal": { "Background": "#000000", "Border": "#FFFFFF", "BorderWidth": 2, "Text": "#FFFFFF" },
+		"Disabled": { "Border": "#8C8C8C", "Text": "#A6A6A6" } },
+	"Dropdown": { "CornerRadius": 8,
+		"Normal": { "Background": "#000000", "Border": "#FFFFFF", "BorderWidth": 2, "Text": "#FFFFFF" },
+		"Hover": { "Background": "#262626", "Border": "#FFE600" }, "Pressed": { "Background": "#262626", "Border": "#FFE600" },
+		"Disabled": { "Border": "#8C8C8C", "Text": "#A6A6A6" } },
+	"DropdownList": { "CornerRadius": 8,
+		"Normal": { "Background": "#000000", "Border": "#FFFFFF", "BorderWidth": 2, "Text": "#FFFFFF" },
+		"Hover": { "Background": "#FFE600", "Text": "#000000" } },
+	"TextInput": { "CornerRadius": 8,
+		"Normal": { "Background": "#000000", "Border": "#FFFFFF", "BorderWidth": 2, "Text": "#FFFFFF" },
+		"Focused": { "Border": "#FFE600", "BorderWidth": 3 }, "Disabled": { "Border": "#8C8C8C", "Text": "#A6A6A6" } },
+	"Scrollbar": { "CornerRadius": 4, "Normal": { "Background": "#FFFFFF33", "Text": "#FFFFFF" }, "Hover": { "Text": "#FFE600" }, "Pressed": { "Text": "#FFE600" } },
+	"Tooltip": { "CornerRadius": 8, "Normal": { "Background": "#000000", "Border": "#FFE600", "BorderWidth": 2, "Text": "#FFFFFF" } },
+	"TextStyles": {
+		"Title": { "Size": 48, "Color": "#FFFFFF" },
+		"Heading": { "Size": 36, "Color": "#FFFFFF" },
+		"Body": { "Size": 28, "Color": "#FFFFFF" },
+		"Caption": { "Size": 22, "Color": "#FFFFFF" }
+	},
+	"Classes": {
+		"primary": { "Button": { "Normal": { "Background": "#FFE600", "Border": "#FFE600", "Text": "#000000" },
+			"Hover": { "Background": "#FFF27A", "Border": "#FFF27A" }, "Pressed": { "Background": "#FFFFFF", "Border": "#FFFFFF" },
+			"Disabled": { "Background": "#000000", "Border": "#8C8C8C", "Text": "#A6A6A6" } } },
+		"danger": { "Button": { "Normal": { "Background": "#000000", "Border": "#FF6B6B", "Text": "#FF6B6B" },
+			"Hover": { "Background": "#262626" }, "Pressed": { "Background": "#FF6B6B", "Border": "#FF6B6B", "Text": "#000000" },
+			"Disabled": { "Background": "#000000", "Border": "#8C8C8C", "Text": "#A6A6A6" } } }
+	}
+})BTHEME";
+
 		UITheme ParseBuiltinTheme(const char* text)
 		{
 			std::string warnings;
@@ -439,12 +485,17 @@ namespace Bellows {
 			static const UITheme c_Dark = ParseBuiltinTheme(c_DarkThemeText);
 			return &c_Dark;
 		}
+		if (path == c_HighContrastUIThemePath)
+		{
+			static const UITheme c_HighContrast = ParseBuiltinTheme(c_HighContrastThemeText);
+			return &c_HighContrast;
+		}
 		return nullptr;
 	}
 
 	const std::vector<std::string>& GetBuiltinUIThemePaths()
 	{
-		static const std::vector<std::string> c_Paths { c_DefaultUIThemePath, c_LightUIThemePath, c_DarkUIThemePath };
+		static const std::vector<std::string> c_Paths { c_DefaultUIThemePath, c_LightUIThemePath, c_DarkUIThemePath, c_HighContrastUIThemePath };
 		return c_Paths;
 	}
 
@@ -474,6 +525,105 @@ namespace Bellows {
 		return text;
 	}
 
+	namespace {
+
+		// The keys a theme file (or its ColorBlind section) sets, over 'theme'.
+		void ReadThemeKeys(const Json& json, UITheme& theme, Reader& read)
+		{
+			if (auto it = json.find("Font"); it != json.end())
+			{
+				if (it->is_string())
+					theme.Font = it->get<std::string>();
+				else
+					read.Warn("Font", "a font's asset path (\"\" for the built-in font)");
+			}
+			read.Number(json, "TextSize", theme.TextSize, "", 1.0f);
+			read.Color(json, "TextColor", theme.TextColor, "");
+			read.Color(json, "Accent", theme.Accent, "");
+			read.Color(json, "AccentLight", theme.AccentLight, "");
+			read.Number(json, "FocusRingWidth", theme.FocusRingWidth, "", 0.0f);
+			read.Number(json, "FocusRingGap", theme.FocusRingGap, "", 0.0f);
+			read.Number(json, "ScrollbarWidth", theme.ScrollbarWidth, "", 1.0f);
+			read.Number(json, "TooltipDelay", theme.TooltipDelay, "", 0.0f);
+			read.Widgets(json, theme.Widgets, "", nullptr);
+			if (auto it = json.find("TextStyles"); it != json.end())
+			{
+				if (!it->is_object())
+					read.Warn("TextStyles", "an object of text styles, like { \"Title\": { \"Size\": 56 } }");
+				else
+				{
+					for (const auto& [name, value] : it->items())
+					{
+						const std::optional<UITextStyleKind> kind = UITextStyleKindFromString(name);
+						if (!kind || *kind == UITextStyleKind::None || name != UITextStyleKindToString(*kind))
+							read.Warn("TextStyles." + name, "one of Title, Heading, Body or Caption");
+					}
+					for (size_t i = 0; i < UITextStyleCount; i++)
+					{
+						auto style = it->find(c_TextStyleNames[i + 1]);
+						if (style == it->end())
+							continue;
+						const std::string where = std::string("TextStyles.") + c_TextStyleNames[i + 1];
+						if (!style->is_object())
+						{
+							read.Warn(where, "an object");
+							continue;
+						}
+						UITextStyle& out = theme.TextStyles[i];
+						if (auto font = style->find("Font"); font != style->end())
+						{
+							if (font->is_string())
+								out.Font = font->get<std::string>();
+							else
+								read.Warn(where + ".Font", "a font's asset path (\"\" for the theme's font)");
+						}
+						read.Number(*style, "Size", out.Size, where, 1.0f);
+						read.Color(*style, "Color", out.Color, where);
+					}
+				}
+			}
+			if (auto it = json.find("Sounds"); it != json.end())
+			{
+				if (!it->is_object())
+					read.Warn("Sounds", "an object of sounds, like { \"Click\": \"Audio/Click.wav\" }");
+				else
+				{
+					const std::pair<const char*, std::string*> sounds[] = { { "Click", &theme.Sounds.Click }, { "Toggle", &theme.Sounds.Toggle },
+						{ "Hover", &theme.Sounds.Hover }, { "Focus", &theme.Sounds.Focus } };
+					for (const auto& [name, path] : sounds)
+					{
+						if (auto sound = it->find(name); sound != it->end())
+						{
+							if (sound->is_string())
+								*path = sound->get<std::string>();
+							else
+								read.Warn(std::string("Sounds.") + name, "an audio file's asset path (\"\" for none)");
+						}
+					}
+					read.Number(*it, "Volume", theme.Sounds.Volume, "Sounds", 0.0f);
+					theme.Sounds.Volume = std::min(theme.Sounds.Volume, 1.0f);
+				}
+			}
+
+			if (auto it = json.find("Classes"); it != json.end())
+			{
+				if (!it->is_object())
+					read.Warn("Classes", "an object of named styles");
+				else
+				{
+					for (const auto& [name, styles] : it->items())
+					{
+						if (styles.is_object())
+							read.Widgets(styles, theme.Widgets, "Classes." + name + ".", &theme.Classes[name]);
+						else
+							read.Warn("Classes." + name, "an object");
+					}
+				}
+			}
+		}
+
+	}
+
 	std::optional<UITheme> ParseUITheme(const std::string& text, std::string* outError, std::string* outWarnings)
 	{
 		Json json = ParseJson(text);
@@ -486,94 +636,20 @@ namespace Bellows {
 
 		UITheme theme = GetDefaultUITheme();
 		Reader read;
-		if (auto it = json.find("Font"); it != json.end())
-		{
-			if (it->is_string())
-				theme.Font = it->get<std::string>();
-			else
-				read.Warn("Font", "a font's asset path (\"\" for the built-in font)");
-		}
-		read.Number(json, "TextSize", theme.TextSize, "", 1.0f);
-		read.Color(json, "TextColor", theme.TextColor, "");
-		read.Color(json, "Accent", theme.Accent, "");
-		read.Color(json, "AccentLight", theme.AccentLight, "");
-		read.Number(json, "FocusRingWidth", theme.FocusRingWidth, "", 0.0f);
-		read.Number(json, "FocusRingGap", theme.FocusRingGap, "", 0.0f);
-		read.Number(json, "ScrollbarWidth", theme.ScrollbarWidth, "", 1.0f);
-		read.Number(json, "TooltipDelay", theme.TooltipDelay, "", 0.0f);
-		read.Widgets(json, theme.Widgets, "", nullptr);
-		if (auto it = json.find("TextStyles"); it != json.end())
+		ReadThemeKeys(json, theme, read);
+		if (auto it = json.find("ColorBlind"); it != json.end())
 		{
 			if (!it->is_object())
-				read.Warn("TextStyles", "an object of text styles, like { \"Title\": { \"Size\": 56 } }");
-			else
 			{
-				for (const auto& [name, value] : it->items())
-				{
-					const std::optional<UITextStyleKind> kind = UITextStyleKindFromString(name);
-					if (!kind || *kind == UITextStyleKind::None || name != UITextStyleKindToString(*kind))
-						read.Warn("TextStyles." + name, "one of Title, Heading, Body or Caption");
-				}
-				for (size_t i = 0; i < UITextStyleCount; i++)
-				{
-					auto style = it->find(c_TextStyleNames[i + 1]);
-					if (style == it->end())
-						continue;
-					const std::string where = std::string("TextStyles.") + c_TextStyleNames[i + 1];
-					if (!style->is_object())
-					{
-						read.Warn(where, "an object");
-						continue;
-					}
-					UITextStyle& out = theme.TextStyles[i];
-					if (auto font = style->find("Font"); font != style->end())
-					{
-						if (font->is_string())
-							out.Font = font->get<std::string>();
-						else
-							read.Warn(where + ".Font", "a font's asset path (\"\" for the theme's font)");
-					}
-					read.Number(*style, "Size", out.Size, where, 1.0f);
-					read.Color(*style, "Color", out.Color, where);
-				}
+				read.Warn("ColorBlind", "an object of the colors used while a color-blind filter is on, like { \"Accent\": \"#0072B2\" }");
 			}
-		}
-		if (auto it = json.find("Sounds"); it != json.end())
-		{
-			if (!it->is_object())
-				read.Warn("Sounds", "an object of sounds, like { \"Click\": \"Audio/Click.wav\" }");
 			else
 			{
-				const std::pair<const char*, std::string*> sounds[] = { { "Click", &theme.Sounds.Click }, { "Toggle", &theme.Sounds.Toggle },
-					{ "Hover", &theme.Sounds.Hover }, { "Focus", &theme.Sounds.Focus } };
-				for (const auto& [name, path] : sounds)
-				{
-					if (auto sound = it->find(name); sound != it->end())
-					{
-						if (sound->is_string())
-							*path = sound->get<std::string>();
-						else
-							read.Warn(std::string("Sounds.") + name, "an audio file's asset path (\"\" for none)");
-					}
-				}
-				read.Number(*it, "Volume", theme.Sounds.Volume, "Sounds", 0.0f);
-				theme.Sounds.Volume = std::min(theme.Sounds.Volume, 1.0f);
-			}
-		}
-
-		if (auto it = json.find("Classes"); it != json.end())
-		{
-			if (!it->is_object())
-				read.Warn("Classes", "an object of named styles");
-			else
-			{
-				for (const auto& [name, styles] : it->items())
-				{
-					if (styles.is_object())
-						read.Widgets(styles, theme.Widgets, "Classes." + name + ".", &theme.Classes[name]);
-					else
-						read.Warn("Classes." + name, "an object");
-				}
+				// Over the theme as the file makes it, not over the default.
+				UITheme colorBlind = theme;
+				ReadThemeKeys(*it, colorBlind, read);
+				theme.ColorBlindSection = it->dump();
+				theme.ColorBlind = std::make_shared<const UITheme>(std::move(colorBlind));
 			}
 		}
 
@@ -640,6 +716,13 @@ namespace Bellows {
 		json["Classes"] = std::move(classes);
 		json["Sounds"] = { { "Click", theme.Sounds.Click }, { "Toggle", theme.Sounds.Toggle }, { "Hover", theme.Sounds.Hover },
 			{ "Focus", theme.Sounds.Focus }, { "Volume", theme.Sounds.Volume } };
+		// The ColorBlind section is written back as the file had it.
+		if (!theme.ColorBlindSection.empty())
+		{
+			Json section = ParseJson(theme.ColorBlindSection);
+			if (section.is_object())
+				json["ColorBlind"] = std::move(section);
+		}
 		AssetDatabase::AddAssetIDs(json);
 		return json.dump(1, '\t') + "\n";
 	}

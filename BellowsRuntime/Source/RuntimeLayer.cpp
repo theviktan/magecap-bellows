@@ -33,6 +33,8 @@ namespace Bellows {
 		m_Project->ApplyInputSettings();
 		m_Project->ApplyImportSettings();
 		m_Project->ApplyDisplaySettings();
+		// The player's accessibility choices from earlier runs, over the project's defaults.
+		Accessibility::BeginPlay(m_Project->GetConfig().AccessibilityDefaults, Accessibility::GetPlayerFile(Scripting::GetUserFolder()));
 		// The game's window is its own, so its scripts may turn HDR on and off (a settings menu).
 		Scripting::SetHDRDevice(&Application::Get().GetRenderDevice(), true);
 
@@ -86,6 +88,7 @@ namespace Bellows {
 		Scripting::SetFullscreenHandlers(nullptr, nullptr);
 		Scripting::SetHDRDevice(nullptr, false);
 		Scripting::SetStartedFromEditor(false);
+		Accessibility::EndPlay(m_Project->GetConfig().AccessibilityDefaults);
 	}
 
 	bool RuntimeLayer::LoadScene(const std::string& assetPath)

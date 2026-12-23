@@ -20,6 +20,7 @@ namespace Bellows::UIThemeEditing {
 			{ "MageCap", c_DefaultUIThemePath },
 			{ "Light", c_LightUIThemePath },
 			{ "Dark", c_DarkUIThemePath },
+			{ "High Contrast", c_HighContrastUIThemePath },
 		};
 
 		constexpr size_t c_MaxClassName = 32;
@@ -58,7 +59,7 @@ namespace Bellows::UIThemeEditing {
 		const std::string lookPath = StartingLookPath(startFrom.empty() ? std::string("MageCap") : startFrom);
 		if (lookPath.empty())
 		{
-			error = "There's no starting look '" + startFrom + "': use MageCap, Light or Dark";
+			error = "There's no starting look '" + startFrom + "': use MageCap, Light, Dark or High Contrast";
 			return false;
 		}
 		if (assetPath.empty() || !EndsWith(assetPath, ".btheme") || IsBuiltin(assetPath) || assetPath.rfind("Builtin/", 0) == 0)

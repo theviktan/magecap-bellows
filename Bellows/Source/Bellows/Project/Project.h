@@ -4,6 +4,7 @@
 #include "Bellows/Asset/MeshImporter.h"
 #include "Bellows/Audio/AudioMixer.h"
 #include "Bellows/Core/InputMap.h"
+#include "Bellows/UI/Accessibility.h"
 
 #include <filesystem>
 #include <map>
@@ -68,6 +69,10 @@ namespace Bellows {
 		// The UI theme every canvas without one of its own is drawn with (a .btheme, or a built-in one); empty
 		// for the built-in MageCap look. Scripts can switch it while the game runs (set_ui_theme).
 		std::string UITheme;
+
+		// What a new player's accessibility settings start as (Project Settings > Accessibility); a player's
+		// own choices, saved in the game's user folder, win over them.
+		AccessibilitySettings AccessibilityDefaults;
 
 		// Named input actions scripts ask for (is_action_down("jump")); new projects get InputMap's defaults.
 		InputActionMap InputActions;

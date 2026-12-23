@@ -1130,7 +1130,7 @@ namespace Bellows {
 	}
 
 	RichTextCharacterLook GetRichTextCharacterLook(const RichText& text, const RichTextGlyph& glyph, const glm::vec4& baseColor, float time,
-		int visibleCharacters)
+		int visibleCharacters, bool stillMotion)
 	{
 		RichTextCharacterLook look;
 		const RichTextStyle& style = text.Styles[glyph.Style < text.Styles.size() ? glyph.Style : 0];
@@ -1147,21 +1147,23 @@ namespace Bellows {
 			return look;
 
 		// Godot's effects, with its pixel sizes scaled to this text's size.
+		if (stillMotion)
+			time = 0.0f;
 		const float pixel = glyph.Size / c_GodotTextSize;
 		const float x = glyph.Quad.Min.x / std::max(pixel, 1e-4f);
 		const float index = static_cast<float>(glyph.Character);
-		if (style.HasEffect(RichTextEffect::Wave))
+		if (style.HasEffect(RichTextEffect::Wave) && !stillMotion)
 		{
 			const glm::vec3& v = style.EffectValues[static_cast<size_t>(RichTextEffect::Wave)];
 			look.Offset.y += std::sin(time * v.y + x / 50.0f) * v.x / 10.0f * pixel;
 		}
-		if (style.HasEffect(RichTextEffect::Tornado))
+		if (style.HasEffect(RichTextEffect::Tornado) && !stillMotion)
 		{
 			const glm::vec3& v = style.EffectValues[static_cast<size_t>(RichTextEffect::Tornado)];
 			look.Offset.x += std::sin(time * v.y + x / 50.0f) * v.x * pixel;
 			look.Offset.y += std::cos(time * v.y + x / 50.0f) * v.x * pixel;
 		}
-		if (style.HasEffect(RichTextEffect::Shake))
+		if (style.HasEffect(RichTextEffect::Shake) && !stillMotion)
 		{
 			const glm::vec3& v = style.EffectValues[static_cast<size_t>(RichTextEffect::Shake)];
 			const uint32_t moment = static_cast<uint32_t>(std::max(std::floor(time * std::max(v.x, 0.0f)), 0.0f));

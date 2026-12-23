@@ -95,6 +95,7 @@ namespace Bellows {
 
 		// Number of exceptions raised by scripts since the last reset (tests assert this stays zero).
 		static uint32_t GetErrorCount();
+		// Zeroes the count and clears the last error.
 		static void ResetErrorCount();
 		static const std::string& GetLastError();
 

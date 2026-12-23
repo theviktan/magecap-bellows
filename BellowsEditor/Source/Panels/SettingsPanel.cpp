@@ -307,6 +307,43 @@ namespace Bellows {
 				"Scripts can switch it while the game runs (set_ui_theme)");
 			UI::EndPropertyGrid();
 		}
+		UI::SectionHeader("Accessibility");
+		ImGui::PushFont(Theme::GetFonts().Regular, 0.0f);
+		ImGui::TextDisabled("What a new player starts with. Players' own choices are saved for them and win.");
+		ImGui::PopFont();
+		if (UI::BeginPropertyGrid("ProjectAccessibility"))
+		{
+			AccessibilitySettings& a = config.AccessibilityDefaults;
+			bool accessibility = false;
+			accessibility |= UI::PropertySlider("Text Scale", a.TextScale, AccessibilitySettings::c_MinTextScale, AccessibilitySettings::c_MaxTextScale,
+				"%.2f", "How big game UI text is (1 is normal size); layouts grow with it. Scripts: set_text_scale");
+			static const char* const c_ColorBlind[] = { "None", "Protanopia (red-weak)", "Deuteranopia (green-weak)", "Tritanopia (blue-weak)" };
+			int mode = static_cast<int>(a.ColorBlind);
+			if (UI::PropertyCombo("Color-Blind Filter", mode, c_ColorBlind, 4,
+				"Shifts the screen's colors so players with that kind of color blindness can tell them apart. Scripts: set_color_blind_mode"))
+			{
+				a.ColorBlind = static_cast<ColorBlindMode>(mode);
+				accessibility = true;
+			}
+			accessibility |= UI::PropertySlider("Filter Strength", a.ColorBlindStrength, 0.0f, 1.0f, "%.2f", "How strongly the filter corrects colors");
+			accessibility |= UI::Property("Reduce Motion", a.ReduceMotion,
+				"Skips UI and theme fades, stills rich text's moving letters and calms camera shake; scripts can read it (reduce_motion)");
+			accessibility |= UI::Property("High Contrast", a.HighContrast, "Draws UI that uses the game's theme with the built-in High Contrast theme");
+			accessibility |= UI::Property("Subtitles", a.Subtitles, "Whether subtitles show");
+			accessibility |= UI::PropertySlider("Subtitle Scale", a.SubtitleScale, AccessibilitySettings::c_MinSubtitleScale,
+				AccessibilitySettings::c_MaxSubtitleScale, "%.2f", "How big subtitles are (1 is normal size)");
+			accessibility |= UI::PropertySlider("Subtitle Background", a.SubtitleBackground, 0.0f, 1.0f, "%.2f",
+				"How solid the box behind subtitles is: 0 for none");
+			if (accessibility)
+			{
+				a.Clamp();
+				changed = true;
+				// The editor shows the defaults until a game plays.
+				if (!Accessibility::IsPlaying())
+					Accessibility::EndPlay(a);
+			}
+			UI::EndPropertyGrid();
+		}
 		UI::SectionHeader("Exported game window");
 		if (UI::BeginPropertyGrid("ProjectWindow"))
 		{

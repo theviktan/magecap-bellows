@@ -310,6 +310,22 @@ namespace Bellows {
 		static void AdvanceGameUITheme(float seconds);
 		// A canvas theme setting ("" for the game's) as the theme to draw with now, mid-fade included.
 		static Ref<const UITheme> ResolveCanvasTheme(const std::string& canvasTheme);
+
+		// Subtitles (SceneSubtitles.cpp): lines shown over everything at the bottom of the game's view, for
+		// 'seconds' of game time, with an optional speaker in bold, while the player has subtitles on
+		// (AccessibilitySettings::Subtitles, their size and box too). Up to c_MaxSubtitles show at once,
+		// the newest at the bottom; play stopping clears them.
+		struct Subtitle
+		{
+			std::string Text;
+			std::string Speaker;
+			float Remaining = 0.0f;		// Seconds of game time left
+		};
+		static constexpr size_t c_MaxSubtitles = 3;
+		static constexpr float c_MaxSubtitleSeconds = 600.0f;
+		void ShowSubtitle(const std::string& text, float seconds, const std::string& speaker = {});
+		void ClearSubtitles() { m_Subtitles.clear(); }
+		const std::vector<Subtitle>& GetSubtitles() const { return m_Subtitles; }
 		// Whether the UI is using the pointer (over a panel, or held after a press on one) or the
 		// keyboard (a modal canvas is shown) this frame, so the game should leave them alone.
 		bool UIWantsPointer() const { return m_UICapture.Pointer; }
@@ -476,6 +492,14 @@ namespace Bellows {
 		void UpdateBeams(float seconds);
 		void UpdateEffectShapes(float seconds);
 		static const TextLayout* LayoutTextComponent(TextComponent& text, float size, const glm::vec2& boxSize);
+		// The player's text size (Accessibility::Get().TextScale), which every screen text is drawn at.
+		static float GetUITextScale();
+		// How much bigger, in reference pixels, the player's text size makes a screen text laid out 'width'
+		// reference pixels wide (0: no wrap width): its extra width when it doesn't wrap, and its extra height.
+		static glm::vec2 MeasureUITextGrowth(TextComponent& text, float width);
+		// How much a UI entity grows with the player's text size: its own text's growth, and, with a
+		// UILayout, its children's added up along the layout (so a panel of rows grows with its rows).
+		glm::vec2 GetUIGrowth(entt::entity handle, float width, int depth = 0);
 		// Rich text (and text shown a character at a time), SceneRichText.cpp: laid out into
 		// TextComponent::RuntimeRichLayout (and its lines and size into RuntimeLayout), measured, and drawn
 		// with this moment's effects into the UI or into the world.
@@ -487,6 +511,8 @@ namespace Bellows {
 			const glm::vec4* clip);
 		// Grows the VisibleCharacters of Texts with a typing speed, and says 'typed' when one has shown all.
 		void UpdateTypingTexts(float seconds);
+		void UpdateSubtitles(float seconds);
+		void SubmitSubtitles(SceneRenderer& renderer);
 		void SubmitUI(SceneRenderer& renderer);
 
 		// A visible UI entity and where it is drawn, in drawing order.
@@ -616,6 +642,9 @@ namespace Bellows {
 		std::optional<AABB> m_NavMeshBakeQueued;	// Areas asked for since it started
 		std::set<std::pair<int, int>> m_VoxelNavDirty;	// Tiles (TileSize meters, world x and z) voxel changes left to bake
 		float m_VoxelNavQuiet = 0.0f;				// Seconds since a voxel terrain last changed
+
+		std::vector<Subtitle> m_Subtitles;
+		Ref<TextComponent> m_SubtitleText;	// How the subtitles are laid out and drawn (rich text, the bold speakers); made when first shown
 
 		static Scene* s_ActiveScene;
 		// The theme set by SetGameUITheme (empty Set: the project's), and its fade from the one before.
