@@ -2,6 +2,7 @@
 
 #include "UITemplates.h"
 
+#include "Bellows/Core/InputMap.h"
 #include "Bellows/Scene/Components.h"
 #include "Bellows/Scene/Scene.h"
 #include "Bellows/UI/UIStyle.h"
@@ -48,6 +49,8 @@ TEST_CASE("UI templates: names for scripts")
 	CHECK(UITemplateFromName("Text-Input") == UITemplate::TextInput);
 	CHECK_FALSE(UITemplateFromName("pause_menu"));
 	CHECK(IsUIScreenTemplate(UITemplate::HUD));
+	CHECK(IsUIScreenTemplate(UITemplate::ControlsScreen));
+	CHECK(UITemplateFromName("controls_screen") == UITemplate::ControlsScreen);
 	CHECK_FALSE(IsUIScreenTemplate(UITemplate::Button));
 
 	CHECK(UIAnchorPresetFromName("top_left") == UIAnchorPreset::TopLeft);
@@ -185,4 +188,49 @@ TEST_CASE("UI templates: anchor presets keep a laid-out rect in place, or move i
 
 	Entity plain = scene->CreateEntity("Not UI");
 	CHECK_FALSE(ApplyUIAnchorPreset(plain, UIAnchorPreset::Center, false));
+}
+
+TEST_CASE("UI templates: the Controls Screen has a row for each action but the UI's, with binding buttons")
+{
+	InputActionMap actions = InputMap::GetDefaultUIActions();
+	actions["jump"] = { InputBinding::Key(KeyCode::Space), InputBinding::Gamepad(GamepadButton::A) };
+	actions["move_left"] = { InputBinding::Key(KeyCode::A) };
+	InputMap::SetActions(actions);
+	struct Reset { ~Reset() { InputMap::SetActions({}); } } reset;
+
+	Ref<Scene> scene = CreateRef<Scene>();
+	Entity screen = CreateUITemplate(*scene, Entity(), UITemplate::ControlsScreen);
+	REQUIRE(screen.HasComponent<UICanvasComponent>());
+	CHECK(screen.GetComponent<UICanvasComponent>().Modal);
+	Entity panel = Child(screen, "Controls");
+	REQUIRE(panel);
+	Entity list = Child(panel, "Actions");
+	REQUIRE(list);
+	// Rows in the actions' order, named as players read them; the ui_ actions have none.
+	std::vector<std::string> rows;
+	for (Entity row : list.GetChildren())
+		rows.push_back(row.GetComponent<TagComponent>().Tag);
+	CHECK(rows == std::vector<std::string> { "Jump", "Move Left" });
+	Entity jump = Child(list, "Jump");
+	for (const auto& [name, kind] : { std::pair { "Keyboard", UIBindingKind::Keyboard }, std::pair { "Gamepad", UIBindingKind::Gamepad } })
+	{
+		Entity button = Child(jump, name);
+		REQUIRE(button);
+		REQUIRE(button.HasComponent<UIBindingComponent>());
+		CHECK(button.GetComponent<UIBindingComponent>().Action == "jump");
+		CHECK(button.GetComponent<UIBindingComponent>().Kind == kind);
+		CHECK(button.HasComponent<UIButtonComponent>());
+	}
+	Entity buttons = Child(panel, "Buttons");
+	REQUIRE(buttons);
+	Entity resetButton = Child(buttons, "Reset Controls");
+	REQUIRE(resetButton);
+	CHECK(resetButton.GetComponent<UIBindingComponent>().Kind == UIBindingKind::ResetAll);
+	CHECK(Child(buttons, "Back"));
+
+	// It lays out inside a 1080p screen.
+	scene->UpdateUILayout(glm::vec2(1920.0f, 1080.0f));
+	const UIRectangle panelRect = RectOf(*scene, panel);
+	CHECK(panelRect.Min.y >= 0.0f);
+	CHECK(panelRect.Max.y <= 1080.0f);
 }

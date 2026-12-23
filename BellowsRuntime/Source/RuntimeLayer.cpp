@@ -4,6 +4,7 @@
 #include "Bellows/Core/Application.h"
 #include "Bellows/Core/Events.h"
 #include "Bellows/Core/Input.h"
+#include "Bellows/Core/PlayerControls.h"
 #include "Bellows/Core/Window.h"
 #include "Bellows/Math/Math.h"
 #include "Bellows/Renderer/RenderDevice.h"
@@ -35,6 +36,8 @@ namespace Bellows {
 		m_Project->ApplyDisplaySettings();
 		// The player's accessibility choices from earlier runs, over the project's defaults.
 		Accessibility::BeginPlay(m_Project->GetConfig().AccessibilityDefaults, Accessibility::GetPlayerFile(Scripting::GetUserFolder()));
+		// The keys and buttons the player rebound, over the project's input actions.
+		PlayerControls::BeginPlay(m_Project->GetConfig().InputActions, PlayerControls::GetPlayerFile(Scripting::GetUserFolder()));
 		// The game's window is its own, so its scripts may turn HDR on and off (a settings menu).
 		Scripting::SetHDRDevice(&Application::Get().GetRenderDevice(), true);
 
@@ -89,6 +92,7 @@ namespace Bellows {
 		Scripting::SetHDRDevice(nullptr, false);
 		Scripting::SetStartedFromEditor(false);
 		Accessibility::EndPlay(m_Project->GetConfig().AccessibilityDefaults);
+		PlayerControls::EndPlay(m_Project->GetConfig().InputActions);
 	}
 
 	bool RuntimeLayer::LoadScene(const std::string& assetPath)

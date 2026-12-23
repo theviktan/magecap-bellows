@@ -134,6 +134,60 @@
 			"doc": "True on the frame the action ended"
 		},
 		{
+			"name": "action_binding",
+			"params": [
+				{
+					"name": "action",
+					"type": "str"
+				},
+				{
+					"name": "side",
+					"type": "str",
+					"default": "keyboard"
+				}
+			],
+			"returns": "str",
+			"doc": "The input bound to the action on that side, as \"Key:Space\", \"Mouse:Left\" or \"Gamepad:A\"; \"\" when it has none"
+		},
+		{
+			"name": "binding_label",
+			"params": [
+				{
+					"name": "binding",
+					"type": "str"
+				}
+			],
+			"returns": "str",
+			"doc": "A name to show players for an input: \"Key:LeftShift\" is \"Left Shift\", \"Gamepad:A\" is \"Gamepad A\""
+		},
+		{
+			"name": "rebind_action",
+			"params": [
+				{
+					"name": "action",
+					"type": "str"
+				},
+				{
+					"name": "binding",
+					"type": "str"
+				}
+			],
+			"returns": "str",
+			"doc": "Binds the input to the action in place of the one on its side (keyboard or gamepad), and saves it for the player. An action that had the same input loses it; its name is returned (\"\" when none)"
+		},
+		{
+			"name": "reset_controls",
+			"params": [],
+			"returns": "None",
+			"doc": "Puts every input action back to the project's (Project Settings > Input), and saves that for the player"
+		},
+		{
+			"name": "pressed_binding",
+			"params": [],
+			"returns": "str",
+			"doc": "The key, mouse button or gamepad button pressed this frame, as \"Key:W\" (even while the UI takes input); \"\" when none was"
+		},
+		{
 			"name": "gamepad_connected",
 			"params": [],
 			"returns": "bool",
@@ -728,6 +782,33 @@
 			"doc": "Shakes the game camera's view, fading out over 'seconds' (at most 10): strength 1 moves it up to 0.15 m and turns it up to 1.5 degrees (at most 10). Only the picture moves, not the camera's Transform; a stronger shake replaces a weaker one, and a paused game holds it"
 		},
 		{
+			"name": "show_subtitle",
+			"params": [
+				{
+					"name": "text",
+					"type": "str"
+				},
+				{
+					"name": "seconds",
+					"type": "float",
+					"default": 3.0
+				},
+				{
+					"name": "speaker",
+					"type": "str",
+					"default": ""
+				}
+			],
+			"returns": "None",
+			"doc": "Shows a subtitle line at the bottom of the game's view for 'seconds' of game time, with 'speaker' in bold before it when given. Up to 3 show at once, the newest at the bottom. Players choose whether they show and how big (subtitles_on, subtitle_scale, subtitle_background); brackets show as written"
+		},
+		{
+			"name": "clear_subtitles",
+			"params": [],
+			"returns": "None",
+			"doc": "Takes every subtitle line off the screen"
+		},
+		{
 			"name": "find_tagged",
 			"params": [
 				{
@@ -1057,6 +1138,142 @@
 			"params": [],
 			"returns": "str",
 			"doc": "The game's UI theme: what set_ui_theme last set, or the project's; \"\" is the built-in MageCap theme"
+		},
+		{
+			"name": "text_scale",
+			"params": [],
+			"returns": "float",
+			"doc": "How big the player wants game UI text, 0.5 to 3 (1 is normal size); layouts grow with it"
+		},
+		{
+			"name": "set_text_scale",
+			"params": [
+				{
+					"name": "scale",
+					"type": "float"
+				}
+			],
+			"returns": "None",
+			"doc": "Sets how big game UI text is, 0.5 to 3 (1 is normal size), and saves it for the player"
+		},
+		{
+			"name": "color_blind_mode",
+			"params": [],
+			"returns": "str",
+			"doc": "The color-blind filter the screen is drawn with: \"none\", \"protanopia\" (red-weak), \"deuteranopia\" (green-weak) or \"tritanopia\" (blue-weak)"
+		},
+		{
+			"name": "color_blind_strength",
+			"params": [],
+			"returns": "float",
+			"doc": "How strongly the color-blind filter corrects colors, 0 to 1"
+		},
+		{
+			"name": "set_color_blind_mode",
+			"params": [
+				{
+					"name": "mode",
+					"type": "str"
+				},
+				{
+					"name": "strength",
+					"type": "float",
+					"default": 1.0
+				}
+			],
+			"returns": "None",
+			"doc": "Draws the screen with a filter that shifts colors so a player with that kind of color blindness can tell them apart, 'strength' 0 to 1, and saves it for the player; \"none\" turns it off"
+		},
+		{
+			"name": "reduce_motion",
+			"params": [],
+			"returns": "bool",
+			"doc": "Whether the player asked for less motion: the engine then skips UI and theme fades, stills rich text's moving letters and calms camera shake; read it to calm your own effects too"
+		},
+		{
+			"name": "set_reduce_motion",
+			"params": [
+				{
+					"name": "on",
+					"type": "bool"
+				}
+			],
+			"returns": "None",
+			"doc": "Turns reduce motion on or off, and saves it for the player"
+		},
+		{
+			"name": "high_contrast",
+			"params": [],
+			"returns": "bool",
+			"doc": "Whether UI that uses the game's theme is drawn with the High Contrast theme"
+		},
+		{
+			"name": "set_high_contrast",
+			"params": [
+				{
+					"name": "on",
+					"type": "bool"
+				}
+			],
+			"returns": "None",
+			"doc": "Turns the High Contrast theme on or off for UI that uses the game's theme, and saves it for the player"
+		},
+		{
+			"name": "subtitles_on",
+			"params": [],
+			"returns": "bool",
+			"doc": "Whether subtitles show"
+		},
+		{
+			"name": "set_subtitles_on",
+			"params": [
+				{
+					"name": "on",
+					"type": "bool"
+				}
+			],
+			"returns": "None",
+			"doc": "Shows or hides subtitles, and saves it for the player"
+		},
+		{
+			"name": "subtitle_scale",
+			"params": [],
+			"returns": "float",
+			"doc": "How big subtitles are, 0.5 to 3 (1 is normal size)"
+		},
+		{
+			"name": "set_subtitle_scale",
+			"params": [
+				{
+					"name": "scale",
+					"type": "float"
+				}
+			],
+			"returns": "None",
+			"doc": "Sets how big subtitles are, 0.5 to 3 (1 is normal size), and saves it for the player"
+		},
+		{
+			"name": "subtitle_background",
+			"params": [],
+			"returns": "float",
+			"doc": "How solid the box behind subtitles is, 0 (none) to 1"
+		},
+		{
+			"name": "set_subtitle_background",
+			"params": [
+				{
+					"name": "opacity",
+					"type": "float"
+				}
+			],
+			"returns": "None",
+			"doc": "Sets how solid the box behind subtitles is, 0 (none) to 1, and saves it for the player"
+		},
+		{
+			"name": "reset_accessibility",
+			"params": [],
+			"returns": "None",
+			"doc": "Puts every accessibility setting back to the project's defaults (Project Settings > Accessibility), and saves that for the player"
 		},
 		{
 			"name": "set_time_scale",
@@ -7633,6 +7850,38 @@
 					"kind": "property",
 					"type": "int",
 					"doc": "The most characters it takes; 0 for no limit"
+				}
+			]
+		},
+		{
+			"name": "UIBinding",
+			"doc": "A button that rebinds an input action for the player, as in a controls screen: its Text shows the action's key or gamepad button, and clicked it waits for the next one pressed (Esc or a gamepad's Back gives up, raising 'cancelled'). Raises 'rebound' (input, widget) with the new input (\"Key:W\"), and, for a reset button, 'controls reset' (widget)",
+			"members": [
+				{
+					"name": "action",
+					"kind": "property",
+					"type": "str",
+					"doc": "The input action it rebinds (Project Settings > Input)"
+				},
+				{
+					"name": "kind",
+					"kind": "property",
+					"type": "str",
+					"doc": "'keyboard' (keys and mouse buttons), 'gamepad', or 'reset' (clicked, it puts every action back to the project's)"
+				},
+				{
+					"name": "listening",
+					"kind": "property",
+					"type": "bool",
+					"readonly": true,
+					"doc": "Whether it's waiting for an input to bind"
+				},
+				{
+					"name": "listen",
+					"kind": "method",
+					"params": [],
+					"returns": "bool",
+					"doc": "Starts waiting for an input to bind, as a click does; False when it can't (a reset button, an unknown action, or the game isn't playing)"
 				}
 			]
 		},

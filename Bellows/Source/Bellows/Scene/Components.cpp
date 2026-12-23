@@ -5,6 +5,10 @@
 
 #include <glm/gtc/matrix_transform.hpp>
 
+#include <algorithm>
+#include <cctype>
+#include <string>
+
 namespace Bellows {
 
 	namespace {
@@ -362,6 +366,29 @@ namespace Bellows {
 			return Math::OrthographicProjection(-halfWidth, halfWidth, -halfHeight, halfHeight, NearClip, FarClip);
 		}
 		return Math::PerspectiveProjection(FieldOfView, aspectRatio, NearClip, FarClip);
+	}
+
+	const char* UIBindingKindToString(UIBindingKind kind)
+	{
+		switch (kind)
+		{
+			case UIBindingKind::Gamepad:	return "gamepad";
+			case UIBindingKind::ResetAll:	return "reset";
+			case UIBindingKind::Keyboard:	break;
+		}
+		return "keyboard";
+	}
+
+	std::optional<UIBindingKind> UIBindingKindFromString(std::string_view text)
+	{
+		std::string lower(text);
+		std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+		for (UIBindingKind kind : { UIBindingKind::Keyboard, UIBindingKind::Gamepad, UIBindingKind::ResetAll })
+		{
+			if (lower == UIBindingKindToString(kind))
+				return kind;
+		}
+		return std::nullopt;
 	}
 
 	const char* RigidBodyTypeToString(RigidBodyType type)

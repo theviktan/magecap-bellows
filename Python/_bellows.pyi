@@ -1179,6 +1179,8 @@ class Entity:
     @typing.overload
     def get_component(self, component: typing.Literal['UITextInput']) -> UITextInput | None: ...
     @typing.overload
+    def get_component(self, component: typing.Literal['UIBinding']) -> UIBinding | None: ...
+    @typing.overload
     def get_component(self, component: type[_Component]) -> _Component | None: ...
     @typing.overload
     def get_component(self, component: str) -> typing.Any: ...
@@ -1302,6 +1304,8 @@ class Entity:
     def add_component(self, component: typing.Literal['UIDropdown']) -> UIDropdown: ...
     @typing.overload
     def add_component(self, component: typing.Literal['UITextInput']) -> UITextInput: ...
+    @typing.overload
+    def add_component(self, component: typing.Literal['UIBinding']) -> UIBinding: ...
     @typing.overload
     def add_component(self, component: type[_Component]) -> _Component: ...
     @typing.overload
@@ -3495,6 +3499,25 @@ class Tween:
         """Jumps to the end, repeats included (the current run when repeating forever); 'tween finished' follows next frame"""
 
 
+class UIBinding:
+    """A button that rebinds an input action for the player, as in a controls screen: its Text shows the action's key or gamepad button, and clicked it waits for the next one pressed (Esc or a gamepad's Back gives up, raising 'cancelled'). Raises 'rebound' (input, widget) with the new input ("Key:W"), and, for a reset button, 'controls reset' (widget)"""
+    @property
+    def action(self) -> str:
+        """The input action it rebinds (Project Settings > Input)"""
+    @action.setter
+    def action(self, value: str) -> None: ...
+    @property
+    def kind(self) -> str:
+        """'keyboard' (keys and mouse buttons), 'gamepad', or 'reset' (clicked, it puts every action back to the project's)"""
+    @kind.setter
+    def kind(self, value: str) -> None: ...
+    @property
+    def listening(self) -> bool:
+        """Whether it's waiting for an input to bind"""
+    def listen(self) -> bool:
+        """Starts waiting for an input to bind, as a click does; False when it can't (a reset button, an unknown action, or the game isn't playing)"""
+
+
 class UIButton:
     """Clickable: colors its UIImage by state, from its canvas's theme unless it sets its own; a click (or ui_accept while focused) raises 'clicked'"""
     @property
@@ -4076,6 +4099,9 @@ class VoxelTerrain:
         """The first solid voxel along a ray from a world position: where it was hit and the face's outward direction, or None within 'max_distance' meters. Step back along the normal to build on it, or in to dig it"""
 
 
+def action_binding(action: str, side: str = 'keyboard') -> str:
+    """The input bound to the action on that side, as "Key:Space", "Mouse:Left" or "Gamepad:A"; "" when it has none"""
+
 def action_names() -> list[str]:
     """The project's input actions, sorted by name"""
 
@@ -4084,6 +4110,9 @@ def add_bus_effect(bus: str, effect: str) -> int:
 
 def bake_navigation(area_min: Vec3 | typing.Sequence[float] | None = None, area_max: Vec3 | typing.Sequence[float] | None = None) -> None:
     """Bakes the scene's navmesh again from its static colliders, terrains and NavLinks, for worlds built while the game runs. With no area it bakes the whole scene now (a big world takes a moment) and raises an error saying why when there's nothing to walk on. With an area (two opposite corners; only the sides count, not the heights) it bakes just the navmesh's 32 m squares the area touches, in the background while the game goes on: the new navmesh takes over a frame or more later and agents walk on, finding new paths. Areas asked for while one bakes are baked together after it. Ground beyond what the navmesh covers needs a whole bake"""
+
+def binding_label(binding: str) -> str:
+    """A name to show players for an input: "Key:LeftShift" is "Left Shift", "Gamepad:A" is "Gamepad A\""""
 
 def box_cast(origin: Vec3 | typing.Sequence[float], half_extents: Vec3 | typing.Sequence[float], direction: Vec3 | typing.Sequence[float], max_distance: float = 1000.0, rotation: Vec3 | typing.Sequence[float] = Vec3(0, 0, 0), ignore: Entity | None = None, triggers: bool = False) -> RaycastHit | None:
     """Sweeps a box (half its size each way, turned by 'rotation' in degrees) from 'origin' along 'direction' and finds the first physics collider it meets; returns RaycastHit (its point where the shape touched, its distance how far the shape went: 0 when it starts touching) or None. Play mode only. 'ignore' is an entity it passes through, usually the caster; triggers are passed through unless 'triggers' is True"""
@@ -4288,6 +4317,9 @@ def play_effect_on(entity: Entity, path: str) -> Entity:
 def play_sound(path: str, volume: float = 1.0, bus: str = 'Effects') -> bool:
     """Plays a one-shot 2D sound"""
 
+def pressed_binding() -> str:
+    """The key, mouse button or gamepad button pressed this frame, as "Key:W" (even while the UI takes input); "" when none was"""
+
 def primary_camera() -> Entity | None: ...
 
 def python_time_limit() -> float:
@@ -4305,6 +4337,9 @@ def raycast_2d(origin: Vec3 | typing.Sequence[float], direction: Vec3 | typing.S
 def real_time() -> float:
     """Real-world seconds since January 1, 1970 (UTC); keeps counting while the game is closed, unlike time()"""
 
+def rebind_action(action: str, binding: str) -> str:
+    """Binds the input to the action in place of the one on its side (keyboard or gamepad), and saves it for the player. An action that had the same input loses it; its name is returned ("" when none)"""
+
 def reduce_motion() -> bool:
     """Whether the player asked for less motion: the engine then skips UI and theme fades, stills rich text's moving letters and calms camera shake; read it to calm your own effects too"""
 
@@ -4313,6 +4348,9 @@ def remove_bus_effect(bus: str, index: int) -> None:
 
 def reset_accessibility() -> None:
     """Puts every accessibility setting back to the project's defaults (Project Settings > Accessibility), and saves that for the player"""
+
+def reset_controls() -> None:
+    """Puts every input action back to the project's (Project Settings > Input), and saves that for the player"""
 
 def save_data(name: str, value: typing.Any) -> bool:
     """Saves a value (nothing, true/false, numbers, text, vectors, lists and maps) as user_folder()/Saves/<name>.json; false when it can't be written"""

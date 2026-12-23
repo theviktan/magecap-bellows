@@ -288,6 +288,11 @@ namespace Bellows {
 		// focused, unfocused, cancelled, sent up from the UI entity through its parents), and the input
 		// the UI takes from the game (Input::SetCapture).
 		void UpdateUIInput();
+		// A UIBinding button starts waiting for the input to bind, as a click does (false when it can't: not a
+		// keyboard or gamepad binding of a known action, or the game isn't playing); stopping keeps its binding.
+		bool StartUIBindingListen(Entity entity);
+		void StopUIBindingListen();
+		bool IsUIBindingListening() const { return m_UIListening != 0; }
 		// The UI entity under the pointer that the pointer can use, the one a press started on (until
 		// the button is let go), and the one with keyboard and gamepad focus. Empty when there is none.
 		Entity GetUIHovered();
@@ -537,6 +542,7 @@ namespace Bellows {
 		enum class UIPointerOwner : uint8_t { None = 0, UI, Game };
 
 		const UIElement* FindUIElement(UUID id) const;
+		void UpdateUIBindingListen(std::vector<UIEvent>& events);
 		bool CanTakeUIFocus(UUID id) const;
 		void ChangeUIFocus(UUID id, std::vector<UIEvent>& events);
 		void ScrollUIIntoView(UUID id);
@@ -610,6 +616,7 @@ namespace Bellows {
 		};
 		TextLink m_LinkHovered;									// The link under the pointer, on screen or in the world
 		TextLink m_LinkPressed;									// The link a held press started on
+		UUID m_UIListening = 0;									// A UIBinding waiting for the input to bind
 		TextLink FindTextLinkAt(const glm::vec2& pointer, const glm::vec2& screen, UUID uiTarget);
 		InputCapture m_UICapture;
 

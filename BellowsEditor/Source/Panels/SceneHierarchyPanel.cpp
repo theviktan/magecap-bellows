@@ -170,6 +170,7 @@ namespace Bellows {
 		if (entity.HasComponent<UISliderComponent>()) return ICON_SLIDERS_HORIZONTAL;
 		if (entity.HasComponent<UIDropdownComponent>()) return ICON_CHEVRONS_UP_DOWN;
 		if (entity.HasComponent<UITextInputComponent>()) return ICON_TEXT_CURSOR_INPUT;
+		if (entity.HasComponent<UIBindingComponent>()) return ICON_GAMEPAD_2;
 		if (entity.HasComponent<UIScrollComponent>()) return ICON_LAYERS;
 		if (entity.HasComponent<UILayoutComponent>()) return ICON_LAYOUT_GRID;
 		if (entity.HasComponent<UIImageComponent>()) return ICON_IMAGE;

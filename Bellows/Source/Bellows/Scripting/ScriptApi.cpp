@@ -448,6 +448,7 @@ namespace Bellows::Scripting {
 			MakeComponentInfo<UISliderComponent>("UISlider"),
 			MakeComponentInfo<UIDropdownComponent>("UIDropdown"),
 			MakeComponentInfo<UITextInputComponent>("UITextInput"),
+			MakeComponentInfo<UIBindingComponent>("UIBinding"),
 		};
 		return s_Infos;
 	}
@@ -529,6 +530,7 @@ namespace Bellows::Scripting {
 		if (type == typeid(UISliderComponent)) return "UISlider";
 		if (type == typeid(UIDropdownComponent)) return "UIDropdown";
 		if (type == typeid(UITextInputComponent)) return "UITextInput";
+		if (type == typeid(UIBindingComponent)) return "UIBinding";
 		return "Unknown";
 	}
 

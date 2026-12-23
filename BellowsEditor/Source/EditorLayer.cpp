@@ -28,6 +28,7 @@
 #include "Bellows/Core/FileSystem.h"
 #include "Bellows/Core/Input.h"
 #include "Bellows/Core/InputMap.h"
+#include "Bellows/Core/PlayerControls.h"
 #include "Bellows/Core/Platform.h"
 #include "Bellows/Core/Process.h"
 #include "Bellows/Core/Profiler.h"
@@ -1133,7 +1134,10 @@ namespace Bellows {
 		// The player's accessibility choices from earlier plays (saved in the game's user folder, as an
 		// exported game keeps them), over the project's defaults.
 		if (const Ref<Project> project = Project::GetActive())
+		{
 			Accessibility::BeginPlay(project->GetConfig().AccessibilityDefaults, Accessibility::GetPlayerFile(Scripting::GetUserFolder()));
+			PlayerControls::BeginPlay(project->GetConfig().InputActions, PlayerControls::GetPlayerFile(Scripting::GetUserFolder()));
+		}
 		// The game starts from the scene as it is, not as a timeline's preview shows it.
 		m_TimelinePanel->EndPreview();
 		FinishTerrainStroke();
@@ -1218,7 +1222,10 @@ namespace Bellows {
 			return;
 		Scene::ResetGameUITheme();
 		if (const Ref<Project> project = Project::GetActive())
+		{
 			Accessibility::EndPlay(project->GetConfig().AccessibilityDefaults);
+			PlayerControls::EndPlay(project->GetConfig().InputActions);
+		}
 		m_ScriptWatcher.Stop();
 		// The runtime ends a stop when play stops (the held code does not go on).
 		m_DebugStopPending = false;

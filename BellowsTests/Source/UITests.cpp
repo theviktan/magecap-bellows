@@ -7,6 +7,7 @@
 #include "Bellows/Core/FileSystem.h"
 #include "Bellows/Core/Input.h"
 #include "Bellows/Core/InputMap.h"
+#include "Bellows/Core/PlayerControls.h"
 #include "Bellows/Scene/Components.h"
 #include "Bellows/Scene/Entity.h"
 #include "Bellows/Scene/Scene.h"
@@ -1608,4 +1609,102 @@ TEST_CASE("The player's text size grows screen text and the layouts around it")
 	ui.Frame();
 	CHECK(rows[1].GetComponent<UIRectComponent>().RuntimeRect.Min.y == doctest::Approx(80.0f));
 	CHECK(button.GetComponent<UIRectComponent>().RuntimeRect.GetSize() == glm::vec2(140.0f, 40.0f));
+}
+
+TEST_CASE("A binding button rebinds its action to the next input pressed, saves it for the player, and can reset")
+{
+	UIInputScene ui;
+	const std::filesystem::path file = BellowsTests::GetTestOutputDirectory() / "PlayerControls" / "Settings" / "Controls.json";
+	std::error_code error;
+	std::filesystem::remove_all(file.parent_path().parent_path(), error);
+	const InputActionMap project = InputMap::GetActions();
+	REQUIRE(InputMap::HasAction("jump"));
+	PlayerControls::BeginPlay(project, file);
+	struct Reset { InputActionMap Project; ~Reset() { PlayerControls::EndPlay(Project); } } reset { project };
+
+	// The Quit button becomes the jump's keyboard binding.
+	auto& binding = ui.Quit.AddComponent<UIBindingComponent>();
+	binding.Action = "jump";
+	binding.Kind = UIBindingKind::Keyboard;
+	CHECK(PlayerControls::GetBinding("jump", PlayerControls::Side::Keyboard) == InputBinding::Key(KeyCode::Space));
+
+	ui.Click(glm::vec2(300.0f, 275.0f));
+	CHECK(binding.RuntimeListening);
+	CHECK(ui.SceneRef->IsUIBindingListening());
+	// While it waits, keys are the UI's: the game doesn't see them, and a gamepad button is passed over.
+	ui.Frame([] { Input::InjectGamepadButton(GamepadButton::Y, true); });
+	CHECK(binding.RuntimeListening);
+	ui.Frame([] { Input::InjectGamepadButton(GamepadButton::Y, false); Input::InjectKey(KeyCode::E, true); });
+	CHECK_FALSE(Input::IsKeyPressed(KeyCode::E));
+	CHECK_FALSE(binding.RuntimeListening);
+	CHECK(PlayerControls::GetBinding("jump", PlayerControls::Side::Keyboard) == InputBinding::Key(KeyCode::E));
+	// The gamepad side is untouched.
+	CHECK(PlayerControls::GetBinding("jump", PlayerControls::Side::Gamepad) == InputBinding::Gamepad(GamepadButton::A));
+	// E was interact's: it moved to jump.
+	CHECK_FALSE(PlayerControls::GetBinding("interact", PlayerControls::Side::Keyboard).has_value());
+	bool rebound = false;
+	for (const auto& event : ui.Events)
+	{
+		if (event.Name == "rebound" && event.Source == ui.Quit.GetUUID() && event.Target == ui.Quit.GetUUID())
+		{
+			rebound = true;
+			REQUIRE(event.Values.size() == 2);
+			CHECK(event.Values[0] == Scripting::ScriptValue(std::string("Key:E")));
+		}
+	}
+	CHECK(rebound);
+	ui.Frame([] { Input::InjectKey(KeyCode::E, false); });
+	// Saved for the player: the next play starts with it.
+	REQUIRE(std::filesystem::exists(file));
+	PlayerControls::EndPlay(project);
+	CHECK(PlayerControls::GetBinding("jump", PlayerControls::Side::Keyboard) == InputBinding::Key(KeyCode::Space));
+	PlayerControls::BeginPlay(project, file);
+	CHECK(PlayerControls::GetBinding("jump", PlayerControls::Side::Keyboard) == InputBinding::Key(KeyCode::E));
+
+	SUBCASE("Esc gives up and keeps the binding")
+	{
+		ui.Events.clear();
+		REQUIRE(ui.SceneRef->StartUIBindingListen(ui.Quit));
+		ui.Frame([] { Input::InjectKey(KeyCode::Escape, true); });
+		CHECK_FALSE(binding.RuntimeListening);
+		CHECK(PlayerControls::GetBinding("jump", PlayerControls::Side::Keyboard) == InputBinding::Key(KeyCode::E));
+		CHECK(ui.EventsFrom(ui.Quit) == Names { "cancelled" });
+	}
+	SUBCASE("An input another action had moves here, and that action loses it")
+	{
+		REQUIRE(InputMap::HasAction("interact"));
+		std::string taken;
+		CHECK(PlayerControls::Rebind("jump", InputBinding::Key(KeyCode::W), &taken));
+		CHECK(PlayerControls::GetBinding("jump", PlayerControls::Side::Keyboard) == InputBinding::Key(KeyCode::W));
+		const std::vector<InputBinding>& forward = InputMap::GetActions().at("move_forward");
+		CHECK(std::find(forward.begin(), forward.end(), InputBinding::Key(KeyCode::W)) == forward.end());
+		CHECK(taken == "move_forward");
+		// The UI's own actions keep theirs: Enter still accepts in menus.
+		CHECK(PlayerControls::Rebind("interact", InputBinding::Key(KeyCode::Enter), &taken));
+		CHECK(taken.empty());
+		const std::vector<InputBinding>& accept = InputMap::GetActions().at("ui_accept");
+		CHECK(std::find(accept.begin(), accept.end(), InputBinding::Key(KeyCode::Enter)) != accept.end());
+		CHECK_FALSE(PlayerControls::Rebind("no_such_action", InputBinding::Key(KeyCode::Q)));
+	}
+	SUBCASE("A reset button puts every action back to the project's")
+	{
+		binding.Kind = UIBindingKind::ResetAll;
+		ui.Events.clear();
+		ui.Click(glm::vec2(300.0f, 275.0f));
+		CHECK_FALSE(binding.RuntimeListening);
+		CHECK(InputMap::GetActions() == project);
+		CHECK(ui.EventsFrom(ui.Quit) == Names { "clicked", "controls reset" });	// It kept focus from the first click
+	}
+}
+
+TEST_CASE("Input names read well for players")
+{
+	CHECK(PlayerControls::GetLabel(InputBinding::Key(KeyCode::Space)) == "Space");
+	CHECK(PlayerControls::GetLabel(InputBinding::Key(KeyCode::LeftShift)) == "Left Shift");
+	CHECK(PlayerControls::GetLabel(InputBinding::Key(KeyCode::D1)) == "1");
+	CHECK(PlayerControls::GetLabel(InputBinding::Mouse(MouseButton::Right)) == "Right Mouse");
+	CHECK(PlayerControls::GetLabel(InputBinding::Gamepad(GamepadButton::A)) == "Gamepad A");
+	CHECK(PlayerControls::GetLabel(InputBinding::Gamepad(GamepadButton::DPadUp)) == "Gamepad D-Pad Up");
+	CHECK(PlayerControls::SideFromString("Gamepad") == PlayerControls::Side::Gamepad);
+	CHECK_FALSE(PlayerControls::SideFromString("joystick"));
 }

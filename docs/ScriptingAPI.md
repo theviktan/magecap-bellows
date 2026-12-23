@@ -181,6 +181,11 @@ Members: `w x y z`, `q1 * q2`, `q * vec3` (rotates the vector), `to_euler()`,
 | `viewport_size()` | Size of the game view in pixels (`Vec2`). |
 | `is_action_down(action)` / `is_action_pressed(action)` / `is_action_released(action)` | Input actions by name (`"jump"`): down while any input bound to the action is held; pressed / released on the frame the action starts / ends. Unknown actions raise `ValueError`. |
 | `action_names()` | The project's input actions, sorted by name. |
+| `action_binding(action, side="keyboard")` | The input bound to the action on that side (`"keyboard"`: keys and mouse buttons, or `"gamepad"`), as `"Key:Space"`, `"Mouse:Left"` or `"Gamepad:A"`; `""` when it has none. |
+| `binding_label(binding)` | A name to show players: `"Key:LeftShift"` is `"Left Shift"`, `"Mouse:Right"` `"Right Mouse"`, `"Gamepad:A"` `"Gamepad A"`. |
+| `rebind_action(action, binding)` | Binds the input to the action in place of the one on its side, and saves it for the player (below). Another action that had the same input loses it, and its name is returned (`""` when none); the UI's own `ui_` actions keep theirs, so menus always work. |
+| `reset_controls()` | Puts every action back to the project's, and saves that for the player. |
+| `pressed_binding()` | The key, mouse button or gamepad button pressed this frame, as `"Key:W"`, even while the UI takes input; `""` when none was. For a controls screen of your own. |
 | `is_gamepad_down(button)` / `is_gamepad_pressed(button)` / `is_gamepad_released(button)` | Buttons of the first gamepad by name: `"A"`, `"B"`, `"X"`, `"Y"`, `"LeftBumper"`, `"RightBumper"`, `"Back"`, `"Start"`, `"Guide"`, `"LeftThumb"`, `"RightThumb"`, `"DPadUp"`, `"DPadRight"`, `"DPadDown"`, `"DPadLeft"` (Xbox names; any capitalization). Unknown names raise `ValueError`. |
 | `gamepad_connected()` | True while a gamepad is connected. |
 | `ui_wants_pointer()` / `ui_wants_keyboard()` | True while the game UI is using the pointer (it is over a panel or button, a press started on one, or a modal canvas is shown) / the keyboard and gamepad (a modal canvas is shown). Input the UI uses reads as not held, pressed or released, so most games never need to ask. |
@@ -1688,20 +1693,24 @@ arrows and lists, the focus ring, text selections) and button colors in their ca
 (`Text`) with `theme_color` on takes its color from the theme too, for its widget's state; without it,
 the label keeps its own `color`, at half strength while its widget isn't interactable. The editor's
 **Create > UI** widgets start with `theme_color` on and the theme's look.
-* `UICanvas.theme`: the `.btheme` asset to use; `""` uses the game's theme (below). Three themes are
+* `UICanvas.theme`: the `.btheme` asset to use; `""` uses the game's theme (below). Four themes are
   built in, with no file: `"Builtin/MageCap.btheme"`, the MageCap look (navy, slate, off-white, an
   orange accent, and the default); `"Builtin/Light.btheme"` (white panels, dark text, a blue accent);
-  and `"Builtin/Dark.btheme"` (charcoal panels, light text, a blue accent). Light and Dark keep text
-  at 4.5:1 contrast or more against what it sits on, and the edges of fields, check boxes and dropdowns,
-  and the accent, at 3:1 or more against the panel. Name a theme to keep a UI looking the
-  same whatever theme the game uses.
+  `"Builtin/Dark.btheme"` (charcoal panels, light text, a blue accent); and
+  `"Builtin/HighContrast.btheme"` (black panels, white text and edges, a yellow accent). Light and Dark
+  keep text at 4.5:1 contrast or more against what it sits on, and the edges of fields, check boxes and
+  dropdowns, and the accent, at 3:1 or more against the panel; High Contrast keeps text at 7:1. All four
+  stay readable, with their primary and danger buttons distinct, for players with each kind of color
+  blindness. Name a theme to keep a UI looking the same whatever theme the game uses.
 * The game's theme draws every canvas without a theme of its own. It starts as the project's
   (**Project Settings > Game UI > UI Theme**; empty for the built-in MageCap look).
   `bellows.set_ui_theme(theme, fade=0)` switches it: `fade` is 0 to 60 seconds of real time (it goes on
   while the game is paused), over which every color, size and corner blends into the new theme; fonts
   and sounds switch halfway. Setting it again during a fade starts from what is showing. A theme that
   doesn't exist raises `ValueError`. It lasts across scenes, and each play starts with the project's
-  again. `bellows.ui_theme()` returns the current one.
+  again. `bellows.ui_theme()` returns the current one. While the player has High Contrast on
+  (Accessibility, below), canvases that use the game's theme draw with `"Builtin/HighContrast.btheme"`
+  instead; canvases that name a theme keep it.
 * `UIImage.theme_style`: the image draws in its canvas theme's style instead of its own `color`,
   `corner_radius` and border: its widget's (a button, dropdown or text input on the same entity) for
   its state, or the theme's `Panel` style. **Create > UI** panels, scroll lists and widgets start with
@@ -1733,6 +1742,10 @@ the label keeps its own `color`, at half strength while its widget isn't interac
     `Font`, `Size` and `Color`. A style with no `Font` uses the theme's. Bellows has no bold setting,
     so a heavier style gets its own font file (a bold `.ttf`).
   - `Classes`: `{ "danger": { "Toggle": { ... } } }`, each starting from the theme's own styles.
+  - `ColorBlind`: the same keys again, used while the player has a color-blind filter on, over the
+    theme as the rest of the file makes it: `{ "ColorBlind": { "Classes": { "danger": { "Button": {
+    "Normal": { "Background": "#D55E00" } } } } } }`. The Inspector's theme editor keeps the section
+    when it saves; edit it in the file.
   - `Sounds`: audio files (project paths) played on the Effects bus when the player uses the UI:
     `Click` (a button pressed, a dropdown option chosen), `Toggle` (a toggle switched), `Hover` (the
     pointer moving onto a widget that can be used), `Focus` (keys or a gamepad moving the focus), and
@@ -1811,6 +1824,54 @@ rect.position, rect.size = Vec3(-24.0, 24.0, 0.0), Vec3(300.0, 60.0, 0.0)
 label = score.add_component("Text")
 label.text, label.size, label.alignment = "Score: 0", 32.0, "right"
 ```
+
+### Accessibility
+
+Players choose how the game looks and moves for them. **Project Settings > Accessibility** sets what a
+new player starts with; a player's own choices are saved as they change, in
+`user_folder()/Settings/Accessibility.json`, and every later play starts with them. (In the editor,
+each play starts from that file too; outside play the editor shows the project's defaults.)
+
+| Function | |
+| --- | --- |
+| `text_scale()` / `set_text_scale(scale)` | How big screen text is, 0.5 to 3 (1 is normal size). Every UI text grows with it, and so does what holds it: a layout's items, a panel around its content, a button around its word (a one-word label makes its button wider rather than breaking the word). Something whose width stretches with its parent grows only down. Layouts grow but the screen doesn't, so put long screens in a scroll list. |
+| `color_blind_mode()` / `color_blind_strength()` / `set_color_blind_mode(mode, strength=1)` | A filter over the game's view, UI included, that shifts colors so a player with that kind of color blindness can tell them apart: `"protanopia"` (red-weak), `"deuteranopia"` (green-weak), `"tritanopia"` (blue-weak) or `"none"`; `strength` 0 to 1. Screenshots show it too. Themes with a `ColorBlind` section use those colors while it's on. |
+| `reduce_motion()` / `set_reduce_motion(on)` | Less motion: theme switches happen at once (a fade under way finishes), rich text's wave, shake and tornado letters stay in place and its rainbow and pulse colors hold, and camera shake moves the view a quarter as far. Read it to calm your own effects. |
+| `high_contrast()` / `set_high_contrast(on)` | Draws canvases that use the game's theme with the High Contrast theme. |
+| `subtitles_on()` / `set_subtitles_on(on)`, `subtitle_scale()` / `set_subtitle_scale(scale)`, `subtitle_background()` / `set_subtitle_background(opacity)` | Whether subtitles show, how big (0.5 to 3), and how solid the box behind them is (0 for none; without a box the words get a dark outline). |
+| `reset_accessibility()` | Every setting back to the project's defaults, saved for the player. |
+| `show_subtitle(text, seconds=3, speaker="")` | Shows a line at the bottom of the game's view for `seconds` (more than 0, at most 600) of game time, so a paused game holds it, with `speaker` in bold before it. Up to three show at once, the newest at the bottom; brackets show as written. Play stopping clears them. |
+| `clear_subtitles()` | Takes every subtitle off the screen. |
+
+Values out of range, unknown modes and empty subtitles raise `ValueError`.
+
+```python
+class Settings(bellows.Script):
+    def on_event(self, name, *values):
+        if name == "changed" and values[-1].name == "Big Text":
+            bellows.set_text_scale(1.5 if values[0] else 1.0)
+        elif name == "changed" and values[-1].name == "Color Filter":
+            bellows.set_color_blind_mode(["none", "protanopia", "deuteranopia", "tritanopia"][int(values[0])])
+```
+
+**Controls players can change.** A `UIBinding` on a button rebinds an input action for the player:
+* `action`: the input action; `kind`: `"keyboard"` (keys and mouse buttons), `"gamepad"`, or `"reset"`.
+* A keyboard or gamepad binding button shows its action's input of that kind as its text (or "Not set").
+  Clicked, it shows "Press a key…" (or "Press a button…") and binds the next one pressed, then sends
+  `rebound (input, entity)` with the new input (`"Key:E"`). Esc or a gamepad's Back gives up and sends
+  `cancelled (entity)`. While it waits it takes every key, button and click. An input of the other kind
+  is passed over.
+* A `"reset"` button, clicked, puts every action back to the project's and sends `controls reset (entity)`.
+* `listening` (read-only): whether it's waiting; `listen()` starts it waiting as a click does (`False`
+  when it can't: a reset button, an unknown action, or the game isn't playing).
+* The player's controls are saved in `user_folder()/Settings/Controls.json`, as only the actions they
+  changed, and every later play starts with them. A rebind takes the input from any other action that
+  had it, except the UI's own `ui_` actions.
+
+**Create > UI > Controls Screen** makes a ready-made screen: a modal canvas with a row for each of the
+project's actions (but the `ui_` ones) with a keyboard and a gamepad binding button, a **Reset to
+Defaults** button and a **Back** button for your script to answer. It lists the actions the project has
+when it's made; add a row for a later one by duplicating a row and changing its buttons' `action`.
 
 ### Physics
 * `RigidBody`: `type` (`"Static"`, `"Dynamic"`, `"Kinematic"`), `mass`, `friction`, `restitution`,

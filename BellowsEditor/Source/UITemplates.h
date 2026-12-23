@@ -14,9 +14,9 @@ namespace Bellows {
 	enum class UITemplate : uint8_t
 	{
 		Canvas = 0, Panel, Text, Button, Toggle, Slider, Dropdown, TextInput, VerticalLayout, ScrollList,
-		MainMenu, HUD
+		MainMenu, HUD, ControlsScreen
 	};
-	constexpr int UITemplateCount = 12;
+	constexpr int UITemplateCount = 13;
 
 	// "Main Menu", for menus and undo steps.
 	const char* UITemplateToString(UITemplate kind);

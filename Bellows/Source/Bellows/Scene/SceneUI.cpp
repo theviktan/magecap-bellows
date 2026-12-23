@@ -4,6 +4,7 @@
 #include "Bellows/Asset/AssetManager.h"
 #include "Bellows/Audio/AudioEngine.h"
 #include "Bellows/Core/InputMap.h"
+#include "Bellows/Core/PlayerControls.h"
 #include "Bellows/Math/Math.h"
 #include "Bellows/Project/Project.h"
 #include "Bellows/Scene/Entity.h"
@@ -699,6 +700,17 @@ namespace Bellows {
 					label->Text = dropdown->Options[static_cast<size_t>(dropdown->Selected)];
 			}
 
+			// A binding button's Text shows its action's input, or that it's waiting for one.
+			if (const auto* binding = m_Registry.try_get<UIBindingComponent>(element.Handle); binding && binding->Kind != UIBindingKind::ResetAll)
+			{
+				if (auto* label = m_Registry.try_get<TextComponent>(element.Handle))
+				{
+					const PlayerControls::Side side = binding->Kind == UIBindingKind::Gamepad ? PlayerControls::Side::Gamepad : PlayerControls::Side::Keyboard;
+					const std::optional<InputBinding> current = PlayerControls::GetBinding(binding->Action, side);
+					label->Text = binding->RuntimeListening ? (side == PlayerControls::Side::Gamepad ? "Press a button\u2026" : "Press a key\u2026")
+						: current ? PlayerControls::GetLabel(*current) : std::string("Not set");
+				}
+			}
 			if (m_Registry.all_of<UITextInputComponent>(element.Handle))
 				SubmitUITextInput(renderer, element, clip);
 			else if (auto* text = m_Registry.try_get<TextComponent>(element.Handle); text && text->Visible && !text->Text.empty())
@@ -1190,6 +1202,7 @@ namespace Bellows {
 		m_UITooltipPreview = false;
 		m_LinkHovered = {};
 		m_LinkPressed = {};
+		StopUIBindingListen();
 		m_UIPointer = glm::vec2(-1.0f);
 		m_UIPointerOwner = UIPointerOwner::None;
 		m_UICapture = InputCapture();
@@ -1205,6 +1218,16 @@ namespace Bellows {
 		const UUID focusedBefore = m_UIFocused;
 		const UUID hoveredBefore = m_UIHovered;
 		bool navigated = false;
+
+		// A UIBinding waiting for an input takes every key, button and click until it has one.
+		if (m_UIListening)
+		{
+			UpdateUIBindingListen(events);
+			m_UICapture = InputCapture { true, true, true };
+			Input::SetCapture(m_UICapture);
+			EmitUIEvents(events);
+			return;
+		}
 
 		// Focus on something hidden, disabled or behind a modal canvas is let go.
 		if (m_UIFocused && !CanTakeUIFocus(m_UIFocused))
@@ -1450,7 +1473,76 @@ namespace Bellows {
 				hoverEntered = m_UIHovered;
 		}
 		PlayUISounds(events, hoverEntered, navigated);
+		// A click on a UIBinding starts it waiting for an input, or puts the controls back.
+		const size_t clicks = events.size();
+		for (size_t i = 0; i < clicks; i++)
+		{
+			if (events[i].Name != "clicked" || m_UIListening)
+				continue;
+			Entity source = TryGetEntityByUUID(events[i].Source);
+			auto* binding = source ? source.TryGetComponent<UIBindingComponent>() : nullptr;
+			if (!binding)
+				continue;
+			if (binding->Kind == UIBindingKind::ResetAll)
+			{
+				PlayerControls::Reset();
+				events.push_back({ "controls reset", events[i].Source });
+			}
+			else if (InputMap::HasAction(binding->Action))
+			{
+				binding->RuntimeListening = true;
+				m_UIListening = events[i].Source;
+			}
+		}
 		EmitUIEvents(events);
+	}
+
+	void Scene::UpdateUIBindingListen(std::vector<UIEvent>& events)
+	{
+		Entity source = TryGetEntityByUUID(m_UIListening);
+		auto* binding = source ? source.TryGetComponent<UIBindingComponent>() : nullptr;
+		// Hidden, or gone, it stops waiting.
+		if (!binding || !FindUIElement(m_UIListening))
+		{
+			StopUIBindingListen();
+			return;
+		}
+		// Esc or a gamepad's Back gives up and keeps the binding as it was.
+		if (Input::IsKeyPressed(KeyCode::Escape, InputAccess::Raw) || Input::IsGamepadButtonPressed(GamepadButton::Back, InputAccess::Raw))
+		{
+			StopUIBindingListen();
+			events.push_back({ "cancelled", source.GetUUID() });
+			return;
+		}
+		const std::optional<InputBinding> pressed = PlayerControls::GetPressedBinding();
+		const PlayerControls::Side side = binding->Kind == UIBindingKind::Gamepad ? PlayerControls::Side::Gamepad : PlayerControls::Side::Keyboard;
+		// An input from the other side (a key while waiting for a gamepad button) is passed over.
+		if (!pressed || PlayerControls::SideOf(*pressed) != side)
+			return;
+		PlayerControls::Rebind(binding->Action, *pressed);
+		StopUIBindingListen();
+		events.push_back({ "rebound", source.GetUUID(), pressed->ToString() });
+	}
+
+	void Scene::StopUIBindingListen()
+	{
+		if (Entity source = TryGetEntityByUUID(m_UIListening))
+		{
+			if (auto* binding = source.TryGetComponent<UIBindingComponent>())
+				binding->RuntimeListening = false;
+		}
+		m_UIListening = 0;
+	}
+
+	bool Scene::StartUIBindingListen(Entity entity)
+	{
+		auto* binding = entity ? entity.TryGetComponent<UIBindingComponent>() : nullptr;
+		if (!binding || binding->Kind == UIBindingKind::ResetAll || !InputMap::HasAction(binding->Action) || !m_IsRunning)
+			return false;
+		StopUIBindingListen();
+		binding->RuntimeListening = true;
+		m_UIListening = entity.GetUUID();
+		return true;
 	}
 
 	void Scene::ScrollUIIntoView(UUID id)

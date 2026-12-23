@@ -17,6 +17,7 @@
 #include "Bellows/Asset/AssetManager.h"
 #include "Bellows/Audio/AudioEngine.h"
 #include "Bellows/Core/FileSystem.h"
+#include "Bellows/Core/InputMap.h"
 #include "Bellows/Renderer/GpuParticles.h"
 #include "Bellows/Scene/AnimatorSystem.h"
 #include "Bellows/Scene/EffectShapeSystem.h"
@@ -2830,6 +2831,35 @@ namespace Bellows {
 			}
 		});
 
+		DrawComponent<UIBindingComponent>(m_Editor, entity, ICON_GAMEPAD_2, "UI Binding", [](UIBindingComponent& c)
+		{
+			if (UI::BeginPropertyGrid("UIBinding"))
+			{
+				// The project's actions, plus the one set if the project no longer has it.
+				std::vector<std::string> actions;
+				for (const auto& [name, bindings] : InputMap::GetActions())
+					actions.push_back(name);
+				if (!c.Action.empty() && std::find(actions.begin(), actions.end(), c.Action) == actions.end())
+					actions.push_back(c.Action);
+				std::vector<const char*> names;
+				for (const std::string& name : actions)
+					names.push_back(name.c_str());
+				int selected = static_cast<int>(std::find(actions.begin(), actions.end(), c.Action) - actions.begin());
+				if (selected >= static_cast<int>(actions.size()))
+					selected = -1;
+				if (UI::PropertyCombo("Action", selected, names.data(), static_cast<int>(names.size()),
+					"The input action the player rebinds with this button (Project Settings > Input actions)") && selected >= 0)
+					c.Action = actions[static_cast<size_t>(selected)];
+				static const char* const c_Kinds[] = { "Keyboard and Mouse", "Gamepad", "Reset All" };
+				int kind = static_cast<int>(c.Kind);
+				if (UI::PropertyCombo("Kind", kind, c_Kinds, 3,
+					"Keyboard and Mouse or Gamepad: shows the action's input of that kind, and clicked, waits for the next one pressed. "
+					"Reset All: clicked, puts every action back to the project's"))
+					c.Kind = static_cast<UIBindingKind>(kind);
+				UI::EndPropertyGrid();
+			}
+		});
+
 		DrawComponent<UILayoutComponent>(m_Editor, entity, ICON_LAYOUT_GRID, "UI Layout", [](UILayoutComponent& c)
 		{
 			if (UI::BeginPropertyGrid("UILayout"))
@@ -5344,6 +5374,7 @@ namespace Bellows {
 		entry.operator()<UISliderComponent>(ICON_SLIDERS_HORIZONTAL, "UI Slider", "UI");
 		entry.operator()<UIDropdownComponent>(ICON_CHEVRONS_UP_DOWN, "UI Dropdown", "UI");
 		entry.operator()<UITextInputComponent>(ICON_TEXT_CURSOR_INPUT, "UI Text Input", "UI");
+		entry.operator()<UIBindingComponent>(ICON_GAMEPAD_2, "UI Binding", "UI");
 	}
 
 }

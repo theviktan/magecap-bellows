@@ -29,8 +29,9 @@ namespace Bellows {
 		std::filesystem::path GetPlayerFile(const std::filesystem::path& userFolder);
 
 		// Binds 'binding' to the action, in place of whatever was on that side, and saves it for the player.
-		// An action that had the same input loses it (one input does one thing); its name is returned ("" when
-		// none). False for an unknown action, with nothing changed.
+		// An action that had the same input loses it (one input does one thing), except the UI's own ui_
+		// actions, which keep theirs; the name of the action that lost it is returned ("" when none). False
+		// for an unknown action, with nothing changed.
 		bool Rebind(const std::string& action, const InputBinding& binding, std::string* outTakenFrom = nullptr);
 		// The action's input on that side, the first if it has several; nullopt when it has none.
 		std::optional<InputBinding> GetBinding(const std::string& action, Side side);

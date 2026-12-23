@@ -42,9 +42,9 @@ namespace Bellows {
 					out += ' ';
 				out += name[i];
 			}
-			const size_t pad = out.find("D Pad");
+			const size_t pad = out.find("DPad");
 			if (pad != std::string::npos)
-				out.replace(pad, 5, "D-Pad");
+				out.replace(pad, 4, "D-Pad");
 			return out;
 		}
 
@@ -175,10 +175,11 @@ namespace Bellows {
 			if (target == actions.end())
 				return false;
 			const Side side = SideOf(binding);
-			// One input does one thing: another action that had it loses it.
+			// One input does one thing: another action that had it loses it. The UI's own actions (ui_accept,
+			// ui_up, ...) keep theirs, so menus can always be used.
 			for (auto& [name, bindings] : actions)
 			{
-				if (name == action)
+				if (name == action || name.rfind("ui_", 0) == 0)
 					continue;
 				const auto taken = std::remove(bindings.begin(), bindings.end(), binding);
 				if (taken != bindings.end())

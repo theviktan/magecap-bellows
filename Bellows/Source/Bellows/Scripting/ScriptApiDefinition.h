@@ -20,6 +20,7 @@
 #include "Bellows/Core/Input.h"
 #include "Bellows/Core/InputMap.h"
 #include "Bellows/Core/InputNames.h"
+#include "Bellows/Core/PlayerControls.h"
 #include "Bellows/Math/Easing.h"
 #include "Bellows/Math/Math.h"
 #include "Bellows/Navigation/NavAgents.h"
@@ -1686,6 +1687,39 @@ namespace Bellows::Scripting {
 			"True on the frame the action started", Arg("action"));
 		api.Function("is_action_released", [](const std::string& action) { return InputMap::IsActionReleased(Detail::RequireAction(action)); },
 			"True on the frame the action ended", Arg("action"));
+		api.Function("action_binding", [](const std::string& action, const std::string& side)
+			{
+				const std::optional<PlayerControls::Side> parsed = PlayerControls::SideFromString(side);
+				if (!parsed)
+					throw ScriptValueError("Unknown side '" + side + "'. Sides: keyboard (keys and mouse buttons), gamepad");
+				const std::optional<InputBinding> binding = PlayerControls::GetBinding(Detail::RequireAction(action), *parsed);
+				return binding ? binding->ToString() : std::string();
+			}, "The input bound to the action on that side, as \"Key:Space\", \"Mouse:Left\" or \"Gamepad:A\"; \"\" when it has none",
+			Arg("action"), Arg("side", std::string("keyboard")));
+		api.Function("binding_label", [](const std::string& binding)
+			{
+				const std::optional<InputBinding> parsed = InputBinding::Parse(binding);
+				if (!parsed)
+					throw ScriptValueError("Unknown input '" + binding + "': give it as \"Key:Space\", \"Mouse:Left\" or \"Gamepad:A\"");
+				return PlayerControls::GetLabel(*parsed);
+			}, "A name to show players for an input: \"Key:LeftShift\" is \"Left Shift\", \"Gamepad:A\" is \"Gamepad A\"", Arg("binding"));
+		api.Function("rebind_action", [](const std::string& action, const std::string& binding)
+			{
+				const std::optional<InputBinding> parsed = InputBinding::Parse(binding);
+				if (!parsed)
+					throw ScriptValueError("Unknown input '" + binding + "': give it as \"Key:Space\", \"Mouse:Left\" or \"Gamepad:A\"");
+				std::string takenFrom;
+				PlayerControls::Rebind(Detail::RequireAction(action), *parsed, &takenFrom);
+				return takenFrom;
+			}, "Binds the input to the action in place of the one on its side (keyboard or gamepad), and saves it for the player. An action "
+			"that had the same input loses it; its name is returned (\"\" when none)", Arg("action"), Arg("binding"));
+		api.Function("reset_controls", []() { PlayerControls::Reset(); },
+			"Puts every input action back to the project's (Project Settings > Input), and saves that for the player");
+		api.Function("pressed_binding", []()
+			{
+				const std::optional<InputBinding> pressed = PlayerControls::GetPressedBinding();
+				return pressed ? pressed->ToString() : std::string();
+			}, "The key, mouse button or gamepad button pressed this frame, as \"Key:W\" (even while the UI takes input); \"\" when none was");
 		api.Function("gamepad_connected", []() { return Input::IsGamepadConnected(); }, "True while a gamepad is connected");
 		api.Function("ui_wants_pointer", []() { return RequireContextScene().UIWantsPointer(); },
 			"True while the game UI is using the pointer (over a panel or button, or a modal canvas is shown); the mouse buttons then read as up");
@@ -4822,6 +4856,24 @@ namespace Bellows::Scripting {
 					throw ScriptValueError("max_length is a number of characters (0 for no limit), not " + std::to_string(v));
 				r.Get().MaxLength = v;
 			}, "The most characters it takes; 0 for no limit");
+
+		auto uiBinding = api.template Class<UIBindingRef>("UIBinding",
+			"A button that rebinds an input action for the player, as in a controls screen: its Text shows the action's key or gamepad "
+			"button, and clicked it waits for the next one pressed (Esc or a gamepad's Back gives up, raising 'cancelled'). Raises "
+			"'rebound' (input, widget) with the new input (\"Key:W\"), and, for a reset button, 'controls reset' (widget)");
+		uiBinding.Property("action", [](const UIBindingRef& r) { return r.Get().Action; },
+			[](const UIBindingRef& r, const std::string& v) { r.Get().Action = v; }, "The input action it rebinds (Project Settings > Input)");
+		uiBinding.Property("kind", [](const UIBindingRef& r) { return std::string(UIBindingKindToString(r.Get().Kind)); },
+			[](const UIBindingRef& r, const std::string& v)
+			{
+				const std::optional<UIBindingKind> kind = UIBindingKindFromString(v);
+				if (!kind)
+					throw ScriptValueError("Unknown binding kind '" + v + "'. Kinds: keyboard (keys and mouse buttons), gamepad, reset (puts every action back)");
+				r.Get().Kind = *kind;
+			}, "'keyboard' (keys and mouse buttons), 'gamepad', or 'reset' (clicked, it puts every action back to the project's)");
+		uiBinding.ReadOnly("listening", [](const UIBindingRef& r) { return r.Get().RuntimeListening; }, "Whether it's waiting for an input to bind");
+		uiBinding.Method("listen", [](const UIBindingRef& r) { Entity e = r.GetEntity(); r.Get(); return e.GetScene()->StartUIBindingListen(e); },
+			"Starts waiting for an input to bind, as a click does; False when it can't (a reset button, an unknown action, or the game isn't playing)");
 
 		auto layout = api.template Class<UILayoutRef>("UILayout",
 			"Places the entity's children that have a UIRect: one under another, side by side, or in a grid");

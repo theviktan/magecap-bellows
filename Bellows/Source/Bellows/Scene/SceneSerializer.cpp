@@ -1749,6 +1749,17 @@ namespace Bellows {
 				component.MaxLength = std::max(component.MaxLength, 0);
 			}
 
+			// Files from before 0.11 have none.
+			if (auto it = json.find("UIBinding"); it != json.end())
+			{
+				auto& component = entity.AddOrReplaceComponent<UIBindingComponent>();
+				JsonRead(*it, "Action", component.Action);
+				std::string kind = UIBindingKindToString(component.Kind);
+				JsonRead(*it, "Kind", kind);
+				if (const std::optional<UIBindingKind> parsed = UIBindingKindFromString(kind))
+					component.Kind = *parsed;
+			}
+
 			if (auto it = json.find("Prefab"); it != json.end())
 			{
 				auto& component = entity.AddOrReplaceComponent<PrefabComponent>();
@@ -2707,6 +2718,13 @@ namespace Bellows {
 			j["MultiLine"] = c->MultiLine;
 			j["Password"] = c->Password;
 			j["MaxLength"] = c->MaxLength;
+		}
+
+		if (const auto* c = entity.TryGetComponent<UIBindingComponent>())
+		{
+			Json& j = json["UIBinding"];
+			j["Action"] = c->Action;
+			j["Kind"] = UIBindingKindToString(c->Kind);
 		}
 
 		if (const auto* c = entity.TryGetComponent<PrefabComponent>())

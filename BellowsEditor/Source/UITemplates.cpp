@@ -1,5 +1,6 @@
 #include "UITemplates.h"
 
+#include "Bellows/Core/InputMap.h"
 #include "Bellows/Scene/Components.h"
 #include "Bellows/Scene/Scene.h"
 #include "Bellows/UI/UIStyle.h"
@@ -33,6 +34,7 @@ namespace Bellows {
 			{ UITemplate::ScrollList, "Scroll List" },
 			{ UITemplate::MainMenu, "Main Menu" },
 			{ UITemplate::HUD, "HUD" },
+			{ UITemplate::ControlsScreen, "Controls Screen" },
 		} };
 
 		std::string ScriptName(std::string_view text)
@@ -195,6 +197,7 @@ namespace Bellows {
 				case UITemplate::Canvas:
 				case UITemplate::MainMenu:
 				case UITemplate::HUD:
+				case UITemplate::ControlsScreen:
 					break;
 			}
 			return {};
@@ -268,6 +271,119 @@ namespace Bellows {
 
 	}
 
+	namespace {
+
+		// "move_left" -> "Move Left": an action's name as players read it.
+		std::string ActionTitle(const std::string& action)
+		{
+			std::string title;
+			bool start = true;
+			for (char c : action)
+			{
+				if (c == '_' || c == '-' || c == ' ')
+				{
+					title += ' ';
+					start = true;
+					continue;
+				}
+				title += start ? static_cast<char>(std::toupper(static_cast<unsigned char>(c))) : c;
+				start = false;
+			}
+			return title;
+		}
+
+		// A title, a row for each of the project's input actions (but the UI's own, ui_*) with a button for
+		// its keyboard input and one for its gamepad input, and Reset and Back buttons. The binding buttons
+		// are UIBindings, so the screen works with no script; a game's script answers Back's 'clicked'.
+		Entity CreateControlsScreen(Scene& scene, Entity parent)
+		{
+			Entity canvas = CreateCanvas(scene, parent, "Controls Screen");
+			canvas.GetComponent<UICanvasComponent>().Modal = true;
+
+			Entity backdrop = scene.CreateChildEntity(canvas, "Backdrop");
+			Fill(backdrop);
+			AddPanelImage(backdrop, glm::vec4(0.0f, 0.0f, 0.0f, 0.6f), 0.0f);
+
+			constexpr float width = 900.0f, rowHeight = 56.0f, columnWidth = 260.0f, spacing = 8.0f;
+			Entity panel = CreateWidget(scene, canvas, UITemplate::Panel);
+			panel.GetComponent<TagComponent>().Tag = "Controls";
+			Place(panel, glm::vec2(0.5f), glm::vec2(0.5f), glm::vec2(width, 720.0f));
+			UILayoutComponent& column = panel.AddComponent<UILayoutComponent>();
+			column.Padding = glm::vec4(32.0f, 28.0f, 32.0f, 28.0f);
+			column.Spacing = 16.0f;
+
+			Entity title = scene.CreateChildEntity(panel, "Title");
+			Place(title, glm::vec2(0.0f), glm::vec2(0.0f), glm::vec2(width - 64.0f, 56.0f)).WidthSizing = UISizing::Fill;
+			TextComponent& titleText = AddLabel(title, "Controls", 44.0f, TextAlignment::Left);
+			titleText.Style = UITextStyleKind::Heading;
+
+			// Column headings over the rows.
+			Entity headings = scene.CreateChildEntity(panel, "Headings");
+			Place(headings, glm::vec2(0.0f), glm::vec2(0.0f), glm::vec2(width - 64.0f, 32.0f)).WidthSizing = UISizing::Fill;
+			UILayoutComponent& headingRow = headings.AddComponent<UILayoutComponent>();
+			headingRow.Direction = UILayoutDirection::Horizontal;
+			headingRow.Spacing = spacing;
+			for (const auto& [name, label] : { std::pair { "Action Heading", "Action" }, std::pair { "Keyboard Heading", "Keyboard and Mouse" },
+				std::pair { "Gamepad Heading", "Gamepad" } })
+			{
+				Entity heading = scene.CreateChildEntity(headings, name);
+				UIRectComponent& rect = Place(heading, glm::vec2(0.0f), glm::vec2(0.0f), glm::vec2(columnWidth, 32.0f));
+				if (std::string_view(label) == "Action")
+					rect.WidthSizing = UISizing::Fill;
+				AddLabel(heading, label, 22.0f, TextAlignment::Left).Style = UITextStyleKind::Caption;
+			}
+
+			Entity list = CreateWidget(scene, panel, UITemplate::ScrollList);
+			list.GetComponent<TagComponent>().Tag = "Actions";
+			UIRectComponent& listRect = Place(list, glm::vec2(0.0f), glm::vec2(0.0f), glm::vec2(width - 64.0f, 440.0f));
+			listRect.WidthSizing = UISizing::Fill;
+			list.GetComponent<UILayoutComponent>().Spacing = spacing;
+			for (const auto& [action, bindings] : InputMap::GetActions())
+			{
+				if (action.rfind("ui_", 0) == 0)
+					continue;
+				Entity row = scene.CreateChildEntity(list, ActionTitle(action));
+				Place(row, glm::vec2(0.0f), glm::vec2(0.0f), glm::vec2(width - 88.0f, rowHeight)).WidthSizing = UISizing::Fill;
+				UILayoutComponent& rowLayout = row.AddComponent<UILayoutComponent>();
+				rowLayout.Direction = UILayoutDirection::Horizontal;
+				rowLayout.Spacing = spacing;
+				rowLayout.CrossAlignment = UIAlignment::Center;
+				Entity name = scene.CreateChildEntity(row, "Name");
+				Place(name, glm::vec2(0.0f), glm::vec2(0.0f), glm::vec2(columnWidth, rowHeight)).WidthSizing = UISizing::Fill;
+				AddLabel(name, ActionTitle(action), 26.0f, TextAlignment::Left);
+				for (UIBindingKind kind : { UIBindingKind::Keyboard, UIBindingKind::Gamepad })
+				{
+					Entity button = CreateWidget(scene, row, UITemplate::Button);
+					button.GetComponent<TagComponent>().Tag = kind == UIBindingKind::Keyboard ? "Keyboard" : "Gamepad";
+					Place(button, glm::vec2(0.0f), glm::vec2(0.0f), glm::vec2(columnWidth, rowHeight - 8.0f));
+					button.GetComponent<TextComponent>().Size = 24.0f;
+					UIBindingComponent& binding = button.AddComponent<UIBindingComponent>();
+					binding.Action = action;
+					binding.Kind = kind;
+				}
+			}
+
+			Entity footer = scene.CreateChildEntity(panel, "Buttons");
+			Place(footer, glm::vec2(0.0f), glm::vec2(0.0f), glm::vec2(width - 64.0f, 60.0f)).WidthSizing = UISizing::Fill;
+			UILayoutComponent& footerRow = footer.AddComponent<UILayoutComponent>();
+			footerRow.Direction = UILayoutDirection::Horizontal;
+			footerRow.Spacing = 16.0f;
+			footerRow.MainAlignment = UIAlignment::End;
+			Entity reset = CreateWidget(scene, footer, UITemplate::Button);
+			reset.GetComponent<TagComponent>().Tag = "Reset Controls";
+			reset.GetComponent<TextComponent>().Text = "Reset to Defaults";
+			Place(reset, glm::vec2(0.0f), glm::vec2(0.0f), glm::vec2(260.0f, 60.0f));
+			reset.AddComponent<UIBindingComponent>().Kind = UIBindingKind::ResetAll;
+			Entity back = CreateWidget(scene, footer, UITemplate::Button);
+			back.GetComponent<TagComponent>().Tag = "Back";
+			back.GetComponent<TextComponent>().Text = "Back";
+			back.GetComponent<UIRectComponent>().StyleClass = "primary";
+			Place(back, glm::vec2(0.0f), glm::vec2(0.0f), glm::vec2(200.0f, 60.0f));
+			return canvas;
+		}
+
+	}
+
 	const char* UITemplateToString(UITemplate kind)
 	{
 		for (const TemplateInfo& info : c_Templates)
@@ -296,7 +412,7 @@ namespace Bellows {
 
 	bool IsUIScreenTemplate(UITemplate kind)
 	{
-		return kind == UITemplate::MainMenu || kind == UITemplate::HUD;
+		return kind == UITemplate::MainMenu || kind == UITemplate::HUD || kind == UITemplate::ControlsScreen;
 	}
 
 	std::optional<UIAnchorPreset> UIAnchorPresetFromName(std::string_view name)
@@ -342,6 +458,7 @@ namespace Bellows {
 			case UITemplate::Canvas:	return CreateCanvas(scene, parent, "Canvas");
 			case UITemplate::MainMenu:	return CreateMainMenu(scene, parent);
 			case UITemplate::HUD:		return CreateHUD(scene, parent);
+			case UITemplate::ControlsScreen:	return CreateControlsScreen(scene, parent);
 			default:					break;
 		}
 		// Widgets live under a canvas: inside the one 'parent' is in, or in a new one.
