@@ -28,6 +28,7 @@
 #include "Bellows/Core/FileSystem.h"
 #include "Bellows/Core/Input.h"
 #include "Bellows/Core/InputMap.h"
+#include "Bellows/Core/PlayerControls.h"
 #include "Bellows/Core/Platform.h"
 #include "Bellows/Core/Process.h"
 #include "Bellows/Core/Profiler.h"
@@ -1141,6 +1142,11 @@ namespace Bellows {
 		m_Project->ApplyAudioSettings();
 		m_Project->ApplyInputSettings();
 		m_Project->ApplyImportSettings();
+		// The player's accessibility choices and controls from earlier plays (saved in the game's user folder,
+		// as an exported game keeps them), over the project's. After the input settings, which put the
+		// project's actions back.
+		Accessibility::BeginPlay(m_Project->GetConfig().AccessibilityDefaults, Accessibility::GetPlayerFile(Scripting::GetUserFolder()));
+		PlayerControls::BeginPlay(m_Project->GetConfig().InputActions, PlayerControls::GetPlayerFile(Scripting::GetUserFolder()));
 
 		m_RuntimeScene = Scene::Copy(m_EditorScene);
 		m_RuntimeScene->OnViewportResize(static_cast<uint32_t>(m_ViewportSize.x), static_cast<uint32_t>(m_ViewportSize.y));
@@ -1226,6 +1232,13 @@ namespace Bellows {
 			m_RuntimeScene->OnRuntimeStop();
 		}
 		m_RuntimeScene.reset();
+		// After the game's quitting handlers, which still see the player's settings and controls, as an
+		// exported game's do.
+		if (const Ref<Project> project = Project::GetActive())
+		{
+			Accessibility::EndPlay(project->GetConfig().AccessibilityDefaults);
+			PlayerControls::EndPlay(project->GetConfig().InputActions);
+		}
 		m_SceneState = SceneState::Edit;
 		m_PendingSceneLoad.reset();
 		// A game's bellows.set_python_time_limit lasts for its play only; the Console gets the editor's again.

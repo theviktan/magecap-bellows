@@ -416,6 +416,9 @@ namespace Bellows {
 			float maxAngleDegrees = 60.0f, int sortOrder = 0);
 
 		void SetSelectedEntities(const std::vector<uint32_t>& entityIDs);
+		// The color-blind filter (ColorBlindFilter.h) drawn over the finished frame, UI included: a
+		// correction matrix in linear RGB; the identity (the default) draws no filter.
+		void SetColorFilter(const glm::mat3& correction) { m_ColorFilter = correction; }
 
 		// Records and submits all passes.
 		void EndScene();
@@ -625,6 +628,7 @@ namespace Bellows {
 		void RenderOverlays(nvrhi::ICommandList* commandList);
 		void RenderUI(nvrhi::ICommandList* commandList);
 		void RenderSelectionOutline(nvrhi::ICommandList* commandList);
+		void RenderColorFilter(nvrhi::ICommandList* commandList);
 		// A texture and sampler set for the text and UI pipelines. 'owner' keeps the texture alive while
 		// the set exists; sets whose owner nothing else holds are dropped at the next BeginScene.
 		nvrhi::IBindingSet* GetTextureBindingSet(nvrhi::ITexture* texture, std::shared_ptr<const void> owner, bool repeat = false);
@@ -872,6 +876,13 @@ namespace Bellows {
 		nvrhi::GraphicsPipelineHandle m_BloomDownsamplePipeline, m_BloomUpsamplePipeline;
 		nvrhi::GraphicsPipelineHandle m_TonemapPipeline, m_FXAAPipeline;
 		nvrhi::GraphicsPipelineHandle m_GridPipeline, m_LinePipeline, m_OutlinePipeline;
+		// The color-blind filter reads a copy of the finished frame (made the first time, at its size) and
+		// draws the corrected frame back over it.
+		glm::mat3 m_ColorFilter { 1.0f };
+		nvrhi::GraphicsPipelineHandle m_ColorFilterPipeline;
+		nvrhi::BufferHandle m_ColorFilterConstants;
+		nvrhi::TextureHandle m_ColorFilterSource;
+		nvrhi::BindingSetHandle m_ColorFilterSet;
 		nvrhi::GraphicsPipelineHandle m_TextPipeline, m_TextIDPipeline;
 		nvrhi::GraphicsPipelineHandle m_SpritePipeline, m_SpriteIDPipeline, m_SpriteDepthPipeline;
 		nvrhi::GraphicsPipelineHandle m_UIPipeline, m_UIIDPipeline;

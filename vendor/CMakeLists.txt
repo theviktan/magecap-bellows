@@ -185,6 +185,52 @@ target_include_directories(BellowsBC7Enc SYSTEM PUBLIC "${CMAKE_CURRENT_SOURCE_D
 target_compile_features(BellowsBC7Enc PUBLIC cxx_std_11)
 set_target_properties(BellowsBC7Enc PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
+# --- Screen readers (AccessKit's C bindings, MIT OR Apache-2.0) ----------------
+# AccessKit is written in Rust: cargo builds its static library from the submodule, so a build needs
+# Rust (rustup.rs). Its crates are downloaded once from crates.io, at the versions in its Cargo.lock.
+# The release profile is the submodule's except that it leaves out debug information (the library
+# shrinks from about 45 MB to about 14 MB) and unwinds on a panic instead of aborting at once, so a
+# panic on AccessKit's own thread (the one that talks to Linux's accessibility bus) doesn't end the game
+# by itself. Only the static library is built, always in release.
+find_program(BELLOWS_CARGO cargo HINTS "$ENV{CARGO_HOME}/bin" "$ENV{USERPROFILE}/.cargo/bin" "$ENV{HOME}/.cargo/bin")
+if(NOT BELLOWS_CARGO)
+	message(FATAL_ERROR "MageCap Bellows needs Rust to build its screen reader support (AccessKit). Install it from https://rustup.rs, then configure again.")
+endif()
+set(BELLOWS_ACCESSKIT_DIR "${CMAKE_BINARY_DIR}/accesskit")
+if(MSVC)
+	set(BELLOWS_ACCESSKIT_LIBRARY "${BELLOWS_ACCESSKIT_DIR}/release/accesskit.lib")
+else()
+	set(BELLOWS_ACCESSKIT_LIBRARY "${BELLOWS_ACCESSKIT_DIR}/release/libaccesskit.a")
+endif()
+file(GLOB_RECURSE BELLOWS_ACCESSKIT_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/accesskit-c/src/*.rs")
+add_custom_command(
+	OUTPUT "${BELLOWS_ACCESSKIT_LIBRARY}"
+	COMMAND "${CMAKE_COMMAND}" -E env CARGO_PROFILE_RELEASE_DEBUG=false CARGO_PROFILE_RELEASE_PANIC=unwind
+		"${BELLOWS_CARGO}" rustc --release --locked --lib --crate-type staticlib
+		--manifest-path "${CMAKE_CURRENT_SOURCE_DIR}/accesskit-c/Cargo.toml" --target-dir "${BELLOWS_ACCESSKIT_DIR}"
+	DEPENDS ${BELLOWS_ACCESSKIT_SOURCES} "${CMAKE_CURRENT_SOURCE_DIR}/accesskit-c/Cargo.toml" "${CMAKE_CURRENT_SOURCE_DIR}/accesskit-c/Cargo.lock"
+	COMMENT "Building AccessKit (screen readers) with cargo"
+	USES_TERMINAL
+	VERBATIM)
+add_custom_target(BellowsAccessKitBuild DEPENDS "${BELLOWS_ACCESSKIT_LIBRARY}")
+add_library(BellowsAccessKit INTERFACE)
+add_dependencies(BellowsAccessKit BellowsAccessKitBuild)
+target_include_directories(BellowsAccessKit SYSTEM INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/accesskit-c/include")
+target_link_libraries(BellowsAccessKit INTERFACE "${BELLOWS_ACCESSKIT_LIBRARY}")
+# The system libraries Rust's standard library and AccessKit call (cargo's --print native-static-libs).
+if(WIN32)
+	target_link_libraries(BellowsAccessKit INTERFACE kernel32 advapi32 ntdll userenv ws2_32 dbghelp bcrypt synchronization
+		user32 ole32 oleaut32 uiautomationcore)
+	# The library is built against the release C runtime; a Debug build links the debug one in its place,
+	# instead of loading both. Nothing allocated on one side is freed on the other (AccessKit frees its own).
+	if(MSVC)
+		target_link_options(BellowsAccessKit INTERFACE "$<$<CONFIG:Debug>:/NODEFAULTLIB:msvcrt.lib>")
+	endif()
+else()
+	find_package(Threads REQUIRED)
+	target_link_libraries(BellowsAccessKit INTERFACE Threads::Threads ${CMAKE_DL_LIBS} m rt util)
+endif()
+
 # --- Single-header libraries --------------------------------------------------
 add_library(BellowsHeaderLibs INTERFACE)
 target_include_directories(BellowsHeaderLibs SYSTEM INTERFACE

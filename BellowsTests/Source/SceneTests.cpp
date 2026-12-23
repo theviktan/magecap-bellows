@@ -125,6 +125,7 @@ namespace {
 		rect.Focusable = true;
 		rect.StyleClass = "danger";
 		rect.Tooltip = "Opens the map\nShortcut: M";
+		rect.AccessibleName = "Map";
 		rect.WidthSizing = UISizing::Fill;
 		auto& image = entity.AddComponent<UIImageComponent>();
 		image.TexturePath = "Textures/Panel.png";
@@ -425,6 +426,7 @@ TEST_CASE("Scene serialization round-trips every component")
 	CHECK(rect.Focusable);
 	CHECK(rect.StyleClass == "danger");
 	CHECK(rect.Tooltip == "Opens the map\nShortcut: M");
+	CHECK(rect.AccessibleName == "Map");
 	CHECK(rect.WidthSizing == UISizing::Fill);
 	CHECK(rect.HeightSizing == UISizing::Fixed);
 	const UIImageComponent& image = loadedChild.GetComponent<UIImageComponent>();

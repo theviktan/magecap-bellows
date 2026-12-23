@@ -1071,6 +1071,10 @@ namespace Bellows {
 		uint64_t RuntimeRichFontsKey = 0;
 		std::vector<Ref<Texture2D>> RuntimeRichImages;	// One per RuntimeRich.Images, loaded once per text (a missing one stays empty)
 		uint64_t RuntimeRichImagesKey = 0;
+		// Screen text: how much bigger the player's text size makes it, in reference pixels, for the last two
+		// widths it was measured at (a layout and the text's own placement can ask at different widths).
+		glm::vec2 RuntimeTextGrowth[2] {};
+		uint64_t RuntimeTextGrowthKey[2] {};
 		float RuntimeTyped = 0.0f;					// Characters typed so far, with the part of the next one
 		glm::mat4 RuntimeWorldTransform { 1.0f };	// World text: layout to world, as last drawn (for clicking links)
 
@@ -1783,6 +1787,9 @@ namespace Bellows {
 		bool Focusable = false;					// Can take keyboard and gamepad focus (widgets are by default)
 		std::string StyleClass;					// A named style of the canvas's theme ("primary"); empty for the plain one
 		std::string Tooltip;					// Words shown in a small box when the pointer rests on it; empty for none
+		// What a screen reader calls it; empty uses its text (or its first child's, for a button). Name a
+		// slider, an image button or anything else without words here.
+		std::string AccessibleName;
 		// Inside a UILayoutComponent: keep the size from the offsets, or share the space left over. The
 		// layout places the rect and ignores its anchors and offsets otherwise.
 		UISizing WidthSizing = UISizing::Fixed;
@@ -1925,6 +1932,23 @@ namespace Bellows {
 		ViewCache RuntimeView;
 	};
 
+	// What a UIBinding button does: rebind its action's keyboard side (keys and mouse buttons) or gamepad
+	// side, or put every action back to the project's.
+	enum class UIBindingKind : uint8_t { Keyboard = 0, Gamepad, ResetAll };
+	const char* UIBindingKindToString(UIBindingKind kind);					// "keyboard", "gamepad", "reset"
+	std::optional<UIBindingKind> UIBindingKindFromString(std::string_view text);
+
+	// A button that rebinds an input action for the player, as in a controls screen: its Text shows the
+	// action's key or gamepad button, and once clicked it waits for the next one pressed (Esc, or a
+	// gamepad's Back, gives up). The player's choice is saved for them (PlayerControls).
+	struct UIBindingComponent
+	{
+		std::string Action;					// An input action (Project Settings > Input)
+		UIBindingKind Kind = UIBindingKind::Keyboard;
+
+		bool RuntimeListening = false;		// Waiting for the input to bind
+	};
+
 	struct PrefabBase;
 
 	// Marks an entity placed from a prefab file. A linked copy (every copy placed since 0.10) stays tied
@@ -1957,7 +1981,7 @@ namespace Bellows {
 		RigidBody2DComponent, BoxCollider2DComponent, CircleCollider2DComponent, CapsuleCollider2DComponent,
 		ScriptComponent, AudioSourceComponent, AudioListenerComponent, TextComponent, ParticleEmitterComponent, TrailComponent, BeamComponent, PathComponent, PathFollowerComponent, PathMeshComponent, PathSpawnerComponent, GeneratedComponent, EffectComponent, EffectLayerComponent, EffectShapeComponent, DecalComponent,
 		UICanvasComponent, UIRectComponent, UIImageComponent, UILayoutComponent, UIScrollComponent,
-		UIButtonComponent, UIToggleComponent, UISliderComponent, UIDropdownComponent, UITextInputComponent, PrefabComponent>;
+		UIButtonComponent, UIToggleComponent, UISliderComponent, UIDropdownComponent, UITextInputComponent, UIBindingComponent, PrefabComponent>;
 
 	const char* RigidBodyTypeToString(RigidBodyType type);
 	RigidBodyType RigidBodyTypeFromString(std::string_view text);

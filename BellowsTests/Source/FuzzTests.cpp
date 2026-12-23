@@ -25,7 +25,9 @@
 #include "Bellows/Asset/TextureImport.h"
 #include "Bellows/Core/Buffer.h"
 #include "Bellows/Core/FileSystem.h"
+#include "Bellows/Core/InputMap.h"
 #include "Bellows/Core/Log.h"
+#include "Bellows/Core/PlayerControls.h"
 #include "Bellows/Navigation/NavMesh.h"
 #include "Bellows/Project/Project.h"
 #include "Bellows/Renderer/LightProbes.h"
@@ -42,6 +44,7 @@
 #include "Bellows/Scene/TileSet.h"
 #include "Bellows/Serialization/JsonUtils.h"
 #include "Bellows/Text/Font.h"
+#include "Bellows/UI/Accessibility.h"
 #include "Bellows/UI/UITheme.h"
 #include "ForgeScript/Tools/Formatter.h"
 #include "ForgeScript/Tools/Json.h"
@@ -1122,7 +1125,7 @@ TEST_CASE("Fuzz: damaged scenes and prefabs are loaded or refused, never crash")
 	AssetManager::SetAssetDirectory({});
 }
 
-TEST_CASE("Fuzz: damaged materials, themes, import settings and project files are read or refused, never crash")
+TEST_CASE("Fuzz: damaged materials, themes, import settings, project files and player settings are read or refused, never crash")
 {
 	const std::filesystem::path source = BellowsTests::GetSourceDirectory() / "Projects" / "FeatureTest";
 	const Json material = ReadJsonFile(source / "Assets" / "Materials" / "Crate.bmat");
@@ -1133,13 +1136,24 @@ TEST_CASE("Fuzz: damaged materials, themes, import settings and project files ar
 	importSettings["FrontFaces"] = "+Z";
 	importSettings["Clips"]["Walk"]["Events"] = Json::array({ { { "Time", 0.25 }, { "Name", "footstep" } }, { { "Time", 0.75 }, { "Name", "footstep" } } });
 	importSettings["Clips"]["Attack"]["Events"] = Json::array({ { { "Time", 0.4 }, { "Name", "hit" } } });
+	// A player's own files in their user folder: accessibility choices and rebound controls.
+	AccessibilitySettings chosen;
+	chosen.TextScale = 1.5f;
+	chosen.ColorBlind = ColorBlindMode::Tritanopia;
+	chosen.ReduceMotion = true;
+	const Json accessibility = chosen.ToJson();
+	Json controls;
+	controls["Actions"]["jump"] = Json::array({ "Key:E", "Gamepad:B" });
+	controls["Actions"]["fire"] = Json::array({ "Mouse:Right" });
+	const InputActionMap projectActions = InputMap::GetDefaultActions();
+	const InputActionMap actionsBefore = InputMap::GetActions();
 
 	// Loading a project makes it the active one; the project active before comes back at the end, so
 	// tests run after this one (a screenshot's folder is named after the active project) don't see it.
 	const Ref<Project> previousProject = Project::GetActive();
 	const std::filesystem::path folder = GetFuzzDirectory("Settings");
 	AssetManager::SetAssetDirectory(folder);
-	RunFuzzer(0x5E77u, 800, 4, [&](Mutator& mutator, size_t target)
+	RunFuzzer(0x5E77u, 800, 6, [&](Mutator& mutator, size_t target)
 	{
 		switch (target)
 		{
@@ -1174,6 +1188,29 @@ TEST_CASE("Fuzz: damaged materials, themes, import settings and project files ar
 				}
 				break;
 			}
+			case 3:
+			{
+				const std::string text = mutator.MutateJson(accessibility);
+				WriteInput(folder / "Accessibility.json", text.data(), text.size());
+				const AccessibilitySettings defaults;
+				Accessibility::BeginPlay(defaults, folder / "Accessibility.json");
+				AccessibilitySettings clamped = Accessibility::Get();
+				clamped.Clamp();
+				CHECK(clamped == Accessibility::Get());
+				Accessibility::EndPlay(defaults);
+				break;
+			}
+			case 4:
+			{
+				const std::string text = mutator.MutateJson(controls);
+				WriteInput(folder / "Controls.json", text.data(), text.size());
+				PlayerControls::BeginPlay(projectActions, folder / "Controls.json");
+				// The player's file only changes the project's actions: it never adds one.
+				for (const auto& [action, bindings] : InputMap::GetActions())
+					CHECK(projectActions.contains(action));
+				PlayerControls::EndPlay(projectActions);
+				break;
+			}
 			default:
 			{
 				const std::string text = mutator.MutateJson(project);
@@ -1183,6 +1220,7 @@ TEST_CASE("Fuzz: damaged materials, themes, import settings and project files ar
 			}
 		}
 	});
+	InputMap::SetActions(actionsBefore);
 	Project::SetActive(previousProject);
 	AssetManager::SetAssetDirectory({});
 }

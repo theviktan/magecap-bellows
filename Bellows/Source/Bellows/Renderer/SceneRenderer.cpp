@@ -217,6 +217,7 @@ namespace Bellows {
 		m_FXAAConstants = CreateVolatileConstantBuffer(sizeof(FXAAConstants), "FXAAConstants");
 		m_GridConstants = CreateVolatileConstantBuffer(sizeof(GridConstants), "GridConstants");
 		m_OutlineConstants = CreateVolatileConstantBuffer(sizeof(OutlineConstants), "OutlineConstants");
+		m_ColorFilterConstants = CreateVolatileConstantBuffer(sizeof(glm::vec4) * 3, "ColorFilterConstants");
 		for (uint32_t i = 0; i < c_MaxBloomMips * 2; i++)
 			m_BloomConstants.push_back(CreateVolatileConstantBuffer(sizeof(BloomConstants), "BloomConstants"));
 
@@ -478,6 +479,7 @@ namespace Bellows {
 		m_DecalCopyPipeline = CreateFullscreenPipeline("DecalCopy.frag", nvrhi::FramebufferInfo().addColorFormat(c_DecalAtlasFormat));
 		m_FXAAPipeline = CreateFullscreenPipeline("FXAA.frag", nvrhi::FramebufferInfo().addColorFormat(c_LDRFormat));
 		m_OutlinePipeline = CreateFullscreenPipeline("Outline.frag", nvrhi::FramebufferInfo().addColorFormat(c_LDRFormat), alphaBlend);
+		m_ColorFilterPipeline = CreateFullscreenPipeline("ColorBlindFilter.frag", nvrhi::FramebufferInfo().addColorFormat(c_LDRFormat));
 
 		// Grid: fullscreen, writes depth so scene geometry occludes it
 		{
@@ -626,7 +628,7 @@ namespace Bellows {
 		BW_CORE_VERIFY(m_ShadowPipeline && m_ShadowSkinnedPipeline && m_SkyboxPipeline
 			&& m_PrepassPipelines.IsComplete() && m_OpaquePipelines.IsComplete() && m_TransparentPipelines.IsComplete() && m_TerrainPipelines[0] && m_TerrainPipelines[1]
 			&& m_SSAOPipeline && m_SSAOBlurPipeline && m_ContactShadowPipeline && m_TemporalPipeline && m_UpscalePipeline && m_DisplayCopyPipeline && m_ReflectionPipeline && m_ReflectionCompositePipeline && m_BloomDownsamplePipeline && m_BloomUpsamplePipeline
-			&& m_TonemapPipeline && m_FXAAPipeline && m_GridPipeline && m_LinePipeline && m_OutlinePipeline
+			&& m_TonemapPipeline && m_FXAAPipeline && m_GridPipeline && m_LinePipeline && m_OutlinePipeline && m_ColorFilterPipeline
 			&& m_TextPipeline && m_TextIDPipeline && m_SpritePipeline && m_SpriteIDPipeline && m_SpriteDepthPipeline && m_UIPipeline && m_UIIDPipeline && m_ParticleAdditivePipeline && m_ParticleAlphaPipeline && m_ParticleDistortPipeline && m_GpuParticleAdditivePipeline && m_GpuParticleAlphaPipeline
 			&& m_DecalCopyPipeline,
 			"SceneRenderer: failed to create one or more pipelines");
@@ -2209,6 +2211,7 @@ namespace Bellows {
 		timed("Text", [&] { RenderText(commandList); });
 		timed("Overlays", [&] { RenderOverlays(commandList); });
 		timed("Game UI", [&] { RenderUI(commandList); });
+		timed("Color Filter", [&] { RenderColorFilter(commandList); });
 		timed("Selection Outline", [&] { RenderSelectionOutline(commandList); });
 
 		if (m_GpuTimer)
@@ -3553,6 +3556,34 @@ namespace Bellows {
 			commandList->writeBuffer(m_OutlineConstants, &outline, sizeof(outline));
 			DrawFullscreen(commandList, m_OutlinePipeline, m_FinalFramebuffer, m_OutlineSet, m_ViewportWidth, m_ViewportHeight);
 		}
+	}
+
+	void SceneRenderer::RenderColorFilter(nvrhi::ICommandList* commandList)
+	{
+		if (m_ColorFilter == glm::mat3(1.0f))
+			return;
+		const nvrhi::TextureDesc& finalDesc = m_FinalTexture->getDesc();
+		if (!m_ColorFilterSource || m_ColorFilterSource->getDesc().width != finalDesc.width || m_ColorFilterSource->getDesc().height != finalDesc.height)
+		{
+			nvrhi::TextureDesc desc = finalDesc;
+			desc.debugName = "ColorFilterSource";
+			desc.isRenderTarget = false;
+			desc.initialState = nvrhi::ResourceStates::ShaderResource;
+			desc.keepInitialState = true;
+			m_ColorFilterSource = Renderer::GetDevice()->createTexture(desc);
+			m_ColorFilterSet = CreatePostProcessSet(m_ColorFilterConstants, { m_ColorFilterSource });
+		}
+		const glm::vec4 columns[3] = { glm::vec4(m_ColorFilter[0], 0.0f), glm::vec4(m_ColorFilter[1], 0.0f), glm::vec4(m_ColorFilter[2], 0.0f) };
+		commandList->writeBuffer(m_ColorFilterConstants, columns, sizeof(columns));
+		// The SDR copy for screenshots gets the same filter, so a screenshot shows what the player sees.
+		const auto filter = [&](nvrhi::ITexture* image, nvrhi::IFramebuffer* framebuffer)
+		{
+			commandList->copyTexture(m_ColorFilterSource, nvrhi::TextureSlice(), image, nvrhi::TextureSlice());
+			DrawFullscreen(commandList, m_ColorFilterPipeline, framebuffer, m_ColorFilterSet, m_ViewportWidth, m_ViewportHeight);
+		};
+		filter(m_FinalTexture, m_FinalFramebuffer);
+		if (m_DrawSDRCopy && m_SDRTexture)
+			filter(m_SDRTexture, m_SDRFramebuffer);
 	}
 
 	void SceneRenderer::AddUIQuad(nvrhi::IBindingSet* set, float distanceRange, const glm::vec4* clipRect, const UIVertex (&corners)[4])

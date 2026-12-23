@@ -7,11 +7,16 @@
 #include "Bellows/Core/FileSystem.h"
 #include "Bellows/Core/Input.h"
 #include "Bellows/Core/InputMap.h"
+#include "Bellows/Core/PlayerControls.h"
 #include "Bellows/Scene/Components.h"
 #include "Bellows/Scene/Entity.h"
 #include "Bellows/Scene/Scene.h"
 #include "Bellows/Scripting/ScriptApi.h"
+#include "Bellows/Serialization/JsonUtils.h"
+#include "Bellows/UI/AccessTree.h"
+#include "Bellows/UI/Accessibility.h"
 #include "Bellows/UI/UILayout.h"
+#include "Bellows/UI/ScreenReader.h"
 #include "Bellows/UI/UIWidgets.h"
 
 #include <algorithm>
@@ -1539,4 +1544,491 @@ TEST_CASE("Text types itself out at its typing speed, then says 'typed'")
 			ui.Frame();
 		CHECK(text.VisibleCharacters == 2);
 	}
+}
+
+TEST_CASE("The player's text size grows screen text and the layouts around it")
+{
+	UIInputScene ui;
+	struct Reset { ~Reset() { Accessibility::EndPlay({}); } } reset;
+	// A list of two wrapped labels in a vertical layout, and a button placed by its own anchors.
+	Entity list = ui.AddRect("List", ui.Canvas, { 500.0f, 50.0f }, { 780.0f, 150.0f });
+	auto& layout = list.AddComponent<UILayoutComponent>();
+	layout.Direction = UILayoutDirection::Vertical;
+	layout.Spacing = 0.0f;
+	Entity rows[2];
+	for (int i = 0; i < 2; i++)
+	{
+		rows[i] = ui.AddRect(i == 0 ? "First" : "Second", list, { 0.0f, 0.0f }, { 280.0f, 30.0f });
+		auto& text = rows[i].AddComponent<TextComponent>();
+		text.Text = "Words that wrap onto more lines";
+		text.Size = 20.0f;
+		text.Wrap = true;
+	}
+	Entity button = ui.AddRect("Button", ui.Canvas, { 500.0f, 400.0f }, { 640.0f, 440.0f });
+	auto& label = button.AddComponent<TextComponent>();
+	label.Text = "Continue";
+	label.Size = 20.0f;
+	label.Wrap = true;		// One word: it grows wide rather than breaking
+
+	// A panel with no layout around a label: it grows with what's inside it.
+	Entity box = ui.AddRect("Box", ui.Canvas, { 500.0f, 300.0f }, { 700.0f, 360.0f });
+	Entity inside = ui.AddRect("Inside", box, { 10.0f, 10.0f }, { 190.0f, 50.0f });
+	auto& insideText = inside.AddComponent<TextComponent>();
+	insideText.Text = "Inside";
+	insideText.Size = 20.0f;
+	insideText.Wrap = false;
+
+	ui.Frame();
+	const UIRectangle second = rows[1].GetComponent<UIRectComponent>().RuntimeRect;
+	const UIRectangle boxRect = box.GetComponent<UIRectComponent>().RuntimeRect;
+	const UIRectangle buttonRect = button.GetComponent<UIRectComponent>().RuntimeRect;
+	CHECK(second.Min.y == doctest::Approx(80.0f));
+	CHECK(buttonRect.GetSize() == glm::vec2(140.0f, 40.0f));
+
+	AccessibilitySettings big;
+	big.TextScale = 2.0f;
+	Accessibility::Set(big);
+	ui.Frame();
+	ui.Frame();
+	const UIRectangle firstBig = rows[0].GetComponent<UIRectComponent>().RuntimeRect;
+	const UIRectangle secondBig = rows[1].GetComponent<UIRectComponent>().RuntimeRect;
+	const UIRectangle buttonBig = button.GetComponent<UIRectComponent>().RuntimeRect;
+	// The first row is taller (its text wraps onto more lines at double size), so the second moves down.
+	CHECK(firstBig.GetSize().y > 60.0f);
+	CHECK(firstBig.GetSize().x == doctest::Approx(280.0f));
+	CHECK(secondBig.Min.y == doctest::Approx(firstBig.Max.y));
+	// The button grows right and down with its one word, and keeps its corner.
+	CHECK(buttonBig.Min == buttonRect.Min);
+	CHECK(buttonBig.GetSize().x > buttonRect.GetSize().x);
+	CHECK(buttonBig.GetSize().y > buttonRect.GetSize().y);
+	const UIRectangle boxBig = box.GetComponent<UIRectComponent>().RuntimeRect;
+	const UIRectangle insideBig = inside.GetComponent<UIRectComponent>().RuntimeRect;
+	CHECK(boxBig.GetSize().y > boxRect.GetSize().y);
+	CHECK(insideBig.Max.y <= boxBig.Max.y + 0.5f);
+	CHECK(boxBig.GetSize().y - boxRect.GetSize().y == doctest::Approx(insideBig.GetSize().y - 40.0f));
+
+	// Back at normal size, everything is as it was.
+	Accessibility::Set({});
+	ui.Frame();
+	CHECK(rows[1].GetComponent<UIRectComponent>().RuntimeRect.Min.y == doctest::Approx(80.0f));
+	CHECK(button.GetComponent<UIRectComponent>().RuntimeRect.GetSize() == glm::vec2(140.0f, 40.0f));
+}
+
+TEST_CASE("A binding button rebinds its action to the next input pressed, saves it for the player, and can reset")
+{
+	UIInputScene ui;
+	const std::filesystem::path file = BellowsTests::GetTestOutputDirectory() / "PlayerControls" / "Settings" / "Controls.json";
+	std::error_code error;
+	std::filesystem::remove_all(file.parent_path().parent_path(), error);
+	const InputActionMap project = InputMap::GetActions();
+	REQUIRE(InputMap::HasAction("jump"));
+	PlayerControls::BeginPlay(project, file);
+	struct Reset { InputActionMap Project; ~Reset() { PlayerControls::EndPlay(Project); } } reset { project };
+
+	// The Quit button becomes the jump's keyboard binding.
+	auto& binding = ui.Quit.AddComponent<UIBindingComponent>();
+	binding.Action = "jump";
+	binding.Kind = UIBindingKind::Keyboard;
+	CHECK(PlayerControls::GetBinding("jump", PlayerControls::Side::Keyboard) == InputBinding::Key(KeyCode::Space));
+
+	ui.Click(glm::vec2(300.0f, 275.0f));
+	CHECK(binding.RuntimeListening);
+	CHECK(ui.SceneRef->IsUIBindingListening());
+	// While it waits, keys are the UI's: the game doesn't see them, and a gamepad button is passed over.
+	ui.Frame([] { Input::InjectGamepadButton(GamepadButton::Y, true); });
+	CHECK(binding.RuntimeListening);
+	ui.Frame([] { Input::InjectGamepadButton(GamepadButton::Y, false); Input::InjectKey(KeyCode::E, true); });
+	CHECK_FALSE(Input::IsKeyPressed(KeyCode::E));
+	CHECK_FALSE(binding.RuntimeListening);
+	CHECK(PlayerControls::GetBinding("jump", PlayerControls::Side::Keyboard) == InputBinding::Key(KeyCode::E));
+	// The gamepad side is untouched.
+	CHECK(PlayerControls::GetBinding("jump", PlayerControls::Side::Gamepad) == InputBinding::Gamepad(GamepadButton::A));
+	// E was interact's: it moved to jump.
+	CHECK_FALSE(PlayerControls::GetBinding("interact", PlayerControls::Side::Keyboard).has_value());
+	bool rebound = false;
+	for (const auto& event : ui.Events)
+	{
+		if (event.Name == "rebound" && event.Source == ui.Quit.GetUUID() && event.Target == ui.Quit.GetUUID())
+		{
+			rebound = true;
+			REQUIRE(event.Values.size() == 2);
+			CHECK(event.Values[0] == Scripting::ScriptValue(std::string("Key:E")));
+		}
+	}
+	CHECK(rebound);
+	ui.Frame([] { Input::InjectKey(KeyCode::E, false); });
+	// Saved for the player: the next play starts with it.
+	REQUIRE(std::filesystem::exists(file));
+	PlayerControls::EndPlay(project);
+	CHECK(PlayerControls::GetBinding("jump", PlayerControls::Side::Keyboard) == InputBinding::Key(KeyCode::Space));
+	PlayerControls::BeginPlay(project, file);
+	CHECK(PlayerControls::GetBinding("jump", PlayerControls::Side::Keyboard) == InputBinding::Key(KeyCode::E));
+
+	SUBCASE("Esc gives up and keeps the binding")
+	{
+		ui.Events.clear();
+		REQUIRE(ui.SceneRef->StartUIBindingListen(ui.Quit));
+		ui.Frame([] { Input::InjectKey(KeyCode::Escape, true); });
+		CHECK_FALSE(binding.RuntimeListening);
+		CHECK(PlayerControls::GetBinding("jump", PlayerControls::Side::Keyboard) == InputBinding::Key(KeyCode::E));
+		CHECK(ui.EventsFrom(ui.Quit) == Names { "cancelled" });
+	}
+	SUBCASE("An input another action had moves here, and that action loses it")
+	{
+		REQUIRE(InputMap::HasAction("interact"));
+		std::string taken;
+		CHECK(PlayerControls::Rebind("jump", InputBinding::Key(KeyCode::W), &taken));
+		CHECK(PlayerControls::GetBinding("jump", PlayerControls::Side::Keyboard) == InputBinding::Key(KeyCode::W));
+		const std::vector<InputBinding>& forward = InputMap::GetActions().at("move_forward");
+		CHECK(std::find(forward.begin(), forward.end(), InputBinding::Key(KeyCode::W)) == forward.end());
+		CHECK(taken == "move_forward");
+		// The UI's own actions keep theirs: Enter still accepts in menus.
+		CHECK(PlayerControls::Rebind("interact", InputBinding::Key(KeyCode::Enter), &taken));
+		CHECK(taken.empty());
+		const std::vector<InputBinding>& accept = InputMap::GetActions().at("ui_accept");
+		CHECK(std::find(accept.begin(), accept.end(), InputBinding::Key(KeyCode::Enter)) != accept.end());
+		CHECK_FALSE(PlayerControls::Rebind("no_such_action", InputBinding::Key(KeyCode::Q)));
+	}
+	SUBCASE("A reset button puts every action back to the project's")
+	{
+		binding.Kind = UIBindingKind::ResetAll;
+		ui.Events.clear();
+		ui.Click(glm::vec2(300.0f, 275.0f));
+		CHECK_FALSE(binding.RuntimeListening);
+		CHECK(InputMap::GetActions() == project);
+		CHECK(ui.EventsFrom(ui.Quit) == Names { "clicked", "controls reset" });	// It kept focus from the first click
+	}
+}
+
+TEST_CASE("Input names read well for players")
+{
+	CHECK(PlayerControls::GetLabel(InputBinding::Key(KeyCode::Space)) == "Space");
+	CHECK(PlayerControls::GetLabel(InputBinding::Key(KeyCode::LeftShift)) == "Left Shift");
+	CHECK(PlayerControls::GetLabel(InputBinding::Key(KeyCode::D1)) == "1");
+	CHECK(PlayerControls::GetLabel(InputBinding::Mouse(MouseButton::Right)) == "Right Mouse");
+	CHECK(PlayerControls::GetLabel(InputBinding::Gamepad(GamepadButton::A)) == "Gamepad A");
+	CHECK(PlayerControls::GetLabel(InputBinding::Gamepad(GamepadButton::DPadUp)) == "Gamepad D-Pad Up");
+	CHECK(PlayerControls::SideFromString("Gamepad") == PlayerControls::Side::Gamepad);
+	CHECK_FALSE(PlayerControls::SideFromString("joystick"));
+}
+
+TEST_CASE("Screen readers are given the shown UI: widgets with their names, values and states, and the focus")
+{
+	UIInputScene ui;
+	ui.Play.AddComponent<UIButtonComponent>();
+	Entity playText = ui.AddRect("Label", ui.Play, { 0.0f, 0.0f }, { 300.0f, 50.0f });
+	playText.AddComponent<TextComponent>().Text = "Play";
+	ui.Quit.AddComponent<UIButtonComponent>();
+	ui.Quit.AddComponent<TextComponent>().Text = "[b]Quit[/b]";
+	ui.Quit.GetComponent<TextComponent>().Rich = true;
+	ui.Quit.GetComponent<UIRectComponent>().Tooltip = "Leave the game";
+
+	Entity music = ui.AddRect("Music", ui.Panel, { 50.0f, 210.0f }, { 350.0f, 240.0f });
+	music.AddComponent<UIToggleComponent>().On = true;
+	music.AddComponent<TextComponent>().Text = "Music";
+	Entity volume = ui.AddRect("VolumeSlider", ui.Panel, { 50.0f, 250.0f }, { 350.0f, 270.0f });
+	auto& slider = volume.AddComponent<UISliderComponent>();
+	slider.Min = 0.0f;
+	slider.Max = 10.0f;
+	slider.Step = 1.0f;
+	slider.Value = 4.0f;
+	volume.GetComponent<UIRectComponent>().AccessibleName = "Volume";
+	Entity quality = ui.AddRect("Quality", ui.Panel, { 50.0f, 280.0f }, { 350.0f, 300.0f });
+	quality.AddComponent<UIDropdownComponent>().Options = { "Low", "High" };
+	quality.GetComponent<UIDropdownComponent>().Selected = 1;
+	quality.GetComponent<UIRectComponent>().AccessibleName = "Quality";
+	Entity password = ui.AddRect("Password", ui.Panel, { 50.0f, 310.0f }, { 350.0f, 330.0f });
+	password.AddComponent<UITextInputComponent>().Password = true;
+	password.GetComponent<UITextInputComponent>().Placeholder = "Password";
+	password.AddComponent<TextComponent>().Text = "hunter2";
+	Entity heading = ui.AddRect("Heading", ui.Panel, { 50.0f, 0.0f }, { 350.0f, 40.0f });
+	heading.AddComponent<TextComponent>().Text = "  Main Menu [img]Missing.png[/img] ";
+	heading.GetComponent<TextComponent>().Rich = true;
+	ui.Frame();
+	REQUIRE(ui.SceneRef->SetUIFocus(volume));
+
+	const AccessTree tree = ui.SceneRef->BuildAccessTree();
+	const auto node = [&](Entity entity) -> const AccessNode&
+	{
+		const AccessNode* found = tree.Find(static_cast<uint64_t>(entity.GetUUID()));
+		REQUIRE(found);
+		return *found;
+	};
+	REQUIRE(!tree.Nodes.empty());
+	CHECK(tree.Nodes[0].Role == AccessRole::Window);
+	CHECK(tree.Nodes[0].Bounds.Max == glm::vec2(800.0f, 600.0f));
+	CHECK(tree.Focus == static_cast<uint64_t>(volume.GetUUID()));
+
+	// The canvas holds the widgets; the panel (an unnamed image) isn't a node of its own.
+	const AccessNode& canvas = node(ui.Canvas);
+	CHECK(canvas.Role == AccessRole::Group);
+	CHECK(tree.Nodes[0].Children == std::vector<uint64_t> { canvas.Id });
+	CHECK_FALSE(tree.Find(static_cast<uint64_t>(ui.Panel.GetUUID())));
+	CHECK(std::find(canvas.Children.begin(), canvas.Children.end(), static_cast<uint64_t>(ui.Play.GetUUID())) != canvas.Children.end());
+
+	// A button is named by its words, its own or a child's, which aren't read again.
+	CHECK(node(ui.Play).Role == AccessRole::Button);
+	CHECK(node(ui.Play).Label == "Play");
+	CHECK(node(ui.Play).Focusable);
+	CHECK(node(ui.Play).Bounds.Min == glm::vec2(150.0f, 150.0f));
+	CHECK_FALSE(tree.Find(static_cast<uint64_t>(playText.GetUUID())));
+	CHECK(node(ui.Quit).Label == "Quit");
+	CHECK(node(ui.Quit).Description == "Leave the game");
+
+	CHECK(node(music).Role == AccessRole::CheckBox);
+	CHECK(node(music).Toggled == std::optional<bool>(true));
+	CHECK(node(music).Label == "Music");
+	CHECK(node(volume).Role == AccessRole::Slider);
+	CHECK(node(volume).Label == "Volume");
+	CHECK(node(volume).NumericValue == std::optional<double>(4.0));
+	CHECK(node(volume).MaxValue == 10.0);
+	CHECK(node(volume).Step == 1.0);
+
+	// A dropdown's options are its children, the chosen one selected.
+	CHECK(node(quality).Role == AccessRole::ComboBox);
+	CHECK(node(quality).Value == "High");
+	REQUIRE(node(quality).Children.size() == 2);
+	const AccessNode* low = tree.Find(AccessTree::GetOptionId(static_cast<uint64_t>(quality.GetUUID()), 0));
+	REQUIRE(low);
+	CHECK(low->Role == AccessRole::ListOption);
+	CHECK(low->Label == "Low");
+	CHECK(low->Selected == std::optional<bool>(false));
+
+	// A password's characters are never given out, not even as the name of what holds the field.
+	CHECK(node(password).Role == AccessRole::PasswordInput);
+	CHECK(node(password).Label == "Password");
+	CHECK(node(password).Value.empty());
+
+	// Text is read without its tags, images or the spaces around it.
+	CHECK(node(heading).Role == AccessRole::Label);
+	CHECK(node(heading).Value == "Main Menu");
+
+	// AccessKit takes the tree: the names reach it, and a second identical build changes nothing.
+	const std::string description = ScreenReader::DescribeTree(tree, "Feature Game");
+	CHECK(description.find("Feature Game") != std::string::npos);
+	CHECK(description.find("Volume") != std::string::npos);
+	CHECK(description.find("Leave the game") != std::string::npos);
+	CHECK(description.find("hunter2") == std::string::npos);
+	CHECK(ui.SceneRef->BuildAccessTree() == tree);
+}
+
+TEST_CASE("Screen readers read only a modal canvas while one shows, and subtitles as a live line")
+{
+	UIInputScene ui;
+	ui.Play.AddComponent<UIButtonComponent>();
+	Entity dialog = ui.SceneRef->CreateEntity("Quit Dialog");
+	auto& canvas = dialog.AddComponent<UICanvasComponent>();
+	canvas.ScaleMode = UIScaleMode::ConstantPixels;
+	canvas.Modal = true;
+	canvas.SortOrder = 5;
+	Entity yes = ui.AddRect("Yes", dialog, { 10.0f, 10.0f }, { 110.0f, 60.0f });
+	yes.AddComponent<UIButtonComponent>();
+	yes.AddComponent<TextComponent>().Text = "Yes";
+	// A canvas drawn over the dialog can't be used while the dialog shows, so it isn't read either.
+	Entity overlay = ui.SceneRef->CreateEntity("Overlay");
+	overlay.AddComponent<UICanvasComponent>().SortOrder = 9;
+	Entity tip = ui.AddRect("Tip", overlay, { 300.0f, 10.0f }, { 400.0f, 60.0f });
+	tip.AddComponent<UIButtonComponent>();
+	ui.SceneRef->ShowSubtitle("Over here!", 3.0f, "Mara");
+	ui.Frame();
+
+	AccessTree tree = ui.SceneRef->BuildAccessTree();
+	CHECK_FALSE(tree.Find(static_cast<uint64_t>(ui.Play.GetUUID())));
+	CHECK_FALSE(tree.Find(static_cast<uint64_t>(ui.Canvas.GetUUID())));
+	const AccessNode* modal = tree.Find(static_cast<uint64_t>(dialog.GetUUID()));
+	REQUIRE(modal);
+	CHECK(modal->Role == AccessRole::Dialog);
+	CHECK(modal->Label == "Quit Dialog");
+	CHECK(tree.Find(static_cast<uint64_t>(yes.GetUUID())));
+	CHECK_FALSE(tree.Find(static_cast<uint64_t>(tip.GetUUID())));
+	const AccessNode* subtitles = tree.Find(AccessTree::c_SubtitlesId);
+	REQUIRE(subtitles);
+	CHECK(subtitles->Live);
+	CHECK(subtitles->Value == "Mara: Over here!");
+	CHECK(tree.Nodes[0].Children.back() == AccessTree::c_SubtitlesId);
+
+	// The game behind the dialog can't be used from a screen reader either.
+	ui.SceneRef->DoAccessAction({ AccessActionKind::Focus, static_cast<uint64_t>(ui.Play.GetUUID()) });
+	ui.SceneRef->DoAccessAction({ AccessActionKind::Click, static_cast<uint64_t>(tip.GetUUID()) });
+	CHECK_FALSE(ui.SceneRef->GetUIFocused());
+	CHECK(std::none_of(ui.Events.begin(), ui.Events.end(), [&](const UIInputScene::Received& received) { return received.Name == "clicked"; }));
+	ui.SceneRef->DoAccessAction({ AccessActionKind::Focus, static_cast<uint64_t>(yes.GetUUID()) });
+	CHECK(ui.SceneRef->GetUIFocused() == yes);
+
+	// With the dialog hidden, the menu is read again.
+	canvas.Visible = false;
+	ui.SceneRef->ClearSubtitles();
+	ui.Frame();
+	tree = ui.SceneRef->BuildAccessTree();
+	CHECK(tree.Find(static_cast<uint64_t>(ui.Play.GetUUID())));
+	CHECK_FALSE(tree.Find(AccessTree::c_SubtitlesId));
+}
+
+TEST_CASE("Screen reader actions work widgets as the player would, with their events")
+{
+	UIInputScene ui;
+	ui.Play.AddComponent<UIButtonComponent>();
+	ui.Quit.AddComponent<UIToggleComponent>();
+	Entity volume = ui.AddRect("Volume", ui.Panel, { 50.0f, 250.0f }, { 350.0f, 270.0f });
+	auto& slider = volume.AddComponent<UISliderComponent>();
+	slider.Max = 10.0f;
+	slider.Step = 1.0f;
+	slider.Value = 4.0f;
+	Entity quality = ui.AddRect("Quality", ui.Panel, { 50.0f, 280.0f }, { 350.0f, 300.0f });
+	quality.AddComponent<UIDropdownComponent>().Options = { "Low", "High" };
+	Entity name = ui.AddRect("Name", ui.Panel, { 50.0f, 310.0f }, { 350.0f, 330.0f });
+	name.AddComponent<UITextInputComponent>().MaxLength = 5;
+	name.AddComponent<TextComponent>();
+	ui.Frame();
+
+	const auto id = [](Entity entity) { return static_cast<uint64_t>(entity.GetUUID()); };
+	const auto count = [&](const char* event, Entity source)
+	{
+		return std::count_if(ui.Events.begin(), ui.Events.end(),
+			[&](const UIInputScene::Received& received) { return received.Name == event && received.Source == source.GetUUID() && received.Target == source.GetUUID(); });
+	};
+
+	ui.SceneRef->DoAccessAction({ AccessActionKind::Click, id(ui.Play) });
+	CHECK(count("clicked", ui.Play) == 1);
+	CHECK(ui.SceneRef->GetUIFocused() == ui.Play);
+	ui.SceneRef->DoAccessAction({ AccessActionKind::Click, id(ui.Quit) });
+	CHECK(ui.Quit.GetComponent<UIToggleComponent>().On);
+	CHECK(count("changed", ui.Quit) == 1);
+
+	ui.SceneRef->DoAccessAction({ AccessActionKind::Increment, id(volume) });
+	CHECK(slider.Value == 5.0f);
+	ui.SceneRef->DoAccessAction({ AccessActionKind::Decrement, id(volume) });
+	ui.SceneRef->DoAccessAction({ AccessActionKind::Decrement, id(volume) });
+	CHECK(slider.Value == 3.0f);
+	AccessAction set { AccessActionKind::SetNumericValue, id(volume) };
+	set.Number = 42.0;
+	ui.SceneRef->DoAccessAction(set);
+	CHECK(slider.Value == 10.0f);
+	CHECK(count("changed", volume) == 4);
+
+	// Clicking an option picks it; a click on the dropdown itself doesn't open its list.
+	ui.SceneRef->DoAccessAction({ AccessActionKind::Click, AccessTree::GetOptionId(id(quality), 1) });
+	CHECK(quality.GetComponent<UIDropdownComponent>().Selected == 1);
+	CHECK(count("changed", quality) == 1);
+	ui.SceneRef->DoAccessAction({ AccessActionKind::Click, id(quality) });
+	CHECK(count("clicked", quality) == 1);
+	ui.Frame([] { Input::InjectKey(KeyCode::Down, true); });
+	CHECK(quality.GetComponent<UIDropdownComponent>().Selected == 1);
+
+	// Text set by a screen reader keeps the field's limits.
+	AccessAction type { AccessActionKind::SetValue, id(name) };
+	type.Text = "Rowena\n";
+	ui.SceneRef->DoAccessAction(type);
+	CHECK(name.GetComponent<TextComponent>().Text == "Rowen");
+	CHECK(count("changed", name) == 1);
+	ui.SceneRef->DoAccessAction(type);
+	CHECK(count("changed", name) == 1);
+
+	// Gone or unknown targets are passed over.
+	ui.SceneRef->DoAccessAction({ AccessActionKind::Click, 12345 });
+	ui.Play.GetComponent<UIRectComponent>().Interactable = false;
+	ui.Frame();
+	ui.SceneRef->DoAccessAction({ AccessActionKind::Click, id(ui.Play) });
+	CHECK(count("clicked", ui.Play) == 1);
+}
+
+TEST_CASE("Screen readers hear a binding button's action, side and key")
+{
+	UIInputScene ui;
+	const InputActionMap project = InputMap::GetActions();
+	PlayerControls::BeginPlay(project, BellowsTests::GetTestOutputDirectory() / "ScreenReaderControls" / "Controls.json");
+	struct Reset { InputActionMap Project; ~Reset() { PlayerControls::EndPlay(Project); } } reset { project };
+
+	auto& binding = ui.Quit.AddComponent<UIBindingComponent>();
+	ui.Quit.AddComponent<UIButtonComponent>();
+	ui.Quit.AddComponent<TextComponent>();
+	binding.Action = "move_left";
+	binding.Kind = UIBindingKind::Keyboard;
+	// The button's words are the key, as drawing sets them.
+	ui.Quit.GetComponent<TextComponent>().Text = "A";
+	ui.Frame();
+	const AccessTree tree = ui.SceneRef->BuildAccessTree();
+	const AccessNode* node = tree.Find(static_cast<uint64_t>(ui.Quit.GetUUID()));
+	REQUIRE(node);
+	CHECK(node->Role == AccessRole::Button);
+	CHECK(node->Label == "Move Left, keyboard: A");
+
+	// A screen reader's click starts it waiting, as the player's does.
+	ui.SceneRef->DoAccessAction({ AccessActionKind::Click, static_cast<uint64_t>(ui.Quit.GetUUID()) });
+	CHECK(binding.RuntimeListening);
+	CHECK(ui.SceneRef->IsUIBindingListening());
+	ui.SceneRef->StopUIBindingListen();
+}
+
+TEST_CASE("Outside play, rebinding and resetting leave the editor's actions as they are")
+{
+	// The last play's project actions are empty, so a reset that went ahead would empty the map.
+	PlayerControls::EndPlay({});
+	InputMap::SetActions(InputMap::GetDefaultActions());
+	REQUIRE_FALSE(PlayerControls::IsPlaying());
+	const InputActionMap before = InputMap::GetActions();
+	CHECK_FALSE(PlayerControls::Rebind("jump", InputBinding::Key(KeyCode::E)));
+	PlayerControls::Reset();
+	CHECK(InputMap::GetActions() == before);
+	InputMap::SetActions({});
+}
+
+TEST_CASE("A password inside a button or a focusable group never becomes its name for a screen reader")
+{
+	UIInputScene ui;
+	// Play is focusable with no words of its own; its first child is a password field.
+	Entity field = ui.AddRect("Field", ui.Play, { 0.0f, 0.0f }, { 200.0f, 30.0f });
+	field.AddComponent<UITextInputComponent>().Password = true;
+	field.AddComponent<TextComponent>().Text = "hunter2";
+	Entity caption = ui.AddRect("Caption", ui.Play, { 0.0f, 30.0f }, { 200.0f, 50.0f });
+	caption.AddComponent<TextComponent>().Text = "Sign in";
+	ui.Quit.AddComponent<UIButtonComponent>();
+	Entity secret = ui.AddRect("Secret", ui.Quit, { 0.0f, 0.0f }, { 200.0f, 30.0f });
+	secret.AddComponent<UITextInputComponent>().Password = true;
+	secret.AddComponent<TextComponent>().Text = "hunter2";
+	ui.Frame();
+
+	const AccessTree tree = ui.SceneRef->BuildAccessTree();
+	for (const AccessNode& node : tree.Nodes)
+	{
+		CHECK(node.Label.find("hunter2") == std::string::npos);
+		CHECK(node.Value.find("hunter2") == std::string::npos);
+	}
+	const AccessNode* group = tree.Find(static_cast<uint64_t>(ui.Play.GetUUID()));
+	REQUIRE(group);
+	CHECK(group->Label == "Sign in");
+	const AccessNode* button = tree.Find(static_cast<uint64_t>(ui.Quit.GetUUID()));
+	REQUIRE(button);
+	CHECK(button->Label == "Quit");
+	CHECK(ScreenReader::DescribeTree(tree, "Game").find("hunter2") == std::string::npos);
+}
+
+TEST_CASE("Project actions edited during play keep the player's rebinds on top, and their file keeps only what differs")
+{
+	const std::filesystem::path file = BellowsTests::GetTestOutputDirectory() / "PlayerControlsEdit" / "Controls.json";
+	std::error_code error;
+	std::filesystem::remove_all(file.parent_path(), error);
+	InputActionMap project = InputMap::GetDefaultActions();
+	PlayerControls::BeginPlay(project, file);
+	struct Stop { ~Stop() { PlayerControls::EndPlay({}); } } stop;
+	REQUIRE(PlayerControls::Rebind("pause", InputBinding::Key(KeyCode::F)));
+
+	// The developer changes jump's key while the game plays: the editor lays the player's file over it again.
+	project["jump"] = { InputBinding::Key(KeyCode::Q), InputBinding::Gamepad(GamepadButton::A) };
+	PlayerControls::BeginPlay(project, file);
+	CHECK(PlayerControls::GetBinding("jump", PlayerControls::Side::Keyboard) == InputBinding::Key(KeyCode::Q));
+	CHECK(PlayerControls::GetBinding("pause", PlayerControls::Side::Keyboard) == InputBinding::Key(KeyCode::F));
+
+	// The next rebind saves only the player's own changes, not the developer's edit.
+	REQUIRE(PlayerControls::Rebind("interact", InputBinding::Key(KeyCode::G)));
+	const std::optional<std::string> text = FileSystem::ReadTextFile(file);
+	REQUIRE(text);
+	const Json saved = Json::parse(*text);
+	CHECK(saved["Actions"].contains("pause"));
+	CHECK(saved["Actions"].contains("interact"));
+	CHECK_FALSE(saved["Actions"].contains("jump"));
+	// A reset goes back to the edited actions.
+	PlayerControls::Reset();
+	CHECK(PlayerControls::GetBinding("jump", PlayerControls::Side::Keyboard) == InputBinding::Key(KeyCode::Q));
+	CHECK(InputMap::GetActions() == project);
 }

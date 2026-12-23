@@ -348,13 +348,14 @@ namespace Bellows::Scripting {
 	using UISliderRef = ComponentRef<UISliderComponent>;
 	using UIDropdownRef = ComponentRef<UIDropdownComponent>;
 	using UITextInputRef = ComponentRef<UITextInputComponent>;
+	using UIBindingRef = ComponentRef<UIBindingComponent>;
 
 	// Any component handle (what get_component and add_component return).
 	using ComponentHandle = std::variant<TransformRef, MeshRendererRef, MeshInstancesRef, TerrainRef, VoxelTerrainRef, CameraRef, Camera2DRef, SpriteRendererRef, SpriteAnimatorRef, TileMapRef, DirectionalLightRef, PointLightRef,
 		SpotLightRef, AreaLightRef, GIVolumeRef, ReflectionProbeRef, SkyLightRef, RigidBodyRef, BoxColliderRef, SphereColliderRef, CapsuleColliderRef, MeshColliderRef, JointRef, RagdollRef, CharacterControllerRef,
 		RigidBody2DRef, BoxCollider2DRef, CircleCollider2DRef, CapsuleCollider2DRef,
 		ScriptRef, AudioSourceRef, AnimatorRef, TimelineRef, NavAgentRef, NavLinkRef, BoneAttachmentRef, AudioListenerRef, TextRef, ParticleEmitterRef, TrailRef, BeamRef, PathRef, PathFollowerRef, PathMeshRef, PathSpawnerRef, EffectShapeRef, EffectRef, EffectLayerRef, DecalRef, UICanvasRef, UIRectRef, UIImageRef, UILayoutRef, UIScrollRef,
-		UIButtonRef, UIToggleRef, UISliderRef, UIDropdownRef, UITextInputRef>;
+		UIButtonRef, UIToggleRef, UISliderRef, UIDropdownRef, UITextInputRef, UIBindingRef>;
 
 	// A handle to a tween (what tween and tween_by return). It keeps the entity and property it was
 	// made for, so they can still be read after the tween has ended.

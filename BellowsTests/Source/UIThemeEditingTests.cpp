@@ -13,7 +13,7 @@ using namespace Bellows;
 
 TEST_CASE("New themes start as a copy of a built-in look, and never overwrite a file")
 {
-	CHECK(UIThemeEditing::GetStartingLooks() == std::vector<std::string> { "MageCap", "Light", "Dark" });
+	CHECK(UIThemeEditing::GetStartingLooks() == std::vector<std::string> { "MageCap", "Light", "Dark", "High Contrast" });
 	CHECK(UIThemeEditing::StartingLookPath("Dark") == c_DarkUIThemePath);
 	CHECK(UIThemeEditing::StartingLookPath(c_LightUIThemePath) == c_LightUIThemePath);
 	CHECK(UIThemeEditing::StartingLookPath("Neon").empty());
@@ -37,7 +37,7 @@ TEST_CASE("New themes start as a copy of a built-in look, and never overwrite a 
 	CHECK(error.find(".btheme") != std::string::npos);
 	CHECK_FALSE(UIThemeEditing::CreateTheme("Builtin/Light.btheme", "Light", error));
 	CHECK_FALSE(UIThemeEditing::CreateTheme("Themes/Neon.btheme", "Neon", error));
-	CHECK(error.find("MageCap, Light or Dark") != std::string::npos);
+	CHECK(error.find("MageCap, Light, Dark or High Contrast") != std::string::npos);
 	CHECK_FALSE(FileSystem::Exists(assets / "Themes" / "Neon.btheme"));
 	AssetManager::SetAssetDirectory({});
 }

@@ -4,10 +4,12 @@
 #include "Bellows/Asset/AssetManager.h"
 #include "Bellows/Audio/AudioEngine.h"
 #include "Bellows/Core/InputMap.h"
+#include "Bellows/Core/PlayerControls.h"
 #include "Bellows/Math/Math.h"
 #include "Bellows/Project/Project.h"
 #include "Bellows/Scene/Entity.h"
 #include "Bellows/Scripting/ScriptApi.h"
+#include "Bellows/UI/Accessibility.h"
 #include "Bellows/UI/UIWidgets.h"
 
 // The game UI: layout, drawing and input. Kept apart from Scene.cpp, which runs everything else.
@@ -76,6 +78,18 @@ namespace Bellows {
 			if (auto* ui = m_Registry.try_get<UIRectComponent>(handle))
 			{
 				rect = placed ? *placed : ResolveUIRect(ui->AnchorMin, ui->AnchorMax, ui->OffsetMin, ui->OffsetMax, parentArea, state.Scale);
+				// Placed by its own anchors, it grows right and down with the player's text size (a layout
+				// grows the items it places itself), along the axes its size is its own: one that stretches
+				// with its parent grows when the parent does.
+				if (!placed)
+				{
+					glm::vec2 growth = GetUIGrowth(handle, rect.GetSize().x / std::max(state.Scale, 1e-4f));
+					if (ui->AnchorMin.x != ui->AnchorMax.x)
+						growth.x = 0.0f;
+					if (ui->AnchorMin.y != ui->AnchorMax.y)
+						growth.y = 0.0f;
+					rect.Max += growth * state.Scale;
+				}
 				ui->RuntimeRect = rect;
 				state.Visible = state.Visible && ui->Visible;
 				state.Interactable = state.Interactable && ui->Interactable;
@@ -127,7 +141,9 @@ namespace Bellows {
 					if (!ui || !ui->Visible)
 						continue;
 					placedIndex[i] = static_cast<int>(items.size());
-					items.push_back({ GetUIRectSize(ui->OffsetMin, ui->OffsetMax), ui->WidthSizing, ui->HeightSizing });
+					// An item grows with the player's text size (its text, or the rows of its own layout).
+					const glm::vec2 size = GetUIRectSize(ui->OffsetMin, ui->OffsetMax);
+					items.push_back({ size + GetUIGrowth(children[i], size.x), ui->WidthSizing, ui->HeightSizing });
 				}
 				UILayoutSettings settings;
 				settings.Direction = layout->Direction;
@@ -461,6 +477,9 @@ namespace Bellows {
 
 	void Scene::SetGameUITheme(const std::string& path, float fadeSeconds)
 	{
+		// A player who asked for less motion gets the new theme at once.
+		if (Accessibility::Get().ReduceMotion)
+			fadeSeconds = 0.0f;
 		GameUITheme& game = s_GameUITheme;
 		// The fade starts from what canvases show this moment, a fade under way included.
 		Ref<const UITheme> now = ResolveCanvasTheme("");
@@ -484,11 +503,20 @@ namespace Bellows {
 
 	Ref<const UITheme> Scene::ResolveCanvasTheme(const std::string& canvasTheme)
 	{
+		// While a color-blind filter is on, a theme with a ColorBlind section is drawn in those colors.
+		const AccessibilitySettings& accessibility = Accessibility::Get();
+		const auto adapt = [&accessibility](const Ref<const UITheme>& theme) -> Ref<const UITheme>
+		{
+			if (theme && theme->ColorBlind && accessibility.ColorBlind != ColorBlindMode::None)
+				return theme->ColorBlind;
+			return theme;
+		};
 		// A canvas that names a theme keeps it whatever the game's theme is.
 		if (!canvasTheme.empty())
-			return AssetManager::GetUITheme(canvasTheme);
+			return adapt(AssetManager::GetUITheme(canvasTheme));
 		GameUITheme& game = s_GameUITheme;
-		Ref<const UITheme> target = AssetManager::GetUITheme(GetGameUITheme());
+		// High Contrast takes the place of the game's theme, not of themes canvases name for themselves.
+		Ref<const UITheme> target = adapt(AssetManager::GetUITheme(accessibility.HighContrast ? std::string(c_HighContrastUIThemePath) : GetGameUITheme()));
 		if (!game.From || game.Elapsed >= game.Fade)
 			return target;
 		if (!game.Blended)
@@ -502,6 +530,9 @@ namespace Bellows {
 		if (!game.From)
 			return;
 		game.Elapsed += std::isfinite(seconds) ? std::max(seconds, 0.0f) : 0.0f;
+		// Turning on reduce motion during a fade finishes it.
+		if (Accessibility::Get().ReduceMotion)
+			game.Elapsed = game.Fade;
 		game.Blended = nullptr;
 		if (game.Elapsed >= game.Fade)
 			game.From = nullptr;
@@ -669,11 +700,22 @@ namespace Bellows {
 					label->Text = dropdown->Options[static_cast<size_t>(dropdown->Selected)];
 			}
 
+			// A binding button's Text shows its action's input, or that it's waiting for one.
+			if (const auto* binding = m_Registry.try_get<UIBindingComponent>(element.Handle); binding && binding->Kind != UIBindingKind::ResetAll)
+			{
+				if (auto* label = m_Registry.try_get<TextComponent>(element.Handle))
+				{
+					const PlayerControls::Side side = binding->Kind == UIBindingKind::Gamepad ? PlayerControls::Side::Gamepad : PlayerControls::Side::Keyboard;
+					const std::optional<InputBinding> current = PlayerControls::GetBinding(binding->Action, side);
+					label->Text = binding->RuntimeListening ? (side == PlayerControls::Side::Gamepad ? "Press a button\u2026" : "Press a key\u2026")
+						: current ? PlayerControls::GetLabel(*current) : std::string("Not set");
+				}
+			}
 			if (m_Registry.all_of<UITextInputComponent>(element.Handle))
 				SubmitUITextInput(renderer, element, clip);
 			else if (auto* text = m_Registry.try_get<TextComponent>(element.Handle); text && text->Visible && !text->Text.empty())
 			{
-				if (const TextLayout* layout = LayoutTextComponent(*text, text->GetDrawnSize() * element.Scale, labelArea.GetSize()))
+				if (const TextLayout* layout = LayoutTextComponent(*text, text->GetDrawnSize() * element.Scale * GetUITextScale(), labelArea.GetSize()))
 				{
 					const UIRectangle textClip = text->Overflow == TextOverflow::Clip ? element.Clip.Intersect(labelArea) : element.Clip;
 					const glm::vec4 clipRect(textClip.Min, textClip.Max);
@@ -730,7 +772,7 @@ namespace Bellows {
 					labelArea = ComputeUIToggleLabelArea(it->Rect, it->Scale);
 				else if (m_Registry.all_of<UIDropdownComponent>(it->Handle))
 					labelArea = ComputeUIDropdownLabelArea(it->Rect, it->Scale);
-				if (LayoutTextComponent(*text, text->GetDrawnSize() * it->Scale, labelArea.GetSize()) && !text->RuntimeRich.Links.empty())
+				if (LayoutTextComponent(*text, text->GetDrawnSize() * it->Scale * GetUITextScale(), labelArea.GetSize()) && !text->RuntimeRich.Links.empty())
 				{
 					const UIRectangle textClip = text->Overflow == TextOverflow::Clip ? it->Clip.Intersect(labelArea) : it->Clip;
 					if (textClip.Contains(pointer))
@@ -930,7 +972,7 @@ namespace Bellows {
 			if (!font)
 				continue;
 			TextLayoutSettings settings;
-			settings.Size = (label ? label->GetDrawnSize() : TextComponent::DefaultScreenSize) * element->Scale;
+			settings.Size = (label ? label->GetDrawnSize() : TextComponent::DefaultScreenSize) * element->Scale * GetUITextScale();
 			const UIRectangle area = ComputeUIDropdownLabelArea(row, element->Scale);
 			settings.BoxSize = area.GetSize();
 			settings.Wrap = false;
@@ -1160,6 +1202,7 @@ namespace Bellows {
 		m_UITooltipPreview = false;
 		m_LinkHovered = {};
 		m_LinkPressed = {};
+		StopUIBindingListen();
 		m_UIPointer = glm::vec2(-1.0f);
 		m_UIPointerOwner = UIPointerOwner::None;
 		m_UICapture = InputCapture();
@@ -1175,6 +1218,16 @@ namespace Bellows {
 		const UUID focusedBefore = m_UIFocused;
 		const UUID hoveredBefore = m_UIHovered;
 		bool navigated = false;
+
+		// A UIBinding waiting for an input takes every key, button and click until it has one.
+		if (m_UIListening)
+		{
+			UpdateUIBindingListen(events);
+			m_UICapture = InputCapture { true, true, true };
+			Input::SetCapture(m_UICapture);
+			EmitUIEvents(events);
+			return;
+		}
 
 		// Focus on something hidden, disabled or behind a modal canvas is let go.
 		if (m_UIFocused && !CanTakeUIFocus(m_UIFocused))
@@ -1420,7 +1473,80 @@ namespace Bellows {
 				hoverEntered = m_UIHovered;
 		}
 		PlayUISounds(events, hoverEntered, navigated);
+		ApplyUIBindingClicks(events);
 		EmitUIEvents(events);
+	}
+
+	void Scene::ApplyUIBindingClicks(std::vector<UIEvent>& events)
+	{
+		const size_t clicks = events.size();
+		for (size_t i = 0; i < clicks; i++)
+		{
+			if (events[i].Name != "clicked" || m_UIListening)
+				continue;
+			Entity source = TryGetEntityByUUID(events[i].Source);
+			auto* binding = source ? source.TryGetComponent<UIBindingComponent>() : nullptr;
+			if (!binding)
+				continue;
+			if (binding->Kind == UIBindingKind::ResetAll)
+			{
+				PlayerControls::Reset();
+				events.push_back({ "controls reset", events[i].Source });
+			}
+			else if (InputMap::HasAction(binding->Action))
+			{
+				binding->RuntimeListening = true;
+				m_UIListening = events[i].Source;
+			}
+		}
+	}
+
+	void Scene::UpdateUIBindingListen(std::vector<UIEvent>& events)
+	{
+		Entity source = TryGetEntityByUUID(m_UIListening);
+		auto* binding = source ? source.TryGetComponent<UIBindingComponent>() : nullptr;
+		// Hidden, or gone, it stops waiting.
+		if (!binding || !FindUIElement(m_UIListening))
+		{
+			StopUIBindingListen();
+			return;
+		}
+		// Esc or a gamepad's Back gives up and keeps the binding as it was.
+		if (Input::IsKeyPressed(KeyCode::Escape, InputAccess::Raw) || Input::IsGamepadButtonPressed(GamepadButton::Back, InputAccess::Raw))
+		{
+			StopUIBindingListen();
+			events.push_back({ "cancelled", source.GetUUID() });
+			return;
+		}
+		const std::optional<InputBinding> pressed = PlayerControls::GetPressedBinding();
+		const PlayerControls::Side side = binding->Kind == UIBindingKind::Gamepad ? PlayerControls::Side::Gamepad : PlayerControls::Side::Keyboard;
+		// An input from the other side (a key while waiting for a gamepad button) is passed over.
+		if (!pressed || PlayerControls::SideOf(*pressed) != side)
+			return;
+		PlayerControls::Rebind(binding->Action, *pressed);
+		StopUIBindingListen();
+		events.push_back({ "rebound", source.GetUUID(), pressed->ToString() });
+	}
+
+	void Scene::StopUIBindingListen()
+	{
+		if (Entity source = TryGetEntityByUUID(m_UIListening))
+		{
+			if (auto* binding = source.TryGetComponent<UIBindingComponent>())
+				binding->RuntimeListening = false;
+		}
+		m_UIListening = 0;
+	}
+
+	bool Scene::StartUIBindingListen(Entity entity)
+	{
+		auto* binding = entity ? entity.TryGetComponent<UIBindingComponent>() : nullptr;
+		if (!binding || binding->Kind == UIBindingKind::ResetAll || !InputMap::HasAction(binding->Action) || !m_IsRunning)
+			return false;
+		StopUIBindingListen();
+		binding->RuntimeListening = true;
+		m_UIListening = entity.GetUUID();
+		return true;
 	}
 
 	void Scene::ScrollUIIntoView(UUID id)
@@ -1488,6 +1614,50 @@ namespace Bellows {
 			ScrollUIIntoView(id);
 		EmitUIEvents(events);
 		return true;
+	}
+
+	glm::vec2 Scene::GetUIGrowth(entt::entity handle, float width, int depth)
+	{
+		if (GetUITextScale() == 1.0f || depth > 64)
+			return glm::vec2(0.0f);
+		glm::vec2 growth(0.0f);
+		if (auto* text = m_Registry.try_get<TextComponent>(handle); text && text->Visible)
+		{
+			if (const auto* input = m_Registry.try_get<UITextInputComponent>(handle))
+			{
+				// A one-line box grows by the bigger line; a multi-line one keeps its size and scrolls.
+				if (!(input->MultiLine && !input->Password))
+					growth.y = text->GetDrawnSize() * (GetUITextScale() - 1.0f) * 1.2f;
+			}
+			else
+			{
+				growth = MeasureUITextGrowth(*text, width);
+			}
+		}
+		// A layout's children add up along it and take the largest across it; a grid's, and those of an entity
+		// without a layout (a panel around its content), take the largest of both.
+		const auto* layout = m_Registry.try_get<UILayoutComponent>(handle);
+		glm::vec2 along(0.0f), across(0.0f);
+		for (UUID childID : m_Registry.get<RelationshipComponent>(handle).Children)
+		{
+			const auto it = m_EntityMap.find(childID);
+			if (it == m_EntityMap.end() || m_Registry.all_of<UICanvasComponent>(it->second) || m_Registry.all_of<InactiveComponent>(it->second))
+				continue;
+			const auto* ui = m_Registry.try_get<UIRectComponent>(it->second);
+			if (!ui || !ui->Visible)
+				continue;
+			// A child that stretches with this one is as wide as its share of it.
+			const float childWidth = (ui->AnchorMax.x - ui->AnchorMin.x) * width + (ui->OffsetMax.x - ui->OffsetMin.x);
+			const glm::vec2 child = GetUIGrowth(it->second, std::max(childWidth, 0.0f), depth + 1);
+			along += child;
+			across = glm::max(across, child);
+		}
+		glm::vec2 children = across;
+		if (layout && layout->Direction == UILayoutDirection::Vertical)
+			children.y = along.y;
+		else if (layout && layout->Direction == UILayoutDirection::Horizontal)
+			children.x = along.x;
+		return glm::max(growth, children);
 	}
 
 }

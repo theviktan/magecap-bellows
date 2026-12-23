@@ -147,8 +147,10 @@ namespace Bellows {
 	};
 
 	// 'time' is in seconds; 'baseColor' the text's own color; 'visibleCharacters' how many characters
-	// show from the start (negative for all).
+	// show from the start (negative for all). With 'stillMotion' (a player who asked for less motion),
+	// letters don't move and colors don't change over time: wave, shake and tornado stay in place, and
+	// rainbow and pulse keep their look at time 0.
 	RichTextCharacterLook GetRichTextCharacterLook(const RichText& text, const RichTextGlyph& glyph, const glm::vec4& baseColor, float time,
-		int visibleCharacters);
+		int visibleCharacters, bool stillMotion = false);
 
 }

@@ -9,7 +9,7 @@ namespace Bellows::UIThemeEditing {
 
 	// What the theme editor and bellows.editor do to a theme, without any UI.
 
-	// The built-in themes a new theme can start from, by the names menus show: "MageCap", "Light", "Dark".
+	// The built-in themes a new theme can start from, by the names menus show: "MageCap", "Light", "Dark", "High Contrast".
 	const std::vector<std::string>& GetStartingLooks();
 	// A starting look's built-in theme path, by its menu name or its path; empty when it is neither.
 	std::string StartingLookPath(const std::string& look);

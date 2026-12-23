@@ -4,6 +4,9 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtx/euler_angles.hpp>
 
+#include <algorithm>
+#include <cmath>
+
 namespace Bellows {
 
 	namespace {
@@ -50,9 +53,9 @@ namespace Bellows {
 		return m_Strength * left * left;
 	}
 
-	glm::mat4 CameraShake::GetOffset() const
+	glm::mat4 CameraShake::GetOffset(float scale) const
 	{
-		const float strength = GetCurrentStrength();
+		const float strength = GetCurrentStrength() * (std::isfinite(scale) ? std::max(scale, 0.0f) : 1.0f);
 		if (strength <= 0.0f)
 			return glm::mat4(1.0f);
 		const float t = m_Elapsed;

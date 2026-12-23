@@ -1658,6 +1658,7 @@ namespace Bellows {
 				JsonRead(*it, "Focusable", component.Focusable);
 				JsonRead(*it, "StyleClass", component.StyleClass);
 				JsonRead(*it, "Tooltip", component.Tooltip);
+				JsonRead(*it, "AccessibleName", component.AccessibleName);
 				std::string widthSizing = UISizingToString(component.WidthSizing), heightSizing = UISizingToString(component.HeightSizing);
 				JsonRead(*it, "WidthSizing", widthSizing);
 				JsonRead(*it, "HeightSizing", heightSizing);
@@ -1747,6 +1748,17 @@ namespace Bellows {
 				JsonRead(*it, "Password", component.Password);
 				JsonRead(*it, "MaxLength", component.MaxLength);
 				component.MaxLength = std::max(component.MaxLength, 0);
+			}
+
+			// Files from before 0.11 have none.
+			if (auto it = json.find("UIBinding"); it != json.end())
+			{
+				auto& component = entity.AddOrReplaceComponent<UIBindingComponent>();
+				JsonRead(*it, "Action", component.Action);
+				std::string kind = UIBindingKindToString(component.Kind);
+				JsonRead(*it, "Kind", kind);
+				if (const std::optional<UIBindingKind> parsed = UIBindingKindFromString(kind))
+					component.Kind = *parsed;
 			}
 
 			if (auto it = json.find("Prefab"); it != json.end())
@@ -2627,6 +2639,8 @@ namespace Bellows {
 				j["StyleClass"] = c->StyleClass;
 			if (!c->Tooltip.empty())
 				j["Tooltip"] = c->Tooltip;
+			if (!c->AccessibleName.empty())
+				j["AccessibleName"] = c->AccessibleName;
 			j["WidthSizing"] = UISizingToString(c->WidthSizing);
 			j["HeightSizing"] = UISizingToString(c->HeightSizing);
 		}
@@ -2707,6 +2721,13 @@ namespace Bellows {
 			j["MultiLine"] = c->MultiLine;
 			j["Password"] = c->Password;
 			j["MaxLength"] = c->MaxLength;
+		}
+
+		if (const auto* c = entity.TryGetComponent<UIBindingComponent>())
+		{
+			Json& j = json["UIBinding"];
+			j["Action"] = c->Action;
+			j["Kind"] = UIBindingKindToString(c->Kind);
 		}
 
 		if (const auto* c = entity.TryGetComponent<PrefabComponent>())

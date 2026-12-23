@@ -117,12 +117,19 @@ can drive end to end.
   rounded panels with borders and images, and screen text, drawn crisp over the game. The editor's
   **UI view** shows the game's screen at a chosen size (1080p, 4K, portrait, ...) with handles to move
   and resize the selected rect and drag its anchors, and the Inspector has Godot-style anchor presets.
-  **Create → UI** also makes whole screens to start from: a Main Menu and a HUD. UI themes style every
+  **Create → UI** also makes whole screens to start from: a Main Menu, a HUD and a Controls screen. UI themes style every
   widget, scroll bars and tooltips, give text Title, Heading, Body and Caption styles, and can add click,
   toggle, hover and focus sounds; one theme can style the whole game, and scripts switch it with a fade.
   Any UI rect can have a tooltip. Light and Dark themes are built in, and the Inspector edits a theme with
   a live preview of every widget in every state. Games switch to fullscreen and back with Alt+Enter
   or F11 (a project setting turns that off).
+* **Accessibility**: players choose a text size (layouts grow to fit), a color-blind filter that
+  corrects for protanopia, deuteranopia or tritanopia at a strength they pick, a High Contrast theme,
+  subtitles (with their size and background), and reduce motion, which calms UI fades, moving
+  letters and camera shake. Their choices, and any keys and gamepad buttons they rebind on a
+  Controls screen, are saved for them; Project Settings sets where new players start. Screen
+  readers (Narrator and NVDA on Windows, Orca on Linux) read the game's UI and use its widgets,
+  through AccessKit, with subtitles read aloud as they change.
 * **Hierarchy groups**: file top-level entities under groups, folders with an icon, a color and a
   note saying what they're for (**New group** at the top of the Hierarchy, then drag entities onto
   it or right-click → **Move to Group**). Groups never move or parent anything; children follow
@@ -224,7 +231,11 @@ You need about 6 GB of free disk space. Install these once:
    (64-bit)"). On the first installer page tick **Add python.exe to PATH**, then click
    **Install Now**.
 4. **Git** from https://git-scm.com/download/win (or use GitHub Desktop, which includes Git).
-5. An up-to-date **graphics driver** with Vulkan 1.3 support (Intel, AMD and NVIDIA drivers from the
+5. **Rust** from https://rustup.rs: click **rustup-init.exe (64-bit)**, run it, and press **Enter**
+   to take the default installation. The build uses it to compile AccessKit, which lets screen
+   readers read games' UI (the first build downloads its crates, so it needs an internet
+   connection). Close and reopen any PowerShell window afterwards so `cargo` is found.
+6. An up-to-date **graphics driver** with Vulkan 1.3 support (Intel, AMD and NVIDIA drivers from the
    last few years all have it; on Intel UHD laptops use the latest driver from intel.com).
 
 Get the code (the `--recursive` part also downloads the third-party libraries):
@@ -256,6 +267,7 @@ Run the tests: `ctest --test-dir build/windows -C Release --output-on-failure`
 sudo apt install build-essential cmake ninja-build git python3-dev glslang-tools \
     libvulkan-dev mesa-vulkan-drivers libx11-dev libxrandr-dev libxinerama-dev \
     libxcursor-dev libxi-dev libwayland-dev libxkbcommon-dev
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y   # Rust, for AccessKit
 git clone --recursive https://github.com/theviktan/magecap-bellows.git
 cd magecap-bellows
 cmake --preset linux-release
@@ -266,6 +278,9 @@ ctest --test-dir build/linux-release --output-on-failure
 
 The engine needs Python 3.11 or newer with its development files (`python3-dev`); 3.13 is the
 tested version.
+
+The first build downloads AccessKit's Rust crates from crates.io (at the versions its
+`Cargo.lock` names), so it needs an internet connection; later builds don't.
 
 ## Your first game
 

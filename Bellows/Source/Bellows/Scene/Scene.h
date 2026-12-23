@@ -10,6 +10,7 @@
 #include "Bellows/Scene/CameraShake.h"
 #include "Bellows/Scene/SceneGroups.h"
 #include "Bellows/Text/RichText.h"
+#include "Bellows/UI/AccessTree.h"
 #include "Bellows/UI/UILayout.h"
 #include "Bellows/UI/UITheme.h"
 
@@ -288,6 +289,11 @@ namespace Bellows {
 		// focused, unfocused, cancelled, sent up from the UI entity through its parents), and the input
 		// the UI takes from the game (Input::SetCapture).
 		void UpdateUIInput();
+		// A UIBinding button starts waiting for the input to bind, as a click does (false when it can't: not a
+		// keyboard or gamepad binding of a known action, or the game isn't playing); stopping keeps its binding.
+		bool StartUIBindingListen(Entity entity);
+		void StopUIBindingListen();
+		bool IsUIBindingListening() const { return m_UIListening != 0; }
 		// The UI entity under the pointer that the pointer can use, the one a press started on (until
 		// the button is let go), and the one with keyboard and gamepad focus. Empty when there is none.
 		Entity GetUIHovered();
@@ -310,6 +316,30 @@ namespace Bellows {
 		static void AdvanceGameUITheme(float seconds);
 		// A canvas theme setting ("" for the game's) as the theme to draw with now, mid-fade included.
 		static Ref<const UITheme> ResolveCanvasTheme(const std::string& canvasTheme);
+
+		// Screen readers (SceneAccess.cpp). What the shown game UI is, for a screen reader: canvases, their widgets
+		// and text, with the subtitles as a line read aloud when it changes. Built from the last layout; behind a
+		// modal canvas, only the modal canvas. Bounds are in the view's pixels.
+		AccessTree BuildAccessTree() const;
+		// Does what a screen reader asked, as the player would by focusing or clicking the widget (its events
+		// and sounds included). A node that's gone, hidden or outside the modal canvas while one shows is passed over.
+		void DoAccessAction(const AccessAction& action);
+
+		// Subtitles (SceneSubtitles.cpp): lines shown over everything at the bottom of the game's view, for
+		// 'seconds' of game time, with an optional speaker in bold, while the player has subtitles on
+		// (AccessibilitySettings::Subtitles, their size and box too). Up to c_MaxSubtitles show at once,
+		// the newest at the bottom; play stopping clears them.
+		struct Subtitle
+		{
+			std::string Text;
+			std::string Speaker;
+			float Remaining = 0.0f;		// Seconds of game time left
+		};
+		static constexpr size_t c_MaxSubtitles = 3;
+		static constexpr float c_MaxSubtitleSeconds = 600.0f;
+		void ShowSubtitle(const std::string& text, float seconds, const std::string& speaker = {});
+		void ClearSubtitles() { m_Subtitles.clear(); }
+		const std::vector<Subtitle>& GetSubtitles() const { return m_Subtitles; }
 		// Whether the UI is using the pointer (over a panel, or held after a press on one) or the
 		// keyboard (a modal canvas is shown) this frame, so the game should leave them alone.
 		bool UIWantsPointer() const { return m_UICapture.Pointer; }
@@ -476,6 +506,14 @@ namespace Bellows {
 		void UpdateBeams(float seconds);
 		void UpdateEffectShapes(float seconds);
 		static const TextLayout* LayoutTextComponent(TextComponent& text, float size, const glm::vec2& boxSize);
+		// The player's text size (Accessibility::Get().TextScale), which every screen text is drawn at.
+		static float GetUITextScale();
+		// How much bigger, in reference pixels, the player's text size makes a screen text laid out 'width'
+		// reference pixels wide (0: no wrap width): its extra width when it doesn't wrap, and its extra height.
+		static glm::vec2 MeasureUITextGrowth(TextComponent& text, float width);
+		// How much a UI entity grows with the player's text size: its own text's growth, and, with a
+		// UILayout, its children's added up along the layout (so a panel of rows grows with its rows).
+		glm::vec2 GetUIGrowth(entt::entity handle, float width, int depth = 0);
 		// Rich text (and text shown a character at a time), SceneRichText.cpp: laid out into
 		// TextComponent::RuntimeRichLayout (and its lines and size into RuntimeLayout), measured, and drawn
 		// with this moment's effects into the UI or into the world.
@@ -487,6 +525,8 @@ namespace Bellows {
 			const glm::vec4* clip);
 		// Grows the VisibleCharacters of Texts with a typing speed, and says 'typed' when one has shown all.
 		void UpdateTypingTexts(float seconds);
+		void UpdateSubtitles(float seconds);
+		void SubmitSubtitles(SceneRenderer& renderer);
 		void SubmitUI(SceneRenderer& renderer);
 
 		// A visible UI entity and where it is drawn, in drawing order.
@@ -511,6 +551,9 @@ namespace Bellows {
 		enum class UIPointerOwner : uint8_t { None = 0, UI, Game };
 
 		const UIElement* FindUIElement(UUID id) const;
+		void UpdateUIBindingListen(std::vector<UIEvent>& events);
+		// A click on a UIBinding among 'events' starts it waiting for an input, or puts the controls back.
+		void ApplyUIBindingClicks(std::vector<UIEvent>& events);
 		bool CanTakeUIFocus(UUID id) const;
 		void ChangeUIFocus(UUID id, std::vector<UIEvent>& events);
 		void ScrollUIIntoView(UUID id);
@@ -584,6 +627,7 @@ namespace Bellows {
 		};
 		TextLink m_LinkHovered;									// The link under the pointer, on screen or in the world
 		TextLink m_LinkPressed;									// The link a held press started on
+		UUID m_UIListening = 0;									// A UIBinding waiting for the input to bind
 		TextLink FindTextLinkAt(const glm::vec2& pointer, const glm::vec2& screen, UUID uiTarget);
 		InputCapture m_UICapture;
 
@@ -616,6 +660,10 @@ namespace Bellows {
 		std::optional<AABB> m_NavMeshBakeQueued;	// Areas asked for since it started
 		std::set<std::pair<int, int>> m_VoxelNavDirty;	// Tiles (TileSize meters, world x and z) voxel changes left to bake
 		float m_VoxelNavQuiet = 0.0f;				// Seconds since a voxel terrain last changed
+
+		std::vector<Subtitle> m_Subtitles;
+		UIRectangle m_SubtitleBounds;		// Where the subtitles were last drawn, for screen readers; empty when none were
+		Ref<TextComponent> m_SubtitleText;	// How the subtitles are laid out and drawn (rich text, the bold speakers); made when first shown
 
 		static Scene* s_ActiveScene;
 		// The theme set by SetGameUITheme (empty Set: the project's), and its fade from the one before.

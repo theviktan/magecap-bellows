@@ -1174,8 +1174,12 @@ sys.stderr = _BellowsLogWriter(2)
 
 	void ScriptEngine::ResetErrorCount()
 	{
+		// The last error goes too, so a test's message names only errors from after its reset.
 		if (s_Data)
+		{
 			s_Data->ErrorCount = 0;
+			s_Data->LastError.clear();
+		}
 	}
 
 	const std::string& ScriptEngine::GetLastError()

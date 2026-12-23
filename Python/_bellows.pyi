@@ -1179,6 +1179,8 @@ class Entity:
     @typing.overload
     def get_component(self, component: typing.Literal['UITextInput']) -> UITextInput | None: ...
     @typing.overload
+    def get_component(self, component: typing.Literal['UIBinding']) -> UIBinding | None: ...
+    @typing.overload
     def get_component(self, component: type[_Component]) -> _Component | None: ...
     @typing.overload
     def get_component(self, component: str) -> typing.Any: ...
@@ -1302,6 +1304,8 @@ class Entity:
     def add_component(self, component: typing.Literal['UIDropdown']) -> UIDropdown: ...
     @typing.overload
     def add_component(self, component: typing.Literal['UITextInput']) -> UITextInput: ...
+    @typing.overload
+    def add_component(self, component: typing.Literal['UIBinding']) -> UIBinding: ...
     @typing.overload
     def add_component(self, component: type[_Component]) -> _Component: ...
     @typing.overload
@@ -3495,6 +3499,25 @@ class Tween:
         """Jumps to the end, repeats included (the current run when repeating forever); 'tween finished' follows next frame"""
 
 
+class UIBinding:
+    """A button that rebinds an input action for the player, as in a controls screen: its Text shows the action's key or gamepad button, and clicked it waits for the next one pressed (Esc or a gamepad's Back gives up, raising 'cancelled'). Raises 'rebound' (input, widget) with the new input ("Key:W"), and, for a reset button, 'controls reset' (widget)"""
+    @property
+    def action(self) -> str:
+        """The input action it rebinds (Project Settings > Input)"""
+    @action.setter
+    def action(self, value: str) -> None: ...
+    @property
+    def kind(self) -> str:
+        """'keyboard' (keys and mouse buttons), 'gamepad', or 'reset' (clicked, it puts every action back to the project's)"""
+    @kind.setter
+    def kind(self, value: str) -> None: ...
+    @property
+    def listening(self) -> bool:
+        """Whether it's waiting for an input to bind"""
+    def listen(self) -> bool:
+        """Starts waiting for an input to bind, as a click does; False when it can't (a reset button, an unknown action, or the game isn't playing)"""
+
+
 class UIButton:
     """Clickable: colors its UIImage by state, from its canvas's theme unless it sets its own; a click (or ui_accept while focused) raises 'clicked'"""
     @property
@@ -3722,6 +3745,11 @@ class UIRect:
         """Text shown in a small box by the pointer once it rests here (for its theme's tooltip delay); "" for none"""
     @tooltip.setter
     def tooltip(self, value: str) -> None: ...
+    @property
+    def accessible_name(self) -> str:
+        """What screen readers call it; "" uses its text (or its first child's, for a button). Name sliders and image buttons here"""
+    @accessible_name.setter
+    def accessible_name(self, value: str) -> None: ...
     @property
     def tooltip_shown(self) -> bool:
         """True while its tooltip is showing"""
@@ -4076,6 +4104,9 @@ class VoxelTerrain:
         """The first solid voxel along a ray from a world position: where it was hit and the face's outward direction, or None within 'max_distance' meters. Step back along the normal to build on it, or in to dig it"""
 
 
+def action_binding(action: str, side: str = 'keyboard') -> str:
+    """The input bound to the action on that side, as "Key:Space", "Mouse:Left" or "Gamepad:A"; "" when it has none"""
+
 def action_names() -> list[str]:
     """The project's input actions, sorted by name"""
 
@@ -4084,6 +4115,9 @@ def add_bus_effect(bus: str, effect: str) -> int:
 
 def bake_navigation(area_min: Vec3 | typing.Sequence[float] | None = None, area_max: Vec3 | typing.Sequence[float] | None = None) -> None:
     """Bakes the scene's navmesh again from its static colliders, terrains and NavLinks, for worlds built while the game runs. With no area it bakes the whole scene now (a big world takes a moment) and raises an error saying why when there's nothing to walk on. With an area (two opposite corners; only the sides count, not the heights) it bakes just the navmesh's 32 m squares the area touches, in the background while the game goes on: the new navmesh takes over a frame or more later and agents walk on, finding new paths. Areas asked for while one bakes are baked together after it. Ground beyond what the navmesh covers needs a whole bake"""
+
+def binding_label(binding: str) -> str:
+    """A name to show players for an input: "Key:LeftShift" is "Left Shift", "Gamepad:A" is "Gamepad A\""""
 
 def box_cast(origin: Vec3 | typing.Sequence[float], half_extents: Vec3 | typing.Sequence[float], direction: Vec3 | typing.Sequence[float], max_distance: float = 1000.0, rotation: Vec3 | typing.Sequence[float] = Vec3(0, 0, 0), ignore: Entity | None = None, triggers: bool = False) -> RaycastHit | None:
     """Sweeps a box (half its size each way, turned by 'rotation' in degrees) from 'origin' along 'direction' and finds the first physics collider it meets; returns RaycastHit (its point where the shape touched, its distance how far the shape went: 0 when it starts touching) or None. Play mode only. 'ignore' is an entity it passes through, usually the caster; triggers are passed through unless 'triggers' is True"""
@@ -4098,6 +4132,15 @@ def capsule_cast(origin: Vec3 | typing.Sequence[float], radius: float, height: f
     """Sweeps an upright capsule ('height' tall, its middle at 'origin', like a character's) along 'direction' and finds the first physics collider it meets; returns RaycastHit (its point where the shape touched, its distance how far the shape went: 0 when it starts touching) or None. Play mode only. 'ignore' is an entity it passes through, usually the caster; triggers are passed through unless 'triggers' is True"""
 
 def clamp(value: float, low: float, high: float) -> float: ...
+
+def clear_subtitles() -> None:
+    """Takes every subtitle line off the screen"""
+
+def color_blind_mode() -> str:
+    """The color-blind filter the screen is drawn with: "none", "protanopia" (red-weak), "deuteranopia" (green-weak) or "tritanopia" (blue-weak)"""
+
+def color_blind_strength() -> float:
+    """How strongly the color-blind filter corrects colors, 0 to 1"""
 
 def create_entity(name: str = 'Entity', parent: Entity | None = None) -> Entity:
     """Creates an entity in the active scene"""
@@ -4164,6 +4207,9 @@ def groups() -> list[Group]:
 
 def has_data(name: str) -> bool:
     """True when a value is saved under the name"""
+
+def high_contrast() -> bool:
+    """Whether UI that uses the game's theme is drawn with the High Contrast theme"""
 
 def instantiate(prefab: str, position: Vec3 | typing.Sequence[float] | None = None, parent: Entity | None = None) -> Entity:
     """Spawns a .bprefab and returns its root entity"""
@@ -4276,6 +4322,9 @@ def play_effect_on(entity: Entity, path: str) -> Entity:
 def play_sound(path: str, volume: float = 1.0, bus: str = 'Effects') -> bool:
     """Plays a one-shot 2D sound"""
 
+def pressed_binding() -> str:
+    """The key, mouse button or gamepad button pressed this frame, as "Key:W" (even while the UI takes input); "" when none was"""
+
 def primary_camera() -> Entity | None: ...
 
 def python_time_limit() -> float:
@@ -4293,8 +4342,20 @@ def raycast_2d(origin: Vec3 | typing.Sequence[float], direction: Vec3 | typing.S
 def real_time() -> float:
     """Real-world seconds since January 1, 1970 (UTC); keeps counting while the game is closed, unlike time()"""
 
+def rebind_action(action: str, binding: str) -> str:
+    """Binds the input to the action in place of the one on its side (keyboard or gamepad), and saves it for the player. An action that had the same input loses it; its name is returned ("" when none). Only while the game plays"""
+
+def reduce_motion() -> bool:
+    """Whether the player asked for less motion: the engine then skips UI and theme fades, stills rich text's moving letters and calms camera shake; read it to calm your own effects too"""
+
 def remove_bus_effect(bus: str, index: int) -> None:
     """Removes the effect at that number in a bus's chain (the first is 0); the ones after it move up"""
+
+def reset_accessibility() -> None:
+    """Puts every accessibility setting back to the project's defaults (Project Settings > Accessibility), and saves that for the player"""
+
+def reset_controls() -> None:
+    """Puts every input action back to the project's (Project Settings > Input), and saves that for the player. Only while the game plays"""
 
 def save_data(name: str, value: typing.Any) -> bool:
     """Saves a value (nothing, true/false, numbers, text, vectors, lists and maps) as user_folder()/Saves/<name>.json; false when it can't be written"""
@@ -4322,6 +4383,9 @@ def set_bus_muted(bus: str, muted: bool = True) -> None:
 def set_bus_volume(bus: str, volume: float) -> None:
     """Sets a bus's volume (1 = normal, 0 = silent)"""
 
+def set_color_blind_mode(mode: str, strength: float = 1.0) -> None:
+    """Draws the screen with a filter that shifts colors so a player with that kind of color blindness can tell them apart, 'strength' 0 to 1, and saves it for the player; "none" turns it off"""
+
 def set_fullscreen(fullscreen: bool) -> bool:
     """Fills the screen (on the monitor the window is on) or goes back to a window. Returns false where that can't happen: playing in the editor's viewport, or with no window"""
 
@@ -4336,6 +4400,9 @@ def set_hdr_peak_brightness(nits: float) -> bool:
 def set_hdr_ui_brightness(nits: float) -> bool:
     """Sets how bright white is in the UI, sprites and text with HDR on, in nits (kept from 80 to 500, and never above the peak brightness); the scene's midtones follow it. Returns false while playing in the editor"""
 
+def set_high_contrast(on: bool) -> None:
+    """Turns the High Contrast theme on or off for UI that uses the game's theme, and saves it for the player"""
+
 def set_master_volume(volume: float) -> None: ...
 
 def set_paused(paused: bool = True) -> None:
@@ -4344,11 +4411,26 @@ def set_paused(paused: bool = True) -> None:
 def set_python_time_limit(seconds: float | None) -> None:
     """Sets how long Python may run without returning before it is stopped with KeyboardInterrupt, for the rest of this play: 0 or None turns the limit off. It is 10 seconds in the editor, and off in a shipped game"""
 
+def set_reduce_motion(on: bool) -> None:
+    """Turns reduce motion on or off, and saves it for the player"""
+
 def set_render_scale(scale: float) -> None:
     """Draws the scene smaller and brings it up to full size, for speed: 1 is full size, 0.5 half the width and height; kept from 0.5 to 1"""
 
 def set_sharpness(sharpness: float) -> None:
     """Sharpens the picture when TAA is on or the render scale is below 1; kept from 0 to 1"""
+
+def set_subtitle_background(opacity: float) -> None:
+    """Sets how solid the box behind subtitles is, 0 (none) to 1, and saves it for the player"""
+
+def set_subtitle_scale(scale: float) -> None:
+    """Sets how big subtitles are, 0.5 to 3 (1 is normal size), and saves it for the player"""
+
+def set_subtitles_on(on: bool) -> None:
+    """Shows or hides subtitles, and saves it for the player"""
+
+def set_text_scale(scale: float) -> None:
+    """Sets how big game UI text is, 0.5 to 3 (1 is normal size), and saves it for the player"""
 
 def set_time_scale(scale: float) -> None:
     """Sets the game's speed: 2 runs twice as fast, 0.5 at half speed. Physics, animation, navigation, effects, tweens, delta_time() and time() follow it; the UI, sound and real_time() don't. 1 when play starts"""
@@ -4358,6 +4440,9 @@ def set_ui_theme(theme: str, fade: float = 0.0) -> None:
 
 def shake_camera(strength: float = 0.3, seconds: float = 0.4) -> None:
     """Shakes the game camera's view, fading out over 'seconds' (at most 10): strength 1 moves it up to 0.15 m and turns it up to 1.5 degrees (at most 10). Only the picture moves, not the camera's Transform; a stronger shake replaces a weaker one, and a paused game holds it"""
+
+def show_subtitle(text: str, seconds: float = 3.0, speaker: str = '') -> None:
+    """Shows a subtitle line at the bottom of the game's view for 'seconds' of game time, with 'speaker' in bold before it when given. Up to 3 show at once, the newest at the bottom. Players choose whether they show and how big (subtitles_on, subtitle_scale, subtitle_background); brackets show as written"""
 
 def sphere_cast(origin: Vec3 | typing.Sequence[float], radius: float, direction: Vec3 | typing.Sequence[float], max_distance: float = 1000.0, ignore: Entity | None = None, triggers: bool = False) -> RaycastHit | None:
     """Sweeps a ball of 'radius' from 'origin' along 'direction' and finds the first physics collider it meets; returns RaycastHit (its point where the shape touched, its distance how far the shape went: 0 when it starts touching) or None. Play mode only. 'ignore' is an entity it passes through, usually the caster; triggers are passed through unless 'triggers' is True"""
@@ -4370,6 +4455,18 @@ def step_paused(frames: int = 1) -> None:
 
 def stop_tweens(entity: Entity, property: str = '') -> int:
     """Stops an entity's tweens, or only those of one property, sending no 'tween finished'; returns how many it stopped"""
+
+def subtitle_background() -> float:
+    """How solid the box behind subtitles is, 0 (none) to 1"""
+
+def subtitle_scale() -> float:
+    """How big subtitles are, 0.5 to 3 (1 is normal size)"""
+
+def subtitles_on() -> bool:
+    """Whether subtitles show"""
+
+def text_scale() -> float:
+    """How big the player wants game UI text, 0.5 to 3 (1 is normal size); layouts grow with it"""
 
 def time() -> float:
     """Seconds since play started"""

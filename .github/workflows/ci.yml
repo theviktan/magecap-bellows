@@ -58,6 +58,10 @@ jobs:
           sudo apt-get install -y ninja-build glslang-tools libvulkan-dev mesa-vulkan-drivers \
             libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libwayland-dev libxkbcommon-dev
 
+      # AccessKit (screen readers) is built with cargo; the runner images come with Rust stable.
+      - name: Update Rust
+        run: rustup update stable --no-self-update && rustup default stable && cargo --version
+
       - name: Configure
         run: cmake --preset linux-debug -DPython_ROOT_DIR="$pythonLocation"
 
@@ -90,6 +94,10 @@ jobs:
           sudo apt-get install -y ninja-build glslang-tools libvulkan-dev mesa-vulkan-drivers \
             libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libwayland-dev libxkbcommon-dev
 
+      # AccessKit (screen readers) is built with cargo; the runner images come with Rust stable.
+      - name: Update Rust
+        run: rustup update stable --no-self-update && rustup default stable && cargo --version
+
       - name: Configure
         run: cmake --preset linux-release -DPython_ROOT_DIR="$pythonLocation"
 
@@ -121,6 +129,10 @@ jobs:
           install_runtime: true
           cache: true
           stripdown: true
+
+      # AccessKit (screen readers) is built with cargo; the runner images come with Rust stable.
+      - name: Update Rust
+        run: rustup update stable --no-self-update && rustup default stable && cargo --version
 
       # A version tag builds the release itself, which reports its plain version (others say "-dev").
       - name: Configure

@@ -4,6 +4,7 @@
 #include "Bellows/Core/Application.h"
 #include "Bellows/Core/Events.h"
 #include "Bellows/Core/Input.h"
+#include "Bellows/Core/PlayerControls.h"
 #include "Bellows/Core/Window.h"
 #include "Bellows/Math/Math.h"
 #include "Bellows/Renderer/RenderDevice.h"
@@ -11,6 +12,7 @@
 #include "Bellows/Scene/SceneSerializer.h"
 #include "Bellows/Scripting/ScriptApi.h"
 #include "Bellows/Scripting/ScriptEngine.h"
+#include "Bellows/UI/ScreenReader.h"
 
 #include <glm/gtc/matrix_transform.hpp>
 
@@ -33,6 +35,10 @@ namespace Bellows {
 		m_Project->ApplyInputSettings();
 		m_Project->ApplyImportSettings();
 		m_Project->ApplyDisplaySettings();
+		// The player's accessibility choices from earlier runs, over the project's defaults.
+		Accessibility::BeginPlay(m_Project->GetConfig().AccessibilityDefaults, Accessibility::GetPlayerFile(Scripting::GetUserFolder()));
+		// The keys and buttons the player rebound, over the project's input actions.
+		PlayerControls::BeginPlay(m_Project->GetConfig().InputActions, PlayerControls::GetPlayerFile(Scripting::GetUserFolder()));
 		// The game's window is its own, so its scripts may turn HDR on and off (a settings menu).
 		Scripting::SetHDRDevice(&Application::Get().GetRenderDevice(), true);
 
@@ -86,6 +92,8 @@ namespace Bellows {
 		Scripting::SetFullscreenHandlers(nullptr, nullptr);
 		Scripting::SetHDRDevice(nullptr, false);
 		Scripting::SetStartedFromEditor(false);
+		Accessibility::EndPlay(m_Project->GetConfig().AccessibilityDefaults);
+		PlayerControls::EndPlay(m_Project->GetConfig().InputActions);
 	}
 
 	bool RuntimeLayer::LoadScene(const std::string& assetPath)
@@ -139,6 +147,14 @@ namespace Bellows {
 		m_Renderer->SetViewportSize(width, height);
 		m_Renderer->SetDisplayOutput(device.GetDisplayOutput());
 
+		// What a screen reader asked for happens as the player's own input does, before the frame runs.
+		ScreenReader* screenReader = application.GetWindow() ? application.GetWindow()->GetScreenReader() : nullptr;
+		if (screenReader)
+		{
+			for (const AccessAction& action : screenReader->TakeActions())
+				m_Scene->DoAccessAction(action);
+		}
+
 		m_Scene->OnUpdateRuntime(timestep);
 
 		RenderCamera camera;
@@ -153,6 +169,8 @@ namespace Bellows {
 		m_Renderer->GetSettings().ShowSelectionOutline = false;
 		m_Scene->OnRender(*m_Renderer, camera);
 		m_HasRenderedFrame = true;
+		if (screenReader && screenReader->IsActive())
+			screenReader->Update(m_Scene->BuildAccessTree());
 
 		m_CommandList->open();
 		m_Blitter->Blit(m_CommandList, m_Renderer->GetFinalImage(), device.GetCurrentFramebuffer());

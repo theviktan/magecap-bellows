@@ -385,6 +385,47 @@ class FeatureTest(bellows.Script):
         self.check(bay.valid and bay.group is None and bellows.group("Test Docks") is None, "deleting a group leaves its entities in none")
         bay.destroy()
 
+    def test_accessibility(self):
+        """The player's accessibility settings and controls, put back as they were at the end."""
+        bellows.reset_accessibility()
+        bellows.reset_controls()
+        self.check(close(bellows.text_scale(), 1.0) and bellows.color_blind_mode() == "none" and not bellows.reduce_motion(), "accessibility defaults")
+        self.check(not bellows.high_contrast() and bellows.subtitles_on() and close(bellows.subtitle_scale(), 1.0), "subtitle defaults")
+        bellows.set_text_scale(1.5)
+        bellows.set_color_blind_mode("Deuteranopia", 0.5)
+        bellows.set_reduce_motion(True)
+        bellows.set_high_contrast(True)
+        bellows.set_subtitles_on(False)
+        bellows.set_subtitle_scale(2.0)
+        bellows.set_subtitle_background(0.25)
+        self.check(close(bellows.text_scale(), 1.5) and bellows.color_blind_mode() == "deuteranopia" and close(bellows.color_blind_strength(), 0.5),
+                   "set_text_scale and set_color_blind_mode")
+        self.check(bellows.reduce_motion() and bellows.high_contrast() and not bellows.subtitles_on(), "reduce motion, High Contrast, subtitles off")
+        self.check(close(bellows.subtitle_scale(), 2.0) and close(bellows.subtitle_background(), 0.25), "subtitle size and box")
+        self.check(raises(lambda: bellows.set_text_scale(4.0), ValueError) and close(bellows.text_scale(), 1.5), "text scale stays 0.5 to 3")
+        self.check(raises(lambda: bellows.set_color_blind_mode("purple"), ValueError), "unknown color-blind modes raise")
+        self.check(raises(lambda: bellows.set_color_blind_mode("protanopia", 2.0), ValueError), "color-blind strength stays 0 to 1")
+        self.check(raises(lambda: bellows.set_subtitle_background(-0.5), ValueError), "subtitle background stays 0 to 1")
+        bellows.reset_accessibility()
+        self.check(close(bellows.text_scale(), 1.0) and bellows.color_blind_mode() == "none" and not bellows.high_contrast(), "reset_accessibility")
+
+        bellows.show_subtitle("Hello there", 2.0, "Guide")
+        self.check(raises(lambda: bellows.show_subtitle("", 1.0), ValueError), "an empty subtitle raises")
+        self.check(raises(lambda: bellows.show_subtitle("Too long", 900.0), ValueError), "subtitles show at most 600 seconds")
+        bellows.clear_subtitles()
+
+        self.check(bellows.action_binding("jump") == "Key:Space" and bellows.action_binding("jump", "gamepad") == "Gamepad:A", "action_binding")
+        self.check(bellows.binding_label("Key:LeftShift") == "Left Shift" and bellows.binding_label("Gamepad:A") == "Gamepad A", "binding_label")
+        self.check(raises(lambda: bellows.binding_label("Key:NoSuchKey"), ValueError), "binding_label rejects unknown inputs")
+        taken = bellows.rebind_action("jump", "Mouse:Left")
+        self.check(bellows.action_binding("jump") == "Mouse:Left" and taken == "fire" and bellows.action_binding("fire") == "",
+                   f"rebind_action takes the input from another action ({taken!r})")
+        self.check(raises(lambda: bellows.rebind_action("no_action", "Key:Q"), ValueError), "rebind_action rejects unknown actions")
+        self.check(raises(lambda: bellows.action_binding("jump", "joystick"), ValueError), "action_binding rejects unknown sides")
+        self.check(bellows.pressed_binding() == "", "pressed_binding is empty with nothing pressed")
+        bellows.reset_controls()
+        self.check(bellows.action_binding("jump") == "Key:Space" and bellows.action_binding("fire") == "Mouse:Left", "reset_controls")
+
     def test_components(self):
         entity = bellows.create_entity("Component Test")
         self.check(entity.components == ["Transform"], "new entities only have a Transform")
@@ -995,6 +1036,11 @@ class FeatureTest(bellows.Script):
         rect.tooltip = "Opens the map"
         self.check(rect.tooltip == "Opens the map", "UIRect.tooltip")
         rect.tooltip = ""
+        self.check(rect.accessible_name == "", "UIRect.accessible_name is empty by default")
+        rect.accessible_name = "Map"
+        self.check(rect.accessible_name == "Map", "UIRect.accessible_name")
+        rect.accessible_name = ""
+        self.test_accessibility()
         self.check(bellows.ui_theme() == "", "ui_theme() starts as the project's (the built-in one here)")
         bellows.set_ui_theme("Builtin/MageCap.btheme", 0.25)
         self.check(bellows.ui_theme() == "Builtin/MageCap.btheme", "set_ui_theme switches the game's theme")
@@ -1080,6 +1126,14 @@ class FeatureTest(bellows.Script):
                    and text_input.max_length == 8, "UITextInput properties")
         self.check(raises(lambda: setattr(text_input, "max_length", -1), ValueError), "UITextInput rejects a negative max_length")
 
+        binding = entity.add_component(bellows.UIBinding)
+        self.check(binding.action == "" and binding.kind == "keyboard" and not binding.listening, "UIBinding defaults")
+        binding.action, binding.kind = "jump", "Gamepad"
+        self.check(binding.action == "jump" and binding.kind == "gamepad", "UIBinding properties (kind in any case)")
+        self.check(raises(lambda: setattr(binding, "kind", "joystick"), ValueError) and binding.kind == "gamepad", "UIBinding rejects unknown kinds")
+        binding.kind = "reset"
+        self.check(not binding.listen(), "a reset UIBinding doesn't listen")
+
         script = entity.add_component(bellows.ScriptComponent)
         script.path, script.class_name = "Scripts/Spinner.py", "Spinner"
         self.check(not script.run_while_paused, "scripts hold while the game is paused unless marked")
@@ -1088,7 +1142,7 @@ class FeatureTest(bellows.Script):
 
         expected = ["Transform", "MeshRenderer", "Camera", "Camera2D", "SpriteRenderer", "TileMap", "PointLight", "SpotLight", "AreaLight", "GIVolume", "ReflectionProbe", "RigidBody", "BoxCollider", "SphereCollider",
                     "CapsuleCollider", "MeshCollider", "Joint", "Ragdoll", "Script", "AudioSource", "Animator", "Timeline", "NavAgent", "NavLink", "BoneAttachment", "AudioListener", "Text", "ParticleEmitter", "Trail", "Beam", "EffectShape", "Decal", "UICanvas", "UIRect", "UIImage",
-                    "UILayout", "UIScroll", "UIButton", "UIToggle", "UISlider", "UIDropdown", "UITextInput"]
+                    "UILayout", "UIScroll", "UIButton", "UIToggle", "UISlider", "UIDropdown", "UITextInput", "UIBinding"]
         self.check(entity.components == expected, f"components list ({entity.components})")
         for name in expected[1:]:
             entity.remove_component(name)

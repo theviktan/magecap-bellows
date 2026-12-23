@@ -7,6 +7,7 @@
 #include "Bellows/Scene/Entity.h"
 #include "Bellows/Text/Font.h"
 #include "Bellows/Text/TextLayout.h"
+#include "Bellows/UI/Accessibility.h"
 #include "Bellows/UI/UITextEdit.h"
 #include "Bellows/UI/UIWidgets.h"
 
@@ -88,7 +89,7 @@ namespace Bellows {
 			view.TextFont = AssetManager::GetFont(text ? text->GetDrawnFontPath() : std::string());
 			if (!view.TextFont)
 				return std::nullopt;
-			view.Size = (text ? text->GetDrawnSize() : TextComponent::DefaultScreenSize) * scale;
+			view.Size = (text ? text->GetDrawnSize() : TextComponent::DefaultScreenSize) * scale * Accessibility::Get().TextScale;
 			view.Area = ComputeUITextInputArea(rect, scale);
 			const bool multiLine = IsMultiLine(*input);
 
