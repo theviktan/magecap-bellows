@@ -9,6 +9,8 @@
 
 #include <glm/gtc/epsilon.hpp>
 
+#include <chrono>
+
 #include <map>
 #include <string>
 
@@ -295,4 +297,94 @@ TEST_CASE("Rich text effects and letters appearing one at a time")
 	CHECK(look(2, 0.0f, 3).Visible);
 	CHECK_FALSE(look(3, 0.0f, 3).Visible);
 	CHECK_FALSE(look(0, 0.0f, 0).Visible);
+}
+
+TEST_CASE("Rich text stays quick and safe with hostile or unusual markup")
+{
+	SUBCASE("Thousands of brackets that aren't tags are read in one pass and shown as written")
+	{
+		const std::string brackets = std::string(50000, '[') + "]";
+		const auto start = std::chrono::steady_clock::now();
+		const RichText text = ParseRichText(brackets);
+		const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+		CHECK(text.Plain == brackets);
+		CHECK(seconds < 2.0);
+		CHECK(ParseRichText("[[b]x[/b]").Plain == "[x");
+		CHECK(ParseRichText("a [ b ] c").Plain == "a [ b ] c");
+	}
+	SUBCASE("Thousands of links each get their own target, quickly")
+	{
+		std::string markup;
+		for (int i = 0; i < 20000; i++)
+			markup += "[url=t" + std::to_string(i) + "]x[/url]";
+		const auto start = std::chrono::steady_clock::now();
+		const RichText text = ParseRichText(markup);
+		const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+		CHECK(seconds < 5.0);
+		REQUIRE(text.CharacterCount() == 20000);
+		CHECK(text.Links[static_cast<size_t>(StyleAt(text, 19999).Link)] == "t19999");
+	}
+	SUBCASE("Past the style limit, characters take the text's own look, never another run's link or picture")
+	{
+		std::string markup;
+		for (int i = 0; i < 70000; i++)
+			markup += "[url=t]x[/url]";
+		markup += "[img]A.png[/img]tail";
+		const RichText text = ParseRichText(markup);
+		CHECK(text.Styles.size() <= 0xFFFF);
+		const RichTextStyle& last = StyleAt(text, text.CharacterCount() - 1);
+		CHECK(last.Link == -1);
+		CHECK(last.Image == -1);
+	}
+	SUBCASE("The image's closing tag is read in any case, like the others")
+	{
+		const RichText text = ParseRichText("[IMG]Coin.png[/IMG]!");
+		REQUIRE(text.Images.size() == 1);
+		CHECK(text.CharacterCount() == 2);
+	}
+	SUBCASE("Godot 4's connected and speed options are read; huge values are kept in range")
+	{
+		CHECK(ParseRichText("[wave connected=0]a[/wave][shake connected=1]b[/shake][tornado connected=1]c[/tornado]").Plain == "abc");
+		CHECK(ParseRichText("[wave connected=2]a").Plain == "[wave connected=2]a");
+		CHECK(ParseRichText("[fade connected=1]a").Plain == "[fade connected=1]a");
+		const RichText rainbow = ParseRichText("[rainbow speed=-2]a[/rainbow][shake rate=1e30]b[/shake]");
+		CHECK(StyleAt(rainbow, 0).RainbowSpeed == -2.0f);
+		CHECK(StyleAt(rainbow, 1).EffectValues[static_cast<size_t>(RichTextEffect::Shake)].x == 10000.0f);
+	}
+}
+
+TEST_CASE("Rich text bars suit the text's units, and an ellipsis of any size fits its line")
+{
+	// World text in meters: half a meter tall text gets a bar a few centimeters thick, not a meter.
+	const RichTextLayout world = LayoutRichText(ParseRichText("[u]Under[/u]"), InterFamily, Settings(0.5f));
+	REQUIRE(world.Bars.size() == 1);
+	CHECK(world.Bars[0].Max.y - world.Bars[0].Min.y == doctest::Approx(0.03f));
+
+	// A small run then a large one: whatever is cut, the line with its "..." stays inside the box.
+	TextLayoutSettings cut = Settings(16.0f, 160.0f, 0.0f);
+	cut.Wrap = false;
+	cut.Overflow = TextOverflow::Ellipsis;
+	for (const char* markup : { "small words then [size=64]BIG WORDS[/size]", "[size=64]BIG[/size] then small words go on", "abcdefghijklmnopqrstuvwxyz" })
+	{
+		const RichTextLayout ended = LayoutRichText(ParseRichText(markup), InterFamily, cut);
+		INFO(markup);
+		REQUIRE(ended.Lines.size() == 1);
+		CHECK(ended.Truncated);
+		CHECK(ended.Lines[0].Width <= 160.0f + 1e-3f);
+		float right = 0.0f;
+		for (const RichTextGlyph& glyph : ended.Glyphs)
+			right = std::max(right, glyph.Quad.Max.x);
+		CHECK(right <= 160.0f + 2.0f);
+	}
+}
+
+TEST_CASE("A rich text color takes the text's place but fades with it, and so do pictures")
+{
+	const RichText text = ParseRichText("[color=#FF0000]a[/color][img color=#00FF00]P.png[/img]b");
+	const RichTextLayout layout = LayoutRichText(text, InterFamily, Settings());
+	REQUIRE(layout.Glyphs.size() == 3);
+	const glm::vec4 faded(0.2f, 0.4f, 0.6f, 0.5f);
+	CHECK(GetRichTextCharacterLook(text, layout.Glyphs[0], faded, 0.0f, -1).Color == glm::vec4(1.0f, 0.0f, 0.0f, 0.5f));
+	CHECK(GetRichTextCharacterLook(text, layout.Glyphs[1], faded, 0.0f, -1).Color == glm::vec4(0.0f, 1.0f, 0.0f, 0.5f));
+	CHECK(GetRichTextCharacterLook(text, layout.Glyphs[2], faded, 0.0f, -1).Color == faded);
 }

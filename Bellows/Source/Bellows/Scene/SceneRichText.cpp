@@ -69,7 +69,8 @@ namespace Bellows {
 		// The rich text a Text shows: its tags read when Rich is on, otherwise its words as they are.
 		void EnsureRichText(TextComponent& text)
 		{
-			// The values combined stay clear of bit 0, which the final '| 1' (never 0: 0 means 'not built') overwrites.
+			// Rich on and off go in as 0x20 and 0x10, not 2 and 1: Combine adds the value, so values one apart can come
+			// out differing only in the lowest bit, which the final '| 1' (never 0: 0 means 'not built') overwrites.
 			const uint64_t key = Combine(std::hash<std::string>()(text.Text), text.Rich ? 0x20u : 0x10u) | 1u;
 			if (key == text.RuntimeRichKey)
 				return;
@@ -162,7 +163,7 @@ namespace Bellows {
 			{
 				glm::vec2 Min { 0.0f }, Max { 0.0f };
 				glm::vec4 Color { 1.0f };
-				std::string Image;		// Empty: a plain color
+				int Image = -1;			// An index into the text's images; -1 for a plain color
 			};
 			std::vector<Batch> Shadows;
 			std::vector<Rect> Rects;
@@ -193,8 +194,7 @@ namespace Bellows {
 				const RichTextStyle& style = rich.Styles[glyph.Style < rich.Styles.size() ? glyph.Style : 0];
 				if (style.Image >= 0 && static_cast<size_t>(style.Image) < rich.Images.size())
 				{
-					list.Rects.push_back({ glyph.Quad.Min + look.Offset, glyph.Quad.Max + look.Offset, look.Color,
-						rich.Images[static_cast<size_t>(style.Image)].Path });
+					list.Rects.push_back({ glyph.Quad.Min + look.Offset, glyph.Quad.Max + look.Offset, look.Color, style.Image });
 					continue;
 				}
 				TextGlyphQuad quad = glyph.Quad;
@@ -267,12 +267,34 @@ namespace Bellows {
 			return own > 0.0f ? settings.Size / own : 1.0f;
 		}
 
-		float ImageAspect(const std::string& path)
+		// Loads a text's pictures once each time its words change, so a missing file isn't looked for every frame.
+		void EnsureRichImages(TextComponent& text)
 		{
-			const Ref<Texture2D> texture = AssetManager::GetTexture(path, TextureColorSpace::Linear);
-			if (!texture || texture->GetHeight() == 0)
+			if (text.RuntimeRichImagesKey == text.RuntimeRichKey)
+				return;
+			text.RuntimeRichImagesKey = text.RuntimeRichKey;
+			text.RuntimeRichImages.clear();
+			for (const RichTextImage& image : text.RuntimeRich.Images)
+				text.RuntimeRichImages.push_back(AssetManager::GetTexture(image.Path, TextureColorSpace::Linear));
+		}
+
+		Ref<Texture2D> RichImage(const TextComponent& text, int image)
+		{
+			return image >= 0 && static_cast<size_t>(image) < text.RuntimeRichImages.size() ? text.RuntimeRichImages[static_cast<size_t>(image)] : nullptr;
+		}
+
+		RichImageAspect ImageAspectOf(const TextComponent& text)
+		{
+			return [&text](const std::string& path)
+			{
+				for (size_t i = 0; i < text.RuntimeRich.Images.size() && i < text.RuntimeRichImages.size(); i++)
+				{
+					const Ref<Texture2D>& texture = text.RuntimeRichImages[i];
+					if (text.RuntimeRich.Images[i].Path == path && texture && texture->GetHeight() > 0)
+						return static_cast<float>(texture->GetWidth()) / static_cast<float>(texture->GetHeight());
+				}
 				return 0.0f;
-			return static_cast<float>(texture->GetWidth()) / static_cast<float>(texture->GetHeight());
+			};
 		}
 
 	}
@@ -284,9 +306,11 @@ namespace Bellows {
 		if (!RichFont(text, -1, RichFontFace::Regular))
 			return nullptr;
 
+		EnsureRichImages(text);
 		uint64_t key = text.RuntimeRichKey;
 		key = Combine(key, text.RuntimeRichFontsKey);
-		for (float value : { settings.Size, settings.BoxSize.x, settings.BoxSize.y, settings.LineSpacing })
+		// The unit scale too: size 20 on a canvas scaled 2 and size 40 unscaled lay out [size=N] differently.
+		for (float value : { settings.Size, settings.BoxSize.x, settings.BoxSize.y, settings.LineSpacing, UnitScale(text, settings) })
 			key = Combine(key, std::hash<float>()(value));
 		key = Combine(key, (static_cast<uint64_t>(settings.Alignment) << 24) | (static_cast<uint64_t>(settings.VerticalAlignment) << 16)
 			| (static_cast<uint64_t>(settings.Overflow) << 8) | (settings.Wrap ? 0x10u : 0u));
@@ -294,7 +318,7 @@ namespace Bellows {
 		if (key != text.RuntimeLayoutKey)
 		{
 			const RichFontLookup fonts = [&text](int family, RichFontFace face) { return RichFont(text, family, face); };
-			text.RuntimeRichLayout = LayoutRichText(text.RuntimeRich, fonts, settings, ImageAspect, UnitScale(text, settings));
+			text.RuntimeRichLayout = LayoutRichText(text.RuntimeRich, fonts, settings, ImageAspectOf(text), UnitScale(text, settings));
 			// The plain layout's place is kept for code that sizes boxes and finds lines.
 			text.RuntimeLayout = TextLayout {};
 			text.RuntimeLayout.Lines = text.RuntimeRichLayout.Lines;
@@ -312,7 +336,8 @@ namespace Bellows {
 		if (!RichFont(text, -1, RichFontFace::Regular))
 			return glm::vec2(0.0f);
 		const RichFontLookup fonts = [&text](int family, RichFontFace face) { return RichFont(text, family, face); };
-		return LayoutRichText(text.RuntimeRich, fonts, settings, ImageAspect, UnitScale(text, settings)).Size;
+		EnsureRichImages(text);
+		return LayoutRichText(text.RuntimeRich, fonts, settings, ImageAspectOf(text), UnitScale(text, settings)).Size;
 	}
 
 	size_t Scene::GetTextCharacterCount(TextComponent& text)
@@ -335,10 +360,18 @@ namespace Bellows {
 		{
 			UIRectStyle rectStyle;
 			rectStyle.Color = rect.Color;
-			const Ref<Texture2D> texture = rect.Image.empty() ? nullptr : AssetManager::GetTexture(rect.Image, TextureColorSpace::Linear);
-			if (!rect.Image.empty() && !texture)
+			const Ref<Texture2D> texture = RichImage(text, rect.Image);
+			if (rect.Image >= 0 && !texture)
 				continue;
-			renderer.SubmitUIRect(origin + rect.Min, origin + rect.Max, rectStyle, texture, entityID, clip);
+			glm::vec2 min = origin + rect.Min, max = origin + rect.Max;
+			// Bars are a share of the text's size; on screen they stay at least a pixel tall to stay visible.
+			if (rect.Image < 0 && max.y - min.y < 1.0f)
+			{
+				const float middle = (min.y + max.y) * 0.5f;
+				min.y = middle - 0.5f;
+				max.y = middle + 0.5f;
+			}
+			renderer.SubmitUIRect(min, max, rectStyle, texture, entityID, clip);
 		}
 		for (const RichDrawList::Batch& batch : list.Glyphs)
 			renderer.SubmitUIText(RichFontRef(text, batch.Family, batch.Face), batch.Layout, origin, style, entityID, clip);
@@ -361,8 +394,8 @@ namespace Bellows {
 			glm::vec4 uv(0.0f, 0.0f, 1.0f, 1.0f);
 			if (!ClipRect(min, max, uv, clip))
 				continue;
-			const Ref<Texture2D> texture = rect.Image.empty() ? nullptr : AssetManager::GetTexture(rect.Image, TextureColorSpace::Linear);
-			if (!rect.Image.empty() && !texture)
+			const Ref<Texture2D> texture = RichImage(text, rect.Image);
+			if (rect.Image >= 0 && !texture)
 				continue;
 			const auto corner = [&](float x, float y, float u, float v)
 			{
@@ -388,6 +421,9 @@ namespace Bellows {
 			return -1;
 		for (const RichTextLinkArea& area : text.RuntimeRichLayout.LinkAreas)
 		{
+			// A link still to be typed out isn't there to click.
+			if (text.VisibleCharacters >= 0 && area.FirstCharacter >= static_cast<uint32_t>(text.VisibleCharacters))
+				continue;
 			if (point.x >= area.Min.x && point.x <= area.Max.x && point.y >= area.Min.y && point.y <= area.Max.y)
 				return area.Link;
 		}

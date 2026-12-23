@@ -1167,40 +1167,48 @@ has a value that can't be read, shows as written.
 | Tag | Does |
 | --- | --- |
 | `[b]` `[i]` `[u]` `[s]` | Bold, italic, underline, strikethrough. |
-| `[color=red]`, `[color=#RRGGBB]` | Color: a name or `#RGB`, `#RGBA`, `#RRGGBB`, `#RRGGBBAA`; multiplied by `color`. |
-| `[size=24]`, `[size=150%]` | Size in the text's own units (like `size`), or a percentage of `size`. |
+| `[color=red]`, `[color=#RRGGBB]` | Color: a name or `#RGB`, `#RGBA`, `#RRGGBB`, `#RRGGBBAA`. It takes the place of `color`, but `color`'s alpha still fades it. |
+| `[size=24]`, `[size=150%]` | Size in the text's own units, like `size` (reference pixels on screen, meters in the world), or a percentage of `size`. |
 | `[font=Fonts/Lato.ttf]` | Another font (its bold and italic faces are found beside it). |
 | `[outline_size=1]`, `[outline_color=black]` | An outline 1/16 em wide (at most 1.28, which is 0.08 em), and its color. |
 | `[shadow]`, `[shadow color=#00000080 x=2 y=2]` | A drop shadow, offset in sixteenths of an em. |
 | `[url=shop]Buy[/url]`, `[url]https://...[/url]` | A link, underlined; clicking it sends `link clicked (target, entity)`. |
-| `[img]Icons/Coin.png[/img]`, `[img=24x24]...`, `[img width=24 height=24 color=red]...` | A picture in the line, as tall as the text and as wide as its shape, or the given size (0 keeps the shape). |
+| `[img]Icons/Coin.png[/img]`, `[img=24x24]...`, `[img width=24 height=24 color=red]...` | A picture in the line, as tall as the text and as wide as its shape, or the given size in the text's own units (pixels on screen, meters in the world; 0 keeps the shape). |
 | `[wave amp=50 freq=5]` | Letters bob up and down. |
 | `[shake rate=20 level=5]` | Letters jitter. |
-| `[rainbow freq=1 sat=0.8 val=0.8]` | Colors cycle through the rainbow. |
+| `[rainbow freq=1 sat=0.8 val=0.8 speed=1]` | Colors cycle through the rainbow: `freq` sets how close together the colors are, `speed` how fast they move (negative: backward, 0: still). |
 | `[pulse color=#ffffff40 freq=1 ease=-2]` | The color pulses toward `color`. |
 | `[fade start=4 length=14]` | Letters fade out from `start` characters into the tag over `length` characters. |
 | `[tornado radius=10 freq=1]` | Letters circle in place. |
 | `[lb]` `[rb]` | The brackets `[` and `]` themselves. |
 
-Effect values are Godot's, scaled to the text: an amplitude of 50 at a size of 16 moves a letter as
-far as it does in Godot. Every effect value is optional and any order works.
+Effect values are Godot 4's, scaled to the text: an amplitude of 50 at a size of 16 moves a letter as
+far as it does in Godot. Every effect value is optional and any order works, and each is kept between
+-10000 and 10000. Godot's `connected=1` or `connected=0` on wave, shake and tornado is accepted and
+changes nothing, since Bellows moves every letter on its own.
 
 Links work on screen text and world text alike. On screen, text with a link under the pointer stops
 the pointer like a button. `link clicked` goes to the text's scripts and its parents', like
-`clicked`.
+`clicked`. A link inside a button's label sends both: `link clicked`, then the button's `clicked`. A
+link that `visible_characters` hasn't reached yet, or that text cut off at its box hides, can't be
+clicked.
 
 ```python
-dialog = entity.get_component("Text")
-dialog.rich = True
-dialog.text = "[b]Old Dan:[/b] The [color=gold]seeds[/color] are [wave]ready[/wave]. [url=shop]Open the shop[/url]"
-dialog.visible_characters = 0
-dialog.typing_speed = 40
+class Dialog(bellows.Script):
+    """On a Text: types a line out, then opens the shop when its link is clicked."""
 
-def on_event(self, name, *values):
-    if name == "link clicked" and values[0] == "shop":
-        open_shop()
-    elif name == "typed":
-        show_continue_arrow()
+    def on_create(self):
+        line = self.entity.get_component(bellows.Text)
+        line.rich = True
+        line.text = "[b]Old Dan:[/b] The [color=gold]seeds[/color] are [wave]ready[/wave]. [url=shop]Open the shop[/url]"
+        line.visible_characters = 0
+        line.typing_speed = 40
+
+    def on_event(self, name, *values):
+        if name == "link clicked" and values[0] == "shop":
+            bellows.find_entity("Shop").get_component(bellows.UICanvas).visible = True
+        elif name == "typed":
+            bellows.find_entity("Continue").get_component(bellows.Text).visible = True
 ```
 
 The text is centered on the entity and faces its forward axis (-Z) unless `face_camera` is set; the

@@ -1069,6 +1069,8 @@ namespace Bellows {
 		uint64_t RuntimeRichKey = 0;
 		std::vector<Ref<Font>> RuntimeRichFonts;	// (family + 1) * 4 + face; family -1 is its own
 		uint64_t RuntimeRichFontsKey = 0;
+		std::vector<Ref<Texture2D>> RuntimeRichImages;	// One per RuntimeRich.Images, loaded once per text (a missing one stays empty)
+		uint64_t RuntimeRichImagesKey = 0;
 		float RuntimeTyped = 0.0f;					// Characters typed so far, with the part of the next one
 		glm::mat4 RuntimeWorldTransform { 1.0f };	// World text: layout to world, as last drawn (for clicking links)
 

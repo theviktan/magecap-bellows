@@ -7,6 +7,7 @@
 #include <charconv>
 #include <cmath>
 #include <optional>
+#include <unordered_map>
 
 namespace Bellows {
 
@@ -19,6 +20,8 @@ namespace Bellows {
 		// Effect sizes in Godot's tags are pixels at its usual 16 pixel text; here they scale with the text.
 		constexpr float c_GodotTextSize = 16.0f;
 		constexpr float c_MaxRichOutline = 0.08f;	// ems
+		constexpr size_t c_MaxTagLength = 256;		// Characters between a tag's brackets
+		constexpr float c_MaxEffectValue = 10000.0f;	// Effect settings are kept to plus or minus this
 
 		std::string_view Trim(std::string_view text)
 		{
@@ -27,6 +30,22 @@ namespace Bellows {
 			while (!text.empty() && (text.back() == ' ' || text.back() == '\t'))
 				text.remove_suffix(1);
 			return text;
+		}
+
+		// Where an [img]'s "[/img]" starts, in any case, as tag names are read.
+		size_t FindClosingImage(std::string_view markup, size_t from)
+		{
+			constexpr std::string_view c_Closing = "[/img]";
+			for (size_t at = markup.find("[/", from); at != std::string_view::npos; at = markup.find("[/", at + 1))
+			{
+				if (markup.size() - at < c_Closing.size())
+					break;
+				const bool same = std::equal(c_Closing.begin(), c_Closing.end(), markup.begin() + static_cast<std::ptrdiff_t>(at),
+					[](char a, char b) { return a == static_cast<char>(std::tolower(static_cast<unsigned char>(b))); });
+				if (same)
+					return at;
+			}
+			return std::string_view::npos;
 		}
 
 		std::optional<float> ParseNumber(std::string_view text)
@@ -73,11 +92,17 @@ namespace Bellows {
 		std::optional<Tag> ReadTag(std::string_view body)
 		{
 			Tag tag;
+			// As in Godot, a name follows its bracket at once: "a [ b ] c" is words in brackets, not bold.
+			const auto startsWithSpace = [](std::string_view text) { return !text.empty() && (text.front() == ' ' || text.front() == '\t'); };
+			if (startsWithSpace(body))
+				return std::nullopt;
 			body = Trim(body);
 			if (!body.empty() && body.front() == '/')
 			{
 				tag.Closing = true;
 				body.remove_prefix(1);
+				if (startsWithSpace(body))
+					return std::nullopt;
 				tag.Name = Lower(Trim(body));
 				if (tag.Name.empty())
 					return std::nullopt;
@@ -235,6 +260,7 @@ namespace Bellows {
 			explicit Parser(RichText& out) : m_Out(out)
 			{
 				m_Out.Styles.push_back(RichTextStyle {});
+				m_StyleIndices.emplace(HashStyle(m_Out.Styles.front()), 0);
 				m_Stack.push_back({ std::string(), RichTextStyle {}, 0, -1 });
 			}
 
@@ -250,20 +276,17 @@ namespace Bellows {
 						i = next == std::string_view::npos ? markup.size() : next;
 						continue;
 					}
-					const size_t close = markup.find(']', i + 1);
-					if (close == std::string_view::npos)
-					{
-						AppendText(markup.substr(i));
-						break;
-					}
-					const std::string_view whole = markup.substr(i, close - i + 1);
-					const std::optional<Tag> tag = ReadTag(markup.substr(i + 1, close - i - 1));
-					size_t after = close + 1;
+					// A tag is short; looking no further than c_MaxTagLength for its ']' keeps text full of
+					// brackets (a player's chat) from taking time that grows with the square of its length.
+					const size_t close = markup.substr(0, std::min(markup.size(), i + 2 + c_MaxTagLength)).find(']', i + 1);
+					size_t after = close == std::string_view::npos ? close : close + 1;
+					const std::optional<Tag> tag = close == std::string_view::npos ? std::nullopt : ReadTag(markup.substr(i + 1, close - i - 1));
 					if (!tag || !Apply(*tag, markup, after))
 					{
-						// Not a tag Bellows knows: shown as written, and what follows is read as usual.
-						AppendText(whole.substr(0, 1));
-						i++;
+						// Not a tag Bellows knows: shown as written, up to the next bracket, and what follows is read as usual.
+						const size_t next = markup.find('[', i + 1);
+						AppendText(markup.substr(i, next == std::string_view::npos ? std::string_view::npos : next - i));
+						i = next == std::string_view::npos ? markup.size() : next;
 						continue;
 					}
 					i = after;
@@ -280,15 +303,34 @@ namespace Bellows {
 
 			uint16_t StyleIndex(const RichTextStyle& style)
 			{
-				for (size_t i = 0; i < m_Out.Styles.size(); i++)
+				// Looked up by a hash, so text with thousands of links or colors stays quick.
+				const size_t hash = HashStyle(style);
+				const auto [first, last] = m_StyleIndices.equal_range(hash);
+				for (auto it = first; it != last; ++it)
 				{
-					if (m_Out.Styles[i] == style)
-						return static_cast<uint16_t>(i);
+					if (m_Out.Styles[it->second] == style)
+						return it->second;
 				}
+				// Past the limit, characters take the text's own look (style 0: no link, no image), never
+				// another run's link or picture.
 				if (m_Out.Styles.size() >= c_MaxStyles)
-					return static_cast<uint16_t>(m_Out.Styles.size() - 1);
+					return 0;
 				m_Out.Styles.push_back(style);
-				return static_cast<uint16_t>(m_Out.Styles.size() - 1);
+				const uint16_t index = static_cast<uint16_t>(m_Out.Styles.size() - 1);
+				m_StyleIndices.emplace(hash, index);
+				return index;
+			}
+
+			static size_t HashStyle(const RichTextStyle& style)
+			{
+				size_t hash = std::hash<int>()(style.Link) ^ (std::hash<int>()(style.Image) << 1);
+				const auto mix = [&hash](size_t value) { hash ^= value + 0x9E3779B97F4A7C15ull + (hash << 6) + (hash >> 2); };
+				mix(std::hash<int>()(style.Font));
+				mix(static_cast<size_t>(style.Bold) | (static_cast<size_t>(style.Italic) << 1) | (static_cast<size_t>(style.Underline) << 2)
+					| (static_cast<size_t>(style.Strikethrough) << 3) | (static_cast<size_t>(style.Effects) << 4));
+				for (float value : { style.Size, style.SizeScale, style.Color.r, style.Color.g, style.Color.b, style.Color.a, style.OutlineWidth })
+					mix(std::hash<float>()(value));
+				return hash;
 			}
 
 			void AppendText(std::string_view text)
@@ -445,7 +487,7 @@ namespace Bellows {
 				else if (tag.Name == "img")
 				{
 					// [img]path[/img], [img=WxH]path[/img], [img width=W height=H color=...]path[/img]
-					const size_t end = markup.find("[/img]", after);
+					const size_t end = FindClosingImage(markup, after);
 					if (end == std::string_view::npos)
 						return false;
 					RichTextImage image;
@@ -519,14 +561,33 @@ namespace Bellows {
 						if (!ReadOptionalNumber(tag, kind.Settings[i].Key, values[i]))
 							return false;
 					}
-					// Every option must be one of the effect's.
+					// Every option must be one of the effect's. Godot's 'connected' (whether letters joined into one
+					// ligature move together) is read and needs nothing here: Bellows draws every letter on its own.
+					const bool movesLetters = kind.Effect == RichTextEffect::Wave || kind.Effect == RichTextEffect::Shake
+						|| kind.Effect == RichTextEffect::Tornado;
 					for (const auto& [key, value] : tag.Options)
 					{
 						const bool known = std::any_of(std::begin(kind.Settings), std::end(kind.Settings),
-							[&](const Setting& setting) { return setting.Key && key == setting.Key; }) || (kind.Effect == RichTextEffect::Pulse && key == "color");
+							[&](const Setting& setting) { return setting.Key && key == setting.Key; })
+							|| (kind.Effect == RichTextEffect::Pulse && key == "color") || (movesLetters && key == "connected")
+							|| (kind.Effect == RichTextEffect::Rainbow && key == "speed");
 						if (!known)
 							return false;
 					}
+					if (movesLetters)
+					{
+						float connected = 1.0f;
+						if (!ReadOptionalNumber(tag, "connected", connected) || (connected != 0.0f && connected != 1.0f))
+							return false;
+					}
+					if (kind.Effect == RichTextEffect::Rainbow)
+					{
+						if (!ReadOptionalNumber(tag, "speed", style.RainbowSpeed))
+							return false;
+						style.RainbowSpeed = std::clamp(style.RainbowSpeed, -c_MaxEffectValue, c_MaxEffectValue);
+					}
+					// Huge values would only break the math (a shake's rate past what an integer holds).
+					values = glm::clamp(values, glm::vec3(-c_MaxEffectValue), glm::vec3(c_MaxEffectValue));
 					if (kind.Effect == RichTextEffect::Pulse)
 					{
 						if (const std::string* color = tag.Option("color"); color && !ParseRichTextColor(*color, style.PulseColor))
@@ -547,6 +608,7 @@ namespace Bellows {
 		private:
 			RichText& m_Out;
 			std::vector<Open> m_Stack;
+			std::unordered_multimap<size_t, uint16_t> m_StyleIndices;
 		};
 
 	}
@@ -843,22 +905,43 @@ namespace Bellows {
 		{
 			Span& span = lines[l];
 			float ellipsisWidth = 0.0f;
-			const Measured* ellipsisFrom = nullptr;
 			if (ellipsis[l])
 			{
-				// The ellipsis takes the look of the last character it follows.
-				const size_t from = span.Count > 0 ? span.First + span.Count - 1 : std::min(span.First, count > 0 ? count - 1 : 0);
-				ellipsisFrom = count > 0 ? &characters[from] : nullptr;
-				if (ellipsisFrom && ellipsisFrom->FontRef)
+				// The ellipsis takes the look of the last character it follows, so it's measured again after
+				// each cut: a large letter's "..." is wider than a small one's.
+				const auto ellipsisWidthAfter = [&](size_t kept)
 				{
-					const Font& font = *ellipsisFrom->FontRef;
-					ellipsisWidth = font.HasGlyph(c_Ellipsis) ? font.GetGlyph(c_Ellipsis).Advance * ellipsisFrom->Size
-						: font.GetGlyph('.').Advance * ellipsisFrom->Size * 3.0f;
+					if (count == 0)
+						return 0.0f;
+					const Measured& from = characters[kept > 0 ? span.First + kept - 1 : std::min(span.First, count - 1)];
+					if (!from.FontRef)
+						return 0.0f;
+					return from.FontRef->HasGlyph(c_Ellipsis) ? from.FontRef->GetGlyph(c_Ellipsis).Advance * from.Size
+						: from.FontRef->GetGlyph('.').Advance * from.Size * 3.0f;
+				};
+				ellipsisWidth = ellipsisWidthAfter(span.Count);
+				for (int attempt = 0; attempt < 4 && boxWidth > 0.0f; attempt++)
+				{
+					// The most characters that fit beside the ellipsis, found by halving (widthOf walks the
+					// characters, so cutting one at a time would take time that grows with the square of a line).
+					size_t low = 0, high = span.Count;
+					while (low < high)
+					{
+						const size_t middle = (low + high + 1) / 2;
+						if (widthOf(span.First, middle) + ellipsisWidth <= boxWidth)
+							low = middle;
+						else
+							high = middle - 1;
+					}
+					span.Count = low;
+					while (span.Count > 0 && IsSpace(characters[span.First + span.Count - 1].Codepoint))
+						span.Count--;
+					const float measured = ellipsisWidthAfter(span.Count);
+					const bool fits = measured <= ellipsisWidth;
+					ellipsisWidth = measured;
+					if (fits)
+						break;
 				}
-				while (span.Count > 0 && boxWidth > 0.0f && widthOf(span.First, span.Count) + ellipsisWidth > boxWidth)
-					span.Count--;
-				while (span.Count > 0 && IsSpace(characters[span.First + span.Count - 1].Codepoint))
-					span.Count--;
 				layout.Truncated = true;
 				ellipsisFor[l] = static_cast<uint32_t>(span.Count > 0 ? span.First + span.Count - 1 : span.First);
 			}
@@ -900,7 +983,9 @@ namespace Bellows {
 				if (!run.Open)
 					return;
 				run.Open = false;
-				const float thickness = std::max(run.Size * 0.06f, 1.0f);
+				// In the text's own units, so it suits world text in meters as well as screen text in pixels
+				// (the screen keeps bars at least a pixel tall when it draws them).
+				const float thickness = run.Size * 0.06f;
 				const float y = isUnderline ? line.Baseline + run.Size * 0.1f : line.Baseline - run.Size * 0.28f;
 				layout.Bars.push_back({ glm::vec2(run.Start, y - thickness * 0.5f), glm::vec2(run.End, y + thickness * 0.5f), run.Style, run.First, run.Last });
 			};
@@ -911,7 +996,8 @@ namespace Bellows {
 				link.Open = false;
 				const float ascent = link.FontRef ? link.FontRef->GetAscender() * link.Size : link.Size;
 				const float descent = link.FontRef ? -link.FontRef->GetDescender() * link.Size : link.Size * 0.25f;
-				layout.LinkAreas.push_back({ glm::vec2(link.Start, line.Baseline - ascent), glm::vec2(link.End, line.Baseline + descent), link.Link });
+				layout.LinkAreas.push_back({ glm::vec2(link.Start, line.Baseline - ascent), glm::vec2(link.End, line.Baseline + descent), link.Link,
+					link.First });
 			};
 
 			const size_t total = span.Count + (ellipsis[l] ? 1 : 0);
@@ -1037,10 +1123,14 @@ namespace Bellows {
 		RichTextCharacterLook look;
 		const RichTextStyle& style = text.Styles[glyph.Style < text.Styles.size() ? glyph.Style : 0];
 		look.Visible = visibleCharacters < 0 || glyph.Character < static_cast<uint32_t>(visibleCharacters);
-		look.Color = style.HasColor ? style.Color : baseColor;
-		// An image keeps its own colors, tinted only by its tag's color.
+		// A [color] takes the place of the text's color, but the text's alpha still fades it, as it does the rest.
+		look.Color = style.HasColor ? glm::vec4(glm::vec3(style.Color), style.Color.a * baseColor.a) : baseColor;
+		// An image keeps its own colors, tinted only by its tag's color, and fades with the text.
 		if (style.Image >= 0 && static_cast<size_t>(style.Image) < text.Images.size())
-			look.Color = text.Images[static_cast<size_t>(style.Image)].Color;
+		{
+			const glm::vec4& tint = text.Images[static_cast<size_t>(style.Image)].Color;
+			look.Color = glm::vec4(glm::vec3(tint), tint.a * baseColor.a);
+		}
 		if (style.Effects == 0)
 			return look;
 
@@ -1069,7 +1159,9 @@ namespace Bellows {
 		if (style.HasEffect(RichTextEffect::Rainbow))
 		{
 			const glm::vec3& v = style.EffectValues[static_cast<size_t>(RichTextEffect::Rainbow)];
-			look.Color = glm::vec4(HsvToRgb(time * v.x + x / 50.0f, std::clamp(v.y, 0.0f, 1.0f), std::clamp(v.z, 0.0f, 1.0f)), look.Color.a);
+			// As Godot 4: freq is how many rainbows fit in 50 pixels of text, and speed how fast they move along it.
+			const float hue = std::max(v.x, 0.0f) * std::abs(time * style.RainbowSpeed + x / 50.0f);
+			look.Color = glm::vec4(HsvToRgb(hue, std::clamp(v.y, 0.0f, 1.0f), std::clamp(v.z, 0.0f, 1.0f)), look.Color.a);
 		}
 		if (style.HasEffect(RichTextEffect::Pulse))
 		{

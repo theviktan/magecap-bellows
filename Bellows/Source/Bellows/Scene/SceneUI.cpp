@@ -750,7 +750,7 @@ namespace Bellows {
 		std::vector<entt::entity> linked;
 		for (auto [handle, text] : m_Registry.view<TextComponent>(entt::exclude<InactiveComponent>).each())
 		{
-			if (text.Rich && text.Visible && !text.RuntimeRich.Links.empty() && !m_UIEntities.contains(handle))
+			if (text.Rich && text.Visible && !text.Text.empty() && !text.RuntimeRich.Links.empty() && !m_UIEntities.contains(handle))
 				linked.push_back(handle);
 		}
 		RenderCamera view;
@@ -773,6 +773,10 @@ namespace Bellows {
 			if (distance <= 0.0f || distance >= nearestDistance)
 				continue;
 			const glm::vec4 local = glm::inverse(toWorld) * glm::vec4(origin + direction * distance, 1.0f);
+			// Text cut off at its box can't be clicked where it isn't drawn.
+			const bool clipped = text.Overflow == TextOverflow::Clip && text.BoxSize.x > 0.0f && text.BoxSize.y > 0.0f;
+			if (clipped && (local.x < 0.0f || local.y < 0.0f || local.x > text.BoxSize.x || local.y > text.BoxSize.y))
+				continue;
 			if (const int link = FindRichTextLink(text, glm::vec2(local)); link >= 0)
 			{
 				nearest = { m_Registry.get<IDComponent>(handle).ID, link };

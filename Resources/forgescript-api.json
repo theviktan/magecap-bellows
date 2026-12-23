@@ -9087,6 +9087,30 @@
 				}
 			],
 			"doc": "Sent up from a focused widget (or a modal canvas) when the player presses Esc or the gamepad's B"
+		},
+		{
+			"name": "link clicked",
+			"values": [
+				{
+					"name": "target",
+					"type": "str"
+				},
+				{
+					"name": "text",
+					"type": "Entity"
+				}
+			],
+			"doc": "Sent up from a Text with rich on when the player clicks one of its [url] links: the link's target, and the text"
+		},
+		{
+			"name": "typed",
+			"values": [
+				{
+					"name": "text",
+					"type": "Entity"
+				}
+			],
+			"doc": "Sent up from a Text when its typing_speed has shown its last character"
 		}
 	],
 	"event_files": [

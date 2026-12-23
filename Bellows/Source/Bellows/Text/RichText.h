@@ -50,6 +50,7 @@ namespace Bellows {
 		// Each effect's settings, as its tag gives them (see the tags' docs): up to three numbers and a color.
 		std::array<glm::vec3, RichTextEffectCount> EffectValues {};
 		glm::vec4 PulseColor { 1.0f, 1.0f, 1.0f, 0.25f };
+		float RainbowSpeed = 1.0f;				// [rainbow speed=...]: rainbows a second (freq is how close together)
 
 		bool HasEffect(RichTextEffect effect) const { return (Effects >> static_cast<uint8_t>(effect)) & 1u; }
 		bool operator==(const RichTextStyle&) const = default;
@@ -116,6 +117,7 @@ namespace Bellows {
 	{
 		glm::vec2 Min { 0.0f }, Max { 0.0f };
 		int Link = -1;
+		uint32_t FirstCharacter = 0;	// The area's first character, so a link still to be typed isn't clickable
 	};
 
 	struct RichTextLayout

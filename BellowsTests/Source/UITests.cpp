@@ -14,6 +14,7 @@
 #include "Bellows/UI/UILayout.h"
 #include "Bellows/UI/UIWidgets.h"
 
+#include <algorithm>
 #include <cstring>
 #include <filesystem>
 #include <functional>
@@ -1470,6 +1471,16 @@ TEST_CASE("Clicking a link in rich screen text sends 'link clicked' with its tar
 		CHECK(ui.EventsFrom(cover) == Names { "focused", "clicked" });
 		for (const auto& event : ui.Events)
 			CHECK(event.Name != "link clicked");
+	}
+	SUBCASE("A link that typing hasn't reached yet can't be clicked")
+	{
+		text.VisibleCharacters = 6;	// "Go to " shows; the link starts at the 7th character
+		ui.Click(onLink);
+		for (const auto& event : ui.Events)
+			CHECK(event.Name != "link clicked");
+		text.VisibleCharacters = 7;
+		ui.Click(onLink);
+		CHECK(std::count_if(ui.Events.begin(), ui.Events.end(), [](const auto& event) { return event.Name == "link clicked"; }) == 3);
 	}
 	SUBCASE("Plain text doesn't read the tags, so it has no links")
 	{
