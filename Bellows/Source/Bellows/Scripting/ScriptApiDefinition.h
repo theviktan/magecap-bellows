@@ -4696,7 +4696,7 @@ namespace Bellows::Scripting {
 		image.Property("texture", [](const UIImageRef& r) { return r.Get().TexturePath; }, [](const UIImageRef& r, const std::string& v) { r.Get().TexturePath = v; },
 			"An image in the assets stretched over the rect; empty draws a plain color");
 		image.Property("color", [](const UIImageRef& r) { return ColorValue { r.Get().Color }; }, [](const UIImageRef& r, const ColorValue& v) { r.Get().Color = v.Value; },
-			"Multiplies the texture");
+			"Multiplies the texture. Not drawn while theme_style is on: the theme gives the color then");
 		image.Property("corner_radius", [](const UIImageRef& r) { return r.Get().CornerRadius; },
 			[](const UIImageRef& r, float v) { r.Get().CornerRadius = std::max(v, 0.0f); }, "In reference pixels");
 		image.Property("border_width", [](const UIImageRef& r) { return r.Get().BorderWidth; },

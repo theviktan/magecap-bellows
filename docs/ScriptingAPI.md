@@ -1629,7 +1629,8 @@ the label keeps its own `color`, at half strength while its widget isn't interac
   built in, with no file: `"Builtin/MageCap.btheme"`, the MageCap look (navy, slate, off-white, an
   orange accent, and the default); `"Builtin/Light.btheme"` (white panels, dark text, a blue accent);
   and `"Builtin/Dark.btheme"` (charcoal panels, light text, a blue accent). Light and Dark keep text
-  at 4.5:1 contrast or more and control edges at 3:1 or more. Name a theme to keep a UI looking the
+  at 4.5:1 contrast or more against what it sits on, and the edges of fields, check boxes and dropdowns,
+  and the accent, at 3:1 or more against the panel. Name a theme to keep a UI looking the
   same whatever theme the game uses.
 * The game's theme draws every canvas without a theme of its own. It starts as the project's
   (**Project Settings > Game UI > UI Theme**; empty for the built-in MageCap look).
@@ -1641,7 +1642,8 @@ the label keeps its own `color`, at half strength while its widget isn't interac
 * `UIImage.theme_style`: the image draws in its canvas theme's style instead of its own `color`,
   `corner_radius` and border: its widget's (a button, dropdown or text input on the same entity) for
   its state, or the theme's `Panel` style. **Create > UI** panels, scroll lists and widgets start with
-  it on, so switching the theme restyles them; images without it keep their own look.
+  it on, so switching the theme restyles them; images without it keep their own look. While it's on,
+  `color` isn't drawn. A panel looks the same in every state (only the `Panel` style's `Normal` is used).
 * `UIRect.tooltip`: text shown in a small box by the pointer once it has rested on the rect for the
   theme's `TooltipDelay`; `""` for none. It shows on disabled UI too (to say why it's disabled), not
   on UI behind something that stops the pointer, and a click hides it until the pointer moves to
@@ -1674,7 +1676,9 @@ the label keeps its own `color`, at half strength while its widget isn't interac
     `Volume` from 0 to 1 (1 if not given). Leave one out for silence. Each plays at most once a frame,
     and a script setting a value plays nothing. The built-in theme has no sounds.
   The editor's Inspector edits a `.btheme` (select it in the Content panel; **+ → UI Theme** makes one
-  from a built-in look), with a preview of every widget in every state.
+  from a built-in look), with a preview of every widget in every state. It reads the file again when
+  it changes somewhere else, and asks before writing over such a change. A theme named in **Project
+  Settings** isn't renamed with the file (like the Start Scene): pick it again after renaming.
   Wrong values are reported in the Console and keep the built-in value. A theme that can't be read
   draws with the built-in one. Edited themes are picked up when reloaded (Content panel, or
   `bellows.editor.reload_asset`).

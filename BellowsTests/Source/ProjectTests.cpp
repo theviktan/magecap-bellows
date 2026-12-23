@@ -206,6 +206,8 @@ TEST_CASE("Projects are created, saved and loaded")
 	project->GetConfig().HDRPeakBrightness = 1500.0f;
 	project->GetConfig().HDRUIBrightness = 240.0f;
 	project->GetConfig().Mixer.Find("Music")->Volume = 0.3f;
+	CHECK(project->GetConfig().UITheme.empty());	// The built-in MageCap look unless a project picks one
+	project->GetConfig().UITheme = "Builtin/Dark.btheme";
 	// New projects start with the default input actions.
 	CHECK(project->GetConfig().InputActions == InputMap::GetDefaultActions());
 	project->GetConfig().InputActions["dash"] = { InputBinding::Key(KeyCode::LeftShift), InputBinding::Gamepad(GamepadButton::RightBumper) };
@@ -222,6 +224,7 @@ TEST_CASE("Projects are created, saved and loaded")
 	CHECK(loaded->GetConfig().HDRPeakBrightness == doctest::Approx(1500.0f));
 	CHECK(loaded->GetConfig().HDRUIBrightness == doctest::Approx(240.0f));
 	CHECK(loaded->GetConfig().Mixer.Find("Music")->Volume == doctest::Approx(0.3f));
+	CHECK(loaded->GetConfig().UITheme == "Builtin/Dark.btheme");
 	CHECK(loaded->GetConfig().Mixer.Find("Effects")->Volume == doctest::Approx(1.0f));
 	CHECK(loaded->GetConfig().InputActions == project->GetConfig().InputActions);
 	loaded->ApplyInputSettings();

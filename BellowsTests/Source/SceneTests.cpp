@@ -98,6 +98,7 @@ namespace {
 		text.OutlineWidth = 0.05f;
 		text.OutlineColor = glm::vec4(0.0f, 0.0f, 0.2f, 1.0f);
 		text.FaceCamera = true;
+		text.Style = UITextStyleKind::Heading;
 		text.Visible = false;
 
 		auto& canvas = entity.AddComponent<UICanvasComponent>();
@@ -117,6 +118,7 @@ namespace {
 		rect.Interactable = false;
 		rect.Focusable = true;
 		rect.StyleClass = "danger";
+		rect.Tooltip = "Opens the map\nShortcut: M";
 		rect.WidthSizing = UISizing::Fill;
 		auto& image = entity.AddComponent<UIImageComponent>();
 		image.TexturePath = "Textures/Panel.png";
@@ -126,6 +128,7 @@ namespace {
 		image.BorderColor = glm::vec4(0.96f, 0.53f, 0.23f, 1.0f);
 		image.Visible = false;
 		image.SliceBorder = glm::vec4(8.0f, 6.0f, 8.0f, 10.0f);
+		image.ThemeStyle = true;
 		auto& layout = entity.AddComponent<UILayoutComponent>();
 		layout.Direction = UILayoutDirection::Grid;
 		layout.Spacing = 12.0f;
@@ -389,6 +392,7 @@ TEST_CASE("Scene serialization round-trips every component")
 	CHECK(text.OutlineWidth == doctest::Approx(0.05f));
 	CHECK(text.OutlineColor == glm::vec4(0.0f, 0.0f, 0.2f, 1.0f));
 	CHECK(text.FaceCamera);
+	CHECK(text.Style == UITextStyleKind::Heading);
 	CHECK_FALSE(text.Visible);
 
 	const UICanvasComponent& canvas = loadedChild.GetComponent<UICanvasComponent>();
@@ -408,6 +412,7 @@ TEST_CASE("Scene serialization round-trips every component")
 	CHECK_FALSE(rect.Interactable);
 	CHECK(rect.Focusable);
 	CHECK(rect.StyleClass == "danger");
+	CHECK(rect.Tooltip == "Opens the map\nShortcut: M");
 	CHECK(rect.WidthSizing == UISizing::Fill);
 	CHECK(rect.HeightSizing == UISizing::Fixed);
 	const UIImageComponent& image = loadedChild.GetComponent<UIImageComponent>();
@@ -418,6 +423,7 @@ TEST_CASE("Scene serialization round-trips every component")
 	CHECK(image.BorderColor == glm::vec4(0.96f, 0.53f, 0.23f, 1.0f));
 	CHECK_FALSE(image.Visible);
 	CHECK(image.SliceBorder == glm::vec4(8.0f, 6.0f, 8.0f, 10.0f));
+	CHECK(image.ThemeStyle);
 	const UILayoutComponent& layout = loadedChild.GetComponent<UILayoutComponent>();
 	CHECK(layout.Direction == UILayoutDirection::Grid);
 	CHECK(layout.Spacing == doctest::Approx(12.0f));

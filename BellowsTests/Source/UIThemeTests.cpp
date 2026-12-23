@@ -320,7 +320,7 @@ TEST_CASE("The built-in Light and Dark themes load by name and keep text and con
 		// Every text style reads on the panel (captions too).
 		for (UITextStyleKind kind : { UITextStyleKind::Title, UITextStyleKind::Heading, UITextStyleKind::Body, UITextStyleKind::Caption })
 			CHECK(Contrast(theme->GetTextStyle(kind).Color, panel) >= 4.5f);
-		// Button labels read on their buttons; a primary button's 28 px label is large text (3:1), the rest 4.5:1.
+		// Button labels read on their buttons, primary and danger ones too.
 		const UIStateStyle& button = theme->Get(UIThemeWidget::Button).Get(UIWidgetState::Normal);
 		CHECK(Contrast(button.Text, button.Background) >= 4.5f);
 		for (const char* styleClass : { "primary", "danger" })
@@ -333,6 +333,11 @@ TEST_CASE("The built-in Light and Dark themes load by name and keep text and con
 		CHECK(Contrast(input.Border, panel) >= 3.0f);
 		const UIStateStyle& toggle = theme->Get(UIThemeWidget::Toggle).Get(UIWidgetState::Normal);
 		CHECK(Contrast(toggle.Border, panel) >= 3.0f);
+		const UIStateStyle& dropdown = theme->Get(UIThemeWidget::Dropdown).Get(UIWidgetState::Normal);
+		CHECK(Contrast(dropdown.Border, panel) >= 3.0f);
+		CHECK(Contrast(dropdown.Text, dropdown.Background) >= 4.5f);
+		const UIStateStyle& tooltip = theme->Get(UIThemeWidget::Tooltip).Get(UIWidgetState::Normal);
+		CHECK(Contrast(tooltip.Text, tooltip.Background) >= 4.5f);
 		CHECK(Contrast(theme->Accent, panel) >= 3.0f);	// The focus ring
 	}
 }

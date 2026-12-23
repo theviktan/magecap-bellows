@@ -615,7 +615,8 @@ namespace Bellows {
 				{
 					// The theme's whole look for its widget (a panel when it has none), its state included.
 					const UIWidgetStyle& style = theme.Get(imageWidget, styleClass);
-					const UIStateStyle& state = style.Get(widgetState);
+					// A panel looks the same whatever the pointer does, and when it lets clicks through.
+					const UIStateStyle& state = style.Get(imageWidget == UIThemeWidget::Panel ? UIWidgetState::Normal : widgetState);
 					if (!button)
 						color = state.Background;
 					cornerRadius = style.CornerRadius;

@@ -7412,7 +7412,7 @@
 					"name": "color",
 					"kind": "property",
 					"type": "Vec4 | list[float]",
-					"doc": "Multiplies the texture"
+					"doc": "Multiplies the texture. Not drawn while theme_style is on: the theme gives the color then"
 				},
 				{
 					"name": "corner_radius",

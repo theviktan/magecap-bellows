@@ -292,11 +292,12 @@ namespace Bellows {
 		// The theme an entity's UI is drawn with: its canvas's (the nearest ancestor with a UICanvas), or the default.
 		Ref<const UITheme> GetUIThemeFor(Entity entity) const;
 		// The game's UI theme: what every canvas without a theme of its own is drawn with, the project's
-		// (Project Settings > UI Theme) until a script sets one. It lasts across scenes; with 'fadeSeconds'
+		// (Project Settings > Game UI > UI Theme) until a script sets one. It lasts across scenes; with 'fadeSeconds'
 		// the canvases' colors blend into it over that long (real time, while the game runs).
 		static void SetGameUITheme(const std::string& path, float fadeSeconds = 0.0f);
 		static std::string GetGameUITheme();
-		// Back to the project's theme with no fade, as a new play starts.
+		// Back to the project's theme with no fade. The editor calls it as play starts and stops; another host
+		// that plays a scene more than once calls it itself.
 		static void ResetGameUITheme();
 		// Moves a fade into the game's theme on (the running scene does, each frame).
 		static void AdvanceGameUITheme(float seconds);
@@ -305,6 +306,7 @@ namespace Bellows {
 		// Whether the UI is using the pointer (over a panel, or held after a press on one) or the
 		// keyboard (a modal canvas is shown) this frame, so the game should leave them alone.
 		bool UIWantsPointer() const { return m_UICapture.Pointer; }
+		bool UIWantsKeyboard() const { return m_UICapture.Keyboard; }
 		// The UI whose tooltip is showing (the pointer has rested on it for its theme's tooltip delay), or 0.
 		UUID GetShownUITooltip() const;
 		// For previews (the theme editor): draws a UI element in a given state whatever the input says (the
@@ -315,7 +317,6 @@ namespace Bellows {
 		void PreviewUITooltip(UUID id, const glm::vec2& pointer);
 		// For previews: shows a dropdown's list open, with row 'highlight' (from 0; -1 for none) lit; 0 closes it.
 		void PreviewUIDropdownList(UUID id, int highlight);
-		bool UIWantsKeyboard() const { return m_UICapture.Keyboard; }
 		// Finds the primary camera entity and builds a RenderCamera for the given aspect ratio.
 		// The primary camera's view. 'withShake' adds a running camera shake: for the rendered game view
 		// only, so scripts' screen_to_world_ray and world_to_screen stay steady.

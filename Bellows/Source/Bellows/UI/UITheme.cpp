@@ -306,7 +306,6 @@ namespace Bellows {
 		out.FocusRingWidth = glm::mix(from.FocusRingWidth, to.FocusRingWidth, t);
 		out.FocusRingGap = glm::mix(from.FocusRingGap, to.FocusRingGap, t);
 		out.ScrollbarWidth = glm::mix(from.ScrollbarWidth, to.ScrollbarWidth, t);
-		out.TooltipDelay = to.TooltipDelay;
 		for (size_t i = 0; i < UIThemeWidgetCount; i++)
 			out.Widgets[i] = BlendWidget(from.Widgets[i], to.Widgets[i], t);
 		for (size_t i = 0; i < UITextStyleCount; i++)
@@ -332,7 +331,8 @@ namespace Bellows {
 	namespace {
 
 		// The built-in Light and Dark themes, as .btheme text over the default: neutral grays with a blue
-		// accent. Text and control edges keep WCAG 2.2 contrast (4.5:1 for text, 3:1 for edges and large text).
+		// accent. Their text is 4.5:1 against what it sits on, and the edges of fields, check boxes and
+		// dropdowns and the accent 3:1 against the panel (WCAG 2.2), as UIThemeTests checks.
 		constexpr const char* c_LightThemeText = R"BTHEME({
 	"TextColor": "#1F2328",
 	"Accent": "#2563EB",
@@ -389,7 +389,7 @@ namespace Bellows {
 	"Slider": { "Normal": { "Background": "#3A3D45", "Border": "#1C1D21", "BorderWidth": 2, "Text": "#F2F3F5" },
 		"Pressed": { "Text": "#FFFFFF" }, "Disabled": { "Text": "#6B707A" } },
 	"Dropdown": { "CornerRadius": 10,
-		"Normal": { "Background": "#2A2C32", "Border": "#4A4E57", "BorderWidth": 1, "Text": "#E6E8EB" },
+		"Normal": { "Background": "#2A2C32", "Border": "#6A707B", "BorderWidth": 1, "Text": "#E6E8EB" },
 		"Hover": { "Background": "#34373F" }, "Pressed": { "Background": "#34373F" }, "Disabled": { "Text": "#E6E8EB66" } },
 	"DropdownList": { "CornerRadius": 8,
 		"Normal": { "Background": "#24262B", "Border": "#3A3D45", "BorderWidth": 1, "Text": "#E6E8EB" },

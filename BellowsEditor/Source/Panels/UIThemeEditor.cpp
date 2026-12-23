@@ -30,7 +30,7 @@ namespace Bellows {
 		};
 		// What each widget's colors color, shown under its picker.
 		constexpr const char* c_WidgetHelp[UIThemeWidgetCount] = {
-			"A UI Image with Theme Style on and no widget: Background fills it, with a Border around it.",
+			"A UI Image with Theme Style on and no widget: Background fills it, with a Border around it. Only Normal is used.",
 			"Background fills the button and Text colors its label.",
 			"Background fills the check box, with a Border around it; the check is the Accent.",
 			"Background is the track and Text the knob, with the Border around the knob; the filled part is the Accent.",
@@ -64,6 +64,13 @@ namespace Bellows {
 		constexpr const char* c_RowLabels[] = { "Button", "Toggle", "Slider", "Dropdown", "Text Input" };
 		constexpr float c_BottomTop = c_RowsTop + c_RowStep * static_cast<float>(c_PreviewRows.size()) + 20.0f;
 		constexpr float c_PreviewHeight = c_BottomTop + 196.0f;
+
+		std::filesystem::file_time_type WriteTime(const std::string& assetPath)
+		{
+			std::error_code error;
+			const std::filesystem::file_time_type time = std::filesystem::last_write_time(AssetManager::GetAbsolutePath(assetPath), error);
+			return error ? std::filesystem::file_time_type() : time;
+		}
 
 		Entity Place(Entity entity, float x, float y, float w, float h)
 		{
@@ -108,7 +115,11 @@ namespace Bellows {
 		}
 		m_Theme = std::move(*theme);
 		m_Path = assetPath;
-		m_Class.clear();
+		m_FileTime = WriteTime(assetPath);
+		m_Conflict = false;
+		// Reading the same theme again keeps the class being edited while it's still there.
+		if (!m_Theme.Classes.contains(m_Class))
+			m_Class.clear();
 		m_RenameFrom.clear();
 		m_ClassProblem.clear();
 		m_PreviewStale = true;
@@ -137,6 +148,13 @@ namespace Bellows {
 	{
 		if (!m_Dirty || m_Path.empty())
 			return;
+		// The file changed somewhere else (a text editor, a Git checkout) since it was read: never written
+		// over without asking.
+		if (WriteTime(m_Path) != m_FileTime)
+		{
+			m_Conflict = true;
+			return;
+		}
 		m_Dirty = false;
 		m_LastWrite = std::chrono::steady_clock::now();
 		if (!FileSystem::WriteTextFile(AssetManager::GetAbsolutePath(m_Path), WriteUITheme(m_Theme)))
@@ -144,14 +162,21 @@ namespace Bellows {
 			BW_ERROR("Could not save the theme '{}'", m_Path);
 			return;
 		}
+		m_FileTime = WriteTime(m_Path);
 		AssetManager::Invalidate(m_Path);
 		m_PreviewStale = true;
 	}
 
 	void UIThemeEditor::Draw(const std::string& assetPath)
 	{
-		// A theme is read once when it's picked; one that can't be read says why until another is picked.
-		if (assetPath != m_Requested)
+		if (UIThemeEditing::IsBuiltin(assetPath))
+		{
+			UI::TextMutedWrapped("Built-in themes can't be changed. Content > + > UI Theme makes a copy of one to change.");
+			return;
+		}
+		// A theme is read when it's picked, and again when its file changes somewhere else while nothing
+		// here waits to be saved. One that can't be read says why until another is picked.
+		if (assetPath != m_Requested || (!m_Dirty && !m_Path.empty() && WriteTime(m_Path) != m_FileTime))
 		{
 			m_Requested = assetPath;
 			Load(assetPath);
@@ -163,6 +188,24 @@ namespace Bellows {
 		}
 
 		ImGui::PushID(assetPath.c_str());
+		if (m_Conflict)
+		{
+			ImGui::TextColored(Theme::ToVec4(Theme::Warning), ICON_TRIANGLE_ALERT "  This theme's file changed outside the editor.");
+			UI::TextMutedWrapped("Your changes here aren't saved yet. Keep them (writing over the file), or reload the file (losing them).");
+			if (ImGui::Button("Keep My Changes"))
+			{
+				m_FileTime = WriteTime(m_Path);
+				m_Conflict = false;
+				Save();
+			}
+			ImGui::SameLine();
+			if (ImGui::Button("Reload the File"))
+			{
+				m_Dirty = false;
+				Load(m_Path);
+			}
+			ImGui::Separator();
+		}
 		DrawPreview();
 		bool changed = false;
 		changed |= DrawGeneral();
@@ -470,9 +513,11 @@ namespace Bellows {
 			}
 			UI::EndPropertyGrid();
 		}
+		// Panels and tooltips look the same in every state: only Normal is theirs to set.
+		const size_t stateCount = widget == UIThemeWidget::Panel || widget == UIThemeWidget::Tooltip ? 1 : std::size(c_States);
 		if (ImGui::BeginTabBar("States", ImGuiTabBarFlags_FittingPolicyShrink))
 		{
-			for (size_t i = 0; i < std::size(c_States); i++)
+			for (size_t i = 0; i < stateCount; i++)
 			{
 				if (!ImGui::BeginTabItem(c_StateLabels[i]))
 					continue;
@@ -489,7 +534,7 @@ namespace Bellows {
 					changed |= UI::PropertyColor("Text", state.Text);
 					UI::EndPropertyGrid();
 				}
-				if (c_States[i] == UIWidgetState::Normal)
+				if (c_States[i] == UIWidgetState::Normal && stateCount > 1)
 				{
 					if (ImGui::Button(ICON_COPY "  Copy Normal to Every State"))
 					{

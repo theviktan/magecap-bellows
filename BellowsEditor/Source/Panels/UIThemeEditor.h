@@ -5,6 +5,7 @@
 #include "Bellows/UI/UITheme.h"
 
 #include <chrono>
+#include <filesystem>
 #include <string>
 #include <vector>
 
@@ -45,6 +46,8 @@ namespace Bellows {
 		std::string m_LoadError;
 		UITheme m_Theme;
 		bool m_Dirty = false;
+		std::filesystem::file_time_type m_FileTime;	// The file's time when it was read or last written here
+		bool m_Conflict = false;			// The file changed elsewhere while changes here waited
 		std::chrono::steady_clock::time_point m_LastWrite;
 
 		int m_Widget = static_cast<int>(UIThemeWidget::Button);

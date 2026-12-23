@@ -3547,7 +3547,7 @@ class UIImage:
     def texture(self, value: str) -> None: ...
     @property
     def color(self) -> Vec4 | typing.Sequence[float]:
-        """Multiplies the texture"""
+        """Multiplies the texture. Not drawn while theme_style is on: the theme gives the color then"""
     @color.setter
     def color(self, value: Vec4 | typing.Sequence[float]) -> None: ...
     @property
