@@ -164,6 +164,10 @@ namespace Bellows {
 		void Select(Entity entity, bool additive = false);
 		void SetSelection(const std::vector<UUID>& selection);
 		void ClearSelection();
+		// Selects an asset in the Content panel (the Inspector shows it), clearing the entity selection;
+		// an empty path selects none.
+		void SelectAsset(const std::string& assetPath);
+		const std::string& GetSelectedAsset() const;
 		Entity GetPrimarySelection() const;
 		// Opens the State Machine panel (for the selected entity's Animator).
 		void ShowStateMachine() { m_ShowStateMachine = true; }

@@ -775,6 +775,7 @@ namespace Bellows {
 		if (m_PendingTileSetSave && !ImGui::IsAnyItemActive())
 			FlushTileSetSave();
 		m_SpriteFramesEditor.SaveWhenIdle();
+		m_UIThemeEditor.SaveWhenIdle();
 
 		if (!UI::BeginPanel("Inspector", open))
 		{
@@ -837,6 +838,14 @@ namespace Bellows {
 				m_SpriteFramesEditor.Draw(frames, asset);
 			else
 				UI::TextMuted("These sprite frames could not be read: see the Console.");
+		}
+		else if (assetType == AssetType::Theme)
+		{
+			ImGui::PushFont(Theme::GetFonts().SemiBold, 0.0f);
+			ImGui::Text(ICON_PALETTE "  %s", asset.c_str());
+			ImGui::PopFont();
+			ImGui::Separator();
+			m_UIThemeEditor.Draw(asset);
 		}
 		else
 		{

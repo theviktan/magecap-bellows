@@ -118,7 +118,8 @@ can drive end to end.
   **Create → UI** also makes whole screens to start from: a Main Menu and a HUD. UI themes style every
   widget, scroll bars and tooltips, give text Title, Heading, Body and Caption styles, and can add click,
   toggle, hover and focus sounds; one theme can style the whole game, and scripts switch it with a fade.
-  Any UI rect can have a tooltip. Games switch to fullscreen and back with Alt+Enter
+  Any UI rect can have a tooltip. Light and Dark themes are built in, and the Inspector edits a theme with
+  a live preview of every widget in every state. Games switch to fullscreen and back with Alt+Enter
   or F11 (a project setting turns that off).
 * **Hierarchy groups**: file top-level entities under groups, folders with an icon, a color and a
   note saying what they're for (**New group** at the top of the Hierarchy, then drag entities onto

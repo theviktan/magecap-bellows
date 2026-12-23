@@ -5634,7 +5634,7 @@ namespace Bellows::Scripting {
 				if (!std::isfinite(fade) || fade < 0.0f || fade > 60.0f)
 					throw ScriptValueError("set_ui_theme's fade is 0 to 60 seconds");
 				if (!theme.empty() && (!AssetManager::Exists(theme) || AssetManager::GetAssetType(theme) != AssetType::Theme))
-					throw ScriptValueError("No UI theme '" + theme + "': give a .btheme asset's path, a built-in theme like \"Builtin/Dark.btheme\", or \"\" for the built-in MageCap theme");
+					throw ScriptValueError("No UI theme '" + theme + "': give a .btheme asset's path, a built-in theme (\"Builtin/MageCap.btheme\", \"Builtin/Light.btheme\" or \"Builtin/Dark.btheme\"), or \"\" for the built-in MageCap theme");
 				Scene::SetGameUITheme(theme, fade);
 			}, "Switches the game's UI theme, which every canvas without a theme of its own is drawn with, over 'fade' seconds of real time "
 			"(0 switches at once). It lasts across scenes until play stops; play starts with the project's (Project Settings > Game UI)",

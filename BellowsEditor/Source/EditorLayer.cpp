@@ -1380,6 +1380,17 @@ namespace Bellows {
 		m_Selection.clear();
 	}
 
+	void EditorLayer::SelectAsset(const std::string& assetPath)
+	{
+		m_Selection.clear();
+		m_ContentBrowserPanel->SelectAsset(assetPath);
+	}
+
+	const std::string& EditorLayer::GetSelectedAsset() const
+	{
+		return m_ContentBrowserPanel->GetSelectedAsset();
+	}
+
 	Entity EditorLayer::GetPrimarySelection() const
 	{
 		if (m_Selection.empty() || !GetActiveScene())

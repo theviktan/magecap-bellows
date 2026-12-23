@@ -32,6 +32,7 @@ namespace Bellows {
 
 		// Asset path of the selected item, or empty.
 		const std::string& GetSelectedAsset() const { return m_SelectedAsset; }
+		void SelectAsset(const std::string& assetPath) { m_SelectedAsset = assetPath; }
 	private:
 		struct Item
 		{

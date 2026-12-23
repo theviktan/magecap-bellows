@@ -660,3 +660,64 @@ TEST_CASE("[gpu] Themes draw panels, scroll bars and tooltips in their own color
 	AssetManager::SetAssetDirectory({});
 	CHECK(RenderDevice::GetValidationErrorCount() == 0);
 }
+
+TEST_CASE("[gpu] Previews can force a widget's state and show a tooltip without input")
+{
+	Application& application = BellowsTests::GetTestApplication();
+	REQUIRE(application.IsValid());
+	RenderDevice::ResetValidationErrorCount();
+
+	SceneRenderer renderer;
+	renderer.SetViewportSize(c_Size, c_Size);
+	Ref<Scene> scene = CreateRef<Scene>("Preview");
+	Entity canvas = scene->CreateEntity("Canvas");
+	canvas.AddComponent<UICanvasComponent>().ScaleMode = UIScaleMode::ConstantPixels;
+	canvas.GetComponent<UICanvasComponent>().Theme = c_LightUIThemePath;
+	const UITheme& light = *GetBuiltinUITheme(c_LightUIThemePath);
+	const auto button = [&](const char* name, glm::vec2 min)
+	{
+		Entity entity = CreateRect(*scene, name, canvas, min, min + glm::vec2(100.0f, 40.0f));
+		entity.AddComponent<UIImageComponent>().ThemeStyle = true;
+		entity.AddComponent<UIButtonComponent>();
+		return entity;
+	};
+	Entity normal = button("Normal", { 10.0f, 10.0f });
+	Entity pressed = button("Pressed", { 130.0f, 10.0f });
+	Entity focused = button("Focused", { 10.0f, 80.0f });
+	scene->SetUIStateOverride(pressed.GetUUID(), UIWidgetState::Pressed);
+	scene->SetUIStateOverride(focused.GetUUID(), UIWidgetState::Focused);
+	normal.GetComponent<UIRectComponent>().Tooltip = "Hi";
+	scene->PreviewUITooltip(normal.GetUUID(), glm::vec2(20.0f, 150.0f));
+
+	const Image image = Render(renderer, *scene);
+	image.SavePNG(BellowsTests::GetTestOutputDirectory() / "UI_PreviewStates.png");
+	const UIWidgetStyle& style = light.Get(UIThemeWidget::Button);
+	CHECK(Near(image.GetPixel(60, 30), style.Get(UIWidgetState::Normal).Background));
+	CHECK(Near(image.GetPixel(180, 30), style.Get(UIWidgetState::Pressed).Background));
+	// Focused draws the focus ring just outside the button, in the accent: its width drawn inward from the
+	// gap's outer edge.
+	const float ringMiddle = 80.0f - light.FocusRingGap + light.FocusRingWidth * 0.5f - 0.5f;
+	CHECK(Near(image.GetPixel(60, static_cast<uint32_t>(ringMiddle)), light.Accent, 30));
+	CHECK(scene->GetShownUITooltip() == normal.GetUUID());
+	// The tooltip box sits below and right of the given point.
+	CHECK(Near(image.GetPixel(40, 178), light.Get(UIThemeWidget::Tooltip).Get(UIWidgetState::Normal).Background));
+
+	// An open dropdown list, its second row lit, in the theme's list style.
+	scene->PreviewUITooltip(0, glm::vec2(0.0f));
+	Entity dropdown = CreateRect(*scene, "Dropdown", canvas, { 130.0f, 80.0f }, { 240.0f, 110.0f });
+	dropdown.AddComponent<UIImageComponent>().ThemeStyle = true;
+	dropdown.AddComponent<UIDropdownComponent>().Options = { "One", "Two", "Three" };
+	scene->PreviewUIDropdownList(dropdown.GetUUID(), 1);
+	const Image open = Render(renderer, *scene);
+	open.SavePNG(BellowsTests::GetTestOutputDirectory() / "UI_PreviewDropdown.png");
+	const UIWidgetStyle& list = light.Get(UIThemeWidget::DropdownList);
+	CHECK(Near(open.GetPixel(232, 125), list.Get(UIWidgetState::Normal).Background));	// The first row, at its edge
+	CHECK(Near(open.GetPixel(226, 155), list.Get(UIWidgetState::Hover).Background));	// The lit second row
+	scene->PreviewUIDropdownList(0, -1);
+
+	// With no state the input decides again: nothing is pressed.
+	scene->SetUIStateOverride(pressed.GetUUID(), std::nullopt);
+	const Image again = Render(renderer, *scene);
+	CHECK(Near(again.GetPixel(180, 30), style.Get(UIWidgetState::Normal).Background));
+	CHECK(RenderDevice::GetValidationErrorCount() == 0);
+}

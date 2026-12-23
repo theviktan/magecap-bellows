@@ -542,6 +542,8 @@ namespace Bellows {
 	UIWidgetState Scene::GetUIWidgetState(const UIElement& element) const
 	{
 		const UUID id = m_Registry.get<IDComponent>(element.Handle).ID;
+		if (auto it = m_UIStateOverrides.find(id); it != m_UIStateOverrides.end())
+			return it->second;
 		if (!element.Interactable)
 			return UIWidgetState::Disabled;
 		if (m_UIPressed == id || m_UIOpenDropdown == id)
@@ -570,7 +572,9 @@ namespace Bellows {
 			{
 				const UIElement& owner = m_UIElements[pendingScrollbars.back()];
 				const glm::vec4 clip(owner.Clip.Min, owner.Clip.Max);
-				const bool hovered = owner.Rect.Contains(m_UIPointer) && owner.Clip.Contains(m_UIPointer);
+				const auto forced = m_UIStateOverrides.find(m_Registry.get<IDComponent>(owner.Handle).ID);
+				const bool hovered = forced != m_UIStateOverrides.end() ? forced->second == UIWidgetState::Hover
+					: owner.Rect.Contains(m_UIPointer) && owner.Clip.Contains(m_UIPointer);
 				SubmitScrollbars(renderer, owner.Rect, m_Registry.get<UIScrollComponent>(owner.Handle), owner.Scale, clip,
 					GetUITheme(owner), GetUIStyleClass(owner), hovered);
 				pendingScrollbars.pop_back();
@@ -680,7 +684,7 @@ namespace Bellows {
 			}
 
 			// Keyboard and gamepad focus shows as a ring around the focused UI.
-			if (m_UIFocused == id)
+			if (m_UIFocused == id || widgetState == UIWidgetState::Focused)
 			{
 				float ringCorner = imageForRing ? imageForRing->CornerRadius : 0.0f;
 				if (imageForRing && imageForRing->ThemeStyle)
@@ -717,8 +721,32 @@ namespace Bellows {
 		return 0;
 	}
 
+	void Scene::SetUIStateOverride(UUID id, std::optional<UIWidgetState> state)
+	{
+		if (state)
+			m_UIStateOverrides[id] = *state;
+		else
+			m_UIStateOverrides.erase(id);
+	}
+
+	void Scene::PreviewUITooltip(UUID id, const glm::vec2& pointer)
+	{
+		m_UITooltipOwner = id;
+		m_UITooltipDismissed = false;
+		m_UITooltipPreview = id != 0;
+		m_UIPointer = pointer;
+	}
+
+	void Scene::PreviewUIDropdownList(UUID id, int highlight)
+	{
+		m_UIOpenDropdown = id;
+		m_UIDropdownHighlight = id ? highlight : -1;
+	}
+
 	UUID Scene::GetShownUITooltip() const
 	{
+		if (m_UITooltipPreview)
+			return FindUIElement(m_UITooltipOwner) ? m_UITooltipOwner : UUID(0);
 		if (!m_UITooltipOwner || m_UITooltipDismissed || m_UIOpenDropdown)
 			return 0;
 		const UIElement* element = FindUIElement(m_UITooltipOwner);
@@ -1045,6 +1073,7 @@ namespace Bellows {
 		m_UIFocused = 0;
 		m_UITooltipOwner = 0;
 		m_UITooltipDismissed = false;
+		m_UITooltipPreview = false;
 		m_UIPointer = glm::vec2(-1.0f);
 		m_UIPointerOwner = UIPointerOwner::None;
 		m_UICapture = InputCapture();
@@ -1095,6 +1124,7 @@ namespace Bellows {
 			m_UITooltipSince = std::chrono::steady_clock::now();
 			m_UITooltipDismissed = false;
 		}
+		m_UITooltipPreview = false;
 		if (m_UITooltipOwner && (Input::IsMouseButtonPressed(MouseButton::Left, InputAccess::Raw)
 			|| Input::IsMouseButtonPressed(MouseButton::Right, InputAccess::Raw)))
 			m_UITooltipDismissed = true;

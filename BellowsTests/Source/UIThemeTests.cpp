@@ -277,3 +277,62 @@ TEST_CASE("Blending two themes mixes colors and sizes, and switches choices half
 	CHECK(WriteUITheme(BlendUIThemes(from, to, 1.0f)) == WriteUITheme(to));
 	CHECK(WriteUITheme(BlendUIThemes(from, to, 7.0f)) == WriteUITheme(to));	// Held to 0..1
 }
+
+namespace {
+
+	// WCAG 2.2 contrast between two opaque colors (sRGB, 0 to 1).
+	float Contrast(const glm::vec4& a, const glm::vec4& b)
+	{
+		const auto luminance = [](const glm::vec4& color)
+		{
+			float sum = 0.0f;
+			const float weights[3] = { 0.2126f, 0.7152f, 0.0722f };
+			for (int i = 0; i < 3; i++)
+			{
+				const float c = color[i];
+				sum += weights[i] * (c <= 0.04045f ? c / 12.92f : std::pow((c + 0.055f) / 1.055f, 2.4f));
+			}
+			return sum;
+		};
+		const float la = luminance(a), lb = luminance(b);
+		return (std::max(la, lb) + 0.05f) / (std::min(la, lb) + 0.05f);
+	}
+
+}
+
+TEST_CASE("The built-in Light and Dark themes load by name and keep text and controls readable")
+{
+	CHECK(GetBuiltinUIThemePaths() == std::vector<std::string> { "Builtin/MageCap.btheme", "Builtin/Light.btheme", "Builtin/Dark.btheme" });
+	CHECK(GetBuiltinUITheme("Builtin/Other.btheme") == nullptr);
+	CHECK(GetBuiltinUITheme(c_DefaultUIThemePath) == &GetDefaultUITheme());
+	for (const char* path : { c_LightUIThemePath, c_DarkUIThemePath })
+	{
+		CAPTURE(path);
+		const UITheme* theme = GetBuiltinUITheme(path);
+		REQUIRE(theme);
+		// The asset manager hands out the same look, by name, with no file.
+		CHECK(AssetManager::Exists(path));
+		CHECK(AssetManager::GetAssetType(path) == AssetType::Theme);
+		CHECK(WriteUITheme(*AssetManager::GetUITheme(path)) == WriteUITheme(*theme));
+		CHECK(AssetManager::GetUITheme(path).get() == AssetManager::GetUITheme(path).get());
+
+		const glm::vec4 panel = theme->Get(UIThemeWidget::Panel).Get(UIWidgetState::Normal).Background;
+		// Every text style reads on the panel (captions too).
+		for (UITextStyleKind kind : { UITextStyleKind::Title, UITextStyleKind::Heading, UITextStyleKind::Body, UITextStyleKind::Caption })
+			CHECK(Contrast(theme->GetTextStyle(kind).Color, panel) >= 4.5f);
+		// Button labels read on their buttons; a primary button's 28 px label is large text (3:1), the rest 4.5:1.
+		const UIStateStyle& button = theme->Get(UIThemeWidget::Button).Get(UIWidgetState::Normal);
+		CHECK(Contrast(button.Text, button.Background) >= 4.5f);
+		for (const char* styleClass : { "primary", "danger" })
+		{
+			const UIStateStyle& special = theme->Get(UIThemeWidget::Button, styleClass).Get(UIWidgetState::Normal);
+			CHECK(Contrast(special.Text, special.Background) >= 4.5f);
+		}
+		// Edges of controls that sit on the panel are 3:1 against what is around them.
+		const UIStateStyle& input = theme->Get(UIThemeWidget::TextInput).Get(UIWidgetState::Normal);
+		CHECK(Contrast(input.Border, panel) >= 3.0f);
+		const UIStateStyle& toggle = theme->Get(UIThemeWidget::Toggle).Get(UIWidgetState::Normal);
+		CHECK(Contrast(toggle.Border, panel) >= 3.0f);
+		CHECK(Contrast(theme->Accent, panel) >= 3.0f);	// The focus ring
+	}
+}

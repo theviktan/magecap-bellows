@@ -7,6 +7,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace Bellows {
 
@@ -95,9 +96,16 @@ namespace Bellows {
 	};
 
 	constexpr const char* c_DefaultUIThemePath = "Builtin/MageCap.btheme";
+	// Built-in alternatives games can use as they are or start their own from (Ron approved their look, Dec 22).
+	constexpr const char* c_LightUIThemePath = "Builtin/Light.btheme";
+	constexpr const char* c_DarkUIThemePath = "Builtin/Dark.btheme";
 
 	// The MageCap look: navy, slate, off-white and an orange accent, matching the icon family.
 	const UITheme& GetDefaultUITheme();
+	// A built-in theme by its path (the MageCap default, Light or Dark), or nullptr for any other path.
+	const UITheme* GetBuiltinUITheme(std::string_view path);
+	// The built-in themes' paths: MageCap, Light, Dark.
+	const std::vector<std::string>& GetBuiltinUIThemePaths();
 
 	const char* UIWidgetStateToString(UIWidgetState state);
 	const char* UIThemeWidgetToString(UIThemeWidget widget);

@@ -329,6 +329,125 @@ namespace Bellows {
 		return c_Theme;
 	}
 
+	namespace {
+
+		// The built-in Light and Dark themes, as .btheme text over the default: neutral grays with a blue
+		// accent. Text and control edges keep WCAG 2.2 contrast (4.5:1 for text, 3:1 for edges and large text).
+		constexpr const char* c_LightThemeText = R"BTHEME({
+	"TextColor": "#1F2328",
+	"Accent": "#2563EB",
+	"AccentLight": "#3B82F6",
+	"Panel": { "CornerRadius": 12, "Normal": { "Background": "#FFFFFF", "Border": "#D5DAE0", "BorderWidth": 1, "Text": "#1F2328" } },
+	"Button": { "CornerRadius": 10,
+		"Normal": { "Background": "#F2F4F7", "Border": "#C9CFD6", "BorderWidth": 1, "Text": "#1F2328" },
+		"Hover": { "Background": "#E6E9EE" }, "Pressed": { "Background": "#2563EB", "Border": "#2563EB", "Text": "#FFFFFF" },
+		"Disabled": { "Background": "#F6F7F9", "Text": "#1F232861" } },
+	"Toggle": { "CornerRadius": 5,
+		"Normal": { "Background": "#FFFFFF", "Border": "#6B7280", "BorderWidth": 2, "Text": "#1F2328" },
+		"Disabled": { "Border": "#C9CFD6", "Text": "#1F232861" } },
+	"Slider": { "Normal": { "Background": "#D5DAE0", "Border": "#6B7280", "BorderWidth": 2, "Text": "#FFFFFF" },
+		"Disabled": { "Border": "#C9CFD6" } },
+	"Dropdown": { "CornerRadius": 10,
+		"Normal": { "Background": "#FFFFFF", "Border": "#8C949E", "BorderWidth": 1, "Text": "#1F2328" },
+		"Hover": { "Background": "#F2F4F7" }, "Pressed": { "Background": "#E6E9EE" }, "Disabled": { "Border": "#C9CFD6", "Text": "#1F232861" } },
+	"DropdownList": { "CornerRadius": 8,
+		"Normal": { "Background": "#FFFFFF", "Border": "#C9CFD6", "BorderWidth": 1, "Text": "#1F2328" },
+		"Hover": { "Background": "#EAF1FE" } },
+	"TextInput": { "CornerRadius": 10,
+		"Normal": { "Background": "#FFFFFF", "Border": "#8C949E", "BorderWidth": 1, "Text": "#1F2328" },
+		"Focused": { "Border": "#2563EB", "BorderWidth": 2 }, "Disabled": { "Background": "#F6F7F9", "Border": "#D5DAE0", "Text": "#1F232861" } },
+	"Scrollbar": { "CornerRadius": 3, "Normal": { "Background": "#0000000D", "Text": "#00000040" }, "Hover": { "Text": "#00000070" }, "Pressed": { "Text": "#00000070" } },
+	"Tooltip": { "CornerRadius": 8, "Normal": { "Background": "#1F2328", "Border": "#1F2328", "BorderWidth": 1, "Text": "#FFFFFF" } },
+	"TextStyles": {
+		"Title": { "Size": 48, "Color": "#111418" },
+		"Heading": { "Size": 36, "Color": "#111418" },
+		"Body": { "Size": 28, "Color": "#2D333A" },
+		"Caption": { "Size": 20, "Color": "#5C646E" }
+	},
+	"Classes": {
+		"primary": { "Button": { "Normal": { "Background": "#2563EB", "Border": "#2563EB", "Text": "#FFFFFF" },
+			"Hover": { "Background": "#1D55D1", "Border": "#1D55D1" }, "Pressed": { "Background": "#1945B0", "Border": "#1945B0" },
+			"Disabled": { "Background": "#F6F7F9", "Border": "#C9CFD6", "Text": "#1F232861" } } },
+		"danger": { "Button": { "Normal": { "Background": "#D93A35", "Border": "#D93A35", "Text": "#FFFFFF" },
+			"Hover": { "Background": "#C02F2A", "Border": "#C02F2A" }, "Pressed": { "Background": "#A32722", "Border": "#A32722" },
+			"Disabled": { "Background": "#F6F7F9", "Border": "#C9CFD6", "Text": "#1F232861" } } }
+	}
+})BTHEME";
+
+		constexpr const char* c_DarkThemeText = R"BTHEME({
+	"TextColor": "#E6E8EB",
+	"Accent": "#4C8DFF",
+	"AccentLight": "#7EADFF",
+	"Panel": { "CornerRadius": 12, "Normal": { "Background": "#1C1D21", "Border": "#2F3238", "BorderWidth": 1, "Text": "#E6E8EB" } },
+	"Button": { "CornerRadius": 10,
+		"Normal": { "Background": "#2A2C32", "Border": "#3A3D45", "BorderWidth": 1, "Text": "#E6E8EB" },
+		"Hover": { "Background": "#34373F" }, "Pressed": { "Background": "#4C8DFF", "Border": "#4C8DFF", "Text": "#FFFFFF" },
+		"Disabled": { "Background": "#222428", "Text": "#E6E8EB66" } },
+	"Toggle": { "CornerRadius": 5,
+		"Normal": { "Background": "#141518", "Border": "#8B909A", "BorderWidth": 2, "Text": "#E6E8EB" },
+		"Disabled": { "Border": "#4A4E57", "Text": "#E6E8EB66" } },
+	"Slider": { "Normal": { "Background": "#3A3D45", "Border": "#1C1D21", "BorderWidth": 2, "Text": "#F2F3F5" },
+		"Pressed": { "Text": "#FFFFFF" }, "Disabled": { "Text": "#6B707A" } },
+	"Dropdown": { "CornerRadius": 10,
+		"Normal": { "Background": "#2A2C32", "Border": "#4A4E57", "BorderWidth": 1, "Text": "#E6E8EB" },
+		"Hover": { "Background": "#34373F" }, "Pressed": { "Background": "#34373F" }, "Disabled": { "Text": "#E6E8EB66" } },
+	"DropdownList": { "CornerRadius": 8,
+		"Normal": { "Background": "#24262B", "Border": "#3A3D45", "BorderWidth": 1, "Text": "#E6E8EB" },
+		"Hover": { "Background": "#34373F" } },
+	"TextInput": { "CornerRadius": 10,
+		"Normal": { "Background": "#141518", "Border": "#6A707B", "BorderWidth": 1, "Text": "#E6E8EB" },
+		"Focused": { "Border": "#4C8DFF", "BorderWidth": 2 }, "Disabled": { "Border": "#3A3D45", "Text": "#E6E8EB66" } },
+	"Scrollbar": { "CornerRadius": 3, "Normal": { "Background": "#FFFFFF12", "Text": "#FFFFFF52" }, "Hover": { "Text": "#FFFFFF8F" }, "Pressed": { "Text": "#FFFFFF8F" } },
+	"Tooltip": { "CornerRadius": 8, "Normal": { "Background": "#0E0F11", "Border": "#3A3D45", "BorderWidth": 1, "Text": "#E6E8EB" } },
+	"TextStyles": {
+		"Title": { "Size": 48, "Color": "#F4F5F7" },
+		"Heading": { "Size": 36, "Color": "#F4F5F7" },
+		"Body": { "Size": 28, "Color": "#D4D7DD" },
+		"Caption": { "Size": 20, "Color": "#9DA2AC" }
+	},
+	"Classes": {
+		"primary": { "Button": { "Normal": { "Background": "#2D6BD9", "Border": "#2D6BD9", "Text": "#FFFFFF" },
+			"Hover": { "Background": "#3D7AE6", "Border": "#3D7AE6" }, "Pressed": { "Background": "#2559B8", "Border": "#2559B8" },
+			"Disabled": { "Background": "#2A2C32", "Border": "#3A3D45", "Text": "#E6E8EB66" } } },
+		"danger": { "Button": { "Normal": { "Background": "#C9433F", "Border": "#C9433F", "Text": "#FFFFFF" },
+			"Hover": { "Background": "#D85C58", "Border": "#D85C58" }, "Pressed": { "Background": "#AE3632", "Border": "#AE3632" },
+			"Disabled": { "Background": "#2A2C32", "Border": "#3A3D45", "Text": "#E6E8EB66" } } }
+	}
+})BTHEME";
+
+		UITheme ParseBuiltinTheme(const char* text)
+		{
+			std::string warnings;
+			std::optional<UITheme> theme = ParseUITheme(text, nullptr, &warnings);
+			BW_CORE_ASSERT(theme && warnings.empty(), "A built-in theme must read without warnings");
+			return theme ? std::move(*theme) : GetDefaultUITheme();
+		}
+
+	}
+
+	const UITheme* GetBuiltinUITheme(std::string_view path)
+	{
+		if (path == c_DefaultUIThemePath)
+			return &GetDefaultUITheme();
+		if (path == c_LightUIThemePath)
+		{
+			static const UITheme c_Light = ParseBuiltinTheme(c_LightThemeText);
+			return &c_Light;
+		}
+		if (path == c_DarkUIThemePath)
+		{
+			static const UITheme c_Dark = ParseBuiltinTheme(c_DarkThemeText);
+			return &c_Dark;
+		}
+		return nullptr;
+	}
+
+	const std::vector<std::string>& GetBuiltinUIThemePaths()
+	{
+		static const std::vector<std::string> c_Paths { c_DefaultUIThemePath, c_LightUIThemePath, c_DarkUIThemePath };
+		return c_Paths;
+	}
+
 	const char* UIWidgetStateToString(UIWidgetState state) { return c_StateNames[static_cast<size_t>(state)]; }
 	const char* UIThemeWidgetToString(UIThemeWidget widget) { return c_WidgetNames[static_cast<size_t>(widget)]; }
 

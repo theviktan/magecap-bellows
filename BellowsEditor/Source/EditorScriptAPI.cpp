@@ -6,6 +6,7 @@
 #include "HierarchyLogic.h"
 #include "Panels/SceneHierarchyPanel.h"
 #include "UITemplates.h"
+#include "UIThemeEditing.h"
 #include "View2D.h"
 
 #include "Bellows/Asset/AssetDatabase.h"
@@ -603,6 +604,22 @@ namespace Bellows {
 			}, py::arg("path"), py::arg("starter") = "",
 				"Writes a new effect (.beffect) at an asset path: blank, or a copy of a starter effect by name ('Explosion', "
 				"'Campfire'...), with the models it uses copied to Effects/Models");
+			m.def("create_ui_theme", [](const std::string& path, const std::string& startFrom)
+			{
+				std::string error;
+				if (!UIThemeEditing::CreateTheme(path, startFrom, error))
+					throw std::runtime_error(error);
+			}, py::arg("path"), py::arg("start_from") = "MageCap",
+				"Writes a new UI theme (.btheme) at an asset path, as the Content panel's + > UI Theme does: a copy of a built-in look, "
+				"'MageCap' (the default), 'Light' or 'Dark'");
+			m.def("select_asset", [](const std::string& path)
+			{
+				if (!path.empty() && !AssetManager::Exists(path))
+					throw std::invalid_argument("There's no asset '" + path + "'");
+				Editor().SelectAsset(path);
+			}, py::arg("path"),
+				"Selects an asset in the Content panel, as a click does, so the Inspector shows it (a theme's editor, say); clears the entity selection. \"\" selects none");
+			m.def("selected_asset", [] { return Editor().GetSelectedAsset(); }, "The asset selected in the Content panel, or \"\"");
 			m.def("starter_effects", []
 			{
 				py::dict groups;

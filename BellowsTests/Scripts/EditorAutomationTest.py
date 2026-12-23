@@ -915,6 +915,26 @@ editor.run_frames(1)
 panel = editor.create_ui("panel")
 editor.run_frames(1)
 check(panel.get_component(bellows.UIImage).theme_style, "a new panel is drawn in its theme's style")
+editor.create_ui_theme("Themes/AutomationNight.btheme", "Dark")
+check(pathlib.Path(editor.asset_directory(), "Themes", "AutomationNight.btheme").exists(), "create_ui_theme writes the theme")
+for bad_theme in (lambda: editor.create_ui_theme("Themes/AutomationNight.btheme", "Light"),
+                  lambda: editor.create_ui_theme("Themes/Neon.btheme", "Neon"),
+                  lambda: editor.create_ui_theme("Themes/Night.json")):
+    try:
+        bad_theme()
+        check(False, "create_ui_theme refuses a taken path, an unknown look or a path that isn't a theme's")
+    except RuntimeError:
+        pass
+editor.select_asset("Themes/AutomationNight.btheme")
+check(editor.selected_asset() == "Themes/AutomationNight.btheme" and editor.selection() == [], "select_asset selects a theme for the Inspector")
+editor.run_frames(3)    # The Inspector draws the theme editor and its preview
+editor.select_asset("")
+check(editor.selected_asset() == "", "select_asset(\"\") selects none")
+try:
+    editor.select_asset("Themes/Missing.btheme")
+    check(False, "select_asset refuses a missing asset")
+except ValueError:
+    pass
 rect = panel.get_component(bellows.UIRect)
 size_before, offset_before = rect.size, rect.offset_min
 editor.set_ui_anchors(panel, "bottom_right")

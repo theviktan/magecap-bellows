@@ -1625,9 +1625,12 @@ arrows and lists, the focus ring, text selections) and button colors in their ca
 (`Text`) with `theme_color` on takes its color from the theme too, for its widget's state; without it,
 the label keeps its own `color`, at half strength while its widget isn't interactable. The editor's
 **Create > UI** widgets start with `theme_color` on and the theme's look.
-* `UICanvas.theme`: the `.btheme` asset to use; `""` uses the game's theme (below).
-  `"Builtin/MageCap.btheme"` is the built-in MageCap look (navy, slate, off-white, an orange accent);
-  name a theme to keep a UI looking the same whatever theme the game uses.
+* `UICanvas.theme`: the `.btheme` asset to use; `""` uses the game's theme (below). Three themes are
+  built in, with no file: `"Builtin/MageCap.btheme"`, the MageCap look (navy, slate, off-white, an
+  orange accent, and the default); `"Builtin/Light.btheme"` (white panels, dark text, a blue accent);
+  and `"Builtin/Dark.btheme"` (charcoal panels, light text, a blue accent). Light and Dark keep text
+  at 4.5:1 contrast or more and control edges at 3:1 or more. Name a theme to keep a UI looking the
+  same whatever theme the game uses.
 * The game's theme draws every canvas without a theme of its own. It starts as the project's
   (**Project Settings > Game UI > UI Theme**; empty for the built-in MageCap look).
   `bellows.set_ui_theme(theme, fade=0)` switches it: `fade` is 0 to 60 seconds of real time (it goes on
@@ -1670,6 +1673,8 @@ the label keeps its own `color`, at half strength while its widget isn't interac
     pointer moving onto a widget that can be used), `Focus` (keys or a gamepad moving the focus), and
     `Volume` from 0 to 1 (1 if not given). Leave one out for silence. Each plays at most once a frame,
     and a script setting a value plays nothing. The built-in theme has no sounds.
+  The editor's Inspector edits a `.btheme` (select it in the Content panel; **+ → UI Theme** makes one
+  from a built-in look), with a preview of every widget in every state.
   Wrong values are reported in the Console and keep the built-in value. A theme that can't be read
   draws with the built-in one. Edited themes are picked up when reloaded (Content panel, or
   `bellows.editor.reload_asset`).

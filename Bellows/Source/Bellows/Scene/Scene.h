@@ -307,6 +307,14 @@ namespace Bellows {
 		bool UIWantsPointer() const { return m_UICapture.Pointer; }
 		// The UI whose tooltip is showing (the pointer has rested on it for its theme's tooltip delay), or 0.
 		UUID GetShownUITooltip() const;
+		// For previews (the theme editor): draws a UI element in a given state whatever the input says (the
+		// focus ring too, for Focused), or as the input says again with no state. It lasts until changed.
+		void SetUIStateOverride(UUID id, std::optional<UIWidgetState> state);
+		// For previews: shows a UI element's tooltip now, as if the pointer had rested at 'pointer' (screen
+		// pixels); 0 shows none. The next UI input decides again.
+		void PreviewUITooltip(UUID id, const glm::vec2& pointer);
+		// For previews: shows a dropdown's list open, with row 'highlight' (from 0; -1 for none) lit; 0 closes it.
+		void PreviewUIDropdownList(UUID id, int highlight);
 		bool UIWantsKeyboard() const { return m_UICapture.Keyboard; }
 		// Finds the primary camera entity and builds a RenderCamera for the given aspect ratio.
 		// The primary camera's view. 'withShake' adds a running camera shake: for the rendered game view
@@ -546,6 +554,8 @@ namespace Bellows {
 		UUID m_UITooltipOwner = 0;								// The UI the pointer rests on that has a tooltip
 		std::chrono::steady_clock::time_point m_UITooltipSince;	// When the pointer came to rest on it
 		bool m_UITooltipDismissed = false;						// A press hides it until the pointer moves to other UI
+		bool m_UITooltipPreview = false;						// PreviewUITooltip's: shown without waiting
+		std::unordered_map<UUID, UIWidgetState> m_UIStateOverrides;	// SetUIStateOverride's
 		InputCapture m_UICapture;
 
 		bool m_IsRunning = false;

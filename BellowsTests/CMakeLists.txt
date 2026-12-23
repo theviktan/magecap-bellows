@@ -44,6 +44,8 @@ set(EDITOR_LOGIC_SOURCES
 	"${PROJECT_SOURCE_DIR}/BellowsEditor/Source/TilePainting.h"
 	"${PROJECT_SOURCE_DIR}/BellowsEditor/Source/UITemplates.cpp"
 	"${PROJECT_SOURCE_DIR}/BellowsEditor/Source/UITemplates.h"
+	"${PROJECT_SOURCE_DIR}/BellowsEditor/Source/UIThemeEditing.cpp"
+	"${PROJECT_SOURCE_DIR}/BellowsEditor/Source/UIThemeEditing.h"
 	"${PROJECT_SOURCE_DIR}/BellowsEditor/Source/UpdateChecker.cpp"
 	"${PROJECT_SOURCE_DIR}/BellowsEditor/Source/UpdateChecker.h"
 	"${PROJECT_SOURCE_DIR}/BellowsEditor/Source/View2D.cpp"
