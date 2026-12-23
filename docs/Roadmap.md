@@ -218,6 +218,10 @@ Shipped:
 
 Planned, from Ron's priorities (section 2). Ron confirmed this order, with iOS waiting for macOS, on November 24, 2026 ("Yes the order you have is perfect."):
 
+The releases after 0.11 can be rearranged (Ron, December 23, 2026): a piece of work finished in full
+before its planned release (custom shaders, say) can ship sooner, and a release that needs more time
+can move later.
+
 | Release | Contents |
 |---------|----------|
 | 0.7 | **Performance tools and effects:** a CPU and GPU profiler (Tracy is BSD-licensed) with frame stats in the editor; particles (CPU first, GPU later) and decals; the Windows installer and updates from inside the editor. **Visual effects made in Bellows** (Ron, November 28, 2026: building blocks first; then, the same day, release 0.7 after trails, beams and effect shapes): richer particles, trails and ribbons, beams, effect shapes with effect materials |
