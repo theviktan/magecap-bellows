@@ -218,7 +218,7 @@ target_include_directories(BellowsAccessKit SYSTEM INTERFACE "${CMAKE_CURRENT_SO
 target_link_libraries(BellowsAccessKit INTERFACE "${BELLOWS_ACCESSKIT_LIBRARY}")
 # The system libraries Rust's standard library and AccessKit call (cargo's --print native-static-libs).
 if(WIN32)
-	target_link_libraries(BellowsAccessKit INTERFACE kernel32 advapi32 ntdll userenv ws2_32 dbghelp bcrypt
+	target_link_libraries(BellowsAccessKit INTERFACE kernel32 advapi32 ntdll userenv ws2_32 dbghelp bcrypt synchronization
 		user32 ole32 oleaut32 uiautomationcore)
 else()
 	find_package(Threads REQUIRED)
