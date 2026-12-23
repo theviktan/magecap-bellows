@@ -115,8 +115,11 @@ can drive end to end.
   rounded panels with borders and images, and screen text, drawn crisp over the game. The editor's
   **UI view** shows the game's screen at a chosen size (1080p, 4K, portrait, ...) with handles to move
   and resize the selected rect and drag its anchors, and the Inspector has Godot-style anchor presets.
-  **Create → UI** also makes whole screens to start from: a Main Menu and a HUD. A UI theme can give
-  the widgets click, toggle, hover and focus sounds. Games switch to fullscreen and back with Alt+Enter
+  **Create → UI** also makes whole screens to start from: a Main Menu and a HUD. UI themes style every
+  widget, scroll bars and tooltips, give text Title, Heading, Body and Caption styles, and can add click,
+  toggle, hover and focus sounds; one theme can style the whole game, and scripts switch it with a fade.
+  Any UI rect can have a tooltip. Light and Dark themes are built in, and the Inspector edits a theme with
+  a live preview of every widget in every state. Games switch to fullscreen and back with Alt+Enter
   or F11 (a project setting turns that off).
 * **Hierarchy groups**: file top-level entities under groups, folders with an icon, a color and a
   note saying what they're for (**New group** at the top of the Hierarchy, then drag entities onto

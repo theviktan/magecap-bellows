@@ -127,7 +127,8 @@ namespace Bellows {
 		if (IsBuiltinPath(assetPath))
 		{
 			const auto& builtins = GetBuiltinMeshPaths();
-			return std::find(builtins.begin(), builtins.end(), assetPath) != builtins.end() || assetPath == "Builtin/DefaultMaterial";
+			return std::find(builtins.begin(), builtins.end(), assetPath) != builtins.end() || assetPath == "Builtin/DefaultMaterial"
+				|| GetBuiltinUITheme(assetPath);
 		}
 		return !assetPath.empty() && FileSystem::Exists(GetAbsolutePath(assetPath));
 	}
@@ -684,8 +685,14 @@ namespace Bellows {
 	Ref<const UITheme> AssetManager::GetUITheme(const std::string& assetPath)
 	{
 		static const Ref<const UITheme> c_Default = CreateRef<const UITheme>(GetDefaultUITheme());
+		static const Ref<const UITheme> c_Light = CreateRef<const UITheme>(*GetBuiltinUITheme(c_LightUIThemePath));
+		static const Ref<const UITheme> c_Dark = CreateRef<const UITheme>(*GetBuiltinUITheme(c_DarkUIThemePath));
 		if (assetPath.empty() || assetPath == c_DefaultUIThemePath)
 			return c_Default;
+		if (assetPath == c_LightUIThemePath)
+			return c_Light;
+		if (assetPath == c_DarkUIThemePath)
+			return c_Dark;
 
 		AssetCache& cache = GetCache();
 		if (auto it = cache.Themes.find(assetPath); it != cache.Themes.end())

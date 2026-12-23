@@ -1144,7 +1144,10 @@ Text drawn in the world, crisp at any distance (multi-channel signed distance fi
   the box, `"ellipsis"` ends the last line that fits with "...").
 * `outline_width` (in ems, 0 to 0.1; 0 = no outline), `outline_color` (its alpha is multiplied by `color`'s, so text faded out takes its outline with it).
 * `face_camera` (always turned toward the camera, like a name over a character), `visible`,
-  `theme_color` (screen text: the color comes from its canvas's theme; see Themes).
+  `theme_color` (screen text: the color comes from its canvas's theme; see Themes), `style`
+  (screen text: `"title"`, `"heading"`, `"body"` or `"caption"` takes the size and font of that
+  text style of its canvas's theme, and its color too with `theme_color` on; `""` uses the text's own
+  `size` and `font`; anything else raises `ValueError`).
 * `measured_size` (read-only `Vec3`): the laid-out text's width and height in meters.
 
 The text is centered on the entity and faces its forward axis (-Z) unless `face_camera` is set; the
@@ -1622,9 +1625,31 @@ arrows and lists, the focus ring, text selections) and button colors in their ca
 (`Text`) with `theme_color` on takes its color from the theme too, for its widget's state; without it,
 the label keeps its own `color`, at half strength while its widget isn't interactable. The editor's
 **Create > UI** widgets start with `theme_color` on and the theme's look.
-* `UICanvas.theme`: the `.btheme` asset to use; `""` (or `"Builtin/MageCap.btheme"`) is the built-in
-  MageCap look (navy, slate, off-white, an orange accent). Name the built-in theme to keep a UI looking
-  the same whatever theme a game uses elsewhere.
+* `UICanvas.theme`: the `.btheme` asset to use; `""` uses the game's theme (below). Three themes are
+  built in, with no file: `"Builtin/MageCap.btheme"`, the MageCap look (navy, slate, off-white, an
+  orange accent, and the default); `"Builtin/Light.btheme"` (white panels, dark text, a blue accent);
+  and `"Builtin/Dark.btheme"` (charcoal panels, light text, a blue accent). Light and Dark keep text
+  at 4.5:1 contrast or more against what it sits on, and the edges of fields, check boxes and dropdowns,
+  and the accent, at 3:1 or more against the panel. Name a theme to keep a UI looking the
+  same whatever theme the game uses.
+* The game's theme draws every canvas without a theme of its own. It starts as the project's
+  (**Project Settings > Game UI > UI Theme**; empty for the built-in MageCap look).
+  `bellows.set_ui_theme(theme, fade=0)` switches it: `fade` is 0 to 60 seconds of real time (it goes on
+  while the game is paused), over which every color, size and corner blends into the new theme; fonts
+  and sounds switch halfway. Setting it again during a fade starts from what is showing. A theme that
+  doesn't exist raises `ValueError`. It lasts across scenes, and each play starts with the project's
+  again. `bellows.ui_theme()` returns the current one.
+* `UIImage.theme_style`: the image draws in its canvas theme's style instead of its own `color`,
+  `corner_radius` and border: its widget's (a button, dropdown or text input on the same entity) for
+  its state, or the theme's `Panel` style. **Create > UI** panels, scroll lists and widgets start with
+  it on, so switching the theme restyles them; images without it keep their own look. While it's on,
+  `color` isn't drawn. A panel looks the same in every state (only the `Panel` style's `Normal` is used).
+* `UIRect.tooltip`: text shown in a small box by the pointer once it has rested on the rect for the
+  theme's `TooltipDelay`; `""` for none. It shows on disabled UI too (to say why it's disabled), not
+  on UI behind something that stops the pointer, and a click hides it until the pointer moves to
+  other UI. The box uses the theme's `Tooltip` style and the `Caption` text style's size and font,
+  wraps long text, and stays on the screen. `UIRect.tooltip_shown` (read-only) says whether it's
+  showing.
 * `UIRect.style_class`: one of the theme's named styles; `""` or a name the theme doesn't have uses its
   plain style. The built-in theme has `"primary"` (an orange button with navy text) and `"danger"` (a
   red button) for buttons. Classes can't change the focus ring, so focus always shows the same way.
@@ -1637,12 +1662,23 @@ the label keeps its own `color`, at half strength while its widget isn't interac
     `Background`, `Border`, `BorderWidth` and `Text`. `Normal` sets every state first, so list only the
     states that differ after it. A slider's track is its `Background` and its knob its `Text` with its
     `Border`; a dropdown list's highlighted row is its `Hover` background.
+  - `Scrollbar` and `Tooltip`, styled the same way. A scroll bar's track is its `Background` and its
+    thumb its `Text` (`Hover` while the pointer is over the scroll area); `ScrollbarWidth` sets its
+    thickness (default 6). A tooltip is a `Background` box with `Text` in it; `TooltipDelay` is how
+    many seconds the pointer rests first (default 0.5).
+  - `TextStyles`: `Title`, `Heading`, `Body` and `Caption` (48, 36, 28 and 20 by default), each with
+    `Font`, `Size` and `Color`. A style with no `Font` uses the theme's. Bellows has no bold setting,
+    so a heavier style gets its own font file (a bold `.ttf`).
   - `Classes`: `{ "danger": { "Toggle": { ... } } }`, each starting from the theme's own styles.
   - `Sounds`: audio files (project paths) played on the Effects bus when the player uses the UI:
     `Click` (a button pressed, a dropdown option chosen), `Toggle` (a toggle switched), `Hover` (the
     pointer moving onto a widget that can be used), `Focus` (keys or a gamepad moving the focus), and
     `Volume` from 0 to 1 (1 if not given). Leave one out for silence. Each plays at most once a frame,
     and a script setting a value plays nothing. The built-in theme has no sounds.
+  The editor's Inspector edits a `.btheme` (select it in the Content panel; **+ → UI Theme** makes one
+  from a built-in look), with a preview of every widget in every state. It reads the file again when
+  it changes somewhere else, and asks before writing over such a change. A theme named in **Project
+  Settings** isn't renamed with the file (like the Start Scene): pick it again after renaming.
   Wrong values are reported in the Console and keep the built-in value. A theme that can't be read
   draws with the built-in one. Edited themes are picked up when reloaded (Content panel, or
   `bellows.editor.reload_asset`).
@@ -1650,6 +1686,7 @@ the label keeps its own `color`, at half strength while its widget isn't interac
 ```json
 {
 	"Accent": "#00C8FF",
+	"TextStyles": { "Title": { "Font": "Fonts/Display-Bold.ttf", "Size": 56 } },
 	"Toggle": { "CornerRadius": 2, "Normal": { "Background": "#101820", "Border": "#00C8FF" } },
 	"Classes": { "danger": { "Dropdown": { "Normal": { "Background": "#B03030" } } } },
 	"Sounds": { "Click": "Audio/UI/Click.wav", "Hover": "Audio/UI/Tick.wav", "Volume": 0.6 }

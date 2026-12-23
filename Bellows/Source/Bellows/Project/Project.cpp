@@ -216,6 +216,8 @@ namespace Bellows {
 			config.HDRPeakBrightness = HDR::ClampPeakNits(config.HDRPeakBrightness);
 			config.HDRUIBrightness = HDR::ClampUINits(config.HDRUIBrightness, config.HDRPeakBrightness);
 		}
+		if (auto it = json.find("UI"); it != json.end())
+			JsonRead(*it, "Theme", config.UITheme);
 		if (auto it = json.find("Audio"); it != json.end())
 			config.Mixer = AudioMixerConfig::FromJson(*it);
 		if (auto input = json.find("Input"); input != json.end())
@@ -300,6 +302,7 @@ namespace Bellows {
 		runtime["HDR"] = m_Config.HDR;
 		runtime["HDRPeakBrightness"] = m_Config.HDRPeakBrightness;
 		runtime["HDRUIBrightness"] = m_Config.HDRUIBrightness;
+		json["UI"]["Theme"] = m_Config.UITheme;
 		json["Audio"] = m_Config.Mixer.ToJson();
 		json["Import"]["ModelFrontFaces"] = ModelFrontToString(m_Config.ModelFrontFaces);
 		Json& actions = json["Input"]["Actions"];

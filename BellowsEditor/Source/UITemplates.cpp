@@ -2,6 +2,7 @@
 
 #include "Bellows/Scene/Components.h"
 #include "Bellows/Scene/Scene.h"
+#include "Bellows/UI/UIStyle.h"
 #include "Bellows/UI/UITheme.h"
 
 #include <array>
@@ -92,6 +93,14 @@ namespace Bellows {
 			return label;
 		}
 
+		// A label that sits on the game's own art, not on a themed panel: off-white, whatever the theme.
+		TextComponent& OnArt(TextComponent& label)
+		{
+			label.ThemeColor = false;
+			label.Color = UIColors::OffWhite;
+			return label;
+		}
+
 		// A rounded image with the theme's look for that widget in its normal state.
 		void AddThemedImage(Entity widget, UIThemeWidget kind)
 		{
@@ -103,6 +112,7 @@ namespace Bellows {
 			image.CornerRadius = style.CornerRadius;
 			image.BorderWidth = normal.BorderWidth;
 			image.BorderColor = normal.Border;
+			image.ThemeStyle = true;
 		}
 
 		UIImageComponent& AddPanelImage(Entity entity, const glm::vec4& color = c_PanelColor, float cornerRadius = 12.0f)
@@ -121,7 +131,7 @@ namespace Bellows {
 				case UITemplate::Panel:
 				{
 					Entity panel = CreateUI(scene, parent, "Panel", glm::vec2(400.0f, 300.0f));
-					AddPanelImage(panel);
+					AddThemedImage(panel, UIThemeWidget::Panel);
 					return panel;
 				}
 				case UITemplate::Text:
@@ -177,7 +187,7 @@ namespace Bellows {
 				{
 					// A scrolling panel whose children stack and stretch across it.
 					Entity list = CreateUI(scene, parent, "Scroll List", glm::vec2(400.0f, 300.0f));
-					AddPanelImage(list);
+					AddThemedImage(list, UIThemeWidget::Panel);
 					list.AddComponent<UILayoutComponent>().Padding = glm::vec4(12.0f);
 					list.AddComponent<UIScrollComponent>();
 					return list;
@@ -202,7 +212,9 @@ namespace Bellows {
 
 			Entity title = scene.CreateChildEntity(canvas, "Title");
 			Place(title, glm::vec2(0.5f, 0.22f), glm::vec2(0.5f), glm::vec2(1000.0f, 140.0f));
-			AddLabel(title, "My Game", 88.0f).OutlineWidth = 0.04f;
+			// Words on the screen's own backdrop (or, in the HUD, on the game) keep their own light color with an
+			// outline: a theme's text color is chosen for its panels, and a light theme's would vanish here.
+			OnArt(AddLabel(title, "My Game", 88.0f)).OutlineWidth = 0.04f;
 
 			constexpr float buttonHeight = 64.0f, spacing = 16.0f;
 			const char* buttons[] = { "Play", "Settings", "Quit" };
@@ -220,7 +232,7 @@ namespace Bellows {
 
 			Entity version = scene.CreateChildEntity(canvas, "Version");
 			Place(version, glm::vec2(1.0f), glm::vec2(1.0f), glm::vec2(320.0f, 40.0f), glm::vec2(-24.0f));
-			AddLabel(version, "Version 1.0", 22.0f, TextAlignment::Right);
+			OnArt(AddLabel(version, "Version 1.0", 22.0f, TextAlignment::Right));
 			return canvas;
 		}
 
@@ -239,15 +251,15 @@ namespace Bellows {
 			AddPanelImage(fill, glm::vec4(0.86f, 0.27f, 0.32f, 1.0f), 6.0f);
 			Entity label = scene.CreateChildEntity(bar, "Label");
 			Fill(label);
-			AddLabel(label, "Health", 20.0f);
+			OnArt(AddLabel(label, "Health", 20.0f));
 
 			Entity score = scene.CreateChildEntity(canvas, "Score");
 			Place(score, glm::vec2(1.0f, 0.0f), glm::vec2(1.0f, 0.0f), glm::vec2(360.0f, 48.0f), glm::vec2(-32.0f, 24.0f));
-			AddLabel(score, "Score: 0", 34.0f, TextAlignment::Right).OutlineWidth = 0.05f;
+			OnArt(AddLabel(score, "Score: 0", 34.0f, TextAlignment::Right)).OutlineWidth = 0.05f;
 
 			Entity message = scene.CreateChildEntity(canvas, "Message");
 			Place(message, glm::vec2(0.5f, 1.0f), glm::vec2(0.5f, 1.0f), glm::vec2(1000.0f, 60.0f), glm::vec2(0.0f, -56.0f));
-			AddLabel(message, "Press E to interact", 30.0f).OutlineWidth = 0.05f;
+			OnArt(AddLabel(message, "Press E to interact", 30.0f)).OutlineWidth = 0.05f;
 
 			for (Entity entity : { bar, fill, label, score, message })
 				entity.GetComponent<UIRectComponent>().Interactable = false;

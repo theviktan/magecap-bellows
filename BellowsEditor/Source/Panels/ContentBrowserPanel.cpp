@@ -10,6 +10,7 @@
 #include "Panels/SpriteFramesEditor.h"
 #include "ScriptDocument.h"
 #include "SpriteFramesEditing.h"
+#include "UIThemeEditing.h"
 
 #include "Bellows/Asset/AssetDatabase.h"
 #include "Bellows/Asset/AssetManager.h"
@@ -820,6 +821,27 @@ namespace Bellows {
 						create(starter);
 				}
 				ImGui::EndMenu();
+			}
+			ImGui::EndMenu();
+		}
+		if (ImGui::BeginMenu(ICON_PALETTE "  UI Theme"))
+		{
+			// A copy of a built-in look to change.
+			for (const std::string& look : UIThemeEditing::GetStartingLooks())
+			{
+				if (!ImGui::MenuItem((look == "MageCap" ? std::string("MageCap (the default)") : look).c_str()))
+					continue;
+				const std::filesystem::path path = MakeUniquePath(look == "MageCap" ? std::string("NewTheme") : look + "Theme", ".btheme");
+				const std::string assetPath = AssetManager::GetAssetPath(path);
+				std::string error;
+				if (!UIThemeEditing::CreateTheme(assetPath, look, error))
+				{
+					m_Editor.ShowMessage(error);
+					continue;
+				}
+				m_SelectedAsset = assetPath;
+				m_Editor.ClearSelection();
+				m_LastRefreshTime = -1.0;
 			}
 			ImGui::EndMenu();
 		}

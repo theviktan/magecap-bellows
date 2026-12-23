@@ -1056,6 +1056,8 @@ namespace Bellows {
 
 		BW_PROFILE_SCOPE("Scene Update");
 		UpdateRuntimeCaches();
+		// A fade into a new UI theme goes on in real time, even while the game is paused (a pause menu's theme).
+		AdvanceGameUITheme(timestep.GetSeconds());
 
 		// A step of the editor's pause, or of the game's (step_paused), is one physics step of game time
 		// whatever the game's speed; otherwise game time is real time times the speed (set_time_scale).
@@ -1265,10 +1267,11 @@ namespace Bellows {
 		// Loads (or reloads) the text's font; false when no font can be loaded.
 		bool EnsureTextFont(TextComponent& text)
 		{
-			if (!text.RuntimeFont || text.LoadedFontPath != text.FontPath)
+			const std::string& path = text.GetDrawnFontPath();
+			if (!text.RuntimeFont || text.LoadedFontPath != path)
 			{
-				text.RuntimeFont = AssetManager::GetFont(text.FontPath);
-				text.LoadedFontPath = text.FontPath;
+				text.RuntimeFont = AssetManager::GetFont(path);
+				text.LoadedFontPath = path;
 				text.RuntimeLayoutKey = 0;
 			}
 			return text.RuntimeFont != nullptr;
@@ -1291,14 +1294,14 @@ namespace Bellows {
 
 	const TextLayout* Scene::UpdateTextLayout(TextComponent& text)
 	{
-		return LayoutTextComponent(text, text.Size, text.BoxSize);
+		return LayoutTextComponent(text, text.GetDrawnSize(), text.BoxSize);
 	}
 
 	glm::vec2 Scene::MeasureTextSize(TextComponent& text)
 	{
 		if (!EnsureTextFont(text))
 			return glm::vec2(0.0f);
-		return MeasureText(*text.RuntimeFont, text.Text, MakeTextLayoutSettings(text, text.Size, glm::vec2(text.BoxSize.x, 0.0f)));
+		return MeasureText(*text.RuntimeFont, text.Text, MakeTextLayoutSettings(text, text.GetDrawnSize(), glm::vec2(text.BoxSize.x, 0.0f)));
 	}
 
 	const TextLayout* Scene::LayoutTextComponent(TextComponent& text, float size, const glm::vec2& boxSize)

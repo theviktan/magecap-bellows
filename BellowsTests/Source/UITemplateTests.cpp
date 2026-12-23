@@ -4,6 +4,7 @@
 
 #include "Bellows/Scene/Components.h"
 #include "Bellows/Scene/Scene.h"
+#include "Bellows/UI/UIStyle.h"
 
 #include <set>
 #include <string>
@@ -66,6 +67,8 @@ TEST_CASE("UI templates: widgets go into a canvas")
 	CHECK(button.HasComponent<UIButtonComponent>());
 	CHECK(button.HasComponent<UIImageComponent>());
 	CHECK(button.GetComponent<TextComponent>().ThemeColor);
+	CHECK(button.GetComponent<UIImageComponent>().ThemeStyle);
+	CHECK(CreateUITemplate(*scene, button.GetParent(), UITemplate::Panel).GetComponent<UIImageComponent>().ThemeStyle);
 	Entity canvas = button.GetParent();
 	REQUIRE(canvas);
 	CHECK(canvas.HasComponent<UICanvasComponent>());
@@ -108,6 +111,11 @@ TEST_CASE("UI templates: the Main Menu screen")
 		CHECK(buttons[i].GetComponent<TextComponent>().Text == names[i]);
 		CHECK(buttons[i].HasComponent<UIButtonComponent>());
 	}
+	// The title sits on the screen's own dark backdrop, so it keeps its light color in any theme.
+	Entity titleEntity = Child(menu, "Title");
+	REQUIRE(titleEntity);
+	CHECK_FALSE(titleEntity.GetComponent<TextComponent>().ThemeColor);
+	CHECK(titleEntity.GetComponent<TextComponent>().Color == UIColors::OffWhite);
 	REQUIRE(Child(menu, "Title"));
 	REQUIRE(Child(menu, "Background"));
 	REQUIRE(Child(menu, "Version"));

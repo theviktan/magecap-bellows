@@ -65,6 +65,10 @@ namespace Bellows {
 		// The audio mixer: its buses, their volumes and effects (Project Settings > Audio). Each play starts from it.
 		AudioMixerConfig Mixer;
 
+		// The UI theme every canvas without one of its own is drawn with (a .btheme, or a built-in one); empty
+		// for the built-in MageCap look. Scripts can switch it while the game runs (set_ui_theme).
+		std::string UITheme;
+
 		// Named input actions scripts ask for (is_action_down("jump")); new projects get InputMap's defaults.
 		InputActionMap InputActions;
 

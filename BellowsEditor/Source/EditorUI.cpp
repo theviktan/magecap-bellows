@@ -5,6 +5,7 @@
 
 #include "Bellows/Core/Log.h"
 #include "Bellows/UI/UILayout.h"
+#include "Bellows/UI/UITheme.h"
 
 #include <imgui_internal.h>
 #include <imgui_stdlib.h>
@@ -528,6 +529,18 @@ namespace Bellows::UI {
 				}
 				ImGui::Separator();
 			}
+			if (type == AssetType::Theme)
+			{
+				for (const std::string& builtin : GetBuiltinUIThemePaths())
+				{
+					if (matches(builtin) && ImGui::Selectable((std::string(AssetIcon(type)) + "  " + builtin).c_str(), builtin == path))
+					{
+						path = builtin;
+						changed = true;
+					}
+				}
+				ImGui::Separator();
+			}
 
 			const std::filesystem::path assets = AssetManager::GetAssetDirectory();
 			std::error_code error;
@@ -549,7 +562,7 @@ namespace Bellows::UI {
 					}
 				}
 			}
-			if (shown == 0 && !(allowBuiltins && type == AssetType::Mesh))
+			if (shown == 0 && !(allowBuiltins && type == AssetType::Mesh) && type != AssetType::Theme)
 				TextMuted("No matching assets in the project");
 			ImGui::EndPopup();
 		}

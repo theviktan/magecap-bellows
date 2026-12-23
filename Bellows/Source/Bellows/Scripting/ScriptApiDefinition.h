@@ -3561,6 +3561,24 @@ namespace Bellows::Scripting {
 			"World text always turned toward the camera");
 		text.Property("theme_color", [](const TextRef& r) { return r.Get().ThemeColor; }, [](const TextRef& r, bool v) { r.Get().ThemeColor = v; },
 			"Screen text takes its color from its canvas's theme (for its widget's state) instead of color");
+		text.Property("style", [](const TextRef& r)
+			{
+				const UITextStyleKind kind = r.Get().Style;
+				if (kind == UITextStyleKind::None)
+					return std::string();
+				std::string name = UITextStyleKindToString(kind);
+				std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+				return name;
+			},
+			[](const TextRef& r, const std::string& v)
+			{
+				const std::optional<UITextStyleKind> kind = UITextStyleKindFromString(v);
+				if (!kind || (*kind == UITextStyleKind::None && !v.empty()))
+					throw ScriptValueError("style is \"title\", \"heading\", \"body\", \"caption\" or \"\" (none), not '" + v + "'");
+				r.Get().Style = *kind;
+			},
+			"A text style of its canvas's theme: \"title\", \"heading\", \"body\" or \"caption\". On screen text it sets the size and font "
+			"(and the color, with theme_color on); \"\" uses the text's own size and font");
 		text.Property("visible", [](const TextRef& r) { return r.Get().Visible; }, [](const TextRef& r, bool v) { r.Get().Visible = v; }, "");
 		text.ReadOnly("measured_size", [](const TextRef& r) { return glm::vec3(Scene::MeasureTextSize(r.Get()), 0.0f); },
 			"The size the text takes up (x width, y height; meters, or reference pixels on a UI), for fitting boxes and backgrounds to it");
@@ -4612,7 +4630,7 @@ namespace Bellows::Scripting {
 		canvas.Property("modal", [](const UICanvasRef& r) { return r.Get().Modal; }, [](const UICanvasRef& r, bool v) { r.Get().Modal = v; },
 			"While shown, it takes every key, button and click: the game and other UI get nothing (pause menus, dialogs)");
 		canvas.Property("theme", [](const UICanvasRef& r) { return r.Get().Theme; }, [](const UICanvasRef& r, const std::string& v) { r.Get().Theme = v; },
-			"The .btheme asset its UI is drawn with; \"\" is the built-in one, Builtin/MageCap.btheme");
+			"The .btheme asset its UI is drawn with; \"\" uses the game's theme (ui_theme(), set_ui_theme)");
 		canvas.ReadOnly("scale", [](const UICanvasRef& r)
 			{
 				const UICanvasComponent& c = r.Get();
@@ -4657,6 +4675,10 @@ namespace Bellows::Scripting {
 			"Can take keyboard and gamepad focus (Tab, arrows, d-pad); it also stops the pointer");
 		rect.Property("style_class", [](const UIRectRef& r) { return r.Get().StyleClass; }, [](const UIRectRef& r, const std::string& v) { r.Get().StyleClass = v; },
 			"A named style of its canvas's theme (\"primary\", \"danger\"); \"\" for the theme's plain style");
+		rect.Property("tooltip", [](const UIRectRef& r) { return r.Get().Tooltip; }, [](const UIRectRef& r, const std::string& v) { r.Get().Tooltip = v; },
+			"Text shown in a small box by the pointer once it rests here (for its theme's tooltip delay); \"\" for none");
+		rect.ReadOnly("tooltip_shown", [](const UIRectRef& r) { Entity e = r.GetEntity(); r.Get(); return e.GetScene()->GetShownUITooltip() == e.GetUUID(); },
+			"True while its tooltip is showing");
 		rect.ReadOnly("hovered", [](const UIRectRef& r) { Entity e = r.GetEntity(); r.Get(); return e.GetScene()->GetUIHovered() == e; },
 			"True while the pointer is over it (and it is what the pointer would use)");
 		rect.ReadOnly("pressed", [](const UIRectRef& r) { Entity e = r.GetEntity(); r.Get(); return e.GetScene()->GetUIPressed() == e; },
@@ -4674,7 +4696,7 @@ namespace Bellows::Scripting {
 		image.Property("texture", [](const UIImageRef& r) { return r.Get().TexturePath; }, [](const UIImageRef& r, const std::string& v) { r.Get().TexturePath = v; },
 			"An image in the assets stretched over the rect; empty draws a plain color");
 		image.Property("color", [](const UIImageRef& r) { return ColorValue { r.Get().Color }; }, [](const UIImageRef& r, const ColorValue& v) { r.Get().Color = v.Value; },
-			"Multiplies the texture");
+			"Multiplies the texture. Not drawn while theme_style is on: the theme gives the color then");
 		image.Property("corner_radius", [](const UIImageRef& r) { return r.Get().CornerRadius; },
 			[](const UIImageRef& r, float v) { r.Get().CornerRadius = std::max(v, 0.0f); }, "In reference pixels");
 		image.Property("border_width", [](const UIImageRef& r) { return r.Get().BorderWidth; },
@@ -4684,6 +4706,9 @@ namespace Bellows::Scripting {
 		image.Property("slice_border", [](const UIImageRef& r) { return Detail::ToList(r.Get().SliceBorder); },
 			[](const UIImageRef& r, const std::vector<float>& v) { r.Get().SliceBorder = Detail::RequireEdges(v, "slice_border"); },
 			"9-slice: the texture's edges [left, top, right, bottom] in texture pixels keep their size and only the middle stretches; 0 stretches all");
+		image.Property("theme_style", [](const UIImageRef& r) { return r.Get().ThemeStyle; }, [](const UIImageRef& r, bool v) { r.Get().ThemeStyle = v; },
+			"Draws in its canvas theme's style instead of color, corner_radius and the border: its widget's (button, dropdown, "
+			"text input) for its state, or the theme's panel style");
 		image.Property("visible", [](const UIImageRef& r) { return r.Get().Visible; }, [](const UIImageRef& r, bool v) { r.Get().Visible = v; }, "");
 
 		auto button = api.template Class<UIButtonRef>("UIButton",
@@ -5604,6 +5629,18 @@ namespace Bellows::Scripting {
 				scene.StepGame(static_cast<uint32_t>(frames));
 			}, "While the game is paused, runs that many frames of one physics step each, starting next frame: physics, animation, scripts and time() move, then it stays paused",
 			Arg("frames", 1));
+		api.Function("set_ui_theme", [](const std::string& theme, float fade)
+			{
+				if (!std::isfinite(fade) || fade < 0.0f || fade > 60.0f)
+					throw ScriptValueError("set_ui_theme's fade is 0 to 60 seconds");
+				if (!theme.empty() && (!AssetManager::Exists(theme) || AssetManager::GetAssetType(theme) != AssetType::Theme))
+					throw ScriptValueError("No UI theme '" + theme + "': give a .btheme asset's path, a built-in theme (\"Builtin/MageCap.btheme\", \"Builtin/Light.btheme\" or \"Builtin/Dark.btheme\"), or \"\" for the built-in MageCap theme");
+				Scene::SetGameUITheme(theme, fade);
+			}, "Switches the game's UI theme, which every canvas without a theme of its own is drawn with, over 'fade' seconds of real time "
+			"(0 switches at once). It lasts across scenes until play stops; play starts with the project's (Project Settings > Game UI)",
+			Arg("theme"), Arg("fade", 0.0f));
+		api.Function("ui_theme", []() { return Scene::GetGameUITheme(); },
+			"The game's UI theme: what set_ui_theme last set, or the project's; \"\" is the built-in MageCap theme");
 		api.Function("set_time_scale", [](float scale)
 			{
 				if (!(scale >= Scene::c_MinTimeScale && scale <= Scene::c_MaxTimeScale))

@@ -299,6 +299,14 @@ namespace Bellows {
 			}
 			UI::EndPropertyGrid();
 		}
+		UI::SectionHeader("Game UI");
+		if (UI::BeginPropertyGrid("ProjectUI"))
+		{
+			changed |= UI::PropertyAsset("UI Theme", config.UITheme, AssetType::Theme,
+				"The theme every UI canvas without one of its own is drawn with; empty uses the built-in MageCap theme. "
+				"Scripts can switch it while the game runs (set_ui_theme)");
+			UI::EndPropertyGrid();
+		}
 		UI::SectionHeader("Exported game window");
 		if (UI::BeginPropertyGrid("ProjectWindow"))
 		{

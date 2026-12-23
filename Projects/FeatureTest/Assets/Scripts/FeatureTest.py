@@ -937,6 +937,11 @@ class FeatureTest(bellows.Script):
         self.check(not text.theme_color, "Text.theme_color is off by default")
         text.theme_color = True
         self.check(text.theme_color, "Text.theme_color")
+        self.check(text.style == "", "Text.style is none by default")
+        text.style = "Heading"
+        self.check(text.style == "heading", "Text.style takes a text style's name in any case")
+        self.check(raises(lambda: setattr(text, "style", "bold"), ValueError) and text.style == "heading", "Text.style rejects unknown styles")
+        text.style = ""
         text.theme_color = False
         measured = text.measured_size
         self.check(measured.x > 0.5 and close(measured.y, text.size * 1.5 * 2.0, 0.2), f"Text.measured_size ({measured})")
@@ -968,11 +973,29 @@ class FeatureTest(bellows.Script):
         canvas.theme, rect.style_class = "Builtin/MageCap.btheme", "primary"
         self.check(canvas.theme == "Builtin/MageCap.btheme" and rect.style_class == "primary", "UICanvas.theme and UIRect.style_class")
         canvas.theme, rect.style_class = "", ""
+        self.check(rect.tooltip == "" and not rect.tooltip_shown, "UIRect.tooltip is empty by default")
+        rect.tooltip = "Opens the map"
+        self.check(rect.tooltip == "Opens the map", "UIRect.tooltip")
+        rect.tooltip = ""
+        self.check(bellows.ui_theme() == "", "ui_theme() starts as the project's (the built-in one here)")
+        bellows.set_ui_theme("Builtin/MageCap.btheme", 0.25)
+        self.check(bellows.ui_theme() == "Builtin/MageCap.btheme", "set_ui_theme switches the game's theme")
+        bellows.set_ui_theme("Builtin/Dark.btheme")
+        bellows.set_ui_theme("Builtin/Light.btheme")
+        self.check(bellows.ui_theme() == "Builtin/Light.btheme", "set_ui_theme takes the built-in Light and Dark themes")
+        self.check(raises(lambda: bellows.set_ui_theme("Themes/Missing.btheme"), ValueError), "set_ui_theme rejects a theme that doesn't exist")
+        self.check(raises(lambda: bellows.set_ui_theme("", -1.0), ValueError), "set_ui_theme rejects a negative fade")
+        bellows.set_ui_theme("")
+        self.check(bellows.ui_theme() == "", "set_ui_theme(\"\") goes back to the built-in theme")
 
         image = entity.add_component(bellows.UIImage)
         image.texture, image.color, image.corner_radius = "Textures/GroundTiles.png", (0.1, 0.2, 0.3, 0.5), -4.0
         image.border_width, image.border_color = 3.0, (1.0, 0.5, 0.0, 1.0)
         self.check(image.texture == "Textures/GroundTiles.png" and close(image.color, (0.1, 0.2, 0.3, 0.5)), "UIImage properties")
+        self.check(not image.theme_style, "UIImage.theme_style is off by default")
+        image.theme_style = True
+        self.check(image.theme_style, "UIImage.theme_style")
+        image.theme_style = False
         self.check(close(image.corner_radius, 0.0) and close(image.border_width, 3.0) and close(image.border_color, (1.0, 0.5, 0.0, 1.0)),
                    "UIImage corners (no negative radius) and border")
         self.check(image.slice_border == [0.0, 0.0, 0.0, 0.0], "UIImage slice_border default")

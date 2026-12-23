@@ -6,6 +6,8 @@
 #include <map>
 #include <optional>
 #include <string>
+#include <string_view>
+#include <vector>
 
 namespace Bellows {
 
@@ -33,8 +35,23 @@ namespace Bellows {
 	// The widget types a theme styles. A panel is a plain UIImage; a toggle's style is its check box
 	// (the check is the accent); a slider's is its track (Background) and knob (Text, its outline the
 	// Border), its fill the accent; a dropdown list's Normal is the open list and Hover its highlighted row.
-	enum class UIThemeWidget : uint8_t { Panel = 0, Button, Toggle, Slider, Dropdown, DropdownList, TextInput };
-	constexpr size_t UIThemeWidgetCount = 7;
+	// A scroll bar's track is Background and its thumb Text (Hover while the pointer is over its scroll
+	// area); a tooltip's box is Background with its Border, and its words Text.
+	enum class UIThemeWidget : uint8_t { Panel = 0, Button, Toggle, Slider, Dropdown, DropdownList, TextInput, Scrollbar, Tooltip };
+	constexpr size_t UIThemeWidgetCount = 9;
+
+	// The kinds of text a theme sizes and colors: a Text picks one with its style.
+	enum class UITextStyleKind : uint8_t { None = 0, Title, Heading, Body, Caption };
+	constexpr size_t UITextStyleCount = 4;		// Not counting None
+
+	struct UITextStyle
+	{
+		std::string Font;				// Font asset path; empty for the theme's font
+		float Size = 28.0f;				// Reference pixels
+		glm::vec4 Color { 1.0f };
+
+		bool operator==(const UITextStyle&) const = default;
+	};
 
 	// Sounds a theme plays for common actions on its canvas's UI, as audio asset paths (empty: none). They
 	// play on the Effects bus, not in the world.
@@ -61,7 +78,10 @@ namespace Bellows {
 		glm::vec4 AccentLight { 1.0f };			// A slider knob while dragged, the selected dropdown option
 		float FocusRingWidth = 2.0f;
 		float FocusRingGap = 3.0f;
+		float ScrollbarWidth = 6.0f;			// Reference pixels
+		float TooltipDelay = 0.5f;				// Seconds the pointer rests on a UIRect before its tooltip shows
 		UIWidgetStyle Widgets[UIThemeWidgetCount];
+		UITextStyle TextStyles[UITextStyleCount];	// Title, Heading, Body, Caption
 		// Named variants ("primary", "danger") that a UIRect picks with its style class: complete widget
 		// styles, starting from the theme's own and changed by the file.
 		std::map<std::string, std::map<UIThemeWidget, UIWidgetStyle>> Classes;
@@ -71,15 +91,32 @@ namespace Bellows {
 		UIWidgetStyle& Get(UIThemeWidget widget) { return Widgets[static_cast<size_t>(widget)]; }
 		// The widget's style for a style class, or the theme's own when the class is empty or unknown.
 		const UIWidgetStyle& Get(UIThemeWidget widget, const std::string& styleClass) const;
+		// A text style (not None); its Font is the theme's when it has none of its own.
+		UITextStyle GetTextStyle(UITextStyleKind kind) const;
 	};
 
 	constexpr const char* c_DefaultUIThemePath = "Builtin/MageCap.btheme";
+	// Built-in alternatives games can use as they are or start their own from (Ron approved their look, Dec 22).
+	constexpr const char* c_LightUIThemePath = "Builtin/Light.btheme";
+	constexpr const char* c_DarkUIThemePath = "Builtin/Dark.btheme";
 
 	// The MageCap look: navy, slate, off-white and an orange accent, matching the icon family.
 	const UITheme& GetDefaultUITheme();
+	// A built-in theme by its path (the MageCap default, Light or Dark), or nullptr for any other path.
+	const UITheme* GetBuiltinUITheme(std::string_view path);
+	// The built-in themes' paths: MageCap, Light, Dark.
+	const std::vector<std::string>& GetBuiltinUIThemePaths();
 
 	const char* UIWidgetStateToString(UIWidgetState state);
 	const char* UIThemeWidgetToString(UIThemeWidget widget);
+	// "None", "Title", "Heading", "Body", "Caption"; FromString is case-insensitive, and "" is None.
+	const char* UITextStyleKindToString(UITextStyleKind kind);
+	std::optional<UITextStyleKind> UITextStyleKindFromString(std::string_view text);
+
+	// A theme 't' of the way from 'from' to 'to' (0 to 1): colors and sizes blend; fonts, sounds and other
+	// choices that can't are 'to's from halfway. Style classes are those of 'to', blended with 'from's of the
+	// same name (or its plain styles).
+	UITheme BlendUIThemes(const UITheme& from, const UITheme& to, float t);
 
 	// Reads a theme from JSON text. Values it doesn't list (and values it gets wrong, which are reported
 	// in 'warnings' when given) keep the default theme's. Returns nullopt when the text isn't a JSON object.

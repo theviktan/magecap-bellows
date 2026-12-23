@@ -291,10 +291,32 @@ namespace Bellows {
 		bool SetUIFocus(Entity entity);
 		// The theme an entity's UI is drawn with: its canvas's (the nearest ancestor with a UICanvas), or the default.
 		Ref<const UITheme> GetUIThemeFor(Entity entity) const;
+		// The game's UI theme: what every canvas without a theme of its own is drawn with, the project's
+		// (Project Settings > Game UI > UI Theme) until a script sets one. It lasts across scenes; with 'fadeSeconds'
+		// the canvases' colors blend into it over that long (real time, while the game runs).
+		static void SetGameUITheme(const std::string& path, float fadeSeconds = 0.0f);
+		static std::string GetGameUITheme();
+		// Back to the project's theme with no fade. The editor calls it as play starts and stops; another host
+		// that plays a scene more than once calls it itself.
+		static void ResetGameUITheme();
+		// Moves a fade into the game's theme on (the running scene does, each frame).
+		static void AdvanceGameUITheme(float seconds);
+		// A canvas theme setting ("" for the game's) as the theme to draw with now, mid-fade included.
+		static Ref<const UITheme> ResolveCanvasTheme(const std::string& canvasTheme);
 		// Whether the UI is using the pointer (over a panel, or held after a press on one) or the
 		// keyboard (a modal canvas is shown) this frame, so the game should leave them alone.
 		bool UIWantsPointer() const { return m_UICapture.Pointer; }
 		bool UIWantsKeyboard() const { return m_UICapture.Keyboard; }
+		// The UI whose tooltip is showing (the pointer has rested on it for its theme's tooltip delay), or 0.
+		UUID GetShownUITooltip() const;
+		// For previews (the theme editor): draws a UI element in a given state whatever the input says (the
+		// focus ring too, for Focused), or as the input says again with no state. It lasts until changed.
+		void SetUIStateOverride(UUID id, std::optional<UIWidgetState> state);
+		// For previews: shows a UI element's tooltip now, as if the pointer had rested at 'pointer' (screen
+		// pixels); 0 shows none. The next UI input decides again.
+		void PreviewUITooltip(UUID id, const glm::vec2& pointer);
+		// For previews: shows a dropdown's list open, with row 'highlight' (from 0; -1 for none) lit; 0 closes it.
+		void PreviewUIDropdownList(UUID id, int highlight);
 		// Finds the primary camera entity and builds a RenderCamera for the given aspect ratio.
 		// The primary camera's view. 'withShake' adds a running camera shake: for the rendered game view
 		// only, so scripts' screen_to_world_ray and world_to_screen stay steady.
@@ -482,6 +504,9 @@ namespace Bellows {
 		// Runs the open dropdown list, which takes every input while it is open.
 		void UpdateUIDropdownList(const glm::vec2& pointer, const glm::vec2& screen, std::vector<UIEvent>& events);
 		void SubmitUIDropdownList(SceneRenderer& renderer);
+		void SubmitUITooltip(SceneRenderer& renderer);
+		// The frontmost UI under the pointer with tooltip text, unless UI that stops the pointer is in front.
+		UUID FindUITooltipOwner(const glm::vec2& pointer) const;
 		// The theme of the element's canvas, its style class (from its UIRect), and the state it shows.
 		const UITheme& GetUITheme(const UIElement& element) const;
 		const std::string& GetUIStyleClass(const UIElement& element) const;
@@ -526,6 +551,12 @@ namespace Bellows {
 		UUID m_UIOpenDropdown = 0;								// The dropdown whose list is open
 		int m_UIDropdownHighlight = -1;							// The option row the keys or pointer are on
 		std::chrono::steady_clock::time_point m_UICaretMoved;	// The caret shows steadily for a moment after it moves
+		glm::vec2 m_UIPointer = glm::vec2(-1.0f);				// Where the pointer was at the last UI input, in screen pixels
+		UUID m_UITooltipOwner = 0;								// The UI the pointer rests on that has a tooltip
+		std::chrono::steady_clock::time_point m_UITooltipSince;	// When the pointer came to rest on it
+		bool m_UITooltipDismissed = false;						// A press hides it until the pointer moves to other UI
+		bool m_UITooltipPreview = false;						// PreviewUITooltip's: shown without waiting
+		std::unordered_map<UUID, UIWidgetState> m_UIStateOverrides;	// SetUIStateOverride's
 		InputCapture m_UICapture;
 
 		bool m_IsRunning = false;
@@ -559,6 +590,17 @@ namespace Bellows {
 		float m_VoxelNavQuiet = 0.0f;				// Seconds since a voxel terrain last changed
 
 		static Scene* s_ActiveScene;
+		// The theme set by SetGameUITheme (empty Set: the project's), and its fade from the one before.
+		struct GameUITheme
+		{
+			bool Set = false;
+			std::string Path;
+			Ref<const UITheme> From;		// What canvases showed when it was set, while fading
+			float Fade = 0.0f;				// Seconds the fade lasts
+			float Elapsed = 0.0f;
+			Ref<const UITheme> Blended;		// This moment's blend, made once per step
+		};
+		static GameUITheme s_GameUITheme;
 
 		friend class Entity;
 		friend class SceneSerializer;

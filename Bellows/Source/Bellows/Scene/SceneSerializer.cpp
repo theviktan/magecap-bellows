@@ -1618,6 +1618,9 @@ namespace Bellows {
 				JsonRead(*it, "OutlineColor", component.OutlineColor);
 				JsonRead(*it, "FaceCamera", component.FaceCamera);
 				JsonRead(*it, "ThemeColor", component.ThemeColor);
+				std::string textStyle;
+				JsonRead(*it, "Style", textStyle);
+				component.Style = textStyle.empty() ? UITextStyleKind::None : UITextStyleKindFromString(textStyle).value_or(UITextStyleKind::None);
 				JsonRead(*it, "Visible", component.Visible);
 			}
 
@@ -1646,6 +1649,7 @@ namespace Bellows {
 				JsonRead(*it, "Interactable", component.Interactable);
 				JsonRead(*it, "Focusable", component.Focusable);
 				JsonRead(*it, "StyleClass", component.StyleClass);
+				JsonRead(*it, "Tooltip", component.Tooltip);
 				std::string widthSizing = UISizingToString(component.WidthSizing), heightSizing = UISizingToString(component.HeightSizing);
 				JsonRead(*it, "WidthSizing", widthSizing);
 				JsonRead(*it, "HeightSizing", heightSizing);
@@ -1662,6 +1666,7 @@ namespace Bellows {
 				JsonRead(*it, "BorderWidth", component.BorderWidth);
 				JsonRead(*it, "BorderColor", component.BorderColor);
 				JsonRead(*it, "SliceBorder", component.SliceBorder);
+				JsonRead(*it, "ThemeStyle", component.ThemeStyle);
 				JsonRead(*it, "Visible", component.Visible);
 			}
 
@@ -2569,6 +2574,8 @@ namespace Bellows {
 			j["FaceCamera"] = c->FaceCamera;
 			if (c->ThemeColor)
 				j["ThemeColor"] = true;
+			if (c->Style != UITextStyleKind::None)
+				j["Style"] = UITextStyleKindToString(c->Style);
 			j["Visible"] = c->Visible;
 		}
 
@@ -2597,6 +2604,8 @@ namespace Bellows {
 			j["Focusable"] = c->Focusable;
 			if (!c->StyleClass.empty())
 				j["StyleClass"] = c->StyleClass;
+			if (!c->Tooltip.empty())
+				j["Tooltip"] = c->Tooltip;
 			j["WidthSizing"] = UISizingToString(c->WidthSizing);
 			j["HeightSizing"] = UISizingToString(c->HeightSizing);
 		}
@@ -2610,6 +2619,8 @@ namespace Bellows {
 			j["BorderWidth"] = c->BorderWidth;
 			j["BorderColor"] = c->BorderColor;
 			j["SliceBorder"] = c->SliceBorder;
+			if (c->ThemeStyle)
+				j["ThemeStyle"] = true;
 			j["Visible"] = c->Visible;
 		}
 

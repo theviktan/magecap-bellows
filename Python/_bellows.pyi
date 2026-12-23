@@ -3069,6 +3069,11 @@ class Text:
     @theme_color.setter
     def theme_color(self, value: bool) -> None: ...
     @property
+    def style(self) -> str:
+        """A text style of its canvas's theme: "title", "heading", "body" or "caption". On screen text it sets the size and font (and the color, with theme_color on); "" uses the text's own size and font"""
+    @style.setter
+    def style(self, value: str) -> None: ...
+    @property
     def visible(self) -> bool: ...
     @visible.setter
     def visible(self, value: bool) -> None: ...
@@ -3508,7 +3513,7 @@ class UICanvas:
     def modal(self, value: bool) -> None: ...
     @property
     def theme(self) -> str:
-        """The .btheme asset its UI is drawn with; "" is the built-in one, Builtin/MageCap.btheme"""
+        """The .btheme asset its UI is drawn with; "" uses the game's theme (ui_theme(), set_ui_theme)"""
     @theme.setter
     def theme(self, value: str) -> None: ...
     @property
@@ -3542,7 +3547,7 @@ class UIImage:
     def texture(self, value: str) -> None: ...
     @property
     def color(self) -> Vec4 | typing.Sequence[float]:
-        """Multiplies the texture"""
+        """Multiplies the texture. Not drawn while theme_style is on: the theme gives the color then"""
     @color.setter
     def color(self, value: Vec4 | typing.Sequence[float]) -> None: ...
     @property
@@ -3564,6 +3569,11 @@ class UIImage:
         """9-slice: the texture's edges [left, top, right, bottom] in texture pixels keep their size and only the middle stretches; 0 stretches all"""
     @slice_border.setter
     def slice_border(self, value: typing.Sequence[float]) -> None: ...
+    @property
+    def theme_style(self) -> bool:
+        """Draws in its canvas theme's style instead of color, corner_radius and the border: its widget's (button, dropdown, text input) for its state, or the theme's panel style"""
+    @theme_style.setter
+    def theme_style(self, value: bool) -> None: ...
     @property
     def visible(self) -> bool: ...
     @visible.setter
@@ -3671,6 +3681,14 @@ class UIRect:
         """A named style of its canvas's theme ("primary", "danger"); "" for the theme's plain style"""
     @style_class.setter
     def style_class(self, value: str) -> None: ...
+    @property
+    def tooltip(self) -> str:
+        """Text shown in a small box by the pointer once it rests here (for its theme's tooltip delay); "" for none"""
+    @tooltip.setter
+    def tooltip(self, value: str) -> None: ...
+    @property
+    def tooltip_shown(self) -> bool:
+        """True while its tooltip is showing"""
     @property
     def hovered(self) -> bool:
         """True while the pointer is over it (and it is what the pointer would use)"""
@@ -4299,6 +4317,9 @@ def set_sharpness(sharpness: float) -> None:
 def set_time_scale(scale: float) -> None:
     """Sets the game's speed: 2 runs twice as fast, 0.5 at half speed. Physics, animation, navigation, effects, tweens, delta_time() and time() follow it; the UI, sound and real_time() don't. 1 when play starts"""
 
+def set_ui_theme(theme: str, fade: float = 0.0) -> None:
+    """Switches the game's UI theme, which every canvas without a theme of its own is drawn with, over 'fade' seconds of real time (0 switches at once). It lasts across scenes until play stops; play starts with the project's (Project Settings > Game UI)"""
+
 def shake_camera(strength: float = 0.3, seconds: float = 0.4) -> None:
     """Shakes the game camera's view, fading out over 'seconds' (at most 10): strength 1 moves it up to 0.15 m and turns it up to 1.5 degrees (at most 10). Only the picture moves, not the camera's Transform; a stronger shake replaces a weaker one, and a paused game holds it"""
 
@@ -4334,6 +4355,9 @@ def ui_focused() -> Entity | None:
 
 def ui_hovered() -> Entity | None:
     """The UI entity under the pointer that the pointer can use, or None"""
+
+def ui_theme() -> str:
+    """The game's UI theme: what set_ui_theme last set, or the project's; "" is the built-in MageCap theme"""
 
 def ui_wants_keyboard() -> bool:
     """True while the game UI is using the keyboard and gamepad (a modal canvas is shown); keys and buttons then read as up"""
