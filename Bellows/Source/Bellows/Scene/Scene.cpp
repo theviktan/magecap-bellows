@@ -3932,9 +3932,11 @@ namespace Bellows {
 				: glm::vec2(0.0f);
 			Entity entity(handle, this);
 			spriteVertices.clear();
-			SpriteSystem::BuildVertices(drawn, imageSize, GetWorldTransform(entity), entity.GetRenderID(), spriteVertices);
+			const glm::mat4 world = GetWorldTransform(entity);
+			SpriteSystem::BuildVertices(drawn, imageSize, world, entity.GetRenderID(), spriteVertices);
+			// The sprite's own shader, also while an animator shows another frame.
 			renderer.SubmitSprites(spriteVertices.data(), spriteVertices.size(), texture, drawn.Filter,
-				drawn.SortingLayer, drawn.OrderInLayer);
+				drawn.SortingLayer, drawn.OrderInLayer, sprite.Shader.GetShader() ? &sprite.Shader : nullptr, &world);
 		}
 
 		// Tilemaps: each one batch of its tileset's image, sorted with the sprites.

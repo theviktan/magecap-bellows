@@ -335,6 +335,24 @@ namespace Bellows {
 			nvrhi::VertexAttributeDesc().setName("ENTITY_ID").setFormat(nvrhi::Format::R32_UINT).setOffset(offsetof(SpriteVertex, EntityID)).setElementStride(sizeof(SpriteVertex)),
 		};
 		m_SpriteInputLayout = device->createInputLayout(spriteAttributes, 4, spriteVS);
+		// A sprite shader's vertex() also reads the point in the sprite's own units.
+		const nvrhi::VertexAttributeDesc spriteShaderAttributes[] = {
+			spriteAttributes[0], spriteAttributes[1], spriteAttributes[2], spriteAttributes[3],
+			nvrhi::VertexAttributeDesc().setName("LOCAL").setFormat(nvrhi::Format::RG32_FLOAT).setOffset(offsetof(SpriteVertex, Local)).setElementStride(sizeof(SpriteVertex)),
+		};
+		m_SpriteShaderInputLayout = device->createInputLayout(spriteShaderAttributes, 5, spriteVS);
+		{
+			// Set 1 of a sprite drawn with a custom shader: its settings, textures and their sampler.
+			nvrhi::BindingLayoutDesc desc;
+			desc.visibility = nvrhi::ShaderType::All;
+			desc.bindingOffsets = { 0, 0, 0, 0 };
+			desc.setRegisterSpaceAndDescriptorSet(1);
+			desc.addItem(nvrhi::BindingLayoutItem::ConstantBuffer(CustomShaders::c_SettingsBinding));
+			for (uint32_t slot = 0; slot < CustomShaders::c_MaxTextures; slot++)
+				desc.addItem(nvrhi::BindingLayoutItem::Texture_SRV(CustomShaders::c_FirstTextureBinding + slot));
+			desc.addItem(nvrhi::BindingLayoutItem::Sampler(CustomShaders::c_SamplerBinding));
+			m_SpriteShaderLayout = device->createBindingLayout(desc);
+		}
 
 		nvrhi::ShaderHandle particleVS = Renderer::GetShader("Particle.vert");
 		const nvrhi::VertexAttributeDesc particleAttributes[] = {
@@ -522,6 +540,7 @@ namespace Bellows {
 			desc.renderState.depthStencilState.setDepthTestEnable(true).setDepthWriteEnable(false).setDepthFunc(nvrhi::ComparisonFunc::LessOrEqual);
 			desc.renderState.blendState.targets[0] = alphaBlend;
 			m_SpritePipeline = device->createGraphicsPipeline(desc, nvrhi::FramebufferInfo().addColorFormat(c_LDRFormat).setDepthFormat(c_DepthFormat));
+			m_SpriteState = desc.renderState;
 
 			desc.PS = Renderer::GetShader("SpriteID.frag");
 			desc.renderState.blendState.targets[0] = nvrhi::BlendState::RenderTarget();
@@ -970,6 +989,7 @@ namespace Bellows {
 		m_TextDraws.clear();
 		m_SpriteVertices.clear();
 		m_SpriteDraws.clear();
+		m_SpriteShaderDraws.clear();
 		m_ParticleVertices.clear();
 		m_ParticleDraws.clear();
 		m_Decals.clear();
@@ -2513,12 +2533,19 @@ namespace Bellows {
 
 	void SceneRenderer::PruneCustomPipelines()
 	{
-		// A shader no material holds, or one that took on new code (a new ID), has no use for its pipelines.
+		// A shader nothing holds, or one that took on new code (a new ID), has no use for its pipelines.
 		std::erase_if(m_CustomPipelines, [](const auto& entry)
 		{
 			const Ref<CustomShader> shader = entry.second.Shader.lock();
 			return !shader || shader->GetID() != entry.first;
 		});
+		std::erase_if(m_SpriteShaderPipelines, [](const auto& entry)
+		{
+			const Ref<CustomShader> shader = entry.second.Shader.lock();
+			return !shader || shader->GetID() != entry.first;
+		});
+		// Sprite settings no sprite has drawn with for a few frames (a value changed, or the sprite went).
+		std::erase_if(m_SpriteShaderSets, [this](const auto& entry) { return entry.second.LastFrame + 3 < m_SpriteFrame; });
 	}
 
 	void SceneRenderer::DrawMeshes(nvrhi::ICommandList* commandList, const std::vector<DrawCommand>& draws, const std::vector<DrawBatch>& batches,
@@ -3445,7 +3472,7 @@ namespace Bellows {
 	}
 
 	void SceneRenderer::SubmitSprites(const SpriteVertex* vertices, size_t count, const Ref<Texture2D>& texture, TextureFilter filter,
-		int sortingLayer, int orderInLayer)
+		int sortingLayer, int orderInLayer, const ShaderParameters* shader, const glm::mat4* world)
 	{
 		count -= count % 6;
 		if (!vertices || count == 0)
@@ -3464,6 +3491,28 @@ namespace Bellows {
 		draw.Sequence = static_cast<uint32_t>(m_SpriteDraws.size());
 		draw.FirstVertex = static_cast<uint32_t>(m_SpriteVertices.size());
 		draw.VertexCount = static_cast<uint32_t>(count);
+		// A sprite shader of another kind, or one that didn't compile, leaves the sprite as it is; one with
+		// vertex() needs the sprite's matrix to place what it moves.
+		if (shader && shader->GetKind() == CustomShaderKind::Sprite && shader->HasReadyShader()
+			&& (world || !shader->GetShader()->GetDescription().HasVertex))
+		{
+			SpriteShaderDraw custom;
+			custom.Shader = shader->GetShader();
+			custom.Settings = shader->PackSettings();
+			custom.Textures = shader->GetSlotTextures();
+			for (const auto& [name, value] : shader->GetTextures())
+			{
+				if (const ShaderSetting* setting = custom.Shader->GetDescription().FindSetting(name))
+				{
+					if (setting->Type == ShaderSettingType::Texture)
+						custom.KeepTextures[setting->TextureSlot] = value.Texture;
+				}
+			}
+			if (world)
+				custom.World = *world;
+			draw.Shader = static_cast<int32_t>(m_SpriteShaderDraws.size());
+			m_SpriteShaderDraws.push_back(std::move(custom));
+		}
 		m_SpriteVertices.insert(m_SpriteVertices.end(), vertices, vertices + count);
 		m_SpriteDraws.push_back(std::move(draw));
 		m_Statistics.Sprites += static_cast<uint32_t>(count / 6);
@@ -3486,10 +3535,19 @@ namespace Bellows {
 			return a.Sequence < b.Sequence;
 		});
 
-		// The vertices in drawing order, so neighbors with one texture and filter make one draw.
+		// The vertices in drawing order, so neighbors with one texture and filter make one draw. A sprite
+		// with a custom shader joins its neighbors only when they share its shader, settings and textures and
+		// it has no vertex(), whose matrix is the sprite's own.
+		m_SpriteFrame++;
+		const float shaderTime = CustomShaders::GetTime();
 		struct Batch
 		{
 			nvrhi::IBindingSet* Set = nullptr;
+			nvrhi::IBindingSet* ShaderSet = nullptr;		// Set 1 of a custom shader, else null
+			SpriteShaderPipelines* Pipelines = nullptr;
+			bool OwnMatrix = false;
+			glm::vec4 Params { 0.0f };
+			glm::vec4 Rows[3] { glm::vec4(0.0f), glm::vec4(0.0f), glm::vec4(0.0f) };
 			uint32_t FirstVertex = 0;
 			uint32_t VertexCount = 0;
 		};
@@ -3501,13 +3559,42 @@ namespace Bellows {
 			nvrhi::ITexture* texture = draw.TextureRef->GetHandle();
 			nvrhi::IBindingSet* set = draw.Filter == TextureFilter::Nearest ? GetPointTextureBindingSet(texture, draw.TextureRef)
 				: GetTextureBindingSet(texture, draw.TextureRef);
+			Batch next { set };
+			if (draw.Shader >= 0)
+			{
+				const SpriteShaderDraw& custom = m_SpriteShaderDraws[static_cast<size_t>(draw.Shader)];
+				if (SpriteShaderPipelines* pipelines = GetSpriteShaderPipelines(custom.Shader))
+				{
+					next.Pipelines = pipelines;
+					next.ShaderSet = GetSpriteShaderSet(commandList, custom);
+					const float width = static_cast<float>(std::max(1u, draw.TextureRef->GetWidth()));
+					const float height = static_cast<float>(std::max(1u, draw.TextureRef->GetHeight()));
+					next.Params = glm::vec4(shaderTime, 1.0f / width, 1.0f / height, 0.0f);
+					if (custom.Shader->GetDescription().HasVertex)
+					{
+						// The matrix's rows, with its move relative to the camera like the vertices'.
+						glm::mat4 world = custom.World;
+						world[3] = glm::vec4(ToRelative(glm::vec3(world[3])), 1.0f);
+						const glm::mat4 rows = glm::transpose(world);
+						next.Rows[0] = rows[0];
+						next.Rows[1] = rows[1];
+						next.Rows[2] = rows[2];
+						next.OwnMatrix = true;
+					}
+				}
+			}
 			const uint32_t first = static_cast<uint32_t>(m_SortedSpriteVertices.size());
 			m_SortedSpriteVertices.insert(m_SortedSpriteVertices.end(), m_SpriteVertices.begin() + draw.FirstVertex,
 				m_SpriteVertices.begin() + draw.FirstVertex + draw.VertexCount);
-			if (!batches.empty() && batches.back().Set == set)
+			if (!batches.empty() && batches.back().Set == set && batches.back().ShaderSet == next.ShaderSet
+				&& batches.back().Pipelines == next.Pipelines && !next.OwnMatrix && !batches.back().OwnMatrix)
 				batches.back().VertexCount += draw.VertexCount;
 			else
-				batches.push_back({ set, first, draw.VertexCount });
+			{
+				next.FirstVertex = first;
+				next.VertexCount = draw.VertexCount;
+				batches.push_back(next);
+			}
 		}
 
 		if (m_SortedSpriteVertices.size() > m_SpriteVertexCapacity)
@@ -3524,31 +3611,113 @@ namespace Bellows {
 			vertex.Position = ToRelative(vertex.Position);
 		commandList->writeBuffer(m_SpriteVertexBuffer, m_SortedSpriteVertices.data(), m_SortedSpriteVertices.size() * sizeof(SpriteVertex));
 
-		ShaderInterop::TextData constants {};
-		constants.ViewProjection = m_DisplayViewProjection;
 		// Colors and IDs in sorted order without writing depth (a higher layer goes over a nearer sprite),
 		// then the depth of all of them.
 		// The SDR copy's colors come right after the final image's, before the depth pass, so both see the same depth.
-		for (const auto& [pipeline, framebuffer] : { std::pair(m_SpritePipeline.Get(), m_FinalDepthFramebuffer.Get()),
-			std::pair(m_SpritePipeline.Get(), m_DrawSDRCopy ? m_SDRDepthFramebuffer.Get() : nullptr),
-			std::pair(m_SpriteIDPipeline.Get(), m_EntityIDDepthFramebuffer.Get()), std::pair(m_SpriteDepthPipeline.Get(), m_EntityIDDepthFramebuffer.Get()) })
+		enum class SpritePass { Color, ID, Depth };
+		for (const auto& [pass, framebuffer] : { std::pair(SpritePass::Color, m_FinalDepthFramebuffer.Get()),
+			std::pair(SpritePass::Color, m_DrawSDRCopy ? m_SDRDepthFramebuffer.Get() : nullptr),
+			std::pair(SpritePass::ID, m_EntityIDDepthFramebuffer.Get()), std::pair(SpritePass::Depth, m_EntityIDDepthFramebuffer.Get()) })
 		{
 			if (!framebuffer)
 				continue;
 			for (const Batch& batch : batches)
 			{
 				nvrhi::GraphicsState state;
-				state.pipeline = pipeline;
+				if (batch.Pipelines)
+				{
+					state.pipeline = pass == SpritePass::Color ? batch.Pipelines->Color.Get()
+						: pass == SpritePass::ID ? batch.Pipelines->ID.Get() : batch.Pipelines->Depth.Get();
+					state.bindings = { batch.Set, batch.ShaderSet };
+				}
+				else
+				{
+					state.pipeline = pass == SpritePass::Color ? m_SpritePipeline.Get() : pass == SpritePass::ID ? m_SpriteIDPipeline.Get() : m_SpriteDepthPipeline.Get();
+					state.bindings = { batch.Set };
+				}
 				state.framebuffer = framebuffer;
 				state.viewport.addViewportAndScissorRect(nvrhi::Viewport(static_cast<float>(m_ViewportWidth), static_cast<float>(m_ViewportHeight)));
-				state.bindings = { batch.Set };
 				state.vertexBuffers = { nvrhi::VertexBufferBinding().setBuffer(m_SpriteVertexBuffer).setSlot(0).setOffset(0) };
 				commandList->setGraphicsState(state);
+				ShaderInterop::TextData constants {};
+				constants.ViewProjection = m_DisplayViewProjection;
+				constants.Params = batch.Params;
+				constants.Params2 = batch.Rows[0];
+				constants.Params3 = batch.Rows[1];
+				constants.Params4 = batch.Rows[2];
 				commandList->setPushConstants(&constants, sizeof(constants));
 				commandList->draw(nvrhi::DrawArguments().setVertexCount(batch.VertexCount).setStartVertexLocation(batch.FirstVertex));
 				m_Statistics.DrawCalls++;
 			}
 		}
+	}
+
+	SceneRenderer::SpriteShaderPipelines* SceneRenderer::GetSpriteShaderPipelines(const Ref<CustomShader>& shader)
+	{
+		if (!shader || !shader->IsReady() || shader->GetKind() != CustomShaderKind::Sprite)
+			return nullptr;
+		auto [found, added] = m_SpriteShaderPipelines.try_emplace(shader->GetID());
+		SpriteShaderPipelines& pipelines = found->second;
+		if (!added)
+			return pipelines.Failed ? nullptr : &pipelines;
+		pipelines.Shader = shader;
+
+		// The built-in sprite passes' states, with the shader's stages and its settings in set 1.
+		nvrhi::IDevice* device = Renderer::GetDevice();
+		nvrhi::GraphicsPipelineDesc desc;
+		desc.VS = shader->GetShader(CustomShaderStage::SpriteVertex);
+		desc.PS = shader->GetShader(CustomShaderStage::SpriteFragment);
+		desc.inputLayout = m_SpriteShaderInputLayout;
+		desc.bindingLayouts = { Renderer::GetTextBindingLayout(), m_SpriteShaderLayout };
+		desc.renderState = m_SpriteState;
+		nvrhi::IShader* idShader = shader->GetShader(CustomShaderStage::SpriteID);
+		if (desc.VS && desc.PS && idShader)
+		{
+			pipelines.Color = device->createGraphicsPipeline(desc, nvrhi::FramebufferInfo().addColorFormat(c_LDRFormat).setDepthFormat(c_DepthFormat));
+			desc.PS = idShader;
+			desc.renderState.blendState.targets[0] = nvrhi::BlendState::RenderTarget();
+			pipelines.ID = device->createGraphicsPipeline(desc, nvrhi::FramebufferInfo().addColorFormat(c_EntityIDFormat).setDepthFormat(c_DepthFormat));
+			desc.renderState.depthStencilState.setDepthWriteEnable(true);
+			desc.renderState.blendState.targets[0] = nvrhi::BlendState::RenderTarget().setColorWriteMask(nvrhi::ColorMask(0));
+			pipelines.Depth = device->createGraphicsPipeline(desc, nvrhi::FramebufferInfo().addColorFormat(c_EntityIDFormat).setDepthFormat(c_DepthFormat));
+		}
+		if (!pipelines.Color || !pipelines.ID || !pipelines.Depth)
+		{
+			pipelines.Failed = true;
+			BW_CORE_ERROR("The GPU couldn't make a pipeline for the custom shader '{}': its sprites are drawn as they are", shader->GetPath());
+			return nullptr;
+		}
+		return &pipelines;
+	}
+
+	nvrhi::IBindingSet* SceneRenderer::GetSpriteShaderSet(nvrhi::ICommandList* commandList, const SpriteShaderDraw& draw)
+	{
+		// Keyed by everything in the set: sprites with the same shader, values and textures share one.
+		std::string key(reinterpret_cast<const char*>(draw.Settings.data()), draw.Settings.size());
+		const uint64_t shaderID = draw.Shader->GetID();
+		key.append(reinterpret_cast<const char*>(&shaderID), sizeof(shaderID));
+		for (nvrhi::ITexture* texture : draw.Textures)
+			key.append(reinterpret_cast<const char*>(&texture), sizeof(texture));
+		auto [found, added] = m_SpriteShaderSets.try_emplace(std::move(key));
+		SpriteShaderSet& entry = found->second;
+		entry.LastFrame = m_SpriteFrame;
+		if (!added)
+			return entry.Set;
+		nvrhi::IDevice* device = Renderer::GetDevice();
+		entry.Settings = device->createBuffer(nvrhi::BufferDesc()
+			.setByteSize(CustomShaders::c_MaxSettingsBytes)
+			.setIsConstantBuffer(true)
+			.setInitialState(nvrhi::ResourceStates::ConstantBuffer)
+			.setKeepInitialState(true)
+			.setDebugName("SpriteShaderSettings"));
+		commandList->writeBuffer(entry.Settings, draw.Settings.data(), draw.Settings.size());
+		nvrhi::BindingSetDesc desc;
+		desc.addItem(nvrhi::BindingSetItem::ConstantBuffer(CustomShaders::c_SettingsBinding, entry.Settings));
+		for (uint32_t slot = 0; slot < CustomShaders::c_MaxTextures; slot++)
+			desc.addItem(nvrhi::BindingSetItem::Texture_SRV(CustomShaders::c_FirstTextureBinding + slot, draw.Textures[slot]));
+		desc.addItem(nvrhi::BindingSetItem::Sampler(CustomShaders::c_SamplerBinding, Renderer::GetLinearWrapSampler()));
+		entry.Set = device->createBindingSet(desc, m_SpriteShaderLayout);
+		return entry.Set;
 	}
 
 	void SceneRenderer::RenderText(nvrhi::ICommandList* commandList)

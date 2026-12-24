@@ -22,6 +22,7 @@
 
 #include "Bellows/Asset/AssetDatabase.h"
 #include "Bellows/Asset/AssetManager.h"
+#include "Bellows/Asset/ShaderParameterFiles.h"
 #include "Bellows/Asset/TextureImport.h"
 #include "Bellows/Core/Application.h"
 #include "Bellows/Core/BuildInfo.h"
@@ -2312,7 +2313,17 @@ namespace Bellows {
 			if (AssetManager::ReloadShader(path)->IsReady())
 				BW_INFO("Compiled {}", path);
 			else
-				BW_WARN("{} has errors (above); its materials draw without it until it's fixed", path);
+				BW_WARN("{} has errors (above); what uses it draws without it until it's fixed", path);
+			// The shader took the new code in place; a setting's hint can change how a sprite's texture for it
+			// is read, as AssetManager does for materials.
+			if (m_EditorScene)
+			{
+				for (auto [handle, sprite] : m_EditorScene->GetRegistry().view<SpriteRendererComponent>().each())
+				{
+					if (sprite.Shader.ShaderPath == path)
+						ShaderParameterFiles::ReloadTextures(sprite.Shader);
+				}
+			}
 		}
 	}
 

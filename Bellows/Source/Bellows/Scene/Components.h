@@ -612,6 +612,9 @@ namespace Bellows {
 		glm::vec2 Size { 1.0f };			// Sliced: the size in world units
 		glm::vec4 Border { 0.0f };			// Sliced: the corners' size in image pixels: left, top, right, bottom
 		bool Visible = true;
+		// A custom sprite shader (.bshader, shader_type sprite) and its settings' values: its vertex() moves
+		// the corners, its fragment() changes the color. Saved with the scene (docs/Shaders.md).
+		ShaderParameters Shader { CustomShaderKind::Sprite };
 
 		// Runtime cache (not serialized)
 		Ref<Texture2D> RuntimeTexture;

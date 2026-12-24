@@ -7283,6 +7283,54 @@
 					"kind": "property",
 					"type": "bool",
 					"doc": ""
+				},
+				{
+					"name": "shader",
+					"kind": "property",
+					"type": "str",
+					"doc": "The custom sprite shader (.bshader) the sprite draws with, or \"\" for none; see docs/Shaders.md"
+				},
+				{
+					"name": "shader_parameters",
+					"kind": "property",
+					"type": "list[str]",
+					"readonly": true,
+					"doc": "The names of the shader's settings (its uniforms), in the file's order"
+				},
+				{
+					"name": "shader_errors",
+					"kind": "property",
+					"type": "list[str]",
+					"readonly": true,
+					"doc": "Why the shader isn't used, as 'file:line: message' (empty when it compiled)"
+				},
+				{
+					"name": "set_shader_parameter",
+					"kind": "method",
+					"params": [
+						{
+							"name": "name",
+							"type": "str"
+						},
+						{
+							"name": "value",
+							"type": "Value"
+						}
+					],
+					"returns": "None",
+					"doc": "Sets one of the shader's settings for this sprite: a number, true or false, a vector, Vec4 or Color, or a texture's path"
+				},
+				{
+					"name": "get_shader_parameter",
+					"kind": "method",
+					"params": [
+						{
+							"name": "name",
+							"type": "str"
+						}
+					],
+					"returns": "Value",
+					"doc": "One of the shader's settings as this sprite has it, or the shader's default"
 				}
 			]
 		},

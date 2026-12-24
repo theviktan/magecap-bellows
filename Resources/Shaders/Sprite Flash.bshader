@@ -1,0 +1,12 @@
+shader_type sprite;
+
+// Turns the sprite one color, keeping its shape: the flash when something is hit or picked up.
+// Set amount to 1 for a moment from a script, then back to 0.
+
+// How much of the flash color shows: 0 is the sprite as it is, 1 is all flash.
+uniform float amount : range(0.0, 1.0) = 0.0;
+uniform vec3 flash_color : color = vec3(1.0, 1.0, 1.0);
+
+void fragment() {
+	COLOR.rgb = mix(COLOR.rgb, flash_color, amount);
+}

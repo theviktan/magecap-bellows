@@ -1,0 +1,47 @@
+shader_type sprite;
+
+// Burns the sprite away in a cloudy pattern with a glowing edge: for enemies that vanish or things that
+// appear. Move amount from 0 (whole) to 1 (gone), in the Inspector or from a script.
+
+// How much has burned away.
+uniform float amount : range(0.0, 1.0) = 0.5;
+// The size of the pattern: bigger numbers make smaller patches.
+uniform float pattern_scale : range(1.0, 40.0) = 10.0;
+// How wide the glowing edge is.
+uniform float edge_width : range(0.0, 0.3) = 0.08;
+uniform vec4 edge_color : color = vec4(1.0, 0.55, 0.15, 1.0);
+
+// A number from 0 to 1 that looks random for each grid cell.
+float cell_random(vec2 cell) {
+	return fract(sin(dot(cell, vec2(127.1, 311.7))) * 43758.5453);
+}
+
+// Smooth noise: the random numbers of the four nearest cells, blended.
+float smooth_noise(vec2 point) {
+	vec2 cell = floor(point);
+	vec2 inside = fract(point);
+	vec2 blend = inside * inside * (3.0 - 2.0 * inside);
+	float a = cell_random(cell);
+	float b = cell_random(cell + vec2(1.0, 0.0));
+	float c = cell_random(cell + vec2(0.0, 1.0));
+	float d = cell_random(cell + vec2(1.0, 1.0));
+	return mix(mix(a, b, blend.x), mix(c, d, blend.x), blend.y);
+}
+
+// Clouds: three sizes of noise added together, from 0 to 1.
+float clouds(vec2 point) {
+	return (smooth_noise(point) * 0.5 + smooth_noise(point * 2.0) * 0.25 + smooth_noise(point * 4.0) * 0.125) / 0.875;
+}
+
+void fragment() {
+	// The pattern is read at the middle of the image's pixel, so the sprite burns a whole pixel at a time
+	// and pixel art stays crisp.
+	vec2 pixel = (floor(UV / TEXTURE_PIXEL_SIZE) + 0.5) * TEXTURE_PIXEL_SIZE;
+	float pattern = clouds(pixel * pattern_scale);
+	// Gone where the pattern is below amount; a clear pixel stays clear.
+	float left = step(amount, pattern);
+	// The edge: just above amount, colored and fully opaque where the sprite was.
+	float edge = (1.0 - smoothstep(0.0, edge_width, pattern - amount)) * step(0.001, amount);
+	COLOR.rgb = mix(COLOR.rgb, edge_color.rgb, edge * edge_color.a);
+	COLOR.a *= left;
+}

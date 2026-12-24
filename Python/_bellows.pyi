@@ -2985,6 +2985,21 @@ class SpriteRenderer:
     def visible(self) -> bool: ...
     @visible.setter
     def visible(self, value: bool) -> None: ...
+    @property
+    def shader(self) -> str:
+        """The custom sprite shader (.bshader) the sprite draws with, or "" for none; see docs/Shaders.md"""
+    @shader.setter
+    def shader(self, value: str) -> None: ...
+    @property
+    def shader_parameters(self) -> list[str]:
+        """The names of the shader's settings (its uniforms), in the file's order"""
+    @property
+    def shader_errors(self) -> list[str]:
+        """Why the shader isn't used, as 'file:line: message' (empty when it compiled)"""
+    def set_shader_parameter(self, name: str, value: typing.Any) -> None:
+        """Sets one of the shader's settings for this sprite: a number, true or false, a vector, Vec4 or Color, or a texture's path"""
+    def get_shader_parameter(self, name: str) -> typing.Any:
+        """One of the shader's settings as this sprite has it, or the shader's default"""
 
 
 class Terrain:

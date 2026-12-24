@@ -1,0 +1,23 @@
+shader_type sprite;
+
+// Draws a colored line around the sprite's shape: for things you can pick up, or the one that's selected.
+// The line goes on the image's clear pixels next to its shape, so leave a few clear pixels around the
+// drawing in the image (the line can't go past the image's edge).
+
+uniform vec4 outline_color : color = vec4(1.0, 0.85, 0.2, 1.0);
+// How thick the line is, in the image's pixels.
+uniform float width : range(0.0, 8.0) = 2.0;
+
+void fragment() {
+	if (COLOR.a > 0.5 || width <= 0.0)
+		return;
+	// The most solid pixel within 'width' of this one, looked for in eight directions.
+	float nearest = 0.0;
+	for (int direction = 0; direction < 8; direction++) {
+		float angle = float(direction) * 0.785398;
+		vec2 offset = vec2(cos(angle), sin(angle)) * width * TEXTURE_PIXEL_SIZE;
+		nearest = max(nearest, texture(TEXTURE, UV + offset).a);
+	}
+	// The line keeps the sprite's own fading (its Color's alpha).
+	COLOR = vec4(outline_color.rgb, outline_color.a * nearest * step(0.5, nearest));
+}

@@ -562,6 +562,7 @@ namespace Bellows {
 				JsonRead(*it, "Size", component.Size);
 				JsonRead(*it, "Border", component.Border);
 				JsonRead(*it, "Visible", component.Visible);
+				ShaderParameterFiles::Read(*it, component.Shader, "The sprite of '" + entity.GetName() + "'");
 			}
 
 			if (auto it = json.find("SpriteAnimator"); it != json.end())
@@ -1973,6 +1974,7 @@ namespace Bellows {
 			j["Size"] = c->Size;
 			j["Border"] = c->Border;
 			j["Visible"] = c->Visible;
+			ShaderParameterFiles::Write(c->Shader, j);
 		}
 
 		if (const auto* c = entity.TryGetComponent<SpriteAnimatorComponent>())

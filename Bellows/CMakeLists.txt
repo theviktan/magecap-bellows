@@ -88,7 +88,10 @@ set(BELLOWS_CUSTOM_SHADER_FILES
 	"${CMAKE_CURRENT_SOURCE_DIR}/Shaders/Shadow.vert"
 	"${CMAKE_CURRENT_SOURCE_DIR}/Shaders/ShadowSkinned.vert"
 	"${CMAKE_CURRENT_SOURCE_DIR}/Shaders/Shadow.frag"
-	"${CMAKE_CURRENT_SOURCE_DIR}/Shaders/ScreenEffect.frag")
+	"${CMAKE_CURRENT_SOURCE_DIR}/Shaders/ScreenEffect.frag"
+	"${CMAKE_CURRENT_SOURCE_DIR}/Shaders/Sprite.vert"
+	"${CMAKE_CURRENT_SOURCE_DIR}/Shaders/Sprite.frag"
+	"${CMAKE_CURRENT_SOURCE_DIR}/Shaders/SpriteID.frag")
 file(GLOB BELLOWS_SHADER_INCLUDES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/Shaders/Include/*.glsl")
 list(APPEND BELLOWS_CUSTOM_SHADER_FILES ${BELLOWS_SHADER_INCLUDES})
 list(JOIN BELLOWS_CUSTOM_SHADER_FILES "\n" BELLOWS_CUSTOM_SHADER_LINES)
@@ -114,7 +117,7 @@ add_custom_command(
 		-DFUNCTION=GetEngineShaderSource "-DFILES_LIST=${PROJECT_BINARY_DIR}/Generated/CustomShaderFiles.txt"
 		-P "${PROJECT_SOURCE_DIR}/cmake/BellowsEmbedFiles.cmake"
 	DEPENDS ${BELLOWS_CUSTOM_SHADER_FILES} "${PROJECT_SOURCE_DIR}/cmake/BellowsEmbedFiles.cmake"
-	COMMENT "Embedding the engine's mesh shaders in the shader compiler"
+	COMMENT "Embedding the engine's shaders with custom paths in the shader compiler"
 	VERBATIM)
 add_library(BellowsShaderCompiler STATIC
 	"${CMAKE_CURRENT_SOURCE_DIR}/ShaderCompiler/ShaderCompiler.cpp"

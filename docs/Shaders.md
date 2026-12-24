@@ -31,8 +31,9 @@ and the Inspector lists it under the Shader field. Until it's fixed the material
 shader, so nothing disappears while you type. A material takes a surface shader (`shader_type surface;`): a shader
 of another kind in its Shader field is listed the same way, and the material draws without it.
 
-**Create > Shader > Blank Shader** starts from an empty shader with notes on what each part can do.
-The starters are copies: change them as much as you like.
+**Create > Shader > Blank Surface Shader** starts from an empty shader with notes on what each part can
+do (**Blank Sprite Shader** does the same for sprites). The starters, listed by what they're for, are
+copies: change them as much as you like.
 
 | Starter | What it does |
 |---------|--------------|
@@ -147,6 +148,56 @@ map, roughness, normal map and so on), so a shader only changes what it needs to
 `discard;` in `surface()` leaves a hole there. Every pass runs `surface()`, so the hole goes through
 the mesh's shadow too, whatever the material's Alpha Mode.
 
+## Sprite shaders (`shader_type sprite`)
+
+A sprite shader changes how a **Sprite Renderer** looks and moves: an outline around a pickup, a white
+flash when an enemy is hit, grass that sways, a monster that burns away. It runs on the sprite's own
+picture, after the scene's lighting, so the image's colors stay exact (pixel art stays sharp).
+
+1. In the **Content** panel, choose **Create > Shader > Sprite Flash** (or another sprite starter below).
+2. Select an entity with a **Sprite Renderer**.
+3. In the **Inspector**, drag `Sprite Flash.bshader` onto the sprite's **Shader** field (or click the
+   field and pick it). Its settings appear under it.
+4. Move **Amount** and watch the viewport. From a script, set it with
+   `sprite.set_shader_parameter("amount", 1.0)` for the moment of the hit, then back to `0.0`.
+
+| Starter | What it does |
+|---------|--------------|
+| **Sprite Flash** | Turns the sprite one color, keeping its shape: the flash of a hit. |
+| **Sprite Outline** | A colored line around the sprite's shape. Leave a few clear pixels around the drawing in the image: the line goes there. |
+| **Sprite Sway** | Sways the sprite's top while its bottom stays put (put the Pivot at the bottom). |
+| **Sprite Dissolve** | Burns the sprite away in a cloudy pattern with a glowing edge. |
+
+```glsl
+shader_type sprite;
+
+uniform float amount : range(0.0, 1.0) = 0.0;
+uniform vec3 flash_color : color = vec3(1.0);
+
+void fragment() {
+	COLOR.rgb = mix(COLOR.rgb, flash_color, amount);
+}
+```
+
+`vertex()` runs for each corner of the sprite and `fragment()` for each of its pixels; a sprite shader has
+one of them or both.
+
+| Name | Type | In | |
+|------|------|----|-|
+| `VERTEX` | `vec2` | both | The corner, in the sprite's own units (its picture's pixels over **Pixels Per Unit**, from its pivot), before the entity's position, rotation and scale. `vertex()` can move it; in `fragment()` it's the point on the sprite (read only). |
+| `UV` | `vec2` | both | Where on the image: (0, 0) at the top left of the image, (1, 1) at the bottom right. `vertex()` can change it. |
+| `COLOR` | `vec4` | both | In `vertex()`, the sprite's **Color**. In `fragment()`, the image's color times it; what the function leaves is the pixel. Alpha 0 draws nothing there, and below 0.5 the editor can't click it there. |
+| `TEXTURE` | `sampler2D` | both | The sprite's image (white without one): `texture(TEXTURE, UV + offset)` reads its other pixels. |
+| `TEXTURE_PIXEL_SIZE` | `vec2` | both | One of the image's pixels in `UV` units: 1 divided by its width and height. |
+| `TIME` | `float` | both | Seconds (read only). |
+
+A sprite draws only inside its picture's rectangle, plus wherever `vertex()` moves the corners: an outline
+or glow needs clear pixels around the drawing. A sprite shader's texture settings are read smoothly
+(linear filtering) and repeat past their edges. Its settings are set per sprite in the Inspector, or from
+a script (`SpriteRenderer.shader` and `set_shader_parameter` in `docs/ScriptingAPI.md`). Tile maps and
+world text don't take shaders yet. A sprite shader on a material, or a surface shader on a sprite, is
+listed under its Shader field and left out.
+
 ## Screen effects (`shader_type screen`)
 
 A screen shader changes the whole picture a camera sees, one pixel at a time: black and white, a
@@ -239,4 +290,5 @@ Most of a Godot spatial shader carries over. What's different:
 | Render modes (`cull_disabled`, `blend_add`...) | The material's settings: **Double Sided**, **Alpha Mode**. `unlit` is the one render mode. |
 | `filter_*`, `repeat_*` hints | The material's **Texture Filter**, **Wrap U** and **Wrap V** |
 | `varying`, `instance uniform`, `global uniform` | Not yet |
+| `shader_type canvas_item;` on a Sprite2D | `shader_type sprite;` on a Sprite Renderer: `vertex()` and `fragment()`, with `VERTEX`, `UV`, `COLOR`, `TEXTURE` and `TEXTURE_PIXEL_SIZE` as in Godot (`VERTEX` in the sprite's own units, not pixels) |
 | A full-screen `canvas_item` shader on a ColorRect, with `hint_screen_texture` and `hint_depth_texture` | `shader_type screen;` on a camera's Screen Effects: `SCREEN_TEXTURE`, `DEPTH_TEXTURE` and `linear_depth()` are there without uniforms |
