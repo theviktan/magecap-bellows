@@ -1073,6 +1073,8 @@ class Entity:
     @typing.overload
     def get_component(self, component: typing.Literal['Camera2D']) -> Camera2D | None: ...
     @typing.overload
+    def get_component(self, component: typing.Literal['ScreenEffects']) -> ScreenEffects | None: ...
+    @typing.overload
     def get_component(self, component: typing.Literal['SpriteRenderer']) -> SpriteRenderer | None: ...
     @typing.overload
     def get_component(self, component: typing.Literal['SpriteAnimator']) -> SpriteAnimator | None: ...
@@ -1198,6 +1200,8 @@ class Entity:
     def add_component(self, component: typing.Literal['Camera']) -> Camera: ...
     @typing.overload
     def add_component(self, component: typing.Literal['Camera2D']) -> Camera2D: ...
+    @typing.overload
+    def add_component(self, component: typing.Literal['ScreenEffects']) -> ScreenEffects: ...
     @typing.overload
     def add_component(self, component: typing.Literal['SpriteRenderer']) -> SpriteRenderer: ...
     @typing.overload
@@ -2737,6 +2741,33 @@ class RigidBody2D:
         """Turns it (counterclockwise above 0) for this step"""
     def teleport(self, position: Vec3 | typing.Sequence[float]) -> None:
         """Puts it at 'position' at once"""
+
+
+class ScreenEffects:
+    """On a camera: full-screen effects that run in order over what it draws, each a screen shader (.bshader with shader_type screen) and its settings; see docs/Shaders.md. The first effect is 0"""
+    @property
+    def effect_count(self) -> int:
+        """How many effects it has, on or off"""
+    def add_effect(self, shader: str = '') -> int:
+        """Adds an effect at the end, running after the others, with a screen shader's path (or "" to set it later); gives back its number"""
+    def remove_effect(self, index: int) -> None:
+        """Removes the effect with that number; the ones after it move up"""
+    def move_effect(self, index: int, to: int) -> None:
+        """Moves an effect to another number in the order, the others making room"""
+    def get_effect_shader(self, index: int) -> str:
+        """The screen shader's path of that effect, or "" for none"""
+    def set_effect_shader(self, index: int, shader: str) -> None:
+        """Sets that effect's screen shader by its path ("" for none)"""
+    def is_effect_enabled(self, index: int) -> bool:
+        """Whether that effect runs"""
+    def set_effect_enabled(self, index: int, enabled: bool) -> None:
+        """Turns that effect on or off, keeping its shader and settings"""
+    def set_effect_parameter(self, index: int, name: str, value: typing.Any) -> None:
+        """Sets one of that effect's shader settings: a number, true or false, a vector, Vec4 or Color, or a texture's path"""
+    def get_effect_parameter(self, index: int, name: str) -> typing.Any:
+        """One of that effect's shader settings, or the shader's default"""
+    def effect_errors(self, index: int) -> list[str]:
+        """Why that effect's shader isn't used, as 'file:line: message' (empty when it is)"""
 
 
 class ScriptComponent:

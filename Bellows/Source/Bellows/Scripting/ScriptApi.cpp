@@ -385,6 +385,7 @@ namespace Bellows::Scripting {
 				[](Entity e) { if (e.HasComponent<Camera2DComponent>()) e.RemoveComponent<Camera2DComponent>(); },
 				[](const ScriptEntity& owner) { return ComponentHandle(Camera2DRef { owner }); },
 			},
+			MakeComponentInfo<ScreenEffectsComponent>("ScreenEffects"),
 			MakeComponentInfo<SpriteRendererComponent>("SpriteRenderer"),
 			// A sprite animator plays on a SpriteRenderer: adding one adds a SpriteRenderer.
 			ComponentInfo {
@@ -478,6 +479,7 @@ namespace Bellows::Scripting {
 		if (type == typeid(VoxelTerrainComponent)) return "Voxel Terrain";
 		if (type == typeid(CameraComponent)) return "Camera";
 		if (type == typeid(Camera2DComponent)) return "Camera2D";
+		if (type == typeid(ScreenEffectsComponent)) return "ScreenEffects";
 		if (type == typeid(SpriteRendererComponent)) return "SpriteRenderer";
 		if (type == typeid(SpriteAnimatorComponent)) return "SpriteAnimator";
 		if (type == typeid(TileMapComponent)) return "TileMap";

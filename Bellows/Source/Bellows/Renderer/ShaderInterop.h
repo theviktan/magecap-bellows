@@ -185,6 +185,14 @@ namespace Bellows::ShaderInterop {
 		glm::vec4 WeightUV;		// xy = scale, zw = offset from the terrain's 0-1 coordinates to its weight maps' texel centers
 	};
 
+	// A screen effect's pass (ScreenEffect.frag's ScreenEffectBlock).
+	struct ScreenEffectData
+	{
+		glm::mat4 InverseProjection;	// The camera's, unjittered
+		glm::vec4 Screen;				// xy: one pixel in UV; z: near plane; w: far plane
+		glm::vec4 Time;					// x: the shaders' TIME
+	};
+
 	// Push constants of the text passes (Text.vert, Text.frag, TextID.frag).
 	struct TextData
 	{
@@ -247,6 +255,7 @@ namespace Bellows::ShaderInterop {
 	static_assert(sizeof(MaterialData) == 80, "MaterialData layout mismatch");
 	static_assert(sizeof(TerrainShaderData) == 288, "TerrainShaderData layout mismatch");
 	static_assert(sizeof(GpuParticleData) == 64 + 16 * 14 + 16 * 2 * MaxGpuParticleKeys + 16 * (MaxGpuParticleKeys / 4), "GpuParticleData layout mismatch");
+	static_assert(sizeof(ScreenEffectData) == 96, "ScreenEffectData layout mismatch");
 	static_assert(sizeof(TextData) == 128, "TextData layout mismatch");	// The most push constants every GPU takes
 
 }

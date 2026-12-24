@@ -3,6 +3,7 @@
 
 #include "Bellows/Asset/AssetDatabase.h"
 #include "Bellows/Asset/AssetManager.h"
+#include "Bellows/Asset/ShaderParameterFiles.h"
 #include "Bellows/Core/FileSystem.h"
 #include "Bellows/Navigation/SceneNavigation.h"
 #include "Bellows/Scene/EntityTags.h"
@@ -496,6 +497,29 @@ namespace Bellows {
 				JsonRead(*it, "FarClip", component.FarClip);
 				JsonRead(*it, "TargetTexture", component.TargetTexture);
 				JsonRead(*it, "Primary", component.Primary);
+			}
+
+			if (auto it = json.find("ScreenEffects"); it != json.end())
+			{
+				auto& component = entity.AddOrReplaceComponent<ScreenEffectsComponent>();
+				component.Effects.clear();
+				if (auto effects = it->find("Effects"); effects != it->end() && effects->is_array())
+				{
+					for (const Json& e : *effects)
+					{
+						if (!e.is_object())
+							continue;
+						if (component.Effects.size() >= ScreenEffectsComponent::MaxEffects)
+						{
+							BW_CORE_WARN("The Screen Effects of '{}' list more than {} effects; the rest were left out", entity.GetName(),
+								ScreenEffectsComponent::MaxEffects);
+							break;
+						}
+						ScreenEffect& effect = component.Effects.emplace_back();
+						JsonRead(e, "Enabled", effect.Enabled);
+						ShaderParameterFiles::Read(e, effect.Parameters, "The Screen Effects of '" + entity.GetName() + "'");
+					}
+				}
 			}
 
 			if (auto it = json.find("Camera2D"); it != json.end())
@@ -1903,6 +1927,19 @@ namespace Bellows {
 			j["Primary"] = c->Primary;
 			if (!c->TargetTexture.empty())
 				j["TargetTexture"] = c->TargetTexture;
+		}
+
+		if (const auto* c = entity.TryGetComponent<ScreenEffectsComponent>())
+		{
+			Json effects = Json::array();
+			for (const ScreenEffect& effect : c->Effects)
+			{
+				Json e;
+				e["Enabled"] = effect.Enabled;
+				ShaderParameterFiles::Write(effect.Parameters, e);
+				effects.push_back(std::move(e));
+			}
+			json["ScreenEffects"]["Effects"] = std::move(effects);
 		}
 
 		if (const auto* c = entity.TryGetComponent<Camera2DComponent>())

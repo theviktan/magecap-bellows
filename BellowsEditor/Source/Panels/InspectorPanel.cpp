@@ -1211,6 +1211,71 @@ namespace Bellows {
 			}
 		});
 
+		DrawComponent<ScreenEffectsComponent>(m_Editor, entity, ICON_APERTURE, "Screen Effects", [&](ScreenEffectsComponent& c)
+		{
+			if (!entity.HasComponent<CameraComponent>())
+				UI::TextMutedWrapped("Screen effects run over what a camera draws: add a Camera to this entity.");
+			std::optional<size_t> remove, moveUp, moveDown;
+			for (size_t index = 0; index < c.Effects.size(); index++)
+			{
+				ScreenEffect& effect = c.Effects[index];
+				ImGui::PushID(static_cast<int>(index));
+				ImGui::SeparatorText(("Effect " + std::to_string(index + 1)).c_str());
+				if (UI::BeginPropertyGrid("ScreenEffect"))
+				{
+					UI::Property("Enabled", effect.Enabled, "Off: the effect is skipped, keeping its shader and settings");
+					if (UI::PropertyAsset("Shader", effect.Parameters.ShaderPath, AssetType::Shader,
+						"A screen shader (.bshader with shader_type screen) whose fragment() changes each pixel of what the camera drew; "
+						"see docs/Shaders.md. Its settings show below. Create one in the Content panel: Create > Shader"))
+					{
+						effect.Parameters.SetShader(AssetManager::GetShader(effect.Parameters.ShaderPath));
+						m_Editor.CommitChange("Set screen effect shader");
+					}
+					UI::EndPropertyGrid();
+				}
+				DrawShaderParameters(effect.Parameters, "every screen effect that uses it");
+				const float buttonWidth = (ImGui::GetContentRegionAvail().x - 2.0f * ImGui::GetStyle().ItemSpacing.x) / 3.0f;
+				ImGui::BeginDisabled(index == 0);
+				if (ImGui::Button(ICON_ARROW_UP "  Up", ImVec2(buttonWidth, 0.0f)))
+					moveUp = index;
+				ImGui::EndDisabled();
+				UI::Tooltip("Run this effect before the one above it");
+				ImGui::SameLine();
+				ImGui::BeginDisabled(index + 1 == c.Effects.size());
+				if (ImGui::Button(ICON_ARROW_DOWN "  Down", ImVec2(buttonWidth, 0.0f)))
+					moveDown = index;
+				ImGui::EndDisabled();
+				UI::Tooltip("Run this effect after the one below it");
+				ImGui::SameLine();
+				if (ImGui::Button(ICON_TRASH_2 "  Remove", ImVec2(buttonWidth, 0.0f)))
+					remove = index;
+				ImGui::PopID();
+			}
+			if (moveUp)
+			{
+				std::swap(c.Effects[*moveUp], c.Effects[*moveUp - 1]);
+				m_Editor.CommitChange("Move screen effect up");
+			}
+			else if (moveDown)
+			{
+				std::swap(c.Effects[*moveDown], c.Effects[*moveDown + 1]);
+				m_Editor.CommitChange("Move screen effect down");
+			}
+			else if (remove)
+			{
+				c.Effects.erase(c.Effects.begin() + static_cast<std::ptrdiff_t>(*remove));
+				m_Editor.CommitChange("Remove screen effect");
+			}
+			ImGui::BeginDisabled(c.Effects.size() >= ScreenEffectsComponent::MaxEffects);
+			if (ImGui::Button(ICON_PLUS "  Add Effect", ImVec2(-FLT_MIN, 0.0f)))
+			{
+				c.Effects.emplace_back();
+				m_Editor.CommitChange("Add screen effect");
+			}
+			ImGui::EndDisabled();
+			UI::Tooltip("Effects run from the first to the last, each over what the ones before it made");
+		});
+
 		DrawComponent<SpriteRendererComponent>(m_Editor, entity, ICON_IMAGE, "Sprite Renderer", [&](SpriteRendererComponent& c)
 		{
 			if (UI::BeginPropertyGrid("SpriteRenderer"))
@@ -5469,6 +5534,7 @@ namespace Bellows {
 		entry.operator()<TimelineComponent>(ICON_CHART_GANTT, "Timeline", "Rendering");
 		entry.operator()<CameraComponent>(ICON_CAMERA, "Camera", "Rendering");
 		entry.operator()<Camera2DComponent>(ICON_SCAN, "Camera 2D", "Rendering");
+		entry.operator()<ScreenEffectsComponent>(ICON_APERTURE, "Screen Effects", "Rendering");
 		entry.operator()<SpriteRendererComponent>(ICON_IMAGE, "Sprite Renderer", "Rendering");
 		entry.operator()<SpriteAnimatorComponent>(ICON_FILM, "Sprite Animator", "Rendering");
 		entry.operator()<TileMapComponent>(ICON_BRICK_WALL, "Tile Map", "Rendering");

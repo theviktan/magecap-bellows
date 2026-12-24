@@ -1,0 +1,13 @@
+shader_type screen;
+
+// Draws the picture in big square pixels, like an old game console.
+
+// How many screen pixels wide each big pixel is.
+uniform float pixel_size : range(1.0, 64.0) = 6.0;
+
+void fragment() {
+	// The middle of the big pixel this one falls in, read from the picture so far.
+	vec2 block = SCREEN_PIXEL_SIZE * max(pixel_size, 1.0);
+	vec2 middle = (floor(SCREEN_UV / block) + 0.5) * block;
+	COLOR = texture(SCREEN_TEXTURE, middle);
+}

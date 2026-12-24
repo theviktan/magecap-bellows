@@ -3518,7 +3518,9 @@ namespace Bellows {
 			if (!GetCameraView(cameraEntity, glm::vec2(static_cast<float>(texture->GetWidth()), static_cast<float>(texture->GetHeight())), camera))
 				continue;
 			m_RenderingCameraTextures = true;
+			m_CameraTextureEntity = handle;
 			OnRender(*renderer, camera);
+			m_CameraTextureEntity = entt::null;
 			m_RenderingCameraTextures = false;
 			texture->DrawFrom(renderer->GetFinalImage());
 			drawn.insert(cameraEntity.GetUUID());
@@ -3622,6 +3624,29 @@ namespace Bellows {
 		RefreshActiveStates();
 		UpdateRuntimeCaches();
 		UpdateHiddenParts();
+
+		// The screen effects of the camera the view is drawn through: a camera drawing into its texture, or the
+		// game's primary camera. The editor's own scene camera has none.
+		{
+			std::vector<ShaderParameters> effects;
+			Entity effectCamera;
+			if (m_RenderingCameraTextures)
+				effectCamera = Entity(m_CameraTextureEntity, this);
+			else if (!editorView)
+				effectCamera = GetPrimaryCameraEntity();
+			if (effectCamera && !m_Registry.all_of<InactiveComponent>(effectCamera))
+			{
+				if (const auto* screenEffects = effectCamera.TryGetComponent<ScreenEffectsComponent>())
+				{
+					for (const ScreenEffect& effect : screenEffects->Effects)
+					{
+						if (effect.Enabled && effect.Parameters.HasReadyShader())
+							effects.push_back(effect.Parameters);
+					}
+				}
+			}
+			renderer.SetScreenEffects(std::move(effects));
+		}
 
 		// Entities of groups hidden in the editor, with everything under them (editor view only).
 		std::unordered_set<entt::entity> hidden;

@@ -636,6 +636,7 @@ namespace Bellows {
 		std::unordered_map<UUID, Scope<SceneRenderer>> m_CameraTextureRenderers;
 		std::unordered_set<UUID> m_MissingCameraTextures;
 		bool m_RenderingCameraTextures = false;
+		entt::entity m_CameraTextureEntity = entt::null;	// The camera drawing into its texture while that's so
 		bool m_IsPaused = false;
 		bool m_GamePaused = false;
 		bool m_GameStepping = false;			// This frame runs as one step of a paused game

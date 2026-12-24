@@ -183,7 +183,7 @@ TEST_CASE("The blank shader and every starter in Resources/Shaders compile")
 		names.push_back(entry.path().stem().string());
 	}
 	std::sort(names.begin(), names.end());
-	CHECK(names == std::vector<std::string> { "Dissolve", "Scrolling Water", "Toon", "Wind Sway" });
+	CHECK(names == std::vector<std::string> { "Black and White", "Depth Haze", "Dissolve", "Pixelate", "Scrolling Water", "Toon", "Vignette", "Wind Sway" });
 }
 
 TEST_CASE("A .bshader's mistakes are named at their lines")
@@ -251,8 +251,15 @@ TEST_CASE("A custom shader compiles into every stage, and its compile errors nam
 	REQUIRE(CustomShaders::HasCompiler());
 	Ref<CustomShader> shader = CustomShader::FromSource("Shaders/Dissolve.bshader", c_Dissolve);
 	REQUIRE_MESSAGE(shader->IsReady(), (shader->GetErrors().empty() ? std::string() : shader->GetErrors()[0]));
-	for (const std::vector<uint32_t>& spirv : shader->GetSpirv())
+	// Every stage of its kind; the stages of other kinds (a screen effect's) stay empty.
+	for (size_t stage = 0; stage < shader->GetSpirv().size(); stage++)
 	{
+		const std::vector<uint32_t>& spirv = shader->GetSpirv()[stage];
+		if (GetCustomShaderStageKind(static_cast<CustomShaderStage>(stage)) != CustomShaderKind::Surface)
+		{
+			CHECK(spirv.empty());
+			continue;
+		}
 		REQUIRE(spirv.size() > 5);
 		CHECK(spirv[0] == 0x07230203u);
 	}

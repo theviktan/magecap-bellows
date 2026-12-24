@@ -296,6 +296,7 @@ namespace Bellows::Scripting {
 	using VoxelTerrainRef = ComponentRef<VoxelTerrainComponent>;
 	using CameraRef = ComponentRef<CameraComponent>;
 	using Camera2DRef = ComponentRef<Camera2DComponent>;
+	using ScreenEffectsRef = ComponentRef<ScreenEffectsComponent>;
 	using SpriteRendererRef = ComponentRef<SpriteRendererComponent>;
 	using SpriteAnimatorRef = ComponentRef<SpriteAnimatorComponent>;
 	using TileMapRef = ComponentRef<TileMapComponent>;
@@ -351,7 +352,7 @@ namespace Bellows::Scripting {
 	using UIBindingRef = ComponentRef<UIBindingComponent>;
 
 	// Any component handle (what get_component and add_component return).
-	using ComponentHandle = std::variant<TransformRef, MeshRendererRef, MeshInstancesRef, TerrainRef, VoxelTerrainRef, CameraRef, Camera2DRef, SpriteRendererRef, SpriteAnimatorRef, TileMapRef, DirectionalLightRef, PointLightRef,
+	using ComponentHandle = std::variant<TransformRef, MeshRendererRef, MeshInstancesRef, TerrainRef, VoxelTerrainRef, CameraRef, Camera2DRef, ScreenEffectsRef, SpriteRendererRef, SpriteAnimatorRef, TileMapRef, DirectionalLightRef, PointLightRef,
 		SpotLightRef, AreaLightRef, GIVolumeRef, ReflectionProbeRef, SkyLightRef, RigidBodyRef, BoxColliderRef, SphereColliderRef, CapsuleColliderRef, MeshColliderRef, JointRef, RagdollRef, CharacterControllerRef,
 		RigidBody2DRef, BoxCollider2DRef, CircleCollider2DRef, CapsuleCollider2DRef,
 		ScriptRef, AudioSourceRef, AnimatorRef, TimelineRef, NavAgentRef, NavLinkRef, BoneAttachmentRef, AudioListenerRef, TextRef, ParticleEmitterRef, TrailRef, BeamRef, PathRef, PathFollowerRef, PathMeshRef, PathSpawnerRef, EffectShapeRef, EffectRef, EffectLayerRef, DecalRef, UICanvasRef, UIRectRef, UIImageRef, UILayoutRef, UIScrollRef,

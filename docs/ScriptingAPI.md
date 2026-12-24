@@ -971,6 +971,33 @@ deep it sees: half in front of its Z and half behind, so sprites at the camera's
 
 `shake_camera` shakes a 2D camera too.
 
+### `ScreenEffects`
+On a camera: full-screen effects, each a screen shader (a `.bshader` with `shader_type screen`, see
+`docs/Shaders.md`) and its settings, that run in order over what the camera draws, before the game's
+UI. Only the primary camera's effects reach the game's view; a camera with a `target_texture` runs its
+own into its texture. A camera holds up to 16. Effects are numbered from the first (0 in Python, 1 in
+ForgeScript).
+* `effect_count` (read only): how many it has, on or off.
+* `add_effect(shader="")`: adds an effect at the end, running after the others, with a screen shader's
+  path (or `""` to set it later); returns its number.
+* `remove_effect(index)`: the ones after it move up. `move_effect(index, to)`: moves one to another
+  number in the order.
+* `get_effect_shader(index)`, `set_effect_shader(index, shader)`: the effect's shader by its path, `""`
+  for none. A file that isn't a screen shader in the project raises `ValueError`.
+* `is_effect_enabled(index)`, `set_effect_enabled(index, enabled)`: turns an effect off and on, keeping
+  its shader and settings.
+* `set_effect_parameter(index, name, value)`, `get_effect_parameter(index, name)`: one of the shader's
+  settings, as for a material's `set_shader_parameter` (a number, `True` or `False`, a vector, `Vec4` or
+  `Color`, or a texture's path); reading one never set gives the shader's default.
+* `effect_errors(index)`: why the effect's shader isn't used, as `'file:line: message'` (empty when it is).
+
+```python
+camera = bellows.find_entity("Camera").add_component(bellows.ScreenEffects)
+hurt = camera.add_effect("Shaders/Vignette.bshader")
+camera.set_effect_parameter(hurt, "tint", bellows.Vec3(0.6, 0.0, 0.0))
+camera.set_effect_parameter(hurt, "strength", 0.8)
+```
+
 ### `SpriteRenderer`
 A 2D image in the entity's X-Y plane, facing +Z. Sprites are drawn after the 3D scene is lit and
 tone mapped, so they show their image's own colors exactly (pixel art stays exact), and they're

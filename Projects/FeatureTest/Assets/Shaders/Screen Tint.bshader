@@ -1,0 +1,10 @@
+shader_type screen;
+
+// Tints the picture, for FeatureTest's ScreenEffects checks.
+uniform vec3 tint : color = vec3(1.0, 1.0, 1.0);
+uniform float amount : range(0.0, 1.0) = 1.0;
+uniform sampler2D overlay : black;
+
+void fragment() {
+	COLOR.rgb = mix(COLOR.rgb, COLOR.rgb * tint + texture(overlay, SCREEN_UV).rgb, amount);
+}

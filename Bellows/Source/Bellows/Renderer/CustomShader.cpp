@@ -70,7 +70,7 @@ namespace Bellows {
 		// given as #defines stand for what the engine shader declares itself, before it includes
 		// BellowsCustom.glsl: a sprite's texture (BellowsSpriteTexture, BellowsSpriteSampler), a
 		// particle's (BellowsParticleTexture, BellowsParticleSampler), the screen and its depth
-		// (BellowsScreenTexture, BellowsDepthTexture, BellowsScreenSampler) and float
+		// (BellowsScreenTexture, BellowsDepthTexture, BellowsScreenSampler, BellowsDepthSampler) and float
 		// BellowsLinearDepth(vec2 uv).
 		struct KindInfo
 		{
@@ -108,7 +108,7 @@ namespace Bellows {
 				EntryBit(CustomShaderEntry::Fragment), EntryBit(CustomShaderEntry::Fragment), false, false,
 				"vec4 COLOR;\nvec2 SCREEN_UV;\nvec2 SCREEN_PIXEL_SIZE;\nfloat CAMERA_NEAR;\nfloat CAMERA_FAR;\nfloat TIME;\n"
 				"#define SCREEN_TEXTURE sampler2D(BellowsScreenTexture, BellowsScreenSampler)\n"
-				"#define DEPTH_TEXTURE sampler2D(BellowsDepthTexture, BellowsScreenSampler)\n"
+				"#define DEPTH_TEXTURE sampler2D(BellowsDepthTexture, BellowsDepthSampler)\n"
 				"#define linear_depth BellowsLinearDepth\n",
 			};
 			switch (kind)
@@ -664,6 +664,7 @@ namespace Bellows {
 			case CustomShaderStage::ShadowVertex: return "Shadow.vert";
 			case CustomShaderStage::ShadowSkinnedVertex: return "ShadowSkinned.vert";
 			case CustomShaderStage::Shadow: return "Shadow.frag";
+			case CustomShaderStage::ScreenFragment: return "ScreenEffect.frag";
 			case CustomShaderStage::Count: break;
 		}
 		return "";
@@ -683,9 +684,13 @@ namespace Bellows {
 		}
 	}
 
-	CustomShaderKind GetCustomShaderStageKind(CustomShaderStage)
+	CustomShaderKind GetCustomShaderStageKind(CustomShaderStage stage)
 	{
-		return CustomShaderKind::Surface;
+		switch (stage)
+		{
+			case CustomShaderStage::ScreenFragment: return CustomShaderKind::Screen;
+			default: return CustomShaderKind::Surface;
+		}
 	}
 
 	bool IsCustomShaderVertexStage(CustomShaderStage stage)
