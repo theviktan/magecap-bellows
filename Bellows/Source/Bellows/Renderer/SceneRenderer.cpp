@@ -1616,8 +1616,7 @@ namespace Bellows {
 	{
 		// A custom shader's vertex() may move points outside the mesh's own bounds, as far as the material's
 		// Cull Margin says, so the draw is culled by the bounds grown that much.
-		const Ref<CustomShader>& shader = draw.MaterialPtr->GetShader();
-		draw.MovedByShader = shader && shader->IsReady() && shader->GetDescription().HasVertex;
+		draw.MovedByShader = draw.MaterialPtr->HasReadyShader() && draw.MaterialPtr->GetShader()->GetDescription().HasVertex;
 		if (draw.MovedByShader)
 		{
 			const float margin = draw.MaterialPtr->GetProperties().CullMargin;
@@ -2451,7 +2450,8 @@ namespace Bellows {
 
 	SceneRenderer::CustomPipelines* SceneRenderer::FindCustomPipelines(const Ref<CustomShader>& shader)
 	{
-		if (!shader || !shader->IsReady())
+		// Materials draw with surface shaders only: one of another kind leaves them as they are.
+		if (!shader || !shader->IsReady() || shader->GetKind() != CustomShaderKind::Surface)
 			return nullptr;
 		auto [found, added] = m_CustomPipelines.try_emplace(shader->GetID());
 		if (added)

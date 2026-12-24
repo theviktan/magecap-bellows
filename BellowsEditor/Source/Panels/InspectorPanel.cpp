@@ -15,6 +15,7 @@
 #include "UITemplates.h"
 
 #include "Bellows/Asset/AssetManager.h"
+#include "Bellows/Asset/ShaderParameterFiles.h"
 #include "Bellows/Audio/AudioEngine.h"
 #include "Bellows/Core/FileSystem.h"
 #include "Bellows/Core/InputMap.h"
@@ -5101,20 +5102,21 @@ namespace Bellows {
 				MaterialTexture::MetallicRoughness);
 			textureField("Occlusion Map", material->OcclusionMapPath, MaterialTextureUse::Data, &Material::SetOcclusionMap, MaterialTexture::Occlusion);
 			textureField("Emissive Map", material->EmissiveMapPath, MaterialTextureUse::Color, &Material::SetEmissiveMap, MaterialTexture::Emissive);
-			if (UI::PropertyAsset("Shader", material->ShaderPath, AssetType::Shader,
-				"A custom shader (.bshader) that changes how this material moves and looks; see docs/Shaders.md. "
+			ShaderParameters& shaderParameters = material->GetShaderParameters();
+			if (UI::PropertyAsset("Shader", shaderParameters.ShaderPath, AssetType::Shader,
+				"A custom surface shader (.bshader) that changes how this material moves and looks; see docs/Shaders.md. "
 				"Its settings show below. Create one in the Content panel: Create > Shader"))
 			{
-				material->SetShader(AssetManager::GetShader(material->ShaderPath));
+				material->SetShader(AssetManager::GetShader(shaderParameters.ShaderPath));
 				changed = true;
 			}
-			if (material->GetShader() && material->GetShader()->GetDescription().HasVertex)
+			if (material->GetShader() && material->GetShader()->GetKind() == CustomShaderKind::Surface && material->GetShader()->GetDescription().HasVertex)
 				changed |= UI::Property("Cull Margin", properties.CullMargin, 0.05f, 0.0f, Material::MaxCullMargin, "%.2f m",
 					"How far its shader's vertex() can move the mesh's points, in meters. Culling gives the mesh this much more room, "
 					"so a swaying top isn't cut off at the screen's edge or lost from shadows. Bigger costs a little drawing time");
 			UI::EndPropertyGrid();
 		}
-		changed |= DrawMaterialShaderSettings(material);
+		changed |= DrawShaderParameters(material->GetShaderParameters(), "every material that uses it");
 
 		if (changed)
 		{
@@ -5127,24 +5129,25 @@ namespace Bellows {
 		return changed;
 	}
 
-	bool InspectorPanel::DrawMaterialShaderSettings(const Ref<Material>& material)
+	bool InspectorPanel::DrawShaderParameters(ShaderParameters& parameters, const char* users)
 	{
-		const Ref<CustomShader>& shader = material->GetShader();
+		const Ref<CustomShader>& shader = parameters.GetShader();
 		if (!shader)
 			return false;
 		bool changed = false;
 		ImGui::PushID("ShaderSettings");
 		if (ImGui::Button(ICON_BRACES "  Open Shader", ImVec2(-FLT_MIN, 0.0f)))
 			m_Editor.GetScriptEditor().OpenScript(shader->GetPath());
-		UI::Tooltip("Edit the shader's code in the Script workspace; saving it updates every material that uses it");
+		const std::string openTooltip = std::string("Edit the shader's code in the Script workspace; saving it updates ") + users;
+		UI::Tooltip(openTooltip.c_str());
 
-		// What's wrong with it: the material draws without it until it's fixed.
-		if (!shader->IsReady())
+		// What's wrong with it: what holds it draws without it until it's fixed.
+		if (!parameters.HasReadyShader())
 		{
 			ImGui::PushStyleColor(ImGuiCol_Text, Theme::ToVec4(Theme::Error));
 			ImGui::TextWrapped("%s", "The shader isn't used until these are fixed:");
 			ImGui::PopStyleColor();
-			for (const std::string& error : shader->GetErrors())
+			for (const std::string& error : parameters.GetErrors())
 				UI::TextMutedWrapped(error.c_str());
 		}
 
@@ -5180,27 +5183,23 @@ namespace Bellows {
 				bool edited = false;
 				if (setting.Type == ShaderSettingType::Texture)
 				{
-					const auto& textures = material->GetShaderTextures();
+					const auto& textures = parameters.GetTextures();
 					const auto found = textures.find(setting.Name);
 					std::string path = found != textures.end() ? found->second.Path : std::string();
 					const std::string textureTooltip = "'" + setting.Name + "' in the shader and in scripts; empty reads its default (white, black or a flat normal)";
 					if (UI::PropertyAsset(label, path, AssetType::Texture, textureTooltip.c_str()))
 					{
 						if (path.empty())
-							material->ClearShaderTexture(setting.Name);
+							parameters.ClearTexture(setting.Name);
 						else
-						{
-							const MaterialTextureUse use = setting.Hint == ShaderSettingHint::Color ? MaterialTextureUse::Color
-								: setting.TextureDefault == ShaderTextureDefault::Normal ? MaterialTextureUse::Normal : MaterialTextureUse::Data;
-							material->SetShaderTexture(setting.Name, path, AssetManager::GetMaterialTexture(path, use));
-						}
+							parameters.SetTexture(setting.Name, path, AssetManager::GetMaterialTexture(path, ShaderParameterFiles::GetTextureUse(parameters, setting.Name)));
 						changed = true;
 					}
 					ImGui::PopID();
 					continue;
 				}
 
-				glm::vec4 value = material->GetShaderValue(setting.Name).value_or(setting.Default);
+				glm::vec4 value = parameters.GetValue(setting.Name).value_or(setting.Default);
 				switch (setting.Type)
 				{
 					case ShaderSettingType::Float:
@@ -5246,14 +5245,14 @@ namespace Bellows {
 				}
 				if (edited)
 				{
-					material->SetShaderValue(setting.Name, value);
+					parameters.SetValue(setting.Name, value);
 					changed = true;
 				}
 				if (ImGui::BeginPopupContextItem("Reset"))
 				{
 					if (ImGui::MenuItem("Use the shader's default"))
 					{
-						material->ClearShaderValue(setting.Name);
+						parameters.ClearValue(setting.Name);
 						changed = true;
 					}
 					ImGui::EndPopup();

@@ -864,7 +864,7 @@ TEST_CASE("Fuzz: damaged custom shaders (.bshader, .bshaderc) and their material
 	const std::string firstText(texts.front().begin(), texts.front().end());
 	const Ref<CustomShader> compiled = CustomShader::FromSource("Starter.bshader", firstText);
 	REQUIRE(compiled->IsReady());
-	const std::vector<uint8_t> saved = CustomShader::SaveCompiled(compiled->GetSpirv());
+	const std::vector<uint8_t> saved = CustomShader::SaveCompiled(compiled->GetKind(), compiled->GetSpirv());
 	const Bytes compiledSeed(saved.begin(), saved.end());
 
 	// A material that uses a shader, with values of every shape and a texture.
@@ -893,11 +893,13 @@ TEST_CASE("Fuzz: damaged custom shaders (.bshader, .bshaderc) and their material
 					REQUIRE_FALSE(message.Text.empty());
 				return;
 			}
-			// What's read fits the GPU's limits, and makes an include for every stage.
+			// What's read fits the GPU's limits, and makes an include for every stage of its kind.
 			REQUIRE(description.BlockSize <= CustomShaders::c_MaxSettingsBytes);
 			REQUIRE(description.TextureCount <= CustomShaders::c_MaxTextures);
-			for (size_t stage = 0; stage < c_CustomShaderStageCount; stage++)
-				REQUIRE_FALSE(CustomShaders::MakeInclude(description, static_cast<CustomShaderStage>(stage), "Input.bshader").empty());
+			const std::vector<CustomShaderStage> stages = GetCustomShaderStages(description.Kind);
+			REQUIRE_FALSE(stages.empty());
+			for (const CustomShaderStage stage : stages)
+				REQUIRE_FALSE(CustomShaders::MakeInclude(description, stage, "Input.bshader").empty());
 			// Compiling is slow, so only some inputs are compiled: they compile, or say why not.
 			if (mutator.OneIn(20))
 			{
@@ -910,11 +912,14 @@ TEST_CASE("Fuzz: damaged custom shaders (.bshader, .bshaderc) and their material
 			const Bytes bytes = mutator.MutateBytes(compiledSeed);
 			WriteInput(folder / "Input.bshaderc", bytes.data(), bytes.size());
 			std::array<std::vector<uint32_t>, c_CustomShaderStageCount> spirv;
-			if (!CustomShader::LoadCompiled(std::span<const uint8_t>(bytes.data(), bytes.size()), spirv))
+			if (!CustomShader::LoadCompiled(std::span<const uint8_t>(bytes.data(), bytes.size()), CustomShaderKind::Surface, spirv))
 				return;
-			// What loads is SPIR-V for every stage: whole words, starting with its magic number.
-			for (const std::vector<uint32_t>& words : spirv)
+			// What loads is SPIR-V for every stage of its kind: whole words, starting with its magic number.
+			for (const CustomShaderStage stage : GetCustomShaderStages(CustomShaderKind::Surface))
+			{
+				const std::vector<uint32_t>& words = spirv[static_cast<size_t>(stage)];
 				REQUIRE((!words.empty() && words.front() == 0x07230203u));
+			}
 		}
 		else
 		{

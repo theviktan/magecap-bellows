@@ -1814,7 +1814,7 @@
 					"name": "shader",
 					"kind": "property",
 					"type": "str",
-					"doc": "The custom shader (.bshader) the material draws with, or \"\" for none; see docs/Shaders.md"
+					"doc": "The custom surface shader (.bshader) the material draws with, or \"\" for none; see docs/Shaders.md"
 				},
 				{
 					"name": "shader_parameters",

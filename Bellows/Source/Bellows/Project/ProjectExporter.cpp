@@ -204,12 +204,12 @@ namespace Bellows {
 				if (!shader->IsReady())
 				{
 					const std::vector<std::string>& errors = shader->GetErrors();
-					note("Warning: the shader '" + assetPath + "' was packed without its compiled code, so its materials draw without it: "
+					note("Warning: the shader '" + assetPath + "' was packed without its compiled code, so what uses it draws without it: "
 						+ (errors.empty() ? std::string("it didn't compile") : errors.front()));
 					continue;
 				}
 				if (!writer.AddBytes(ImportCache::GetPackedPath(assetPath, "shader", CustomShaders::c_ImportVersion, CustomShader::GetCacheDetails(), ".bshaderc"),
-					CustomShader::SaveCompiled(shader->GetSpirv())))
+					CustomShader::SaveCompiled(shader->GetKind(), shader->GetSpirv())))
 				{
 					error = "the compiled shader '" + assetPath + "' could not be added to the pack";
 					return false;

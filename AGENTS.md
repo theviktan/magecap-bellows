@@ -421,7 +421,13 @@ namespace Bellows {
   states as the built-in passes. A draw whose shader has `vertex()` is culled by its bounds grown by the
   material's `CullMargin` and stays out of occlusion culling (`DrawCommand::MovedByShader`), and with TAA its
   `vertex()` runs again with last frame's TIME (`FrameData::CustomShaderPrevious`) for its motion vectors. A change to one of the seven keeps both paths compiling (the custom-shader
-  tests compile every starter).
+  tests compile every starter). A `.bshader` names its kind (`CustomShaderKind`: surface, sprite, particles,
+  particle_draw, screen), and each kind has its functions and built-in names (`CustomShader.cpp`'s kind table)
+  and its own engine shaders (`GetCustomShaderStageKind`); a kind no engine shader takes yet is refused when
+  it's read. Whatever holds a shader keeps it in a `ShaderParameters` of its kind (`Renderer/ShaderParameters.h`:
+  the shader, values and textures, with versions that move on each change, and `ShaderSettingsBuffer` for the
+  GPU), saved and loaded with `Asset/ShaderParameterFiles.h`, shown by the Inspector's `DrawShaderParameters`,
+  and reached from scripts through `ScriptApiDefinition.h`'s shader helpers; a shader of another kind isn't used.
 * The CPU profiler (`Core/Profiler.h`, shown in **View → Profiler**) times the main thread's frame.
   A new part of the frame gets a `BW_PROFILE_SCOPE("Name")`; a name built at run time (a script's
   file) goes through `Profiler::Intern` once and is kept. Scopes on other threads are ignored.

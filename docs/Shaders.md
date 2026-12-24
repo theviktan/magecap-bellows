@@ -28,7 +28,8 @@ does the rest: lights, shadows, fog, reflections and every render pass.
 
 If the code has a mistake, the Console shows it with its line number (`Wind Sway.bshader:21: ...`),
 and the Inspector lists it under the Shader field. Until it's fixed the material draws as if it had no
-shader, so nothing disappears while you type.
+shader, so nothing disappears while you type. A material takes a surface shader (`shader_type surface;`): a shader
+of another kind in its Shader field is listed the same way, and the material draws without it.
 
 **Create > Shader > Blank Shader** starts from an empty shader with notes on what each part can do.
 The starters are copies: change them as much as you like.

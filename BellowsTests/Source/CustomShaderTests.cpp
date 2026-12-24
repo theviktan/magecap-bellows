@@ -10,6 +10,7 @@
 #include "Bellows/Renderer/RenderDevice.h"
 #include "Bellows/Renderer/Renderer.h"
 #include "Bellows/Renderer/SceneRenderer.h"
+#include "Bellows/Renderer/ShaderParameters.h"
 #include "Bellows/Serialization/JsonUtils.h"
 #include "ShaderCompiler.h"
 
@@ -17,6 +18,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -94,8 +96,11 @@ TEST_CASE("A .bshader's settings, functions and render modes are read, with std1
 	CHECK(description.TextureCount == 1);
 
 	CHECK(description.HasVertex);
-	CHECK(description.VertexBody.find("VERTEX += NORMAL") != std::string::npos);
-	CHECK(description.SurfaceBody.find("discard") != std::string::npos);
+	CHECK(description.Kind == CustomShaderKind::Surface);
+	CHECK(description.GetBody(CustomShaderEntry::Vertex).find("VERTEX += NORMAL") != std::string::npos);
+	CHECK(description.GetBody(CustomShaderEntry::Surface).find("discard") != std::string::npos);
+	CHECK(description.HasEntry(CustomShaderEntry::Surface));
+	CHECK_FALSE(description.HasEntry(CustomShaderEntry::Fragment));
 	CHECK(description.Helpers.find("float wave(float x)") != std::string::npos);
 	CHECK_FALSE(description.Unlit);
 
@@ -183,9 +188,9 @@ TEST_CASE("The blank shader and every starter in Resources/Shaders compile")
 
 TEST_CASE("A .bshader's mistakes are named at their lines")
 {
-	CHECK(HasErrorAt(CustomShaders::Parse("void surface() {}\n"), 1, "starts with 'shader_type surface;'"));
+	CHECK(HasErrorAt(CustomShaders::Parse("void surface() {}\n"), 1, "such as 'shader_type surface;'"));
 	CHECK(HasErrorAt(CustomShaders::Parse("shader_type surface;\n"), 0, "needs a 'void surface()'"));
-	CHECK(HasErrorAt(CustomShaders::Parse("shader_type particles;\nvoid surface() {}\n"), 1, "isn't a shader type"));
+	CHECK(HasErrorAt(CustomShaders::Parse("shader_type water;\nvoid surface() {}\n"), 1, "isn't a shader type"));
 	CHECK(HasErrorAt(CustomShaders::Parse("shader_type surface;\nrender_mode shiny;\nvoid surface() {}\n"), 2, "'shiny' isn't a render mode"));
 	CHECK(HasErrorAt(CustomShaders::Parse("shader_type surface;\nuniform mat4 m;\nvoid surface() {}\n"), 2, "isn't a setting type"));
 	CHECK(HasErrorAt(CustomShaders::Parse("shader_type surface;\nuniform float ALBEDO;\nvoid surface() {}\n"), 2, "a name the shader already uses"));
@@ -276,20 +281,22 @@ TEST_CASE("Compiled custom shaders go into the import cache's format and back, a
 {
 	Ref<CustomShader> shader = CustomShader::FromSource("Dissolve.bshader", c_Dissolve);
 	REQUIRE(shader->IsReady());
-	const std::vector<uint8_t> bytes = CustomShader::SaveCompiled(shader->GetSpirv());
+	const std::vector<uint8_t> bytes = CustomShader::SaveCompiled(CustomShaderKind::Surface, shader->GetSpirv());
 
 	std::array<std::vector<uint32_t>, c_CustomShaderStageCount> loaded;
-	REQUIRE(CustomShader::LoadCompiled(bytes, loaded));
+	REQUIRE(CustomShader::LoadCompiled(bytes, CustomShaderKind::Surface, loaded));
 	CHECK(loaded == shader->GetSpirv());
 
 	std::array<std::vector<uint32_t>, c_CustomShaderStageCount> refused;
-	CHECK_FALSE(CustomShader::LoadCompiled(std::span<const uint8_t>(bytes.data(), bytes.size() - 1), refused));
+	CHECK_FALSE(CustomShader::LoadCompiled(std::span<const uint8_t>(bytes.data(), bytes.size() - 1), CustomShaderKind::Surface, refused));
 	std::vector<uint8_t> wrongMagic = bytes;
 	wrongMagic[0] ^= 0xFFu;
-	CHECK_FALSE(CustomShader::LoadCompiled(wrongMagic, refused));
+	CHECK_FALSE(CustomShader::LoadCompiled(wrongMagic, CustomShaderKind::Surface, refused));
 	std::vector<uint8_t> extra = bytes;
 	extra.push_back(0);
-	CHECK_FALSE(CustomShader::LoadCompiled(extra, refused));
+	CHECK_FALSE(CustomShader::LoadCompiled(extra, CustomShaderKind::Surface, refused));
+	// A copy compiled for another kind isn't this shader's.
+	CHECK_FALSE(CustomShader::LoadCompiled(bytes, CustomShaderKind::Sprite, refused));
 
 	// What the cache name depends on: the engine's shaders, as the build hashed them.
 	CHECK(GetEngineShaderHash().size() == 64);
@@ -331,8 +338,8 @@ void surface() { EMISSION += tint * strength * texture(mask, UV).r; }
 )"));
 
 	Ref<Material> material = CreateRef<Material>("Glow");
-	material->ShaderPath = "Shaders/Glow.bshader";
-	material->SetShader(AssetManager::GetShader(material->ShaderPath));
+	material->GetShaderParameters().ShaderPath = "Shaders/Glow.bshader";
+	material->SetShader(AssetManager::GetShader(material->GetShaderParameters().ShaderPath));
 	REQUIRE(material->HasReadyShader());
 	material->SetShaderValue("strength", glm::vec4(0.75f, 0.0f, 0.0f, 0.0f));
 	material->SetShaderValue("tint", glm::vec4(1.0f, 0.5f, 0.25f, 0.0f));
@@ -353,7 +360,7 @@ void surface() { EMISSION += tint * strength * texture(mask, UV).r; }
 
 	Ref<Material> loaded = AssetManager::LoadMaterialFile(assets / "Materials" / "Glow.bmat");
 	REQUIRE(loaded);
-	CHECK(loaded->ShaderPath == "Shaders/Glow.bshader");
+	CHECK(loaded->GetShaderParameters().ShaderPath == "Shaders/Glow.bshader");
 	CHECK(loaded->HasReadyShader());
 	CHECK(loaded->GetProperties().CullMargin == doctest::Approx(2.5f));
 	CHECK(loaded->GetShaderValue("strength")->x == doctest::Approx(0.75f));
@@ -383,7 +390,7 @@ void surface() { EMISSION += tint * strength * texture(mask, UV).r; }
 	REQUIRE(FileSystem::WriteTextFile(assets / "Materials" / "Lost.bmat", R"({ "Name": "Lost", "Shader": "Shaders/Gone.bshader" })"));
 	Ref<Material> lost = AssetManager::LoadMaterialFile(assets / "Materials" / "Lost.bmat");
 	REQUIRE(lost);
-	CHECK(lost->ShaderPath == "Shaders/Gone.bshader");
+	CHECK(lost->GetShaderParameters().ShaderPath == "Shaders/Gone.bshader");
 	CHECK_FALSE(lost->HasReadyShader());
 
 	// A shader saved again reaches the loaded materials that use it, and copies and materials scripts made.
@@ -391,8 +398,8 @@ void surface() { EMISSION += tint * strength * texture(mask, UV).r; }
 	REQUIRE(cached);
 	const Ref<Material> copy = cached->Clone();
 	Ref<Material> scripted = CreateRef<Material>("Scripted");
-	scripted->ShaderPath = "Shaders/Glow.bshader";
-	scripted->SetShader(AssetManager::GetShader(scripted->ShaderPath));
+	scripted->GetShaderParameters().ShaderPath = "Shaders/Glow.bshader";
+	scripted->SetShader(AssetManager::GetShader(scripted->GetShaderParameters().ShaderPath));
 	const uint64_t oldID = cached->GetShader()->GetID();
 	REQUIRE(FileSystem::WriteTextFile(assets / "Shaders" / "Glow.bshader",
 		"shader_type surface;\nuniform float strength = 1.0;\nuniform float added = 2.0;\nvoid surface() { ROUGHNESS = added * strength; }\n"));
@@ -425,6 +432,160 @@ TEST_CASE("Godot's names for a shader's type and functions are pointed to Bellow
 	CHECK(HasErrorAt(fragment, 2, "surface()"));
 	const ShaderDescription light = CustomShaders::Parse("shader_type surface;\nvoid surface() {}\nvoid light() {\n}\n");
 	CHECK(HasErrorAt(light, 3, "LIGHT_DIRECTION"));
+}
+
+TEST_CASE("Each kind of shader has its own functions, and the parser names the ones it takes")
+{
+	CHECK(GetCustomShaderKindByName("particle_draw") == CustomShaderKind::ParticleDraw);
+	CHECK_FALSE(GetCustomShaderKindByName("spatial").has_value());
+	for (size_t index = 0; index < c_CustomShaderKindCount; index++)
+	{
+		const CustomShaderKind kind = static_cast<CustomShaderKind>(index);
+		CHECK(GetCustomShaderKindByName(GetCustomShaderKindName(kind)) == kind);
+	}
+	// Every stage belongs to its kind's list, and a surface shader has all seven mesh shaders.
+	CHECK(GetCustomShaderStages(CustomShaderKind::Surface).size() == 7);
+	for (size_t index = 0; index < c_CustomShaderStageCount; index++)
+	{
+		const CustomShaderStage stage = static_cast<CustomShaderStage>(index);
+		const std::vector<CustomShaderStage> stages = GetCustomShaderStages(GetCustomShaderStageKind(stage));
+		CHECK(std::find(stages.begin(), stages.end(), stage) != stages.end());
+	}
+
+	// The kinds' functions are read whatever the kind, and checked once it's known (shader_type may come last).
+	const ShaderDescription late = CustomShaders::Parse("void surface() { ALBEDO = vec3(1.0); }\nshader_type surface;\n");
+	CHECK(late.IsValid());
+	CHECK(HasErrorAt(CustomShaders::Parse("shader_type canvas_item;\nvoid fragment() {}\n"), 1, "shader_type sprite;"));
+	CHECK(HasErrorAt(CustomShaders::Parse("shader_type surface;\nvoid surface() {}\nvoid start() {}\n"), 3, "functions are vertex() and surface()"));
+	CHECK(HasErrorAt(CustomShaders::Parse("shader_type surface;\nvoid surface() {}\nvoid surface() {}\n"), 3, "already a surface()"));
+
+	// A kind no engine shader takes yet says so; its functions are still checked against its own.
+	const ShaderDescription later = CustomShaders::Parse("shader_type screen;\nvoid surface() {}\n");
+	if (GetCustomShaderStages(CustomShaderKind::Screen).empty())
+		CHECK(HasErrorAt(later, 1, "aren't in this version"));
+	CHECK(later.Kind == CustomShaderKind::Screen);
+	CHECK(HasErrorAt(later, 2, "a screen shader's is fragment()"));
+	CHECK(HasErrorAt(later, 0, "needs a 'void fragment()'"));
+	CHECK(HasErrorAt(CustomShaders::Parse("shader_type particles;\nvoid fragment() {}\n"), 2, "particle_draw"));
+	CHECK(HasErrorAt(CustomShaders::Parse("shader_type particles;\n"), 0, "start() and process(), or one of them"));
+	CHECK(HasErrorAt(CustomShaders::Parse("shader_type sprite;\nrender_mode unlit;\nvoid fragment() {}\n"), 2, "for surface shaders"));
+	CHECK(HasErrorAt(CustomShaders::Parse("shader_type sprite;\nvoid fragment() {}\nvoid light() {}\n"), 3, "no light()"));
+	// Every kind's built-in names are kept from settings, so a setting's name works in any kind.
+	CHECK(HasErrorAt(CustomShaders::Parse("shader_type surface;\nuniform float LIFE;\nvoid surface() {}\n"), 2, "a name the shader already uses"));
+	CHECK(HasErrorAt(CustomShaders::Parse("shader_type surface;\nuniform float linear_depth;\nvoid surface() {}\n"), 2, "a name the shader already uses"));
+}
+
+TEST_CASE("The include a shader makes declares its kind's names, marks the functions it has and runs the stage's own")
+{
+	const std::string fileName = "Kinds.bshader";
+	// A surface shader without vertex() still gets an empty BellowsCustomVertex() for the engine shaders to call.
+	const ShaderDescription surface = CustomShaders::Parse("shader_type surface;\nuniform sampler2D noise;\nvoid surface() { ALBEDO = texture(noise, UV).rgb; }\n");
+	REQUIRE(surface.IsValid());
+	const std::string surfacePixel = CustomShaders::MakeInclude(surface, CustomShaderStage::Surface, fileName);
+	CHECK(surfacePixel.find("#define BELLOWS_CUSTOM_KIND_SURFACE 1") != std::string::npos);
+	CHECK(surfacePixel.find("#define BELLOWS_CUSTOM_HAS_SURFACE 1") != std::string::npos);
+	CHECK(surfacePixel.find("BELLOWS_CUSTOM_HAS_VERTEX") == std::string::npos);
+	CHECK(surfacePixel.find("void BellowsCustomVertex()") != std::string::npos);
+	CHECK(surfacePixel.find("void BellowsCustomSurface()") != std::string::npos);
+	CHECK(surfacePixel.find("sampler2D(BellowsCustomTexture0, s_Material)") != std::string::npos);
+	const std::string surfaceVertex = CustomShaders::MakeInclude(surface, CustomShaderStage::MeshVertex, fileName);
+	CHECK(surfaceVertex.find("void BellowsCustomSurface()") == std::string::npos);
+
+	// The other kinds are described as they'll be compiled, whatever the stage's type: their names, their
+	// own sampler for textures, and the engine-declared names as #defines.
+	ShaderDescription screen = CustomShaders::Parse("shader_type screen;\nuniform sampler2D grain;\nvoid fragment() { COLOR = texture(SCREEN_TEXTURE, SCREEN_UV); }\n");
+	CHECK(screen.Kind == CustomShaderKind::Screen);
+	screen.Errors.clear();
+	const std::string screenPixel = CustomShaders::MakeInclude(screen, CustomShaderStage::Surface, fileName);
+	CHECK(screenPixel.find("#define BELLOWS_CUSTOM_KIND_SCREEN 1") != std::string::npos);
+	CHECK(screenPixel.find("#define BELLOWS_CUSTOM_HAS_FRAGMENT 1") != std::string::npos);
+	CHECK(screenPixel.find("vec2 SCREEN_UV;") != std::string::npos);
+	CHECK(screenPixel.find("#define SCREEN_TEXTURE sampler2D(BellowsScreenTexture, BellowsScreenSampler)") != std::string::npos);
+	CHECK(screenPixel.find("binding = " + std::to_string(CustomShaders::c_SamplerBinding) + ") uniform sampler BellowsCustomSampler;") != std::string::npos);
+	CHECK(screenPixel.find("sampler2D(BellowsCustomTexture0, BellowsCustomSampler)") != std::string::npos);
+	CHECK(screenPixel.find("void BellowsCustomFragment()") != std::string::npos);
+	CHECK(screenPixel.find("vec3 ALBEDO;") == std::string::npos);
+
+	ShaderDescription particles = CustomShaders::Parse("shader_type particles;\nvoid process() { VELOCITY.y -= 9.8 * DELTA; }\n");
+	CHECK(particles.Kind == CustomShaderKind::Particles);
+	CHECK(particles.HasEntry(CustomShaderEntry::Process));
+	CHECK_FALSE(particles.HasEntry(CustomShaderEntry::Start));
+	particles.Errors.clear();
+	// A vertex stage runs vertex() only, which a particles shader hasn't got.
+	const std::string particleVertex = CustomShaders::MakeInclude(particles, CustomShaderStage::MeshVertex, fileName);
+	CHECK(particleVertex.find("#define BELLOWS_CUSTOM_HAS_PROCESS 1") != std::string::npos);
+	CHECK(particleVertex.find("mat4 EMITTER_TRANSFORM;") != std::string::npos);
+	CHECK(particleVertex.find("void BellowsCustomProcess()") == std::string::npos);
+}
+
+TEST_CASE("Shader parameters keep values and textures, move their versions on change, and take a shader of their kind only")
+{
+	ShaderParameters parameters(CustomShaderKind::Surface);
+	CHECK_FALSE(parameters.HasReadyShader());
+	CHECK(parameters.GetErrors().empty());
+	CHECK(parameters.PackSettings() == std::array<uint8_t, CustomShaders::c_MaxSettingsBytes> {});
+
+	const Ref<CustomShader> shader = CustomShader::FromSource("Shaders/Packed.bshader", R"(shader_type surface;
+uniform float amount = 0.25;
+uniform vec3 tint : color = vec3(1.0, 0.5, 0.25);
+uniform int steps = 3;
+uniform bool on = true;
+uniform sampler2D noise;
+void surface() { ALBEDO = tint * amount * float(steps) * (on ? 1.0 : 0.0) * texture(noise, UV).r; }
+)");
+	REQUIRE(shader->IsReady());
+	const uint64_t settings = parameters.GetSettingsVersion();
+	const uint64_t bindings = parameters.GetBindingsVersion();
+	parameters.SetShader(shader);
+	CHECK(parameters.HasReadyShader());
+	CHECK(parameters.GetSettingsVersion() != settings);
+	CHECK(parameters.GetBindingsVersion() != bindings);
+
+	// The block reads each value set, else the default, at its std140 place; int and bool as integers.
+	parameters.SetValue("steps", glm::vec4(7.0f, 0.0f, 0.0f, 0.0f));
+	const std::array<uint8_t, CustomShaders::c_MaxSettingsBytes> bytes = parameters.PackSettings();
+	auto floatAt = [&](uint32_t offset) { float value = 0.0f; std::memcpy(&value, bytes.data() + offset, 4); return value; };
+	auto intAt = [&](uint32_t offset) { int32_t value = 0; std::memcpy(&value, bytes.data() + offset, 4); return value; };
+	const ShaderDescription& description = shader->GetDescription();
+	CHECK(floatAt(description.FindSetting("amount")->Offset) == 0.25f);
+	CHECK(floatAt(description.FindSetting("tint")->Offset + 4) == 0.5f);
+	CHECK(intAt(description.FindSetting("steps")->Offset) == 7);
+	CHECK(intAt(description.FindSetting("on")->Offset) == 1);
+
+	// Setting the same value again changes nothing; clearing moves the settings version only.
+	const uint64_t afterSteps = parameters.GetSettingsVersion();
+	parameters.SetValue("steps", glm::vec4(7.0f, 0.0f, 0.0f, 0.0f));
+	CHECK(parameters.GetSettingsVersion() == afterSteps);
+	const uint64_t bindingsBefore = parameters.GetBindingsVersion();
+	parameters.ClearValue("steps");
+	CHECK(parameters.GetSettingsVersion() != afterSteps);
+	CHECK(parameters.GetBindingsVersion() == bindingsBefore);
+	// After clearing, it reads the shader's default again (a number setting's value is in x).
+	REQUIRE(parameters.GetValue("steps").has_value());
+	CHECK(parameters.GetValue("steps")->x == 3.0f);
+	CHECK_FALSE(parameters.GetValue("noise").has_value());
+	parameters.SetTexture("noise", "Textures/Noise.png", nullptr);
+	CHECK(parameters.GetBindingsVersion() != bindingsBefore);
+
+	// A copy shares the versions while it's the same, and takes only what changed.
+	ShaderParameters copy(CustomShaderKind::Surface);
+	copy.CopyFrom(parameters);
+	CHECK(copy.GetShader() == shader);
+	CHECK(copy.GetSettingsVersion() == parameters.GetSettingsVersion());
+	CHECK(copy.GetBindingsVersion() == parameters.GetBindingsVersion());
+	const uint64_t copyBindings = copy.GetBindingsVersion();
+	parameters.SetValue("amount", glm::vec4(0.75f));
+	copy.CopyFrom(parameters);
+	CHECK(copy.GetSettingsVersion() == parameters.GetSettingsVersion());
+	CHECK(copy.GetBindingsVersion() == copyBindings);
+
+	// What takes another kind of shader doesn't use a surface shader, and says why.
+	ShaderParameters screen(CustomShaderKind::Screen);
+	screen.SetShader(shader);
+	CHECK_FALSE(screen.HasReadyShader());
+	REQUIRE(screen.GetErrors().size() == 1);
+	CHECK(screen.GetErrors()[0] == "Packed.bshader is a surface shader: this takes a screen shader");
+	CHECK(screen.PackSettings() == std::array<uint8_t, CustomShaders::c_MaxSettingsBytes> {});
 }
 
 TEST_CASE("Helpers are shared with vertex(), so pixel-only code there is refused, and fine in surface()")
