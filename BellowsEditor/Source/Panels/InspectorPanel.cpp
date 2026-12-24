@@ -2086,7 +2086,7 @@ namespace Bellows {
 						"can move their corners; see docs/Shaders.md. Its settings show below. Create one in the Content panel: Create > Shader"))
 					{
 						c.DrawShader.SetShader(AssetManager::GetShader(c.DrawShader.ShaderPath));
-						m_Editor.CommitChange("Set particle shader");
+						m_Editor.CommitChange("Set particle draw shader");
 					}
 					UI::EndPropertyGrid();
 				}

@@ -96,14 +96,7 @@ namespace Bellows {
 		};
 		std::unordered_map<DrawSetKey, nvrhi::BindingSetHandle, DrawSetKeyHash> m_DrawSets;
 
-		// A particles shader: its pipelines (kept while the shader lives under that ID; a reload gives it a
-		// new one), and its settings as set 1.
-		struct MotionPipelines
-		{
-			std::weak_ptr<CustomShader> Shader;
-			nvrhi::ComputePipelineHandle Emit, Update;
-		};
-		std::unordered_map<uint64_t, MotionPipelines> m_MotionPipelines;
+		// A particles shader's settings, as set 1 (its pipelines are shared, in GpuParticlePipelines).
 		ShaderSettingsBuffer m_MotionSettings;
 		nvrhi::BindingSetHandle m_MotionSet;
 		nvrhi::IBuffer* m_MotionBoundBuffer = nullptr;

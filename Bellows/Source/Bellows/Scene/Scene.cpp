@@ -4064,7 +4064,7 @@ namespace Bellows {
 				quad.Life = particle.Lifetime > 0.0f ? std::clamp(particle.Age / particle.Lifetime, 0.0f, 1.0f) : 1.0f;
 				quad.Age = particle.Age;
 				quad.Random = particle.Random;
-				quad.Index = static_cast<uint32_t>(&particle - emitter.RuntimeParticles.data());
+				quad.Index = particle.Serial;
 				quad.Position = emitter.WorldSpace ? particle.Position : glm::vec3(toWorld * glm::vec4(particle.Position, 1.0f));
 				quad.Size = ParticleSystem::GetSize(emitter, particle);
 				quad.Color = ParticleSystem::GetColor(emitter, particle);

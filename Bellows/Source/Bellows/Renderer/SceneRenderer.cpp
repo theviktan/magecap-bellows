@@ -2995,7 +2995,8 @@ namespace Bellows {
 		for (uint32_t index : m_ParticleOrder)
 		{
 			const ParticleQuad& quad = quads[index];
-			if (!(quad.Size > 0.0f) || quad.Color.a <= 0.0f)
+			// An unseen one is skipped, unless a shader may still give it a size or color.
+			if (!custom && (!(quad.Size > 0.0f) || quad.Color.a <= 0.0f))
 				continue;
 			const float half = quad.Size * 0.5f;
 			glm::vec3 x, y;
@@ -3160,7 +3161,7 @@ namespace Bellows {
 		{
 			const StripPoint& a = points[i];
 			const StripPoint& b = points[i + 1];
-			if (a.Color.a <= 0.0f && b.Color.a <= 0.0f)
+			if (!custom && a.Color.a <= 0.0f && b.Color.a <= 0.0f)
 				continue;
 			if (custom)
 			{

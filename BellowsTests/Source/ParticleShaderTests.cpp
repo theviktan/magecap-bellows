@@ -2,7 +2,9 @@
 
 #include "TestUtilities.h"
 
+#include "Bellows/Asset/AssetManager.h"
 #include "Bellows/Core/Application.h"
+#include "Bellows/Core/FileSystem.h"
 #include "Bellows/Math/Math.h"
 #include "Bellows/Renderer/CustomShader.h"
 #include "Bellows/Renderer/Image.h"
@@ -15,11 +17,13 @@
 #include "Bellows/Scene/Entity.h"
 #include "Bellows/Scene/ParticleSystem.h"
 #include "Bellows/Scene/Scene.h"
+#include "Bellows/Scene/SceneSerializer.h"
 
 #include <glm/gtc/matrix_transform.hpp>
 
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
 #include <functional>
 #include <string>
 
@@ -215,7 +219,10 @@ void fragment() {
 	CHECK(parameters.HasReadyShader());
 	// A particle_draw shader needs fragment(); discard works only there.
 	CHECK_FALSE(CustomShader::FromSource("NoFragment.bshader", "shader_type particle_draw;\nvoid vertex() {}\n")->IsReady());
-	CHECK_FALSE(CustomShader::FromSource("Discard.bshader", "shader_type particle_draw;\nvoid vertex() { discard; }\nvoid fragment() {}\n")->IsReady());
+	const Ref<CustomShader> discarding = CustomShader::FromSource("Discard.bshader", "shader_type particle_draw;\nvoid vertex() { discard; }\nvoid fragment() {}\n");
+	CHECK_FALSE(discarding->IsReady());
+	REQUIRE_FALSE(discarding->GetErrors().empty());
+	CHECK(discarding->GetErrors().front().find("discard") != std::string::npos);
 }
 
 TEST_CASE("[gpu] An empty particle_draw shader draws particles, trails and beams as the built-in does")
@@ -407,6 +414,8 @@ TEST_CASE("[gpu] Mesh debris draws with its material's custom surface shader")
 	REQUIRE(shader->IsReady());
 	Ref<Material> material = CreateRef<Material>("Green Chunks");
 	material->GetShaderParameters().SetShader(shader);
+	// The emitter finds it by path, as it would a project's .bmat file.
+	AssetManager::RegisterMaterial("Materials/GreenChunks.bmat", material);
 
 	const Image background = Background();
 	for (const bool instanced : { true, false })
@@ -429,11 +438,11 @@ TEST_CASE("[gpu] Mesh debris draws with its material's custom surface shader")
 		emitter.Lifetime = 100.0f;
 		emitter.LifetimeVariation = 0.0f;
 		emitter.StartSize = emitter.EndSize = 0.2f;
+		emitter.MeshMaterialPath = "Materials/GreenChunks.bmat";
 		emitter.Clamp();
 		for (int frame = 0; frame < 20; frame++)
 			scene.OnUpdateEditor(Timestep(1.0f / 30.0f));
-		// The material the debris draws with (MeshMaterialPath loads a .bmat file into this).
-		emitter.RuntimeMeshMaterial = material;
+		REQUIRE(emitter.RuntimeMeshMaterial == material);
 		const Image image = Draw(scene, instanced ? "Debris_Instanced" : "Debris_Parts");
 		uint32_t green = 0, other = 0;
 		for (uint32_t y = 0; y < c_Size; y++)
@@ -520,7 +529,10 @@ void process() {
 	CHECK(shader->GetSpirv()[static_cast<size_t>(CustomShaderStage::ParticleFragment)].empty());
 	CHECK_FALSE(CustomShader::FromSource("Look.bshader", "shader_type particles;\nvoid fragment() {}\n")->IsReady());
 	CHECK_FALSE(CustomShader::FromSource("Nothing.bshader", "shader_type particles;\nuniform float a;\n")->IsReady());
-	CHECK_FALSE(CustomShader::FromSource("Discard.bshader", "shader_type particles;\nvoid process() { discard; }\n")->IsReady());
+	const Ref<CustomShader> discarding = CustomShader::FromSource("Discard.bshader", "shader_type particles;\nvoid process() { discard; }\n");
+	CHECK_FALSE(discarding->IsReady());
+	REQUIRE_FALSE(discarding->GetErrors().empty());
+	CHECK(discarding->GetErrors().front().find("discard") != std::string::npos);
 }
 
 TEST_CASE("[gpu] A particles shader moves GPU particles, tints and scales them, turns them off and keeps CUSTOM for drawing")
@@ -593,5 +605,200 @@ TEST_CASE("[gpu] A particles shader moves GPU particles, tints and scales them, 
 		cpuScene.OnUpdateEditor(Timestep(1.0f / 30.0f));
 	CHECK(CountLit(Draw(cpuScene, "Motion_Cpu"), background) > 200);
 
+	CHECK(RenderDevice::GetValidationErrorCount() == 0);
+}
+
+TEST_CASE("Particle Emitters, Trails and Beams save and load their shaders and settings, and older scenes load without them")
+{
+	const std::filesystem::path assets = BellowsTests::GetTestOutputDirectory() / "ParticleShaderFiles";
+	std::filesystem::remove_all(assets);
+	AssetManager::SetAssetDirectory(assets);
+	REQUIRE(FileSystem::WriteTextFile(assets / "Shaders" / "Glow.bshader",
+		"shader_type particle_draw;\nuniform float glow = 1.0;\nvoid fragment() { COLOR.rgb *= glow; }\n"));
+	REQUIRE(FileSystem::WriteTextFile(assets / "Shaders" / "Push.bshader",
+		"shader_type particles;\nuniform vec3 push = vec3(0.0);\nvoid process() { VELOCITY += push * DELTA; }\n"));
+
+	Scene scene("Shaders");
+	const auto use = [](ShaderParameters& parameters, const char* path, const char* name, const glm::vec4& value)
+	{
+		parameters.ShaderPath = path;
+		parameters.SetShader(AssetManager::GetShader(path));
+		REQUIRE(parameters.HasReadyShader());
+		parameters.SetValue(name, value);
+	};
+	ParticleEmitterComponent& emitter = scene.CreateEntity("Sparks").AddComponent<ParticleEmitterComponent>();
+	emitter.SimulateOnGpu = true;
+	use(emitter.DrawShader, "Shaders/Glow.bshader", "glow", glm::vec4(2.5f, 0.0f, 0.0f, 0.0f));
+	use(emitter.MotionShader, "Shaders/Push.bshader", "push", glm::vec4(0.0f, 1.5f, -2.0f, 0.0f));
+	use(scene.CreateEntity("Comet").AddComponent<TrailComponent>().Shader, "Shaders/Glow.bshader", "glow", glm::vec4(3.0f, 0.0f, 0.0f, 0.0f));
+	use(scene.CreateEntity("Laser").AddComponent<BeamComponent>().Shader, "Shaders/Glow.bshader", "glow", glm::vec4(0.5f, 0.0f, 0.0f, 0.0f));
+	scene.CreateEntity("Plain").AddComponent<ParticleEmitterComponent>();
+
+	const Json json = SceneSerializer::SerializeToJson(scene);
+	Scene loaded("Loaded");
+	REQUIRE(SceneSerializer::DeserializeFromJson(loaded, json));
+	Entity sparksEntity = loaded.FindEntityByName("Sparks");
+	Entity cometEntity = loaded.FindEntityByName("Comet");
+	Entity laserEntity = loaded.FindEntityByName("Laser");
+	Entity plainEntity = loaded.FindEntityByName("Plain");
+	REQUIRE((sparksEntity && cometEntity && laserEntity && plainEntity));
+	const ParticleEmitterComponent& sparks = sparksEntity.GetComponent<ParticleEmitterComponent>();
+	CHECK(sparks.DrawShader.ShaderPath == "Shaders/Glow.bshader");
+	CHECK(sparks.DrawShader.HasReadyShader());
+	CHECK(sparks.DrawShader.GetValue("glow")->x == doctest::Approx(2.5f));
+	CHECK(sparks.MotionShader.ShaderPath == "Shaders/Push.bshader");
+	CHECK(sparks.MotionShader.HasReadyShader());
+	CHECK(sparks.MotionShader.GetValue("push") == glm::vec4(0.0f, 1.5f, -2.0f, 0.0f));
+	const TrailComponent& trail = cometEntity.GetComponent<TrailComponent>();
+	CHECK(trail.Shader.ShaderPath == "Shaders/Glow.bshader");
+	CHECK(trail.Shader.GetValue("glow")->x == doctest::Approx(3.0f));
+	const BeamComponent& beam = laserEntity.GetComponent<BeamComponent>();
+	CHECK(beam.Shader.ShaderPath == "Shaders/Glow.bshader");
+	CHECK(beam.Shader.GetValue("glow")->x == doctest::Approx(0.5f));
+	const ParticleEmitterComponent& plain = plainEntity.GetComponent<ParticleEmitterComponent>();
+	CHECK(plain.DrawShader.ShaderPath.empty());
+	CHECK(plain.MotionShader.ShaderPath.empty());
+	CHECK(SceneSerializer::SerializeToJson(loaded).dump() == json.dump());
+
+	// A scene saved before these shaders existed has none of their keys: it loads with no shaders.
+	Json older = json;
+	for (Json& entity : older["Entities"])
+	{
+		if (entity.contains("ParticleEmitter"))
+		{
+			entity["ParticleEmitter"].erase("DrawShader");
+			entity["ParticleEmitter"].erase("MotionShader");
+		}
+		for (const char* key : { "Trail", "Beam" })
+		{
+			if (!entity.contains(key))
+				continue;
+			for (const char* shaderKey : { "Shader", "ShaderValues", "ShaderTextures" })
+				entity[key].erase(shaderKey);
+		}
+	}
+	Scene old("Older");
+	REQUIRE(SceneSerializer::DeserializeFromJson(old, older));
+	CHECK(old.FindEntityByName("Sparks").GetComponent<ParticleEmitterComponent>().DrawShader.ShaderPath.empty());
+	CHECK(old.FindEntityByName("Sparks").GetComponent<ParticleEmitterComponent>().MotionShader.ShaderPath.empty());
+	CHECK(old.FindEntityByName("Comet").GetComponent<TrailComponent>().Shader.ShaderPath.empty());
+	CHECK(old.FindEntityByName("Laser").GetComponent<BeamComponent>().Shader.ShaderPath.empty());
+
+	AssetManager::SetAssetDirectory({});
+	std::filesystem::remove_all(assets);
+}
+
+TEST_CASE("CPU particles keep their INDEX all their life, while older ones die")
+{
+	Scene scene("Numbers");
+	ParticleEmitterComponent& emitter = AddFountain(scene, false, ParticleBlend::Alpha, ParticleFacing::Camera, true);
+	emitter.Lifetime = 0.5f;
+	for (int frame = 0; frame < 20; frame++)
+		scene.OnUpdateEditor(Timestep(1.0f / 30.0f));
+	REQUIRE(emitter.RuntimeParticles.size() > 3);
+	const uint32_t youngest = emitter.RuntimeParticles.back().Serial;
+	const uint32_t oldest = emitter.RuntimeParticles.front().Serial;
+	// Ten more frames: the oldest die, and the youngest stays, with its number.
+	for (int frame = 0; frame < 10; frame++)
+		scene.OnUpdateEditor(Timestep(1.0f / 30.0f));
+	CHECK(emitter.RuntimeParticles.front().Serial > oldest);
+	const auto found = std::find_if(emitter.RuntimeParticles.begin(), emitter.RuntimeParticles.end(),
+		[youngest](const Particle& particle) { return particle.Serial == youngest; });
+	CHECK(found != emitter.RuntimeParticles.end());
+	for (size_t i = 1; i < emitter.RuntimeParticles.size(); i++)
+		CHECK(emitter.RuntimeParticles[i].Serial > emitter.RuntimeParticles[i - 1].Serial);
+}
+
+TEST_CASE("[gpu] particle_draw shaders draw hidden particles, follow a reloaded shader, and fall back to the built-in look when broken")
+{
+	Application& application = BellowsTests::GetTestApplication();
+	REQUIRE(application.IsValid());
+	RenderDevice::ResetValidationErrorCount();
+
+	const Image background = Background();
+	for (const bool gpu : { false, true })
+	{
+		const std::string side = gpu ? "Gpu" : "Cpu";
+		CAPTURE(side);
+
+		// Fully transparent particles: none are drawn, until a shader gives them back their alpha.
+		const auto hidden = [&](const Ref<CustomShader>& shader, const char* name)
+		{
+			Scene scene("Hidden");
+			PlainLook(scene);
+			ParticleEmitterComponent& emitter = AddFountain(scene, gpu, ParticleBlend::Alpha, ParticleFacing::Camera, true);
+			emitter.ColorGradient = { { 0.0f, glm::vec4(1.0f, 0.8f, 0.2f, 0.0f) }, { 1.0f, glm::vec4(0.2f, 0.3f, 1.0f, 0.0f) } };
+			emitter.DrawShader.SetShader(shader);
+			for (int frame = 0; frame < 45; frame++)
+				scene.OnUpdateEditor(Timestep(1.0f / 30.0f));
+			return CountLit(Draw(scene, (side + name).c_str()), background);
+		};
+		CHECK(hidden(nullptr, "_Hidden") == 0);
+		CHECK(hidden(DrawShader("Shown", "void fragment() { COLOR.a = 1.0; }\n"), "_Shown") > 200);
+
+		// One scene, its shader reloaded twice: red, then green, then broken (the built-in look).
+		Scene scene("Reloaded");
+		PlainLook(scene);
+		ParticleEmitterComponent& emitter = AddFountain(scene, gpu, ParticleBlend::Alpha, ParticleFacing::Camera, true);
+		for (int frame = 0; frame < 45; frame++)
+			scene.OnUpdateEditor(Timestep(1.0f / 30.0f));
+		const Image builtIn = Draw(scene, (side + "_ReloadBuiltIn").c_str());
+		const Ref<CustomShader> shader = DrawShader("Reloaded", "void fragment() { COLOR = vec4(1.0, 0.0, 0.0, 1.0); }\n");
+		emitter.DrawShader.SetShader(shader);
+		const auto count = [&](const Image& image, bool red)
+		{
+			uint32_t matching = 0;
+			for (uint32_t y = 0; y < c_Size; y++)
+			{
+				for (uint32_t x = 0; x < c_Size; x++)
+				{
+					const glm::u8vec4 pixel = image.GetPixel(x, y);
+					matching += Lit(image, background, x, y) && (red ? pixel.r > 200 && pixel.g < 40 : pixel.g > 200 && pixel.r < 40) && pixel.b < 40;
+				}
+			}
+			return matching;
+		};
+		CHECK(count(Draw(scene, (side + "_ReloadRed").c_str()), true) > 200);
+		const Ref<CustomShader> green = DrawShader("Reloaded", "void fragment() { COLOR = vec4(0.0, 1.0, 0.0, 1.0); }\n");
+		shader->TakeFrom(*green);
+		const Image greened = Draw(scene, (side + "_ReloadGreen").c_str());
+		CHECK(count(greened, false) > 200);
+		CHECK(count(greened, true) == 0);
+		const Ref<CustomShader> broken = CustomShader::FromSource("Reloaded.bshader", "shader_type particle_draw;\nvoid fragment() { COLOR = nope; }\n");
+		REQUIRE_FALSE(broken->IsReady());
+		shader->TakeFrom(*broken);
+		uint32_t lit = 0;
+		CHECK(CountDifferent(builtIn, Draw(scene, (side + "_ReloadBroken").c_str()), background, lit) == 0);
+		CHECK(lit > 200);
+	}
+	CHECK(RenderDevice::GetValidationErrorCount() == 0);
+}
+
+TEST_CASE("[gpu] Two GPU emitters share one particles shader, and a broken reload moves new particles the built-in way")
+{
+	Application& application = BellowsTests::GetTestApplication();
+	REQUIRE(application.IsValid());
+	RenderDevice::ResetValidationErrorCount();
+
+	const Image background = Background();
+	const float builtInX = LitCenterX(Fountain(true, ParticleBlend::Alpha, ParticleFacing::Camera, true, nullptr, "Shared_BuiltIn"), background);
+	const Ref<CustomShader> shader = MotionShader("Shared", "void process() { POSITION.x += 0.6 * DELTA; }\n");
+
+	// Two emitters in one place, both pushed right by the same shader.
+	Scene scene("Shared");
+	PlainLook(scene);
+	for (int i = 0; i < 2; i++)
+		AddFountain(scene, true, ParticleBlend::Alpha, ParticleFacing::Camera, true).MotionShader.SetShader(shader);
+	for (int frame = 0; frame < 45; frame++)
+		scene.OnUpdateEditor(Timestep(1.0f / 30.0f));
+	CHECK(LitCenterX(Draw(scene, "Shared_Pushed"), background) > builtInX + 8.0f);
+
+	// The file breaks: once the pushed ones have died (they live 2 seconds), the fountains rise straight again.
+	const Ref<CustomShader> broken = CustomShader::FromSource("Shared.bshader", "shader_type particles;\nvoid process() { POSITION = nope; }\n");
+	REQUIRE_FALSE(broken->IsReady());
+	shader->TakeFrom(*broken);
+	for (int frame = 0; frame < 75; frame++)
+		scene.OnUpdateEditor(Timestep(1.0f / 30.0f));
+	CHECK(LitCenterX(Draw(scene, "Shared_Broken"), background) == doctest::Approx(builtInX).epsilon(0.03));
 	CHECK(RenderDevice::GetValidationErrorCount() == 0);
 }

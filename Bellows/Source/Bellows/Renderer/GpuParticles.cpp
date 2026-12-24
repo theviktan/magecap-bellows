@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <memory>
+#include <unordered_map>
 
 namespace Bellows {
 
@@ -13,6 +14,15 @@ namespace Bellows {
 	struct GpuParticlePipelines
 	{
 		nvrhi::ComputePipelineHandle Reset, Update, Prepare, Emit, Finish, SortKeys, Sort;
+
+		// Each particles shader's own start and process pipelines, made once for every emitter that uses
+		// it. Kept while the shader lives under that ID (a reload gives it a new one).
+		struct MotionPipelines
+		{
+			std::weak_ptr<CustomShader> Shader;
+			nvrhi::ComputePipelineHandle Emit, Update;
+		};
+		std::unordered_map<uint64_t, MotionPipelines> Motion;
 
 		bool IsValid() const { return Reset && Update && Prepare && Emit && Finish && SortKeys && Sort; }
 
@@ -155,13 +165,13 @@ namespace Bellows {
 
 	bool GpuParticleEmitter::GetMotionPipelines(const Ref<CustomShader>& shader, nvrhi::IComputePipeline*& emit, nvrhi::IComputePipeline*& update)
 	{
-		std::erase_if(m_MotionPipelines, [](const auto& entry)
+		std::erase_if(m_Pipelines->Motion, [](const auto& entry)
 		{
 			const Ref<CustomShader> held = entry.second.Shader.lock();
 			return !held || held->GetID() != entry.first;
 		});
-		auto [found, added] = m_MotionPipelines.try_emplace(shader->GetID());
-		MotionPipelines& pipelines = found->second;
+		auto [found, added] = m_Pipelines->Motion.try_emplace(shader->GetID());
+		GpuParticlePipelines::MotionPipelines& pipelines = found->second;
 		if (added)
 		{
 			pipelines.Shader = shader;

@@ -299,6 +299,7 @@ namespace Bellows::ParticleSystem {
 					particle.AngularVelocity = RandomUnitVector(state) * glm::radians(emitter.SpinSpeed + emitter.SpinVariation * RandomSigned(state));
 				}
 				particle.PreviousPosition = particle.Position;
+				particle.Serial = emitter.RuntimeSerial++;
 				emitter.RuntimeParticles.push_back(particle);
 			}
 		}

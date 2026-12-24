@@ -241,6 +241,14 @@ it, Alpha covers what's behind by its alpha.
 are `VERTEX` (-0.5, -0.5) to (0.5, 0.5), times `SIZE`, turned by `ROTATION`. A ribbon's two edges are
 `VERTEX.x` 0.5 and -0.5 (with `VERTEX.y` 0), times the width.
 
+A few things to know:
+- **Hidden particles still reach the shader.** Without a shader, one that's fully transparent or has no
+  size isn't drawn. With one, it is, so what you leave in `COLOR` and `SIZE` decides.
+- **`ROTATION` starts at 0 on stretched particles** (Stretched facing). Turning one skews its long
+  shape, so leave it at 0 there.
+- **On ribbons, leave `ROTATION` at 0.** A ribbon corner has no up direction to turn into, so turning
+  it only narrows the ribbon.
+
 | Name | Type | In `vertex()` | In `fragment()` |
 |------|------|---------------|-----------------|
 | `VERTEX` | `vec2` | The corner, in sizes (read and write) | |
@@ -252,7 +260,7 @@ are `VERTEX` (-0.5, -0.5) to (0.5, 0.5), times `SIZE`, turned by `ROTATION`. A r
 | `LIFE` | `float` | 0 when born, 1 when it dies | Read only |
 | `AGE` | `float` | Seconds since born | Read only |
 | `RANDOM` | `float` | Its own number from 0 to 1, the same all its life | Read only |
-| `INDEX` | `uint` | Its number among the emitter's particles | Read only |
+| `INDEX` | `uint` | Its own number, the same all its life (on a GPU emitter, its slot, which a new particle reuses after it dies) | Read only |
 | `CUSTOM` | `vec4` | What a `particles` shader keeps in it (below); zero otherwise | Read only |
 | `TIME` | `float` | Seconds (read only) | Read only |
 
@@ -300,7 +308,7 @@ or replace that motion. A shader needs at least one of the two.
 | `SIZE` | `float` | A scale on the emitter's size over life (read and write); starts at 1 |
 | `ROTATION` | `float` | Radians (read and write) |
 | `CUSTOM` | `vec4` | Yours to keep anything in (read and write); starts at zero. A `particle_draw` shader can read it |
-| `ACTIVE` | `bool` | Set it to `false` and the particle is gone |
+| `ACTIVE` | `bool` | Set it to `false` and the particle is gone (turned off in `start()`, it's never drawn) |
 | `AGE`, `LIFETIME` | `float` | Seconds since born, and seconds it lives (read only) |
 | `LIFE` | `float` | `AGE` over `LIFETIME`, 0 to 1 (read only) |
 | `DELTA` | `float` | Seconds this step moves them (0 in `start()`; read only) |
@@ -312,6 +320,8 @@ or replace that motion. A shader needs at least one of the two.
 `COLOR`, `SIZE` and `CUSTOM` keep what the shader last wrote, from step to step. When the particle is
 drawn, `COLOR` and `SIZE` multiply the emitter's **Color Over Life** and **Size Over Life**, so the
 curves still shape it: a shader that never touches them draws exactly as the emitter alone would.
+If you remove the shader, or it stops compiling, particles already alive keep their last tint and
+scale until they die. New ones start plain.
 
 The starters **Orbit** and **Wind Gust** show both functions. Settings work as in every other kind, set
 from the Inspector or a script (`motion_shader` and `set_motion_shader_parameter`).
