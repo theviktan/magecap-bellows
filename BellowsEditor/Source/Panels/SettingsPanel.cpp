@@ -719,6 +719,8 @@ namespace Bellows {
 				m_Editor.GetCamera().SetFlySpeed(speed);
 			changed |= UI::Property("Show Grid", settings.ShowGrid);
 			changed |= UI::Property("Show Game UI", settings.ShowUI, "Draw the game's UI canvases over the 3D view while editing (the game camera always shows them)");
+			changed |= UI::Property("Show Screen Effects", settings.ShowScreenEffects,
+				"Run the main camera's screen effects over the 3D view while editing (the game camera always shows them)");
 			changed |= UI::Property("UI Scale", settings.UIScale, 0.01f, 0.0f, 3.0f, settings.UIScale <= 0.0f ? "Auto" : "%.2f", "Takes effect after a restart. 0 follows the monitor.");
 			UI::EndPropertyGrid();
 		}

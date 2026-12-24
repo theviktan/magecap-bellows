@@ -1160,6 +1160,12 @@ TEST_CASE("Fuzz: damaged scenes and prefabs are loaded or refused, never crash")
 			"PositionJitter": 0.2, "Seed": 5, "CastShadows": true, "Visible": true } })"));
 	scene["Entities"].push_back(Json::parse(R"({ "ID": 4343434344, "Name": "Cart", "Parent": 0, "PathFollower": { "Path": 4343434343,
 		"Speed": -1.5, "EndMode": "ping_pong", "Facing": "forward_2d", "StartDistance": 2.0, "Playing": true } })"));
+	// A camera with screen effects, their settings and textures, which the sample scene has none of.
+	scene["Entities"].push_back(Json::parse(R"({ "ID": 4343434345, "Name": "Effects Camera", "Parent": 0, "Camera": { "Primary": false },
+		"ScreenEffects": { "Effects": [
+			{ "Enabled": true, "Shader": "Shaders/Screen Tint.bshader", "ShaderValues": { "tint": [1.0, 0.5, 0.25], "amount": 0.5 },
+				"ShaderTextures": { "overlay": "Textures/GroundTiles.png" } },
+			{ "Enabled": false, "Shader": "Shaders/Missing.bshader" }, {} ] } })"));
 	const Json prefab = ReadJsonFile(project / "Prefabs" / "Ball.bprefab");
 	// An asset folder of its own, so references in a damaged scene find nothing to load.
 	const std::filesystem::path assets = GetFuzzDirectory("Scenes");

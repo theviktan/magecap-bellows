@@ -110,8 +110,9 @@ namespace Bellows::Scripting {
 		{
 			std::vector<ScreenEffect>& effects = r.Get().Effects;
 			if (index < 0 || static_cast<size_t>(index) >= effects.size())
-				throw ScriptValueError("ScreenEffects has " + std::to_string(effects.size()) + " effects; there's no number " + ShowPosition(index)
-					+ (effects.empty() ? std::string() : " (they're " + ShowPositions(effects.size()) + ")"));
+				throw ScriptValueError("ScreenEffects has " + std::to_string(effects.size()) + (effects.size() == 1 ? " effect" : " effects")
+					+ "; there's no number " + ShowPosition(index) + (effects.empty() ? std::string()
+					: effects.size() == 1 ? " (it's " + ShowPosition(0) + ")" : " (they're " + ShowPositions(effects.size()) + ")"));
 			return effects[static_cast<size_t>(index)];
 		}
 

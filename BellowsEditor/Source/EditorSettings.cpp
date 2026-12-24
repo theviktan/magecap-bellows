@@ -169,6 +169,7 @@ namespace Bellows {
 		JsonRead(json, "UIScale", settings.UIScale);
 		JsonRead(json, "ShowGrid", settings.ShowGrid);
 		JsonRead(json, "ShowUI", settings.ShowUI);
+		JsonRead(json, "ShowScreenEffects", settings.ShowScreenEffects);
 		JsonRead(json, "UIView", settings.UIView);
 		JsonRead(json, "UIViewWidth", settings.UIViewWidth);
 		JsonRead(json, "UIViewHeight", settings.UIViewHeight);
@@ -224,6 +225,7 @@ namespace Bellows {
 		json["UIScale"] = UIScale;
 		json["ShowGrid"] = ShowGrid;
 		json["ShowUI"] = ShowUI;
+		json["ShowScreenEffects"] = ShowScreenEffects;
 		json["UIView"] = UIView;
 		json["UIViewWidth"] = UIViewWidth;
 		json["UIViewHeight"] = UIViewHeight;

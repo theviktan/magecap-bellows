@@ -2059,6 +2059,7 @@ namespace Bellows {
 			m_Settings.ShowSelectionOutline = false;
 			m_Settings.ShowSelectionGlow = false;
 			m_Settings.ShowUI = false;
+			m_Settings.ShowScreenEffects = false;
 		}
 
 		const bool decalAtlasMade = PrepareDecals();
@@ -3728,6 +3729,14 @@ namespace Bellows {
 			m_ScreenEffectStates.resize(m_ScreenEffects.size());
 		const bool any = std::any_of(m_ScreenEffects.begin(), m_ScreenEffects.end(), [](const ShaderParameters& effect) { return effect.HasReadyShader(); });
 		if (!any)
+		{
+			// No effects any more: the copy of the image and the set holding the depth texture go too.
+			m_ScreenEffectSet = nullptr;
+			m_ScreenEffectSource = nullptr;
+			m_ScreenEffectDepth = nullptr;
+			return;
+		}
+		if (!m_Settings.ShowScreenEffects)
 			return;
 
 		const nvrhi::TextureDesc& finalDesc = m_FinalTexture->getDesc();

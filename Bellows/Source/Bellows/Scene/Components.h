@@ -13,6 +13,7 @@
 #include "Bellows/Renderer/Environment.h"
 #include "Bellows/Renderer/Material.h"
 #include "Bellows/Renderer/Mesh.h"
+#include "Bellows/Renderer/ShaderParameters.h"
 #include "Bellows/Scene/Effect.h"
 #include "Bellows/Scene/PathCurve.h"
 #include "Bellows/Scene/ScriptField.h"
@@ -554,7 +555,7 @@ namespace Bellows {
 
 	// On a camera: effects that run in order over what the camera draws (the game's view, or the texture it
 	// draws into), after the world's sprites and text and before the editor's overlays and the game's UI.
-	// The editor's own scene camera doesn't run them.
+	// The editor's scene view runs the primary camera's too, unless its Screen Effects toggle hides them.
 	struct ScreenEffectsComponent
 	{
 		static constexpr size_t MaxEffects = 16;

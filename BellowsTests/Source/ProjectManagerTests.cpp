@@ -240,6 +240,8 @@ TEST_CASE("Editor settings remember projects, favorites and panels")
 		settings.PlayInGameWindow = false;
 		CHECK(settings.ShowUI);
 		settings.ShowUI = false;
+		CHECK(settings.ShowScreenEffects);
+		settings.ShowScreenEffects = false;
 		settings.UIView = true;
 		settings.UIViewWidth = 1280;
 		settings.UIViewHeight = 99999;
@@ -267,6 +269,7 @@ TEST_CASE("Editor settings remember projects, favorites and panels")
 		CHECK(loaded.LastProjectLocation == "/games");
 		CHECK_FALSE(loaded.PlayInGameWindow);
 		CHECK_FALSE(loaded.ShowUI);
+		CHECK_FALSE(loaded.ShowScreenEffects);
 		CHECK(loaded.UIView);
 		CHECK(loaded.UIViewWidth == 1280);
 		CHECK(loaded.UIViewHeight == 8192);	// Kept to a size the renderer can make

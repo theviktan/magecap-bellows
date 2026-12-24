@@ -2377,6 +2377,7 @@ namespace Bellows {
 		settings.ShowSelectionOutline = !m_ViewportShowsGameView && !uiView;
 		settings.ShowSelectionGlow = m_Settings.SelectionGlow;
 		settings.ShowUI = m_ViewportShowsGameView || uiView || m_Settings.ShowUI;
+		settings.ShowScreenEffects = m_ViewportShowsGameView || m_Settings.ShowScreenEffects;
 
 		std::vector<uint32_t> selectedIDs;
 		for (UUID uuid : m_Selection)
@@ -3686,6 +3687,7 @@ namespace Bellows {
 				CommitChange("Remove all guides");
 			}
 			ImGui::MenuItem(ICON_MONITOR "  Game UI", nullptr, &m_Settings.ShowUI);
+			ImGui::MenuItem(ICON_APERTURE "  Screen Effects", nullptr, &m_Settings.ShowScreenEffects);
 			ImGui::MenuItem(ICON_LAYOUT_TEMPLATE "  UI View", nullptr, &m_Settings.UIView);
 			if (ImGui::BeginMenu(ICON_SCAN "  UI View Size"))
 			{
@@ -4182,6 +4184,7 @@ namespace Bellows {
 		toggle("Settings", panels.Settings);
 		toggle("Grid", m_Settings.ShowGrid);
 		toggle("Game UI", m_Settings.ShowUI);
+		toggle("Screen Effects", m_Settings.ShowScreenEffects);
 		toggle("UI View", m_Settings.UIView);
 		toggle("Collider Outlines", m_ShowColliders);
 		command(m_Settings.SelectionGlow ? "Hide Selection Glow" : "Show Selection Glow", "View", true, [this]
@@ -4785,6 +4788,9 @@ namespace Bellows {
 			ImGui::SameLine();
 			if (UI::IconButton(ICON_MONITOR, "Game UI (always shown through the game camera)", m_Settings.ShowUI))
 				m_Settings.ShowUI = !m_Settings.ShowUI;
+			ImGui::SameLine();
+			if (UI::IconButton(ICON_APERTURE, "The main camera's screen effects (always shown through the game camera)", m_Settings.ShowScreenEffects))
+				m_Settings.ShowScreenEffects = !m_Settings.ShowScreenEffects;
 			ImGui::SameLine();
 			if (UI::IconButton(ICON_BOX, "Collider outlines", m_ShowColliders))
 				m_ShowColliders = !m_ShowColliders;

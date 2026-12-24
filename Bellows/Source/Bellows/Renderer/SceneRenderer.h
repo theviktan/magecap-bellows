@@ -130,6 +130,7 @@ namespace Bellows {
 		bool ShowSelectionOutline = true;
 		bool ShowSelectionGlow = true;		// A faint glow fading out around the selection's outline
 		bool ShowUI = true;					// Screen UI (the editor can hide it while editing the 3D scene)
+		bool ShowScreenEffects = true;		// The camera's screen effects (the editor can hide them while editing)
 		glm::vec4 OutlineColor { 1.0f, 0.52f, 0.12f, 1.0f };
 	};
 
@@ -424,7 +425,7 @@ namespace Bellows {
 		// The screen effects of the camera this view is drawn through (Screen Effects component), in the order
 		// they run: each a screen shader and its settings. Drawn after the world's sprites and text, before the
 		// editor's overlays and the game's UI, into the SDR copy for screenshots too. One without a ready
-		// screen shader is skipped.
+		// screen shader is skipped, and none run while SceneRendererSettings::ShowScreenEffects is off.
 		void SetScreenEffects(std::vector<ShaderParameters> effects) { m_ScreenEffects = std::move(effects); }
 
 		// Records and submits all passes.

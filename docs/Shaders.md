@@ -159,8 +159,9 @@ as they are. Screenshots show them, as the player sees them.
 3. In the **Inspector**, click **Add Component** and choose **Rendering > Screen Effects**.
 4. Click **Add Effect**, then drag `Vignette.bshader` from the Content panel onto the effect's
    **Shader** field (or click the field and pick it). Its settings appear under it.
-5. Click **Play**. The scene view you edit in doesn't show effects, so the tools stay easy to read; the
-   game view does.
+5. The viewport shows the effect right away, while you edit. To hide the main camera's effects while you
+   work, click the **Screen Effects** button (the aperture icon) at the viewport's top right, or use
+   **View > Screen Effects**; through the game camera (Play) they always show, as the player sees them.
 
 A camera holds up to 16 effects, which run in order from the top: each one starts from what the one
 above it made. **Up** and **Down** change the order, **Remove** takes one out, and **Enabled** turns one
@@ -194,7 +195,7 @@ what the function leaves in it is the new pixel.
 | `SCREEN_UV` | `vec2` | Where the pixel is: (0, 0) at the top left, (1, 1) at the bottom right (read only). |
 | `SCREEN_PIXEL_SIZE` | `vec2` | One pixel's size in `SCREEN_UV` units: 1 divided by the screen's width and height (read only). |
 | `SCREEN_TEXTURE` | `sampler2D` | The picture so far, to read anywhere: `texture(SCREEN_TEXTURE, SCREEN_UV + offset)`. |
-| `DEPTH_TEXTURE` | `sampler2D` | The scene's depth, 0 near to 1 at the far plane (sprites, text and the sky leave 1). |
+| `DEPTH_TEXTURE` | `sampler2D` | The scene's depth, 0 near to 1 at the far plane. Sprites write theirs; text and the sky leave 1. |
 | `linear_depth(uv)` | `float` | How far the scene is from the camera at `uv`, in meters along the view; the far plane where nothing was drawn. |
 | `CAMERA_NEAR`, `CAMERA_FAR` | `float` | The camera's near and far planes, in meters (read only). |
 | `TIME` | `float` | Seconds (read only). |

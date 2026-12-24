@@ -3513,6 +3513,7 @@ namespace Bellows {
 			renderer->GetSettings().ShowSelectionOutline = false;
 			renderer->GetSettings().ShowSelectionGlow = false;
 			renderer->GetSettings().ShowUI = false;
+			renderer->GetSettings().ShowScreenEffects = true;
 			renderer->SetViewportSize(texture->GetWidth(), texture->GetHeight());
 			RenderCamera camera;
 			if (!GetCameraView(cameraEntity, glm::vec2(static_cast<float>(texture->GetWidth()), static_cast<float>(texture->GetHeight())), camera))
@@ -3626,14 +3627,11 @@ namespace Bellows {
 		UpdateHiddenParts();
 
 		// The screen effects of the camera the view is drawn through: a camera drawing into its texture, or the
-		// game's primary camera. The editor's own scene camera has none.
+		// game's primary camera, which the editor's scene view shows too (SceneRendererSettings::ShowScreenEffects
+		// lets it hide them).
 		{
 			std::vector<ShaderParameters> effects;
-			Entity effectCamera;
-			if (m_RenderingCameraTextures)
-				effectCamera = Entity(m_CameraTextureEntity, this);
-			else if (!editorView)
-				effectCamera = GetPrimaryCameraEntity();
+			Entity effectCamera = m_RenderingCameraTextures ? Entity(m_CameraTextureEntity, this) : GetPrimaryCameraEntity();
 			if (effectCamera && !m_Registry.all_of<InactiveComponent>(effectCamera))
 			{
 				if (const auto* screenEffects = effectCamera.TryGetComponent<ScreenEffectsComponent>())
@@ -3670,6 +3668,7 @@ namespace Bellows {
 		const bool showOutline = settings.ShowSelectionOutline;
 		const bool showGlow = settings.ShowSelectionGlow;
 		const bool showUI = settings.ShowUI;
+		const bool showScreenEffects = settings.ShowScreenEffects;
 		const float gridCellSize = settings.GridCellSize;
 		const int gridMajorEvery = settings.GridMajorEvery;
 		const glm::vec4 outlineColor = settings.OutlineColor;
@@ -3679,6 +3678,7 @@ namespace Bellows {
 		settings.ShowSelectionOutline = showOutline;
 		settings.ShowSelectionGlow = showGlow;
 		settings.ShowUI = showUI;
+		settings.ShowScreenEffects = showScreenEffects;
 		settings.GridCellSize = gridCellSize;
 		settings.GridMajorEvery = gridMajorEvery;
 		settings.OutlineColor = outlineColor;

@@ -2,7 +2,8 @@
 #extension GL_GOOGLE_include_directive : require
 // A screen effect (Screen Effects component): a custom screen shader's fragment() over the image a camera
 // has drawn so far, tone-mapped (values 0 to 1, sRGB-encoded as they'll be shown; HDR highlights may go
-// past 1), before the editor's overlays and the game's UI. Without a custom shader it copies the image.
+// past 1), before the editor's overlays and the game's UI. The build also compiles it without a custom shader
+// (the image passes through unchanged), which checks the engine's part at build time; that copy is never drawn.
 
 #include "PostProcess.glsl"
 

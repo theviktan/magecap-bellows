@@ -14,6 +14,8 @@ void fragment() {
 	vec2 fromMiddle = (SCREEN_UV - 0.5) * 2.0;
 	float reach = length(fromMiddle) / sqrt(2.0);
 
-	float edge = smoothstep(1.0 - size, 1.0 + size * 0.5, reach);
+	// A little size even at 0, so the fade always has two different ends.
+	float spread = max(size, 0.01);
+	float edge = smoothstep(1.0 - spread, 1.0 + spread * 0.5, reach);
 	COLOR.rgb = mix(COLOR.rgb, tint, edge * strength);
 }

@@ -104,7 +104,11 @@ namespace Bellows {
 			entry.Waiting = false;
 
 			if (!m_Renderer)
+			{
 				m_Renderer = CreateScope<SceneRenderer>();
+				// A thumbnail shows the asset itself, not the look a camera in it gives the game.
+				m_Renderer->GetSettings().ShowScreenEffects = false;
+			}
 			const Image image = Render(*m_Renderer, assetPath);
 			if (!image.IsValid())
 			{

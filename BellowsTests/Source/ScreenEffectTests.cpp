@@ -3,6 +3,7 @@
 #include "TestUtilities.h"
 
 #include "Bellows/Asset/AssetManager.h"
+#include "Bellows/Asset/RuntimeTextures.h"
 #include "Bellows/Core/FileSystem.h"
 #include "Bellows/Math/Math.h"
 #include "Bellows/Renderer/CustomShader.h"
@@ -273,6 +274,13 @@ void fragment() { COLOR.rgb = tint * 0.5 + texture(overlay, SCREEN_UV).rgb * 0.2
 	settings.SetValue("tint", glm::vec4(0.0f, 0.0f, 1.0f, 0.0f));
 	CHECK(Near(At(RenderWithEffects(reused, { settings }, "Reused2"), 160, 90), glm::vec3(0.25f, 0.25f, 0.75f)));
 
+	// The same renderer follows a new order, and a list grown and shrunk again.
+	SceneRenderer ordered;
+	CHECK(Near(At(RenderWithEffects(ordered, { ScreenEffectOf("Solid", c_Solid), ScreenEffectOf("Swap", c_Swap) }, "Order1"), 10, 10), glm::vec3(0.6f, 0.4f, 0.2f)));
+	CHECK(Near(At(RenderWithEffects(ordered, { ScreenEffectOf("Swap", c_Swap), ScreenEffectOf("Solid", c_Solid) }, "Order2"), 10, 10), glm::vec3(0.2f, 0.4f, 0.6f)));
+	CHECK(Near(At(RenderWithEffects(ordered, { ScreenEffectOf("Swap", c_Swap) }, "Order3"), 160, 90), glm::vec3(cube.b, cube.g, cube.r)));
+	CHECK(Near(At(RenderWithEffects(ordered, {}, "Order4"), 160, 90), glm::vec3(cube)));
+
 	// With HDR output, the screenshot's SDR copy gets the effects too.
 	HDR::DisplayOutput output;
 	output.HDR = true;
@@ -289,7 +297,7 @@ void fragment() { COLOR.rgb = tint * 0.5 + texture(overlay, SCREEN_UV).rgb * 0.2
 	CHECK(RenderDevice::GetValidationErrorCount() == 0);
 }
 
-TEST_CASE("[gpu] A scene runs the primary camera's switched-on effects, and not in the editor's view")
+TEST_CASE("[gpu] A scene runs the primary camera's switched-on effects, in the editor's view too unless it hides them")
 {
 	Application& application = BellowsTests::GetTestApplication();
 	REQUIRE(application.IsValid());
@@ -320,12 +328,61 @@ TEST_CASE("[gpu] A scene runs the primary camera's switched-on effects, and not 
 	};
 
 	CHECK(Near(render(false), glm::vec3(0.2f, 0.4f, 0.6f)));
+	CHECK(Near(render(true), glm::vec3(0.2f, 0.4f, 0.6f)));
+	renderer.GetSettings().ShowScreenEffects = false;	// The editor's toggle; the scene's own settings don't reset it
 	CHECK_FALSE(Near(render(true), glm::vec3(0.2f, 0.4f, 0.6f)));
+	CHECK_FALSE(renderer.GetSettings().ShowScreenEffects);
+	renderer.GetSettings().ShowScreenEffects = true;
 	effect.Enabled = false;
 	CHECK_FALSE(Near(render(false), glm::vec3(0.2f, 0.4f, 0.6f)));
 	effect.Enabled = true;
 	CHECK(Near(render(false), glm::vec3(0.2f, 0.4f, 0.6f)));
 	scene->SetActive(camera, false);
 	CHECK_FALSE(Near(render(false), glm::vec3(0.2f, 0.4f, 0.6f)));
+	CHECK(RenderDevice::GetValidationErrorCount() == 0);
+}
+
+TEST_CASE("[gpu] A camera drawing into a texture runs its own effects there, not the game view's")
+{
+	Application& application = BellowsTests::GetTestApplication();
+	REQUIRE(application.IsValid());
+	RenderDevice::ResetValidationErrorCount();
+
+	Ref<Scene> scene = CreateRef<Scene>("Effects into a texture");
+	scene->GetSettings().Rendering.Vignette = 0.0f;
+	scene->GetSettings().Rendering.BloomEnabled = false;
+	Entity box = scene->CreateEntity("Box");
+	box.AddComponent<MeshRendererComponent>().MeshPath = "Builtin/Cube";
+	std::string error;
+	Ref<RuntimeTexture> texture = RuntimeTextures::Create("Monitor", 32, 32, glm::u8vec4(0), error);
+	REQUIRE(texture);
+	Entity monitor = scene->CreateEntity("Monitor Camera");
+	monitor.GetTransform().Translation = { 0.0f, 0.0f, 4.0f };
+	monitor.AddComponent<CameraComponent>().TargetTexture = "Monitor";
+	monitor.AddComponent<ScreenEffectsComponent>().Effects.emplace_back().Parameters.SetShader(
+		ScreenShader("Red", "shader_type screen;\nvoid fragment() { COLOR = vec4(1.0, 0.0, 0.0, 1.0); }\n"));
+	Entity player = scene->CreateEntity("Player Camera");
+	player.GetTransform().Translation = { 0.0f, 0.0f, 4.0f };
+	player.AddComponent<CameraComponent>().Primary = true;
+	player.AddComponent<ScreenEffectsComponent>().Effects.emplace_back().Parameters.SetShader(ScreenShader("Solid", c_Solid));
+
+	scene->OnRuntimeStart();
+	SceneRenderer renderer;
+	renderer.SetViewportSize(64, 64);
+	RenderCamera view;
+	view.Position = glm::vec3(0.0f, 0.0f, 4.0f);
+	view.View = glm::lookAt(view.Position, glm::vec3(0.0f), glm::vec3(0.0f, 1.0f, 0.0f));
+	view.Projection = glm::perspective(glm::radians(45.0f), 1.0f, 0.1f, 50.0f);
+	for (int frame = 0; frame < 2; frame++)
+		scene->OnRender(renderer, view);
+	const glm::u8vec4 monitorPixel = texture->GetPixel(16, 16);
+	CHECK(monitorPixel.r > 250);
+	CHECK(monitorPixel.g < 5);
+	CHECK(monitorPixel.b < 5);
+	const std::vector<glm::vec4> game = Renderer::ReadbackTextureFloat(renderer.GetFinalImage());
+	CHECK(Near(game[static_cast<size_t>(32) * 64 + 32], glm::vec3(0.2f, 0.4f, 0.6f)));
+
+	scene->OnRuntimeStop();
+	RuntimeTextures::Clear();
 	CHECK(RenderDevice::GetValidationErrorCount() == 0);
 }

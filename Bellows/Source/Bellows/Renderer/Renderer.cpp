@@ -218,7 +218,7 @@ namespace Bellows {
 				s_Data->FrameLayout = device->createBindingLayout(desc);
 			}
 			{
-				// Set 1 of an effect drawn with a custom shader (particles, screen effects): the frame's data, then
+				// Set 1 of a screen effect's custom shader: the frame's data, then
 				// the shader's settings, textures and sampler (CustomShader.h).
 				nvrhi::BindingLayoutDesc desc;
 				desc.visibility = nvrhi::ShaderType::All;

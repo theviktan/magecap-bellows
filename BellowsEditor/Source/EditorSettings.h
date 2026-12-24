@@ -36,6 +36,7 @@ namespace Bellows {
 		float UIScale = 0.0f;						// 0 = follow the monitor
 		bool ShowGrid = true;
 		bool ShowUI = true;							// Game UI over the editor's 3D view (always shown through the game camera)
+		bool ShowScreenEffects = true;				// The main camera's screen effects in the editor's view (always shown through the game camera)
 		// The UI view: the viewport shows the game's screen at this size, fitted, for laying out UI.
 		bool UIView = false;
 		uint32_t UIViewWidth = 1920;
