@@ -5,6 +5,7 @@
 #include "Bellows/Asset/MeshImporter.h"
 #include "Bellows/Asset/RuntimeMeshes.h"
 #include "Bellows/Asset/RuntimeTextures.h"
+#include "Bellows/Asset/ShaderParameterFiles.h"
 #include "Bellows/Asset/TextureImport.h"
 #include "Bellows/Core/FileSystem.h"
 #include "Bellows/Core/JobSystem.h"
@@ -58,98 +59,6 @@ namespace Bellows {
 		{
 			AssetDatabase::AddAssetIDs(json);
 			return json;
-		}
-
-		// A material's custom shader in its file: "Shader" (the .bshader's path), "ShaderValues" (numbers by
-		// setting name: one number, true or false, or a list of 2 to 4) and "ShaderTextures" (paths by name).
-		void WriteMaterialShader(const Material& material, Json& json)
-		{
-			if (material.ShaderPath.empty())
-				return;
-			json["Shader"] = material.ShaderPath;
-			const ShaderDescription* description = material.GetShader() ? &material.GetShader()->GetDescription() : nullptr;
-			Json values = Json::object();
-			for (const auto& [name, value] : material.GetShaderValues())
-			{
-				// A name the shader hasn't got (or a shader that can't be read) keeps all four numbers.
-				const ShaderSetting* setting = description ? description->FindSetting(name) : nullptr;
-				const uint32_t components = setting ? setting->GetComponentCount() : 4;
-				if (setting && setting->Type == ShaderSettingType::Bool)
-					values[name] = value.x != 0.0f;
-				else if (components == 1)
-					values[name] = value.x;
-				else
-				{
-					Json list = Json::array();
-					for (uint32_t component = 0; component < components; component++)
-						list.push_back(value[static_cast<glm::length_t>(component)]);
-					values[name] = std::move(list);
-				}
-			}
-			if (!values.empty())
-				json["ShaderValues"] = std::move(values);
-			Json textures = Json::object();
-			for (const auto& [name, texture] : material.GetShaderTextures())
-				textures[name] = texture.Path;
-			if (!textures.empty())
-				json["ShaderTextures"] = std::move(textures);
-		}
-
-		// The use a custom shader's texture is loaded for: a color (sRGB), a normal map or data.
-		MaterialTextureUse GetShaderTextureUse(const Material& material, const std::string& name)
-		{
-			const ShaderSetting* setting = material.GetShader() ? material.GetShader()->GetDescription().FindSetting(name) : nullptr;
-			if (setting && setting->Hint == ShaderSettingHint::Color)
-				return MaterialTextureUse::Color;
-			if (setting && setting->TextureDefault == ShaderTextureDefault::Normal)
-				return MaterialTextureUse::Normal;
-			return MaterialTextureUse::Data;
-		}
-
-		void ReadMaterialShader(const Json& json, Material& material)
-		{
-			JsonRead(json, "Shader", material.ShaderPath);
-			if (material.ShaderPath.empty())
-				return;
-			material.SetShader(AssetManager::GetShader(material.ShaderPath));
-			if (const auto values = json.find("ShaderValues"); values != json.end() && values->is_object())
-			{
-				for (auto it = values->begin(); it != values->end(); ++it)
-				{
-					glm::vec4 value(0.0f);
-					bool good = true;
-					if (it->is_boolean())
-						value.x = it->get<bool>() ? 1.0f : 0.0f;
-					else if (it->is_number())
-						value.x = it->get<float>();
-					else if (it->is_array() && it->size() >= 1 && it->size() <= 4)
-					{
-						for (size_t component = 0; component < it->size() && good; component++)
-						{
-							good = (*it)[component].is_number();
-							if (good)
-								value[static_cast<glm::length_t>(component)] = (*it)[component].get<float>();
-						}
-					}
-					else
-						good = false;
-					if (good && std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z) && std::isfinite(value.w))
-						material.SetShaderValue(it.key(), value);
-					else
-						BW_CORE_WARN("Material '{}': the shader setting '{}' isn't a number, true or false, or a list of 2 to 4 numbers; it reads its default",
-							material.GetName(), it.key());
-				}
-			}
-			if (const auto textures = json.find("ShaderTextures"); textures != json.end() && textures->is_object())
-			{
-				for (auto it = textures->begin(); it != textures->end(); ++it)
-				{
-					if (!it->is_string() || it->get_ref<const std::string&>().empty())
-						continue;
-					const std::string& path = it->get_ref<const std::string&>();
-					material.SetShaderTexture(it.key(), path, AssetManager::GetMaterialTexture(path, GetShaderTextureUse(material, it.key())));
-				}
-			}
 		}
 
 		void ReportMissing(const std::string& assetPath, const char* kind)
@@ -368,31 +277,8 @@ namespace Bellows {
 				textures.emplace_back(std::move(path), use);
 		}
 
-		// The custom shader's textures, used as its settings say (the shader is only read, not compiled).
-		const auto shaderTextures = json.find("ShaderTextures");
-		if (shaderTextures == json.end() || !shaderTextures->is_object() || shaderTextures->empty())
-			return;
-		std::string shaderPath;
-		JsonRead(json, "Shader", shaderPath);
-		ShaderDescription description;
-		if (!shaderPath.empty())
-		{
-			const std::filesystem::path shaderFile = assetDirectory.empty() ? GetAbsolutePath(shaderPath) : assetDirectory / std::filesystem::path(reinterpret_cast<const char8_t*>(shaderPath.c_str()));
-			if (const std::optional<std::string> shaderText = FileSystem::ReadTextFile(shaderFile))
-				description = CustomShaders::Parse(*shaderText);
-		}
-		for (auto it = shaderTextures->begin(); it != shaderTextures->end(); ++it)
-		{
-			if (!it->is_string() || it->get_ref<const std::string&>().empty())
-				continue;
-			const ShaderSetting* setting = description.FindSetting(it.key());
-			MaterialTextureUse use = MaterialTextureUse::Data;
-			if (setting && setting->Hint == ShaderSettingHint::Color)
-				use = MaterialTextureUse::Color;
-			else if (setting && setting->TextureDefault == ShaderTextureDefault::Normal)
-				use = MaterialTextureUse::Normal;
-			textures.emplace_back(it->get<std::string>(), use);
-		}
+		// The custom shader's textures, used as its settings say.
+		ShaderParameterFiles::AddFileTextures(json, assetDirectory, textures);
 	}
 
 	void AssetManager::Preload(const AssetPreloadList& assets)
@@ -593,12 +479,10 @@ namespace Bellows {
 		cache.ReportedMissing.erase(assetPath);
 		for (const auto& [path, material] : cache.Materials)
 		{
-			if (!material || material->ShaderPath != assetPath)
+			if (!material || material->GetShaderParameters().ShaderPath != assetPath)
 				continue;
 			material->SetShader(shader);
-			const std::map<std::string, Material::ShaderTexture> textures = material->GetShaderTextures();
-			for (const auto& [name, texture] : textures)
-				material->SetShaderTexture(name, texture.Path, GetMaterialTexture(texture.Path, GetShaderTextureUse(*material, name)));
+			ShaderParameterFiles::ReloadTextures(material->GetShaderParameters());
 		}
 		return shader;
 	}
@@ -735,7 +619,7 @@ namespace Bellows {
 		json["RoughnessMap"] = material->RoughnessMapPath;
 		json["MetallicMap"] = material->MetallicMapPath;
 		json["EmissiveMap"] = material->EmissiveMapPath;
-		WriteMaterialShader(*material, json);
+		ShaderParameterFiles::Write(material->GetShaderParameters(), json);
 		AssetDatabase::AddAssetIDs(json);
 
 		if (!FileSystem::WriteTextFile(GetAbsolutePath(assetPath), json.dump(1, '\t')))
@@ -829,7 +713,7 @@ namespace Bellows {
 		material->SetEmissiveMap(GetMaterialTexture(material->EmissiveMapPath, MaterialTextureUse::Color));
 		material->SetRoughnessMap(GetMaterialTexture(material->RoughnessMapPath, MaterialTextureUse::Data));
 		material->SetMetallicMap(GetMaterialTexture(material->MetallicMapPath, MaterialTextureUse::Data));
-		ReadMaterialShader(json, *material);
+		ShaderParameterFiles::Read(json, material->GetShaderParameters(), "Material '" + material->GetName() + "'");
 		return material;
 	}
 

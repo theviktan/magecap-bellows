@@ -72,7 +72,9 @@ namespace Bellows::ShaderCompiler {
 			return result;
 		}
 
-		const EShLanguage language = IsCustomShaderVertexStage(stage) ? EShLangVertex : EShLangFragment;
+		const CustomShaderStageType type = GetCustomShaderStageType(stage);
+		const EShLanguage language = type == CustomShaderStageType::Vertex ? EShLangVertex
+			: type == CustomShaderStageType::Compute ? EShLangCompute : EShLangFragment;
 		glslang::TShader shader(language);
 		const char* text = source.data();
 		const int length = static_cast<int>(source.size());

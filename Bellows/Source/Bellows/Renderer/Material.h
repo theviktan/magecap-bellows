@@ -2,6 +2,7 @@
 
 #include "Bellows/Core/Base.h"
 #include "Bellows/Renderer/CustomShader.h"
+#include "Bellows/Renderer/ShaderParameters.h"
 #include "Bellows/Renderer/Texture.h"
 
 #include <glm/glm.hpp>
@@ -131,31 +132,23 @@ namespace Bellows {
 		// Texture asset paths (project-relative) used for serialization.
 		std::string AlbedoMapPath, NormalMapPath, MetallicRoughnessMapPath, OcclusionMapPath, EmissiveMapPath, RoughnessMapPath, MetallicMapPath;
 
-		// A custom shader (.bshader) that changes the surface; null for the material as it is. One that
-		// isn't ready (it didn't compile) draws the material as it is too.
-		const Ref<CustomShader>& GetShader() const { return m_Shader; }
-		void SetShader(Ref<CustomShader> shader) { m_Shader = std::move(shader); m_BindingSetDirty = true; m_SettingsDirty = true; }
-		bool HasReadyShader() const { return m_Shader && m_Shader->IsReady(); }
-		std::string ShaderPath;		// Its asset path, for saving; kept when the file can't be loaded
+		// A custom surface shader (.bshader) that changes the surface, and its settings' values; no shader for
+		// the material as it is. One that isn't ready (it didn't compile) or isn't a surface shader draws the
+		// material as it is too.
+		ShaderParameters& GetShaderParameters() { return m_ShaderParameters; }
+		const ShaderParameters& GetShaderParameters() const { return m_ShaderParameters; }
+		const Ref<CustomShader>& GetShader() const { return m_ShaderParameters.GetShader(); }
+		void SetShader(Ref<CustomShader> shader) { m_ShaderParameters.SetShader(std::move(shader)); }
+		bool HasReadyShader() const { return m_ShaderParameters.HasReadyShader(); }
 
-		// The shader's settings this material sets, by name: numbers in x to w (bool and int as 0 and 1,
-		// whole numbers), and textures with their asset paths. A setting it doesn't set reads its default.
-		// Values are kept for names the shader doesn't have (yet), so a file edited back keeps them.
-		const std::map<std::string, glm::vec4>& GetShaderValues() const { return m_ShaderValues; }
-		void SetShaderValue(const std::string& name, const glm::vec4& value) { m_ShaderValues[name] = value; m_SettingsDirty = true; }
-		void ClearShaderValue(const std::string& name) { m_ShaderValues.erase(name); m_SettingsDirty = true; }
-		// What a setting reads: this material's value, else the shader's default; nothing for a name the
-		// shader hasn't got.
-		std::optional<glm::vec4> GetShaderValue(const std::string& name) const;
-
-		struct ShaderTexture
-		{
-			std::string Path;
-			Ref<Texture2D> Texture;
-		};
-		const std::map<std::string, ShaderTexture>& GetShaderTextures() const { return m_ShaderTextures; }
-		void SetShaderTexture(const std::string& name, std::string path, Ref<Texture2D> texture);
-		void ClearShaderTexture(const std::string& name);
+		using ShaderTexture = ShaderParameters::ShaderTexture;
+		const std::map<std::string, glm::vec4>& GetShaderValues() const { return m_ShaderParameters.GetValues(); }
+		void SetShaderValue(const std::string& name, const glm::vec4& value) { m_ShaderParameters.SetValue(name, value); }
+		void ClearShaderValue(const std::string& name) { m_ShaderParameters.ClearValue(name); }
+		std::optional<glm::vec4> GetShaderValue(const std::string& name) const { return m_ShaderParameters.GetValue(name); }
+		const std::map<std::string, ShaderTexture>& GetShaderTextures() const { return m_ShaderParameters.GetTextures(); }
+		void SetShaderTexture(const std::string& name, std::string path, Ref<Texture2D> texture) { m_ShaderParameters.SetTexture(name, std::move(path), std::move(texture)); }
+		void ClearShaderTexture(const std::string& name) { m_ShaderParameters.ClearTexture(name); }
 
 		// Uploads changed parameters and returns the binding set for set 1 of the mesh passes.
 		nvrhi::IBindingSet* Prepare(nvrhi::ICommandList* commandList);
@@ -169,17 +162,15 @@ namespace Bellows {
 		MaterialProperties m_Properties;
 		Ref<Texture2D> m_AlbedoMap, m_NormalMap, m_MetallicRoughnessMap, m_OcclusionMap, m_EmissiveMap, m_RoughnessMap, m_MetallicMap;
 
-		Ref<CustomShader> m_Shader;
-		std::map<std::string, glm::vec4> m_ShaderValues;
-		std::map<std::string, ShaderTexture> m_ShaderTextures;
+		ShaderParameters m_ShaderParameters { CustomShaderKind::Surface };
 
 		nvrhi::BufferHandle m_ConstantBuffer;
-		nvrhi::BufferHandle m_SettingsBuffer;	// The custom shader's settings, made when it has some
+		ShaderSettingsBuffer m_ShaderSettings;
 		nvrhi::BindingSetHandle m_BindingSet;
 		uint64_t m_BoundShaderID = 0;			// The custom shader the binding set was made for (0 for none)
+		uint64_t m_BoundShaderBindings = 0;		// Its parameters' bindings version then
 		bool m_Dirty = true;
 		bool m_BindingSetDirty = true;
-		bool m_SettingsDirty = true;
 		nvrhi::ISampler* m_BoundSampler = nullptr;	// The sampler m_BindingSet has, to rebuild it when Filter or a wrap changes
 	};
 

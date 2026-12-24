@@ -49,11 +49,105 @@ namespace Bellows {
 			return hash;
 		}
 
-		// The names a shader's code reads and writes, which a setting can't take.
+		// The names shaders' code reads and writes, of every kind, which a setting can't take: one name means
+		// one thing in every kind, so a setting that's fine in one kind is fine in all of them.
 		constexpr std::string_view c_BuiltinNames[] = {
 			"VERTEX", "NORMAL", "UV", "UV2", "COLOR", "TIME", "ALBEDO", "ALPHA", "METALLIC", "ROUGHNESS", "OCCLUSION",
-			"EMISSION", "WORLD_POSITION", "VIEW_DIR", "FRONT_FACING", "LIGHT_DIRECTION", "LIGHT_COLOR", "main", "vertex", "surface",
+			"EMISSION", "WORLD_POSITION", "VIEW_DIR", "FRONT_FACING", "LIGHT_DIRECTION", "LIGHT_COLOR",
+			"TEXTURE", "TEXTURE_PIXEL_SIZE", "POSITION", "VELOCITY", "SIZE", "ROTATION", "CUSTOM", "ACTIVE", "AGE", "LIFETIME",
+			"LIFE", "DELTA", "INDEX", "RANDOM", "EMITTER_TRANSFORM", "SCREEN_TEXTURE", "SCREEN_UV", "SCREEN_PIXEL_SIZE",
+			"DEPTH_TEXTURE", "CAMERA_NEAR", "CAMERA_FAR", "linear_depth",
+			"main", "vertex", "surface", "fragment", "start", "process",
 		};
+
+		constexpr uint8_t EntryBit(CustomShaderEntry entry)
+		{
+			return static_cast<uint8_t>(1u << static_cast<unsigned>(entry));
+		}
+
+		// What a kind of .bshader is: its functions and the names they use. The names are globals in
+		// BellowsCustom.glsl; the engine shader sets them, calls the function and reads them back. Names
+		// given as #defines stand for what the engine shader declares itself, before it includes
+		// BellowsCustom.glsl: a sprite's texture (BellowsSpriteTexture, BellowsSpriteSampler), a
+		// particle's (BellowsParticleTexture, BellowsParticleSampler), the screen and its depth
+		// (BellowsScreenTexture, BellowsDepthTexture, BellowsScreenSampler) and float
+		// BellowsLinearDepth(vec2 uv).
+		struct KindInfo
+		{
+			uint8_t Entries = 0;			// The functions it can have
+			uint8_t Required = 0;			// The ones it must have, all of them
+			bool NeedsOne = false;			// It must have at least one of its functions
+			bool RenderModes = false;		// It takes render_mode unlit
+			std::string_view Globals;
+		};
+
+		const KindInfo& GetKindInfo(CustomShaderKind kind)
+		{
+			static const KindInfo surface {
+				EntryBit(CustomShaderEntry::Vertex) | EntryBit(CustomShaderEntry::Surface), EntryBit(CustomShaderEntry::Surface), false, true,
+				"vec3 VERTEX;\nvec3 NORMAL;\nvec2 UV;\nvec4 COLOR;\nfloat TIME;\n"
+				"vec3 ALBEDO;\nfloat ALPHA;\nfloat METALLIC;\nfloat ROUGHNESS;\nfloat OCCLUSION;\nvec3 EMISSION;\n"
+				"vec2 UV2;\nvec3 WORLD_POSITION;\nvec3 VIEW_DIR;\nbool FRONT_FACING;\nvec3 LIGHT_DIRECTION;\nvec3 LIGHT_COLOR;\n",
+			};
+			static const KindInfo sprite {
+				EntryBit(CustomShaderEntry::Vertex) | EntryBit(CustomShaderEntry::Fragment), EntryBit(CustomShaderEntry::Fragment), false, false,
+				"vec2 VERTEX;\nvec2 UV;\nvec4 COLOR;\nfloat TIME;\nvec2 TEXTURE_PIXEL_SIZE;\n"
+				"#define TEXTURE sampler2D(BellowsSpriteTexture, BellowsSpriteSampler)\n",
+			};
+			static const KindInfo particles {
+				EntryBit(CustomShaderEntry::Start) | EntryBit(CustomShaderEntry::Process), 0, true, false,
+				"vec3 POSITION;\nvec3 VELOCITY;\nvec4 COLOR;\nfloat SIZE;\nfloat ROTATION;\nvec4 CUSTOM;\nbool ACTIVE;\n"
+				"float AGE;\nfloat LIFETIME;\nfloat LIFE;\nfloat DELTA;\nuint INDEX;\nfloat RANDOM;\nmat4 EMITTER_TRANSFORM;\nfloat TIME;\n",
+			};
+			static const KindInfo particleDraw {
+				EntryBit(CustomShaderEntry::Vertex) | EntryBit(CustomShaderEntry::Fragment), EntryBit(CustomShaderEntry::Fragment), false, false,
+				"vec2 VERTEX;\nvec2 UV;\nvec4 COLOR;\nfloat SIZE;\nfloat ROTATION;\nfloat LIFE;\nfloat AGE;\nfloat RANDOM;\nuint INDEX;\n"
+				"vec4 CUSTOM;\nfloat TIME;\n#define TEXTURE sampler2D(BellowsParticleTexture, BellowsParticleSampler)\n",
+			};
+			static const KindInfo screen {
+				EntryBit(CustomShaderEntry::Fragment), EntryBit(CustomShaderEntry::Fragment), false, false,
+				"vec4 COLOR;\nvec2 SCREEN_UV;\nvec2 SCREEN_PIXEL_SIZE;\nfloat CAMERA_NEAR;\nfloat CAMERA_FAR;\nfloat TIME;\n"
+				"#define SCREEN_TEXTURE sampler2D(BellowsScreenTexture, BellowsScreenSampler)\n"
+				"#define DEPTH_TEXTURE sampler2D(BellowsDepthTexture, BellowsScreenSampler)\n"
+				"#define linear_depth BellowsLinearDepth\n",
+			};
+			switch (kind)
+			{
+				case CustomShaderKind::Sprite: return sprite;
+				case CustomShaderKind::Particles: return particles;
+				case CustomShaderKind::ParticleDraw: return particleDraw;
+				case CustomShaderKind::Screen: return screen;
+				default: return surface;
+			}
+		}
+
+		std::string ListEntries(uint8_t entries)
+		{
+			std::string list;
+			for (size_t index = 0; index < c_CustomShaderEntryCount; index++)
+			{
+				if (!(entries & (1u << index)))
+					continue;
+				if (!list.empty())
+					list += " and ";
+				list += std::string(GetCustomShaderEntryName(static_cast<CustomShaderEntry>(index))) + "()";
+			}
+			return list;
+		}
+
+		// The functions that run in a kind of stage: a vertex stage runs vertex(); a pixel stage the pixel
+		// function, with vertex() there too for engine shaders that run it again; a compute stage both of
+		// a particle's.
+		uint8_t StageEntries(CustomShaderStageType type)
+		{
+			switch (type)
+			{
+				case CustomShaderStageType::Vertex: return EntryBit(CustomShaderEntry::Vertex);
+				case CustomShaderStageType::Pixel: return EntryBit(CustomShaderEntry::Vertex) | EntryBit(CustomShaderEntry::Surface) | EntryBit(CustomShaderEntry::Fragment);
+				case CustomShaderStageType::Compute: return EntryBit(CustomShaderEntry::Start) | EntryBit(CustomShaderEntry::Process);
+			}
+			return 0;
+		}
 
 		bool IsIdentifier(std::string_view text)
 		{
@@ -520,6 +614,45 @@ namespace Bellows {
 
 	}
 
+	const char* GetCustomShaderKindName(CustomShaderKind kind)
+	{
+		switch (kind)
+		{
+			case CustomShaderKind::Surface: return "surface";
+			case CustomShaderKind::Sprite: return "sprite";
+			case CustomShaderKind::Particles: return "particles";
+			case CustomShaderKind::ParticleDraw: return "particle_draw";
+			case CustomShaderKind::Screen: return "screen";
+			case CustomShaderKind::Count: break;
+		}
+		return "";
+	}
+
+	std::optional<CustomShaderKind> GetCustomShaderKindByName(std::string_view name)
+	{
+		for (size_t index = 0; index < c_CustomShaderKindCount; index++)
+		{
+			const CustomShaderKind kind = static_cast<CustomShaderKind>(index);
+			if (name == GetCustomShaderKindName(kind))
+				return kind;
+		}
+		return std::nullopt;
+	}
+
+	const char* GetCustomShaderEntryName(CustomShaderEntry entry)
+	{
+		switch (entry)
+		{
+			case CustomShaderEntry::Vertex: return "vertex";
+			case CustomShaderEntry::Surface: return "surface";
+			case CustomShaderEntry::Fragment: return "fragment";
+			case CustomShaderEntry::Start: return "start";
+			case CustomShaderEntry::Process: return "process";
+			case CustomShaderEntry::Count: break;
+		}
+		return "";
+	}
+
 	const char* GetCustomShaderStageFile(CustomShaderStage stage)
 	{
 		switch (stage)
@@ -536,10 +669,40 @@ namespace Bellows {
 		return "";
 	}
 
+	CustomShaderStageType GetCustomShaderStageType(CustomShaderStage stage)
+	{
+		switch (stage)
+		{
+			case CustomShaderStage::MeshVertex:
+			case CustomShaderStage::SkinnedVertex:
+			case CustomShaderStage::ShadowVertex:
+			case CustomShaderStage::ShadowSkinnedVertex:
+				return CustomShaderStageType::Vertex;
+			default:
+				return CustomShaderStageType::Pixel;
+		}
+	}
+
+	CustomShaderKind GetCustomShaderStageKind(CustomShaderStage)
+	{
+		return CustomShaderKind::Surface;
+	}
+
 	bool IsCustomShaderVertexStage(CustomShaderStage stage)
 	{
-		return stage == CustomShaderStage::MeshVertex || stage == CustomShaderStage::SkinnedVertex || stage == CustomShaderStage::ShadowVertex
-			|| stage == CustomShaderStage::ShadowSkinnedVertex;
+		return GetCustomShaderStageType(stage) == CustomShaderStageType::Vertex;
+	}
+
+	std::vector<CustomShaderStage> GetCustomShaderStages(CustomShaderKind kind)
+	{
+		std::vector<CustomShaderStage> stages;
+		for (size_t index = 0; index < c_CustomShaderStageCount; index++)
+		{
+			const CustomShaderStage stage = static_cast<CustomShaderStage>(index);
+			if (GetCustomShaderStageKind(stage) == kind)
+				stages.push_back(stage);
+		}
+		return stages;
 	}
 
 	uint32_t ShaderSetting::GetComponentCount() const
@@ -600,9 +763,19 @@ namespace Bellows {
 			// Code goes in under a placeholder file name; MakeInclude puts the real one in.
 			constexpr std::string_view placeholder = "\x01";
 			bool kindSeen = false;
-			bool surfaceSeen = false;
 			uint32_t settingsBytes = 0;
-			for (const TopLevelItem& item : SplitTopLevel(text, errors))
+			struct FoundFunction
+			{
+				CustomShaderEntry Entry;
+				const TopLevelItem* Item;
+				std::string ReturnType;
+				std::string Arguments;
+			};
+			std::vector<FoundFunction> functions;
+			uint32_t lightLine = 0;
+			uint32_t unlitLine = 0;
+			const std::vector<TopLevelItem> items = SplitTopLevel(text, errors);
+			for (const TopLevelItem& item : items)
 			{
 				const std::string& code = item.Code;
 				if (item.Preprocessor)
@@ -625,10 +798,18 @@ namespace Bellows {
 					const std::string kind = std::string(Trim(std::string_view(statement).substr(std::string_view("shader_type").size())));
 					if (kindSeen)
 						errors.push_back({ item.Line, "A shader has one shader_type line" });
+					else if (const std::optional<CustomShaderKind> named = GetCustomShaderKindByName(kind))
+					{
+						description.Kind = *named;
+						if (GetCustomShaderStages(*named).empty())
+							errors.push_back({ item.Line, "'" + kind + "' shaders aren't in this version of MageCap Bellows yet" });
+					}
 					else if (kind == "spatial")
 						errors.push_back({ item.Line, "'spatial' is Godot's name: a Bellows shader for meshes starts 'shader_type surface;', and Godot's fragment() is surface() here" });
-					else if (kind != "surface")
-						errors.push_back({ item.Line, "'" + kind + "' isn't a shader type Bellows has: this one starts 'shader_type surface;'" });
+					else if (kind == "canvas_item")
+						errors.push_back({ item.Line, "'canvas_item' is Godot's name: a Bellows shader for sprites starts 'shader_type sprite;'" });
+					else
+						errors.push_back({ item.Line, "'" + kind + "' isn't a shader type Bellows has: they're surface, sprite, particles, particle_draw and screen" });
 					kindSeen = true;
 				}
 				else if (StartsWith(statement, "render_mode "))
@@ -639,7 +820,10 @@ namespace Bellows {
 						const size_t comma = modes.find(',');
 						const std::string mode = std::string(Trim(modes.substr(0, comma)));
 						if (mode == "unlit")
+						{
 							description.Unlit = true;
+							unlitLine = item.Line;
+						}
 						else
 							errors.push_back({ item.Line, "'" + mode + "' isn't a render mode: the one Bellows has is unlit" });
 						if (comma == std::string_view::npos)
@@ -695,56 +879,87 @@ namespace Bellows {
 				else if (StartsWith(statement, "layout") || StartsWith(statement, "in ") || StartsWith(statement, "out ") || StartsWith(statement, "varying ")
 					|| StartsWith(statement, "attribute ") || StartsWith(statement, "buffer "))
 				{
-					errors.push_back({ item.Line, "Bellows sets up a shader's inputs and outputs: settings are 'uniform', and vertex() and surface() use "
-						"the names VERTEX, NORMAL, UV, ALBEDO and so on" });
+					errors.push_back({ item.Line, "Bellows sets up a shader's inputs and outputs: settings are 'uniform', and the shader's functions use "
+						"built-in names such as VERTEX, UV and COLOR" });
 				}
 				else
 				{
-					// A function: vertex() and surface() are the shader's own; anything else is a helper.
+					// A function: the kind's own (vertex(), surface() and so on) or a helper.
 					static const std::regex functionPattern(R"(^(\w+)\s+(\w+)\s*\(([^)]*)\)\s*\{)");
 					std::smatch function;
 					const bool isFunction = std::regex_search(code, function, functionPattern) && code.back() == '}';
 					const std::string name = isFunction ? function[2].str() : std::string();
-					if (name == "vertex" || name == "surface")
+					std::optional<CustomShaderEntry> entry;
+					for (size_t index = 0; index < c_CustomShaderEntryCount; index++)
 					{
-						const std::string arguments = std::string(Trim(function[3].str()));
-						if (function[1].str() != "void" || !(arguments.empty() || arguments == "void"))
-						{
-							errors.push_back({ item.Line, "It's written 'void " + name + "()': it takes nothing and gives back nothing" });
-							continue;
-						}
-						uint32_t bodyLine = 0;
-						if (name == "vertex")
-						{
-							if (description.HasVertex)
-								errors.push_back({ item.Line, "There's already a vertex() function" });
-							description.VertexBody = ReadTopLevelFunction(item, placeholder, bodyLine);
-							description.HasVertex = true;
-						}
-						else
-						{
-							if (surfaceSeen)
-								errors.push_back({ item.Line, "There's already a surface() function" });
-							description.SurfaceBody = ReadTopLevelFunction(item, placeholder, bodyLine);
-							surfaceSeen = true;
-						}
+						if (name == GetCustomShaderEntryName(static_cast<CustomShaderEntry>(index)))
+							entry = static_cast<CustomShaderEntry>(index);
 					}
-					else if (name == "fragment")
-						errors.push_back({ item.Line, "Godot's fragment() is called surface() here: rename it 'void surface()'" });
+					if (entry)
+						functions.push_back({ *entry, &item, function[1].str(), std::string(Trim(function[3].str())) });
 					else if (name == "light")
-						errors.push_back({ item.Line, "Bellows lights the surface itself, so there's no light() function: read LIGHT_DIRECTION and "
-							"LIGHT_COLOR in surface() (with render_mode unlit) for a look of your own" });
+						lightLine = item.Line;
 					else
-					{
 						description.Helpers += LineMark(item.Line, placeholder) + item.Text + "\n";
-					}
 				}
 			}
 
+			// Functions are read once the kind is known: shader_type can come after them.
+			const KindInfo& info = GetKindInfo(description.Kind);
+			const std::string kindName = GetCustomShaderKindName(description.Kind);
+			for (const FoundFunction& found : functions)
+			{
+				const std::string name = GetCustomShaderEntryName(found.Entry);
+				const size_t index = static_cast<size_t>(found.Entry);
+				if (!(info.Entries & EntryBit(found.Entry)))
+				{
+					if (description.Kind == CustomShaderKind::Surface && found.Entry == CustomShaderEntry::Fragment)
+						errors.push_back({ found.Item->Line, "Godot's fragment() is called surface() here: rename it 'void surface()'" });
+					else if (description.Kind == CustomShaderKind::Particles)
+						errors.push_back({ found.Item->Line, "A particles shader moves particles with start() and process(); how they look is a "
+							"particle_draw shader's job" });
+					else if (found.Entry == CustomShaderEntry::Surface)
+						errors.push_back({ found.Item->Line, "surface() is a surface shader's: a " + kindName + " shader's is fragment()" });
+					else
+						errors.push_back({ found.Item->Line, "A " + kindName + " shader has no " + name + "(): its functions are " + ListEntries(info.Entries) });
+					continue;
+				}
+				if (found.ReturnType != "void" || !(found.Arguments.empty() || found.Arguments == "void"))
+				{
+					errors.push_back({ found.Item->Line, "It's written 'void " + name + "()': it takes nothing and gives back nothing" });
+					continue;
+				}
+				if (description.Has[index])
+					errors.push_back({ found.Item->Line, "There's already a " + name + "() function" });
+				uint32_t bodyLine = 0;
+				description.Bodies[index] = ReadTopLevelFunction(*found.Item, placeholder, bodyLine);
+				description.Has[index] = true;
+			}
+			description.HasVertex = description.HasEntry(CustomShaderEntry::Vertex);
+			if (unlitLine > 0 && !info.RenderModes)
+			{
+				errors.push_back({ unlitLine, "render_mode unlit is for surface shaders: a " + kindName + " shader isn't lit" });
+				description.Unlit = false;
+			}
+			if (lightLine > 0)
+			{
+				if (description.Kind == CustomShaderKind::Surface)
+					errors.push_back({ lightLine, "Bellows lights the surface itself, so there's no light() function: read LIGHT_DIRECTION and "
+						"LIGHT_COLOR in surface() (with render_mode unlit) for a look of your own" });
+				else
+					errors.push_back({ lightLine, "A " + kindName + " shader has no light() function: its functions are " + ListEntries(info.Entries) });
+			}
+
 			if (!kindSeen)
-				errors.insert(errors.begin(), { 1, "A custom shader starts with 'shader_type surface;'" });
-			if (!surfaceSeen)
-				errors.push_back({ 0, "A surface shader needs a 'void surface()' function" });
+				errors.insert(errors.begin(), { 1, "A custom shader starts with its kind, such as 'shader_type surface;'" });
+			for (size_t index = 0; index < c_CustomShaderEntryCount; index++)
+			{
+				const CustomShaderEntry required = static_cast<CustomShaderEntry>(index);
+				if ((info.Required & EntryBit(required)) && !description.HasEntry(required))
+					errors.push_back({ 0, "A " + kindName + " shader needs a 'void " + GetCustomShaderEntryName(required) + "()' function" });
+			}
+			if (info.NeedsOne && std::none_of(description.Has.begin(), description.Has.end(), [](bool has) { return has; }))
+				errors.push_back({ 0, "A " + kindName + " shader needs " + ListEntries(info.Entries) + ", or one of them" });
 			description.BlockSize = (settingsBytes + 15u) / 16u * 16u;
 			return description;
 		}
@@ -764,11 +979,24 @@ namespace Bellows {
 				return text;
 			};
 
-			const bool vertexStage = IsCustomShaderVertexStage(stage);
+			const CustomShaderKind kind = description.Kind;
+			const KindInfo& info = GetKindInfo(kind);
+			auto upper = [](std::string text)
+			{
+				std::transform(text.begin(), text.end(), text.begin(), [](char c) { return static_cast<char>(std::toupper(static_cast<unsigned char>(c))); });
+				return text;
+			};
 			std::string include;
 			include += "// Made by Bellows from " + std::string(fileName) + " for " + GetCustomShaderStageFile(stage) + ": its settings, the names it uses and its code.\n";
 			include += "#ifndef BELLOWS_CUSTOM_GLSL\n#define BELLOWS_CUSTOM_GLSL\n\n";
-			include += std::string("#define BELLOWS_CUSTOM_UNLIT ") + (description.Unlit ? "true" : "false") + "\n\n";
+			include += "#define BELLOWS_CUSTOM_KIND_" + upper(GetCustomShaderKindName(kind)) + " 1\n";
+			include += std::string("#define BELLOWS_CUSTOM_UNLIT ") + (description.Unlit ? "true" : "false") + "\n";
+			for (size_t index = 0; index < c_CustomShaderEntryCount; index++)
+			{
+				if (description.Has[index])
+					include += "#define BELLOWS_CUSTOM_HAS_" + upper(GetCustomShaderEntryName(static_cast<CustomShaderEntry>(index))) + " 1\n";
+			}
+			include += "\n";
 
 			include += "layout(set = 1, binding = " + std::to_string(c_SettingsBinding) + ", std140) uniform BellowsCustomSettings\n{\n";
 			bool anyNumber = false;
@@ -785,8 +1013,15 @@ namespace Bellows {
 
 			if (description.TextureCount > 0)
 			{
-				// The shadow vertex shaders don't declare the material's sampler; every other stage does.
-				if (stage == CustomShaderStage::ShadowVertex || stage == CustomShaderStage::ShadowSkinnedVertex)
+				// A surface shader's textures use the material's sampler, which the shadow vertex shaders don't
+				// declare; every other kind has its own.
+				std::string sampler = "s_Material";
+				if (kind != CustomShaderKind::Surface)
+				{
+					sampler = "BellowsCustomSampler";
+					include += "layout(set = 1, binding = " + std::to_string(c_SamplerBinding) + ") uniform sampler BellowsCustomSampler;\n";
+				}
+				else if (stage == CustomShaderStage::ShadowVertex || stage == CustomShaderStage::ShadowSkinnedVertex)
 					include += "layout(set = 1, binding = 6) uniform sampler s_Material;\n";
 				for (const ShaderSetting& setting : description.Settings)
 				{
@@ -795,18 +1030,21 @@ namespace Bellows {
 					const std::string slot = std::to_string(setting.TextureSlot);
 					include += "layout(set = 1, binding = " + std::to_string(c_FirstTextureBinding + setting.TextureSlot) + ") uniform texture2D BellowsCustomTexture"
 						+ slot + ";\n";
-					include += "#define " + setting.Name + " sampler2D(BellowsCustomTexture" + slot + ", s_Material)\n";
+					include += "#define " + setting.Name + " sampler2D(BellowsCustomTexture" + slot + ", " + sampler + ")\n";
 				}
 			}
 
-			include += "\nvec3 VERTEX;\nvec3 NORMAL;\nvec2 UV;\nvec4 COLOR;\nfloat TIME;\n";
-			include += "vec3 ALBEDO;\nfloat ALPHA;\nfloat METALLIC;\nfloat ROUGHNESS;\nfloat OCCLUSION;\nvec3 EMISSION;\n";
-			include += "vec2 UV2;\nvec3 WORLD_POSITION;\nvec3 VIEW_DIR;\nbool FRONT_FACING;\nvec3 LIGHT_DIRECTION;\nvec3 LIGHT_COLOR;\n\n";
-
+			include += "\n" + std::string(info.Globals) + "\n";
 			include += named(description.Helpers);
-			include += "\nvoid BellowsCustomVertex()\n{\n" + named(description.VertexBody) + "}\n";
-			if (!vertexStage)
-				include += "\nvoid BellowsCustomSurface()\n{\n" + named(description.SurfaceBody) + "}\n";
+			const unsigned runs = StageEntries(GetCustomShaderStageType(stage)) & info.Entries;
+			for (size_t index = 0; index < c_CustomShaderEntryCount; index++)
+			{
+				if (!(runs & (1u << index)))
+					continue;
+				std::string function = GetCustomShaderEntryName(static_cast<CustomShaderEntry>(index));
+				function[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(function[0])));
+				include += "\nvoid BellowsCustom" + function + "()\n{\n" + named(description.Bodies[index]) + "}\n";
+			}
 			include += "\n#endif\n";
 			return include;
 		}
@@ -883,7 +1121,7 @@ namespace Bellows {
 		if (!cachePath.empty())
 		{
 			const Buffer cached = ImportCache::Read(cachePath);
-			if (cached && LoadCompiled(std::span<const uint8_t>(cached.Data(), static_cast<size_t>(cached.Size())), shader->m_Spirv))
+			if (cached && LoadCompiled(std::span<const uint8_t>(cached.Data(), static_cast<size_t>(cached.Size())), shader->GetKind(), shader->m_Spirv))
 			{
 				shader->m_Ready = true;
 				return shader;
@@ -896,7 +1134,7 @@ namespace Bellows {
 			return shader;
 		}
 		if (shader->Compile() && !cachePath.empty() && !ImportCache::IsReadOnly(cachePath))
-			ImportCache::Write(cachePath, SaveCompiled(shader->m_Spirv), "the compiled shader " + assetPath);
+			ImportCache::Write(cachePath, SaveCompiled(shader->GetKind(), shader->m_Spirv), "the compiled shader " + assetPath);
 		return shader;
 	}
 
@@ -925,27 +1163,30 @@ namespace Bellows {
 	{
 		const std::string fileName = std::filesystem::path(m_Path).filename().string();
 		m_Errors.clear();
-		for (size_t index = 0; index < c_CustomShaderStageCount; index++)
+		for (const CustomShaderStage stage : GetCustomShaderStages(m_Description.Kind))
 		{
-			const CustomShaderStage stage = static_cast<CustomShaderStage>(index);
 			CustomShaders::CompileResult result = s_Compiler(stage, CustomShaders::MakeInclude(m_Description, stage, fileName));
 			if (result.Spirv.empty())
 			{
 				m_Errors = CustomShaders::FilterCompileErrors(result.Errors, fileName);
 				if (m_Errors.empty())
 					m_Errors.push_back(fileName + ": didn't compile for " + GetCustomShaderStageFile(stage));
-				// Helpers go into the vertex stages too, where pixel-only words don't exist: say where they can go.
-				if (IsCustomShaderVertexStage(stage))
+				// Helpers go into the vertex and compute stages too, where pixel-only words don't exist: say
+				// where they can go.
+				if (GetCustomShaderStageType(stage) != CustomShaderStageType::Pixel)
 				{
+					const std::string pixelFunction = m_Description.Kind == CustomShaderKind::Surface ? "surface()" : "fragment()";
 					for (std::string& error : m_Errors)
 					{
 						for (const char* word : { "discard", "dFdx", "dFdy", "fwidth" })
 						{
-							if (error.find(word) != std::string::npos)
-							{
-								error += std::string(" (") + word + " works only for pixels: use it inside surface() itself, not in vertex() or a helper)";
-								break;
-							}
+							if (error.find(word) == std::string::npos)
+								continue;
+							if (m_Description.Kind == CustomShaderKind::Particles)
+								error += std::string(" (") + word + " works only for pixels, and a particles shader has none)";
+							else
+								error += std::string(" (") + word + " works only for pixels: use it inside " + pixelFunction + " itself, not in vertex() or a helper)";
+							break;
 						}
 					}
 				}
@@ -954,7 +1195,7 @@ namespace Bellows {
 				m_Ready = false;
 				return false;
 			}
-			m_Spirv[index] = std::move(result.Spirv);
+			m_Spirv[static_cast<size_t>(stage)] = std::move(result.Spirv);
 		}
 		m_Ready = true;
 		return true;
@@ -974,14 +1215,16 @@ namespace Bellows {
 
 	nvrhi::IShader* CustomShader::GetShader(CustomShaderStage stage)
 	{
-		if (!m_Ready)
+		if (!m_Ready || GetCustomShaderStageKind(stage) != m_Description.Kind)
 			return nullptr;
 		nvrhi::ShaderHandle& shader = m_Shaders[static_cast<size_t>(stage)];
 		if (!shader)
 		{
 			const std::vector<uint32_t>& spirv = m_Spirv[static_cast<size_t>(stage)];
 			nvrhi::ShaderDesc desc;
-			desc.shaderType = IsCustomShaderVertexStage(stage) ? nvrhi::ShaderType::Vertex : nvrhi::ShaderType::Pixel;
+			const CustomShaderStageType type = GetCustomShaderStageType(stage);
+			desc.shaderType = type == CustomShaderStageType::Vertex ? nvrhi::ShaderType::Vertex
+				: type == CustomShaderStageType::Compute ? nvrhi::ShaderType::Compute : nvrhi::ShaderType::Pixel;
 			desc.debugName = m_Path + " (" + GetCustomShaderStageFile(stage) + ")";
 			desc.entryName = "main";
 			shader = Renderer::GetDevice()->createShader(desc, spirv.data(), spirv.size() * sizeof(uint32_t));
@@ -995,32 +1238,37 @@ namespace Bellows {
 		return shader;
 	}
 
-	std::vector<uint8_t> CustomShader::SaveCompiled(const std::array<std::vector<uint32_t>, c_CustomShaderStageCount>& spirv)
+	std::vector<uint8_t> CustomShader::SaveCompiled(CustomShaderKind kind, const std::array<std::vector<uint32_t>, c_CustomShaderStageCount>& spirv)
 	{
+		const std::vector<CustomShaderStage> stages = GetCustomShaderStages(kind);
 		BinaryWriter writer;
 		writer.Write(c_CompiledMagic);
 		writer.Write(CustomShaders::c_ImportVersion);
-		writer.Write(static_cast<uint32_t>(c_CustomShaderStageCount));
-		for (const std::vector<uint32_t>& stage : spirv)
-			writer.WriteArray(stage);
+		writer.Write(static_cast<uint32_t>(kind));
+		writer.Write(static_cast<uint32_t>(stages.size()));
+		for (const CustomShaderStage stage : stages)
+			writer.WriteArray(spirv[static_cast<size_t>(stage)]);
 		writer.Write(ChecksumSpirv(spirv));
 		return writer.TakeBytes();
 	}
 
-	bool CustomShader::LoadCompiled(std::span<const uint8_t> bytes, std::array<std::vector<uint32_t>, c_CustomShaderStageCount>& spirv)
+	bool CustomShader::LoadCompiled(std::span<const uint8_t> bytes, CustomShaderKind kind, std::array<std::vector<uint32_t>, c_CustomShaderStageCount>& spirv)
 	{
+		const std::vector<CustomShaderStage> stages = GetCustomShaderStages(kind);
 		BinaryReader reader(bytes);
 		uint32_t magic = 0;
 		uint32_t version = 0;
-		uint32_t stages = 0;
-		if (!reader.Read(magic) || !reader.Read(version) || !reader.Read(stages) || magic != c_CompiledMagic || version != CustomShaders::c_ImportVersion
-			|| stages != c_CustomShaderStageCount)
+		uint32_t savedKind = 0;
+		uint32_t stageCount = 0;
+		if (!reader.Read(magic) || !reader.Read(version) || !reader.Read(savedKind) || !reader.Read(stageCount) || magic != c_CompiledMagic
+			|| version != CustomShaders::c_ImportVersion || savedKind != static_cast<uint32_t>(kind) || stageCount != stages.size() || stages.empty())
 			return false;
 		std::array<std::vector<uint32_t>, c_CustomShaderStageCount> loaded;
-		for (std::vector<uint32_t>& stage : loaded)
+		for (const CustomShaderStage stage : stages)
 		{
+			std::vector<uint32_t>& words = loaded[static_cast<size_t>(stage)];
 			// SPIR-V starts with its magic number; anything else isn't a shader.
-			if (!reader.ReadArray(stage, c_MaxSpirvWords) || stage.size() < 5 || stage[0] != 0x07230203u)
+			if (!reader.ReadArray(words, c_MaxSpirvWords) || words.size() < 5 || words[0] != 0x07230203u)
 				return false;
 		}
 		uint64_t checksum = 0;

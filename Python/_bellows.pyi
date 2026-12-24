@@ -1693,7 +1693,7 @@ class Material:
     def emissive_uv_map(self, value: int) -> None: ...
     @property
     def shader(self) -> str:
-        """The custom shader (.bshader) the material draws with, or "" for none; see docs/Shaders.md"""
+        """The custom surface shader (.bshader) the material draws with, or "" for none; see docs/Shaders.md"""
     @shader.setter
     def shader(self, value: str) -> None: ...
     @property

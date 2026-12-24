@@ -16,6 +16,7 @@
 // __repr__, script objects) are added by the binders themselves.
 
 #include "Bellows/Asset/AssetManager.h"
+#include "Bellows/Asset/ShaderParameterFiles.h"
 #include "Bellows/Audio/AudioEngine.h"
 #include "Bellows/Core/Input.h"
 #include "Bellows/Core/InputMap.h"
@@ -944,11 +945,13 @@ namespace Bellows::Scripting {
 			return text.empty() ? "none" : text;
 		}
 
-		// A material's custom shader's setting names, in the file's order (none without a shader).
-		inline std::vector<std::string> ShaderParameterNames(const Material& material)
+		// The custom shader's setting names, in the file's order (none without a shader). The helpers below
+		// serve everything that holds a custom shader (materials, and components of other kinds); 'owner'
+		// names it in messages ("Material 'Rock'").
+		inline std::vector<std::string> ShaderParameterNames(const ShaderParameters& parameters)
 		{
 			std::vector<std::string> names;
-			if (const Ref<CustomShader>& shader = material.GetShader())
+			if (const Ref<CustomShader>& shader = parameters.GetShader())
 			{
 				for (const ShaderSetting& setting : shader->GetDescription().Settings)
 					names.push_back(setting.Name);
@@ -956,30 +959,43 @@ namespace Bellows::Scripting {
 			return names;
 		}
 
-		// A setting of a material's custom shader, or a ScriptValueError naming the ones it has.
-		inline const ShaderSetting& RequireShaderSetting(const Material& material, const std::string& name)
+		// A setting of the custom shader, or a ScriptValueError naming the ones it has.
+		inline const ShaderSetting& RequireShaderSetting(const ShaderParameters& parameters, const std::string& owner, const std::string& name)
 		{
-			const Ref<CustomShader>& shader = material.GetShader();
+			const Ref<CustomShader>& shader = parameters.GetShader();
 			if (!shader)
-				throw ScriptValueError("Material '" + material.GetName() + "' has no shader: set its shader to a .bshader first");
+				throw ScriptValueError(owner + " has no shader: set its shader to a .bshader first");
 			if (const ShaderSetting* setting = shader->GetDescription().FindSetting(name))
 				return *setting;
-			throw ScriptValueError("The shader '" + shader->GetPath() + "' has no parameter '" + name + "'; it has: " + ListNames(ShaderParameterNames(material)));
+			throw ScriptValueError("The shader '" + shader->GetPath() + "' has no parameter '" + name + "'; it has: " + ListNames(ShaderParameterNames(parameters)));
 		}
 
-		inline MaterialTextureUse GetShaderTextureUse(const ShaderSetting& setting)
+		// Sets the custom shader by its asset path ("" for none), refusing a file that isn't a .bshader in
+		// the project or is a shader of another kind.
+		inline void SetShaderPath(ShaderParameters& parameters, const std::string& path)
 		{
-			if (setting.Hint == ShaderSettingHint::Color)
-				return MaterialTextureUse::Color;
-			return setting.TextureDefault == ShaderTextureDefault::Normal ? MaterialTextureUse::Normal : MaterialTextureUse::Data;
+			if (path.empty())
+			{
+				parameters.ShaderPath.clear();
+				parameters.SetShader(nullptr);
+				return;
+			}
+			if (AssetManager::GetAssetType(path) != AssetType::Shader || !AssetManager::Exists(path))
+				throw ScriptValueError("'" + path + "' isn't a custom shader in the project (a .bshader file)");
+			Ref<CustomShader> shader = AssetManager::GetShader(path);
+			if (shader && shader->GetDescription().IsValid() && shader->GetKind() != parameters.GetKind())
+				throw ScriptValueError("'" + path + "' is a " + GetCustomShaderKindName(shader->GetKind()) + " shader: this takes a "
+					+ GetCustomShaderKindName(parameters.GetKind()) + " shader");
+			parameters.ShaderPath = path;
+			parameters.SetShader(std::move(shader));
 		}
 
 		// Sets a custom shader's setting: true or false for a bool, a number for a float or int (a whole
 		// one), a vector or a list of numbers for a vecN (Vec2 and Vec4 come as lists), a texture's path for
 		// a sampler2D ("" for none).
-		inline void SetShaderParameter(Material& material, const std::string& name, const ScriptValue& value)
+		inline void SetShaderParameter(ShaderParameters& parameters, const std::string& owner, const std::string& name, const ScriptValue& value)
 		{
-			const ShaderSetting& setting = RequireShaderSetting(material, name);
+			const ShaderSetting& setting = RequireShaderSetting(parameters, owner, name);
 			if (setting.Type == ShaderSettingType::Texture)
 			{
 				const std::string* path = std::get_if<std::string>(&value.Data);
@@ -987,13 +1003,13 @@ namespace Bellows::Scripting {
 					throw ScriptValueError("The shader parameter '" + name + "' is a texture: give its path, or \"\" for none");
 				if (path->empty())
 				{
-					material.ClearShaderTexture(name);
+					parameters.ClearTexture(name);
 					return;
 				}
-				Ref<Texture2D> texture = AssetManager::GetMaterialTexture(*path, GetShaderTextureUse(setting));
+				Ref<Texture2D> texture = AssetManager::GetMaterialTexture(*path, ShaderParameterFiles::GetTextureUse(parameters, name));
 				if (!texture)
 					throw ScriptValueError("Texture '" + *path + "' could not be loaded");
-				material.SetShaderTexture(name, *path, std::move(texture));
+				parameters.SetTexture(name, *path, std::move(texture));
 				return;
 			}
 
@@ -1044,20 +1060,20 @@ namespace Bellows::Scripting {
 					: "a Vec4 or Color, or a list of 4 numbers";
 				throw ScriptValueError("The shader parameter '" + name + "' takes " + expected);
 			}
-			material.SetShaderValue(name, result);
+			parameters.SetValue(name, result);
 		}
 
-		// What a custom shader's setting reads now: the material's value, else the shader's default.
-		inline ScriptValue GetShaderParameter(const Material& material, const std::string& name)
+		// What a custom shader's setting reads now: the value set, else the shader's default.
+		inline ScriptValue GetShaderParameter(const ShaderParameters& parameters, const std::string& owner, const std::string& name)
 		{
-			const ShaderSetting& setting = RequireShaderSetting(material, name);
+			const ShaderSetting& setting = RequireShaderSetting(parameters, owner, name);
 			if (setting.Type == ShaderSettingType::Texture)
 			{
-				const auto& textures = material.GetShaderTextures();
+				const auto& textures = parameters.GetTextures();
 				const auto found = textures.find(name);
 				return found != textures.end() ? found->second.Path : std::string();
 			}
-			const glm::vec4 value = material.GetShaderValue(name).value_or(setting.Default);
+			const glm::vec4 value = parameters.GetValue(name).value_or(setting.Default);
 			switch (setting.Type)
 			{
 				case ShaderSettingType::Bool:	return value.x != 0.0f;
@@ -1994,34 +2010,23 @@ namespace Bellows::Scripting {
 		uvMapProperty("metallic_roughness_uv_map", MaterialTexture::MetallicRoughness, "The UV map (0 to 7) the metallic/roughness texture reads");
 		uvMapProperty("occlusion_uv_map", MaterialTexture::Occlusion, "The UV map (0 to 7) the occlusion texture reads");
 		uvMapProperty("emissive_uv_map", MaterialTexture::Emissive, "The UV map (0 to 7) the emissive texture reads");
-		material.Property("shader", [](const ScriptMaterial& m) { return m.Instance->ShaderPath; },
+		material.Property("shader", [](const ScriptMaterial& m) { return m.Instance->GetShaderParameters().ShaderPath; },
 			[](const ScriptMaterial& m, const std::string& path)
 			{
-				if (path.empty())
-				{
-					m.Instance->ShaderPath.clear();
-					m.Instance->SetShader(nullptr);
-					return;
-				}
-				if (AssetManager::GetAssetType(path) != AssetType::Shader || !AssetManager::Exists(path))
-					throw ScriptValueError("'" + path + "' isn't a custom shader in the project (a .bshader file)");
-				m.Instance->ShaderPath = path;
-				m.Instance->SetShader(AssetManager::GetShader(path));
-			}, "The custom shader (.bshader) the material draws with, or \"\" for none; see docs/Shaders.md");
-		material.ReadOnly("shader_parameters", [](const ScriptMaterial& m) { return Detail::ShaderParameterNames(*m.Instance); },
+				Detail::SetShaderPath(m.Instance->GetShaderParameters(), path);
+			}, "The custom surface shader (.bshader) the material draws with, or \"\" for none; see docs/Shaders.md");
+		material.ReadOnly("shader_parameters", [](const ScriptMaterial& m) { return Detail::ShaderParameterNames(m.Instance->GetShaderParameters()); },
 			"The names of the shader's settings (its uniforms), in the file's order");
-		material.ReadOnly("shader_errors", [](const ScriptMaterial& m)
-			{
-				return m.Instance->GetShader() ? m.Instance->GetShader()->GetErrors() : std::vector<std::string>();
-			}, "Why the shader isn't used, as 'file:line: message' (empty when it compiled)");
+		material.ReadOnly("shader_errors", [](const ScriptMaterial& m) { return m.Instance->GetShaderParameters().GetErrors(); },
+			"Why the shader isn't used, as 'file:line: message' (empty when it compiled)");
 		material.Method("set_shader_parameter", [](const ScriptMaterial& m, const std::string& name, const ScriptValue& value)
 			{
-				Detail::SetShaderParameter(*m.Instance, name, value);
+				Detail::SetShaderParameter(m.Instance->GetShaderParameters(), "Material '" + m.Instance->GetName() + "'", name, value);
 			}, "Sets one of the shader's settings for this material: a number, true or false, a vector, Vec4 or Color, or a texture's path",
 			Arg("name"), Arg("value"));
 		material.Method("get_shader_parameter", [](const ScriptMaterial& m, const std::string& name)
 			{
-				return Detail::GetShaderParameter(*m.Instance, name);
+				return Detail::GetShaderParameter(m.Instance->GetShaderParameters(), "Material '" + m.Instance->GetName() + "'", name);
 			}, "One of the shader's settings as this material has it, or the shader's default", Arg("name"));
 		material.Method("save", [](ScriptMaterial& m, const std::string& path)
 			{
