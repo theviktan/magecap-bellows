@@ -1,0 +1,22 @@
+shader_type particle_draw;
+
+// Bands of light that run along a trail or a beam, over a bright core down its middle.
+// For laser beams, magic streaks and charged tethers.
+
+// The bands' color, added to the ribbon's own.
+uniform vec3 band_color : color = vec3(1.0, 1.0, 1.0);
+// Bands per copy of its texture along the ribbon (UV.x).
+uniform float bands : range(0.5, 20.0) = 4.0;
+// How fast the bands run along it, in bands per second (below 0, the other way).
+uniform float speed : range(-10.0, 10.0) = 3.0;
+// How much brighter the middle is than the edges.
+uniform float core : range(0.0, 4.0) = 1.5;
+
+void fragment() {
+	// 1 in the middle of the ribbon's width, 0 at its edges.
+	float across = 1.0 - abs(UV.y * 2.0 - 1.0);
+	float wave = 0.5 + 0.5 * sin((UV.x * bands - TIME * speed) * 6.2832);
+	float band = smoothstep(0.55, 1.0, wave);
+	COLOR.rgb *= 1.0 + core * across * across;
+	COLOR.rgb += band_color * band * across * COLOR.a;
+}

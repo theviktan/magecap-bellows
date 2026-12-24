@@ -5,7 +5,12 @@
 
 layout(local_size_x = 64) in;
 
-#include "Include/GpuParticleBuffers.glsl"
+#include "GpuParticleBuffers.glsl"
+
+// With a particles shader, its process() runs on each live particle after the emitter's own motion.
+#ifdef BELLOWS_CUSTOM
+#include "ParticleMotion.glsl"
+#endif
 
 void main()
 {
@@ -27,6 +32,18 @@ void main()
 	particle.VelocityLifetime.xyz = (particle.VelocityLifetime.xyz + push * seconds) * u_Emitter.Pull.w;
 	particle.PositionAge.xyz += particle.VelocityLifetime.xyz * seconds;
 	particle.Turning.x = mod(particle.Turning.x + particle.Turning.y * seconds, c_TwoPi);
+#ifdef BELLOWS_CUSTOM
+	LoadMotionGlobals(particle, index, seconds);
+#ifdef BELLOWS_CUSTOM_HAS_PROCESS
+	BellowsCustomProcess();
+#endif
+	StoreMotionGlobals(particle);
+	if (!ACTIVE)
+	{
+		b_Dead[atomicAdd(b_Counters[1], 1u)] = index;
+		return;
+	}
+#endif
 	b_Particles[index] = particle;
 	b_NextAlive[atomicAdd(b_Counters[2], 1u)] = index;
 }

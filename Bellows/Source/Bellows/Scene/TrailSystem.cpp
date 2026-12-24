@@ -106,6 +106,8 @@ namespace Bellows::TrailSystem {
 			point.Color = color;
 			if (trail.Facing == TrailFacing::Entity)
 				point.Side = up;
+			point.Life = t;
+			point.Age = age;
 			outPoints.push_back(point);
 		};
 		if (withHead)

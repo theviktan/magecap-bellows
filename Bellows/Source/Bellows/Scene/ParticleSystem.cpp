@@ -1,6 +1,8 @@
 #include "bwpch.h"
 #include "Bellows/Scene/ParticleSystem.h"
 
+#include "Bellows/Renderer/CustomShader.h"
+
 #include <glm/gtc/constants.hpp>
 #include <glm/gtc/quaternion.hpp>
 
@@ -478,7 +480,8 @@ namespace Bellows::ParticleSystem {
 		data.Noise = glm::vec4(emitter.NoiseStrength, emitter.NoiseFrequency, emitter.RuntimeClock,
 			static_cast<float>(emitter.RuntimeSeed % 1000u) * 0.37f);
 		data.Counts = glm::uvec4(emitter.RuntimeGpuSend, emitter.MaxParticles, emitter.RuntimeGpuSerial, emitter.RuntimeRandom);
-		data.Step = glm::vec4(seconds, 0.0f, 0.0f, 0.0f);
+		// y: a particles shader's TIME.
+		data.Step = glm::vec4(seconds, CustomShaders::GetTime(), 0.0f, 0.0f);
 		data.Shape = glm::vec4(emitter.ShapeSize, static_cast<float>(emitter.Shape));
 		data.Spawn = glm::vec4(emitter.Speed, emitter.SpeedVariation, std::cos(glm::radians(emitter.SpreadAngle)), emitter.Outward ? 1.0f : 0.0f);
 		data.Life = glm::vec4(emitter.Lifetime, emitter.LifetimeVariation, emitter.WorldSpace ? 1.0f : 0.0f, ParticleEmitterComponent::MinLifetime);

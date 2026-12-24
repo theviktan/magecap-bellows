@@ -778,6 +778,26 @@ class FeatureTest(bellows.Script):
                    and raises(lambda: setattr(emitter, "landing_pitch_variation", 2.0), ValueError),
                    "ParticleEmitter debris limits")
         emitter.collision, emitter.look = "none", "sprite"
+        self.check(emitter.draw_shader == "" and emitter.motion_shader == "" and emitter.draw_shader_parameters == []
+                   and emitter.draw_shader_errors == [] and emitter.motion_shader_errors == [], "ParticleEmitter shaders start empty")
+        emitter.draw_shader = "Shaders/Particle Tint.bshader"
+        emitter.motion_shader = "Shaders/Particle Drift.bshader"
+        self.check(emitter.draw_shader == "Shaders/Particle Tint.bshader" and emitter.draw_shader_parameters == ["tint", "grow"]
+                   and emitter.motion_shader == "Shaders/Particle Drift.bshader" and emitter.motion_shader_parameters == ["drift"]
+                   and close(emitter.get_draw_shader_parameter("tint"), (1.0, 1.0, 1.0)) and close(emitter.get_motion_shader_parameter("drift"), (1.0, 0.0, 0.0)),
+                   "ParticleEmitter draw_shader and motion_shader")
+        emitter.set_draw_shader_parameter("tint", Vec3(1.0, 0.25, 0.5))
+        emitter.set_draw_shader_parameter("grow", 1.5)
+        emitter.set_motion_shader_parameter("drift", Vec3(0.0, 2.0, 0.0))
+        self.check(close(emitter.get_draw_shader_parameter("tint"), (1.0, 0.25, 0.5)) and close(emitter.get_draw_shader_parameter("grow"), 1.5)
+                   and close(emitter.get_motion_shader_parameter("drift"), (0.0, 2.0, 0.0)), "ParticleEmitter shader parameters")
+        self.check(raises(lambda: setattr(emitter, "draw_shader", "Shaders/Particle Drift.bshader"), ValueError)
+                   and raises(lambda: setattr(emitter, "motion_shader", "Shaders/Particle Tint.bshader"), ValueError)
+                   and raises(lambda: setattr(emitter, "draw_shader", "Shaders/Shimmer.bshader"), ValueError)
+                   and raises(lambda: emitter.set_draw_shader_parameter("tnt", 1.0), ValueError),
+                   "ParticleEmitter shaders take only their own kind")
+        emitter.draw_shader, emitter.motion_shader = "", ""
+        self.check(emitter.draw_shader == "" and emitter.motion_shader == "" and emitter.draw_shader_parameters == [], "ParticleEmitter shaders cleared")
         trail = entity.add_component(bellows.Trail)
         self.check(trail.emitting and close(trail.lifetime, 0.5) and close(trail.min_distance, 0.05) and trail.max_points == 256
                    and close(trail.start_width, 0.2) and close(trail.end_width, 0.0) and trail.width_curve == [] and trail.color_gradient == []
@@ -807,6 +827,12 @@ class FeatureTest(bellows.Script):
                    "Trail limits")
         trail.clear()
         self.check(trail.point_count == 0, "Trail.clear and point_count")
+        self.check(trail.shader == "" and trail.shader_parameters == [], "Trail shader starts empty")
+        trail.shader = "Shaders/Particle Tint.bshader"
+        trail.set_shader_parameter("tint", Vec3(0.0, 1.0, 0.0))
+        self.check(trail.shader == "Shaders/Particle Tint.bshader" and close(trail.get_shader_parameter("tint"), (0.0, 1.0, 0.0))
+                   and close(trail.get_shader_parameter("grow"), 1.0) and isinstance(trail.shader_errors, list), "Trail shader")
+        self.check(raises(lambda: setattr(trail, "shader", "Shaders/Particle Drift.bshader"), ValueError), "a Trail takes particle_draw shaders")
         beam = entity.add_component(bellows.Beam)
         self.check(beam.active and beam.end_mode == "point" and close(beam.end_point, (0.0, 0.0, -5.0)) and beam.target is None
                    and close(beam.length, 20.0) and close(beam.start_width, 0.15) and beam.blend == "additive" and beam.segments == 24
@@ -829,6 +855,12 @@ class FeatureTest(bellows.Script):
                    "Beam limits")
         beam.target = None
         self.check(beam.target is None and not beam.is_hitting and beam.hit_entity is None, "Beam target cleared, no hit")
+        beam.shader = "Shaders/Particle Tint.bshader"
+        beam.set_shader_parameter("grow", 0.5)
+        self.check(beam.shader == "Shaders/Particle Tint.bshader" and close(beam.get_shader_parameter("grow"), 0.5)
+                   and beam.shader_parameters == ["tint", "grow"], "Beam shader")
+        beam.shader = ""
+        self.check(beam.shader == "" and beam.shader_parameters == [], "Beam shader cleared")
         other.destroy()
         effect = entity.add_component(bellows.Effect)
         self.check(effect.effect == "" and effect.play_on_start and not effect.looping and not effect.playing and close(effect.length, 0.0),

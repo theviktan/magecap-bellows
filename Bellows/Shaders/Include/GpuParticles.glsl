@@ -7,7 +7,9 @@ struct GpuParticle
 {
 	vec4 PositionAge;		// xyz: position (world, or the emitter's own space); w: seconds since born
 	vec4 VelocityLifetime;	// xyz: m/s; w: seconds it lives
-	vec4 Turning;			// x: rotation (radians), y: spin (radians per second), z: its own 0-1 random
+	vec4 Turning;			// x: rotation (radians), y: spin (radians per second), z: its own 0-1 random, w: size scale
+	vec4 Tint;				// Times its color over life (a particles shader's COLOR; white otherwise)
+	vec4 Custom;			// A particles shader's CUSTOM, kept between steps
 };
 
 layout(set = 0, binding = GPU_PARTICLE_DATA_BINDING, std140) uniform GpuParticleData
@@ -121,8 +123,8 @@ float ParticleSize(GpuParticle particle)
 {
 	float t = LifeFraction(particle);
 	if (u_Emitter.Size.z > 0.5)
-		return u_Emitter.Size.x * EvaluateSizeCurve(t);
-	return mix(u_Emitter.Size.x, u_Emitter.Size.y, t);
+		return u_Emitter.Size.x * EvaluateSizeCurve(t) * particle.Turning.w;
+	return mix(u_Emitter.Size.x, u_Emitter.Size.y, t) * particle.Turning.w;
 }
 
 vec4 ParticleColor(GpuParticle particle)
@@ -130,7 +132,7 @@ vec4 ParticleColor(GpuParticle particle)
 	float t = LifeFraction(particle);
 	vec4 color = u_Emitter.Size.w > 0.5 ? EvaluateColorGradient(t) : mix(u_Emitter.StartColor, u_Emitter.EndColor, t);
 	color.rgb *= u_Emitter.Look.x;
-	return color;
+	return color * particle.Tint;
 }
 
 // The part of the texture a particle shows now (its flipbook frame): u0, v0, u1, v1.

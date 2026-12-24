@@ -1,0 +1,24 @@
+shader_type particle_draw;
+
+// Makes each particle twinkle: it pulses in size and flickers in brightness, each at its own pace.
+// For sparks, magic dust and stars.
+
+// How much each particle grows and shrinks: 0 keeps its size, 1 doubles it at the top of a pulse.
+uniform float pulse : range(0.0, 1.0) = 0.35;
+// Twinkles per second.
+uniform float speed : range(0.0, 20.0) = 6.0;
+// How bright the brightest flash gets, times its color.
+uniform float flash : range(1.0, 8.0) = 2.5;
+
+void vertex() {
+	// Each particle's own beat, from its random number, so they don't pulse together.
+	float beat = sin(TIME * speed + RANDOM * 6.2832);
+	SIZE *= 1.0 + pulse * beat;
+}
+
+void fragment() {
+	float beat = sin(TIME * speed + RANDOM * 6.2832);
+	// Mostly its own color, flaring up near the top of each beat.
+	float glow = mix(1.0, flash, smoothstep(0.6, 1.0, beat));
+	COLOR.rgb *= glow;
+}

@@ -183,7 +183,7 @@ TEST_CASE("The blank shader and every starter in Resources/Shaders compile")
 		names.push_back(entry.path().stem().string());
 	}
 	std::sort(names.begin(), names.end());
-	CHECK(names == std::vector<std::string> { "Black and White", "Depth Haze", "Dissolve", "Pixelate", "Scrolling Water", "Toon", "Vignette", "Wind Sway" });
+	CHECK(names == std::vector<std::string> { "Black and White", "Depth Haze", "Dissolve", "Energy Ribbon", "Orbit", "Pixelate", "Scrolling Water", "Toon", "Twinkle", "Vignette", "Wind Gust", "Wind Sway" });
 }
 
 TEST_CASE("A .bshader's mistakes are named at their lines")

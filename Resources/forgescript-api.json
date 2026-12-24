@@ -5885,6 +5885,102 @@
 					"doc": "The image each particle shows (an asset path); empty for a soft round dot"
 				},
 				{
+					"name": "draw_shader",
+					"kind": "property",
+					"type": "str",
+					"doc": "The particle_draw shader (.bshader) each particle draws with, or \"\" for the built-in look; see docs/Shaders.md"
+				},
+				{
+					"name": "draw_shader_parameters",
+					"kind": "property",
+					"type": "list[str]",
+					"readonly": true,
+					"doc": "The names of the shader's settings (its uniforms), in the file's order"
+				},
+				{
+					"name": "draw_shader_errors",
+					"kind": "property",
+					"type": "list[str]",
+					"readonly": true,
+					"doc": "Why the shader isn't used, as 'file:line: message' (empty when it compiled)"
+				},
+				{
+					"name": "set_draw_shader_parameter",
+					"kind": "method",
+					"params": [
+						{
+							"name": "name",
+							"type": "str"
+						},
+						{
+							"name": "value",
+							"type": "Value"
+						}
+					],
+					"returns": "None",
+					"doc": "Sets one of the shader's settings: a number, true or false, a vector, Vec4 or Color, or a texture's path"
+				},
+				{
+					"name": "get_draw_shader_parameter",
+					"kind": "method",
+					"params": [
+						{
+							"name": "name",
+							"type": "str"
+						}
+					],
+					"returns": "Value",
+					"doc": "One of the shader's settings, or the shader's default"
+				},
+				{
+					"name": "motion_shader",
+					"kind": "property",
+					"type": "str",
+					"doc": "The particles shader (.bshader) whose start() and process() move the particles, or \"\" for none; GPU particles only (simulate_on_gpu); see docs/Shaders.md"
+				},
+				{
+					"name": "motion_shader_parameters",
+					"kind": "property",
+					"type": "list[str]",
+					"readonly": true,
+					"doc": "The names of the motion shader's settings (its uniforms), in the file's order"
+				},
+				{
+					"name": "motion_shader_errors",
+					"kind": "property",
+					"type": "list[str]",
+					"readonly": true,
+					"doc": "Why the motion shader isn't used, as 'file:line: message' (empty when it compiled)"
+				},
+				{
+					"name": "set_motion_shader_parameter",
+					"kind": "method",
+					"params": [
+						{
+							"name": "name",
+							"type": "str"
+						},
+						{
+							"name": "value",
+							"type": "Value"
+						}
+					],
+					"returns": "None",
+					"doc": "Sets one of the motion shader's settings: a number, true or false, a vector, Vec4 or Color, or a texture's path"
+				},
+				{
+					"name": "get_motion_shader_parameter",
+					"kind": "method",
+					"params": [
+						{
+							"name": "name",
+							"type": "str"
+						}
+					],
+					"returns": "Value",
+					"doc": "One of the motion shader's settings, or the shader's default"
+				},
+				{
 					"name": "flipbook_columns",
 					"kind": "property",
 					"type": "int",
@@ -6171,6 +6267,54 @@
 					"doc": "An image along the trail (an asset path); empty is soft toward its edges"
 				},
 				{
+					"name": "shader",
+					"kind": "property",
+					"type": "str",
+					"doc": "The particle_draw shader (.bshader) the trail draws with, or \"\" for the built-in look; see docs/Shaders.md"
+				},
+				{
+					"name": "shader_parameters",
+					"kind": "property",
+					"type": "list[str]",
+					"readonly": true,
+					"doc": "The names of the shader's settings (its uniforms), in the file's order"
+				},
+				{
+					"name": "shader_errors",
+					"kind": "property",
+					"type": "list[str]",
+					"readonly": true,
+					"doc": "Why the shader isn't used, as 'file:line: message' (empty when it compiled)"
+				},
+				{
+					"name": "set_shader_parameter",
+					"kind": "method",
+					"params": [
+						{
+							"name": "name",
+							"type": "str"
+						},
+						{
+							"name": "value",
+							"type": "Value"
+						}
+					],
+					"returns": "None",
+					"doc": "Sets one of the shader's settings: a number, true or false, a vector, Vec4 or Color, or a texture's path"
+				},
+				{
+					"name": "get_shader_parameter",
+					"kind": "method",
+					"params": [
+						{
+							"name": "name",
+							"type": "str"
+						}
+					],
+					"returns": "Value",
+					"doc": "One of the shader's settings, or the shader's default"
+				},
+				{
 					"name": "texture_mode",
 					"kind": "property",
 					"type": "str",
@@ -6267,6 +6411,54 @@
 					"kind": "property",
 					"type": "str",
 					"doc": "An image repeated along it (an asset path); empty is soft toward its edges"
+				},
+				{
+					"name": "shader",
+					"kind": "property",
+					"type": "str",
+					"doc": "The particle_draw shader (.bshader) the beam draws with, or \"\" for the built-in look; see docs/Shaders.md"
+				},
+				{
+					"name": "shader_parameters",
+					"kind": "property",
+					"type": "list[str]",
+					"readonly": true,
+					"doc": "The names of the shader's settings (its uniforms), in the file's order"
+				},
+				{
+					"name": "shader_errors",
+					"kind": "property",
+					"type": "list[str]",
+					"readonly": true,
+					"doc": "Why the shader isn't used, as 'file:line: message' (empty when it compiled)"
+				},
+				{
+					"name": "set_shader_parameter",
+					"kind": "method",
+					"params": [
+						{
+							"name": "name",
+							"type": "str"
+						},
+						{
+							"name": "value",
+							"type": "Value"
+						}
+					],
+					"returns": "None",
+					"doc": "Sets one of the shader's settings: a number, true or false, a vector, Vec4 or Color, or a texture's path"
+				},
+				{
+					"name": "get_shader_parameter",
+					"kind": "method",
+					"params": [
+						{
+							"name": "name",
+							"type": "str"
+						}
+					],
+					"returns": "Value",
+					"doc": "One of the shader's settings, or the shader's default"
 				},
 				{
 					"name": "tile_length",

@@ -1,0 +1,19 @@
+shader_type particles;
+
+// Blows GPU particles sideways in gusts that come and go, each particle caught a little differently.
+// For smoke, leaves, snow and dust in the wind.
+
+// The wind's way and strength, in meters per second squared (in the particles' space).
+uniform vec3 wind = vec3(3.0, 0.0, 0.0);
+// Gusts per second.
+uniform float gusts : range(0.0, 5.0) = 0.6;
+// How much the wind dies down between gusts: 0 steady, 1 calm between them.
+uniform float calm : range(0.0, 1.0) = 0.7;
+
+void process() {
+	float gust = 0.5 + 0.5 * sin(TIME * gusts * 6.2832 + RANDOM * 2.0);
+	float strength = mix(1.0, gust, calm) * (0.6 + 0.8 * RANDOM);
+	VELOCITY += wind * strength * DELTA;
+	// Caught leaves tumble.
+	ROTATION += length(wind) * strength * DELTA * (RANDOM - 0.5);
+}

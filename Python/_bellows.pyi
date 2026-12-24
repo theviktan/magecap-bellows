@@ -408,6 +408,21 @@ class Beam:
     @texture.setter
     def texture(self, value: str) -> None: ...
     @property
+    def shader(self) -> str:
+        """The particle_draw shader (.bshader) the beam draws with, or "" for the built-in look; see docs/Shaders.md"""
+    @shader.setter
+    def shader(self, value: str) -> None: ...
+    @property
+    def shader_parameters(self) -> list[str]:
+        """The names of the shader's settings (its uniforms), in the file's order"""
+    @property
+    def shader_errors(self) -> list[str]:
+        """Why the shader isn't used, as 'file:line: message' (empty when it compiled)"""
+    def set_shader_parameter(self, name: str, value: typing.Any) -> None:
+        """Sets one of the shader's settings: a number, true or false, a vector, Vec4 or Color, or a texture's path"""
+    def get_shader_parameter(self, name: str) -> typing.Any:
+        """One of the shader's settings, or the shader's default"""
+    @property
     def tile_length(self) -> float:
         """Meters one copy of the texture covers"""
     @tile_length.setter
@@ -2076,6 +2091,36 @@ class ParticleEmitter:
     @texture.setter
     def texture(self, value: str) -> None: ...
     @property
+    def draw_shader(self) -> str:
+        """The particle_draw shader (.bshader) each particle draws with, or "" for the built-in look; see docs/Shaders.md"""
+    @draw_shader.setter
+    def draw_shader(self, value: str) -> None: ...
+    @property
+    def draw_shader_parameters(self) -> list[str]:
+        """The names of the shader's settings (its uniforms), in the file's order"""
+    @property
+    def draw_shader_errors(self) -> list[str]:
+        """Why the shader isn't used, as 'file:line: message' (empty when it compiled)"""
+    def set_draw_shader_parameter(self, name: str, value: typing.Any) -> None:
+        """Sets one of the shader's settings: a number, true or false, a vector, Vec4 or Color, or a texture's path"""
+    def get_draw_shader_parameter(self, name: str) -> typing.Any:
+        """One of the shader's settings, or the shader's default"""
+    @property
+    def motion_shader(self) -> str:
+        """The particles shader (.bshader) whose start() and process() move the particles, or "" for none; GPU particles only (simulate_on_gpu); see docs/Shaders.md"""
+    @motion_shader.setter
+    def motion_shader(self, value: str) -> None: ...
+    @property
+    def motion_shader_parameters(self) -> list[str]:
+        """The names of the motion shader's settings (its uniforms), in the file's order"""
+    @property
+    def motion_shader_errors(self) -> list[str]:
+        """Why the motion shader isn't used, as 'file:line: message' (empty when it compiled)"""
+    def set_motion_shader_parameter(self, name: str, value: typing.Any) -> None:
+        """Sets one of the motion shader's settings: a number, true or false, a vector, Vec4 or Color, or a texture's path"""
+    def get_motion_shader_parameter(self, name: str) -> typing.Any:
+        """One of the motion shader's settings, or the shader's default"""
+    @property
     def flipbook_columns(self) -> int:
         """A flipbook texture's columns of frames, from 1 to 16 (frames go left to right, then top to bottom)"""
     @flipbook_columns.setter
@@ -3452,6 +3497,21 @@ class Trail:
         """An image along the trail (an asset path); empty is soft toward its edges"""
     @texture.setter
     def texture(self, value: str) -> None: ...
+    @property
+    def shader(self) -> str:
+        """The particle_draw shader (.bshader) the trail draws with, or "" for the built-in look; see docs/Shaders.md"""
+    @shader.setter
+    def shader(self, value: str) -> None: ...
+    @property
+    def shader_parameters(self) -> list[str]:
+        """The names of the shader's settings (its uniforms), in the file's order"""
+    @property
+    def shader_errors(self) -> list[str]:
+        """Why the shader isn't used, as 'file:line: message' (empty when it compiled)"""
+    def set_shader_parameter(self, name: str, value: typing.Any) -> None:
+        """Sets one of the shader's settings: a number, true or false, a vector, Vec4 or Color, or a texture's path"""
+    def get_shader_parameter(self, name: str) -> typing.Any:
+        """One of the shader's settings, or the shader's default"""
     @property
     def texture_mode(self) -> str:
         """'stretch' lays the texture once along the whole trail; 'tile' repeats it every tile_length meters"""

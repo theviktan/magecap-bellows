@@ -4,7 +4,7 @@
 
 layout(local_size_x = 64) in;
 
-#include "Include/GpuParticleBuffers.glsl"
+#include "GpuParticleBuffers.glsl"
 
 void main()
 {

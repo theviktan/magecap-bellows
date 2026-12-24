@@ -82,6 +82,10 @@ namespace Bellows::BeamSystem {
 			point.Color = color;
 			// Copies of the texture along it, moving outward as it scrolls.
 			point.U = distance / std::max(beam.TileLength, BeamComponent::MinTileLength) - scroll;
+			// A particle_draw shader's LIFE is 0 all along a beam (none of it is older); its AGE is how long the
+			// beam has run.
+			point.Life = 0.0f;
+			point.Age = beam.RuntimeTime;
 			outPoints.push_back(point);
 		}
 	}

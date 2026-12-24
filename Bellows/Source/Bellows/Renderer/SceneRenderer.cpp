@@ -343,6 +343,28 @@ namespace Bellows {
 			nvrhi::VertexAttributeDesc().setName("COLOR").setFormat(nvrhi::Format::RGBA32_FLOAT).setOffset(offsetof(ParticleVertex, Color)).setElementStride(sizeof(ParticleVertex)),
 		};
 		m_ParticleInputLayout = device->createInputLayout(particleAttributes, 3, particleVS);
+		{
+			// Particles drawn with a particle_draw shader: corners not yet placed (Particle.vert's BELLOWS_CUSTOM
+			// inputs, in this order).
+			using Vertex = CustomParticleVertex;
+			const auto attribute = [](const char* name, nvrhi::Format format, size_t offset)
+			{
+				return nvrhi::VertexAttributeDesc().setName(name).setFormat(format).setOffset(static_cast<uint32_t>(offset)).setElementStride(sizeof(Vertex));
+			};
+			const nvrhi::VertexAttributeDesc customAttributes[] = {
+				attribute("CENTER", nvrhi::Format::RGB32_FLOAT, offsetof(Vertex, Center)),
+				attribute("CORNER", nvrhi::Format::RG32_FLOAT, offsetof(Vertex, Corner)),
+				attribute("AXIS_X", nvrhi::Format::RGB32_FLOAT, offsetof(Vertex, AxisX)),
+				attribute("AXIS_Y", nvrhi::Format::RGB32_FLOAT, offsetof(Vertex, AxisY)),
+				attribute("SHAPE", nvrhi::Format::RGB32_FLOAT, offsetof(Vertex, Shape)),
+				attribute("TEXCOORD", nvrhi::Format::RG32_FLOAT, offsetof(Vertex, TexCoord)),
+				attribute("COLOR", nvrhi::Format::RGBA32_FLOAT, offsetof(Vertex, Color)),
+				attribute("LIFE", nvrhi::Format::RGB32_FLOAT, offsetof(Vertex, Life)),
+				attribute("INDEX", nvrhi::Format::R32_UINT, offsetof(Vertex, Index)),
+				attribute("CUSTOM", nvrhi::Format::RGBA32_FLOAT, offsetof(Vertex, Custom)),
+			};
+			m_CustomParticleInputLayout = device->createInputLayout(customAttributes, static_cast<uint32_t>(std::size(customAttributes)), particleVS);
+		}
 
 		nvrhi::ShaderHandle uiVS = Renderer::GetShader("UI.vert");
 		const nvrhi::VertexAttributeDesc uiAttributes[] = {
@@ -971,6 +993,7 @@ namespace Bellows {
 		m_SpriteVertices.clear();
 		m_SpriteDraws.clear();
 		m_ParticleVertices.clear();
+		m_CustomParticleVertices.clear();
 		m_ParticleDraws.clear();
 		m_Decals.clear();
 		m_UIVertices.clear();
@@ -2928,7 +2951,8 @@ namespace Bellows {
 			m_TextDraws.push_back(std::move(draw));
 	}
 
-	void SceneRenderer::SubmitParticles(const ParticleQuad* quads, size_t count, bool additive, const Ref<Texture2D>& texture)
+	void SceneRenderer::SubmitParticles(const ParticleQuad* quads, size_t count, bool additive, const Ref<Texture2D>& texture,
+		const ShaderParameters* shader)
 	{
 		if (!quads || count == 0)
 			return;
@@ -2953,11 +2977,20 @@ namespace Bellows {
 			});
 		}
 
+		// A particle_draw shader gets each corner unplaced: the quad's center and its two directions at
+		// rotation 0 (and a stretched one's added length), placed on the GPU after its vertex().
+		const bool custom = shader && shader->GetKind() == CustomShaderKind::ParticleDraw && shader->HasReadyShader();
 		ParticleDraw draw;
 		draw.TextureRef = image;
 		draw.Params[0] = glm::vec4(texture ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f);
 		draw.Additive = additive;
-		draw.FirstVertex = static_cast<uint32_t>(m_ParticleVertices.size());
+		if (custom)
+		{
+			draw.Shader = *shader;
+			draw.ShaderKey = shader;
+		}
+		const auto vertexCount = [&] { return custom ? m_CustomParticleVertices.size() : m_ParticleVertices.size(); };
+		draw.FirstVertex = static_cast<uint32_t>(vertexCount());
 		glm::vec3 center(0.0f);
 		for (uint32_t index : m_ParticleOrder)
 		{
@@ -2966,6 +2999,8 @@ namespace Bellows {
 				continue;
 			const float half = quad.Size * 0.5f;
 			glm::vec3 x, y;
+			glm::vec3 axisX = right, axisY = up;
+			float rotation = 0.0f, stretch = 0.0f;
 			if (quad.Facing == ParticleQuad::FacingMode::Stretched)
 			{
 				// Long along the way it moves (as the camera sees it), wide across it; the texture's
@@ -2976,8 +3011,11 @@ namespace Bellows {
 				const float axisLength = glm::length(quad.Axis);
 				if (acrossLength > 1e-6f && axisLength > 1e-6f)
 				{
-					x = across / acrossLength * half;
-					y = quad.Axis / axisLength * (half + quad.Length * 0.5f);
+					axisX = across / acrossLength;
+					axisY = quad.Axis / axisLength;
+					stretch = quad.Length;
+					x = axisX * half;
+					y = axisY * (half + quad.Length * 0.5f);
 				}
 				else
 				{
@@ -2999,22 +3037,42 @@ namespace Bellows {
 				const float c = std::cos(quad.Rotation), s = std::sin(quad.Rotation);
 				x = (baseX * c + baseY * s) * half;
 				y = (baseY * c - baseX * s) * half;
+				axisX = baseX;
+				axisY = baseY;
+				rotation = quad.Rotation;
 			}
 			const glm::vec4& uv = quad.TexRect;
-			const auto vertex = [&](const glm::vec3& position, float u, float v)
-			{
-				m_ParticleVertices.push_back({ position, glm::vec2(u, v), quad.Color });
-			};
 			// UV (0, 0) is the image's top-left, so v grows downward.
-			vertex(quad.Position - x - y, uv.x, uv.w);
-			vertex(quad.Position + x - y, uv.z, uv.w);
-			vertex(quad.Position + x + y, uv.z, uv.y);
-			vertex(quad.Position - x - y, uv.x, uv.w);
-			vertex(quad.Position + x + y, uv.z, uv.y);
-			vertex(quad.Position - x + y, uv.x, uv.y);
+			if (custom)
+			{
+				const auto corner = [&](float cornerX, float cornerY, float u, float v)
+				{
+					m_CustomParticleVertices.push_back({ quad.Position, glm::vec2(cornerX, cornerY), axisX, axisY, glm::vec3(quad.Size, rotation, stretch),
+						glm::vec2(u, v), quad.Color, glm::vec3(quad.Life, quad.Age, quad.Random), quad.Index, glm::vec4(0.0f) });
+				};
+				corner(-0.5f, -0.5f, uv.x, uv.w);
+				corner(0.5f, -0.5f, uv.z, uv.w);
+				corner(0.5f, 0.5f, uv.z, uv.y);
+				corner(-0.5f, -0.5f, uv.x, uv.w);
+				corner(0.5f, 0.5f, uv.z, uv.y);
+				corner(-0.5f, 0.5f, uv.x, uv.y);
+			}
+			else
+			{
+				const auto vertex = [&](const glm::vec3& position, float u, float v)
+				{
+					m_ParticleVertices.push_back({ position, glm::vec2(u, v), quad.Color });
+				};
+				vertex(quad.Position - x - y, uv.x, uv.w);
+				vertex(quad.Position + x - y, uv.z, uv.w);
+				vertex(quad.Position + x + y, uv.z, uv.y);
+				vertex(quad.Position - x - y, uv.x, uv.w);
+				vertex(quad.Position + x + y, uv.z, uv.y);
+				vertex(quad.Position - x + y, uv.x, uv.y);
+			}
 			center += quad.Position;
 		}
-		draw.VertexCount = static_cast<uint32_t>(m_ParticleVertices.size()) - draw.FirstVertex;
+		draw.VertexCount = static_cast<uint32_t>(vertexCount()) - draw.FirstVertex;
 		if (draw.VertexCount == 0)
 			return;
 		const uint32_t drawn = draw.VertexCount / 6;
@@ -3023,7 +3081,8 @@ namespace Bellows {
 		m_ParticleDraws.push_back(std::move(draw));
 	}
 
-	void SceneRenderer::SubmitGpuParticles(const Ref<GpuParticleEmitter>& emitter, bool additive, const Ref<Texture2D>& texture, const glm::vec3& center)
+	void SceneRenderer::SubmitGpuParticles(const Ref<GpuParticleEmitter>& emitter, bool additive, const Ref<Texture2D>& texture, const glm::vec3& center,
+		const ShaderParameters* shader)
 	{
 		if (!emitter || !emitter->IsValid() || !emitter->HasStepped())
 			return;
@@ -3032,12 +3091,18 @@ namespace Bellows {
 		draw.Params[0] = glm::vec4(texture ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f);
 		draw.Additive = additive;
 		draw.Gpu = emitter;
+		if (shader && shader->GetKind() == CustomShaderKind::ParticleDraw && shader->HasReadyShader())
+		{
+			draw.Shader = *shader;
+			draw.ShaderKey = shader;
+		}
 		draw.Distance = glm::length(center - m_Camera.Position);
 		m_Statistics.Particles += emitter->GetAliveCount();
 		m_ParticleDraws.push_back(std::move(draw));
 	}
 
-	void SceneRenderer::SubmitStrip(const StripPoint* points, size_t count, bool additive, const Ref<Texture2D>& texture, bool repeatTexture)
+	void SceneRenderer::SubmitStrip(const StripPoint* points, size_t count, bool additive, const Ref<Texture2D>& texture, bool repeatTexture,
+		const ShaderParameters* shader, float random)
 	{
 		if (!points || count < 2)
 			return;
@@ -3049,7 +3114,14 @@ namespace Bellows {
 		draw.Params[0] = glm::vec4(texture ? 1.0f : 0.0f, 1.0f, 0.0f, 0.0f);
 		draw.Additive = additive;
 		draw.RepeatTexture = repeatTexture;
-		draw.FirstVertex = static_cast<uint32_t>(m_ParticleVertices.size());
+		const bool custom = shader && shader->GetKind() == CustomShaderKind::ParticleDraw && shader->HasReadyShader();
+		if (custom)
+		{
+			draw.Shader = *shader;
+			draw.ShaderKey = shader;
+		}
+		const auto vertexCount = [&] { return custom ? m_CustomParticleVertices.size() : m_ParticleVertices.size(); };
+		draw.FirstVertex = static_cast<uint32_t>(vertexCount());
 
 		// Each point's side: the one it gives, or else across the strip's direction there and the view
 		// to it, so the strip shows its face to the camera all along. Where it can't be told (two points
@@ -3090,19 +3162,39 @@ namespace Bellows {
 			const StripPoint& b = points[i + 1];
 			if (a.Color.a <= 0.0f && b.Color.a <= 0.0f)
 				continue;
-			const auto vertex = [&](const glm::vec3& position, float u, float v, const glm::vec4& color)
+			if (custom)
 			{
-				m_ParticleVertices.push_back({ position, glm::vec2(u, v), color });
-			};
-			vertex(edge(i, 1.0f), a.U, 0.0f, a.Color);
-			vertex(edge(i, -1.0f), a.U, 1.0f, a.Color);
-			vertex(edge(i + 1, -1.0f), b.U, 1.0f, b.Color);
-			vertex(edge(i, 1.0f), a.U, 0.0f, a.Color);
-			vertex(edge(i + 1, -1.0f), b.U, 1.0f, b.Color);
-			vertex(edge(i + 1, 1.0f), b.U, 0.0f, b.Color);
+				// A particle_draw shader gets each edge corner unplaced: the point, its side, and VERTEX's x
+				// saying which edge (0.5 is V = 0), in widths.
+				const auto corner = [&](size_t point, float sign, float u, float v)
+				{
+					const StripPoint& p = points[point];
+					m_CustomParticleVertices.push_back({ p.Position, glm::vec2(sign, 0.0f), sides[point], glm::vec3(0.0f), glm::vec3(p.Width, 0.0f, 0.0f),
+						glm::vec2(u, v), p.Color, glm::vec3(p.Life, p.Age, random), static_cast<uint32_t>(point), glm::vec4(0.0f) });
+				};
+				corner(i, 0.5f, a.U, 0.0f);
+				corner(i, -0.5f, a.U, 1.0f);
+				corner(i + 1, -0.5f, b.U, 1.0f);
+				corner(i, 0.5f, a.U, 0.0f);
+				corner(i + 1, -0.5f, b.U, 1.0f);
+				corner(i + 1, 0.5f, b.U, 0.0f);
+			}
+			else
+			{
+				const auto vertex = [&](const glm::vec3& position, float u, float v, const glm::vec4& color)
+				{
+					m_ParticleVertices.push_back({ position, glm::vec2(u, v), color });
+				};
+				vertex(edge(i, 1.0f), a.U, 0.0f, a.Color);
+				vertex(edge(i, -1.0f), a.U, 1.0f, a.Color);
+				vertex(edge(i + 1, -1.0f), b.U, 1.0f, b.Color);
+				vertex(edge(i, 1.0f), a.U, 0.0f, a.Color);
+				vertex(edge(i + 1, -1.0f), b.U, 1.0f, b.Color);
+				vertex(edge(i + 1, 1.0f), b.U, 0.0f, b.Color);
+			}
 			center += a.Position;
 		}
-		draw.VertexCount = static_cast<uint32_t>(m_ParticleVertices.size()) - draw.FirstVertex;
+		draw.VertexCount = static_cast<uint32_t>(vertexCount()) - draw.FirstVertex;
 		if (draw.VertexCount == 0)
 			return;
 		const uint32_t segments = draw.VertexCount / 6;
@@ -3332,6 +3424,30 @@ namespace Bellows {
 		// Only GPU emitters: nothing to upload.
 		if (!m_ParticleVertices.empty())
 			commandList->writeBuffer(m_ParticleVertexBuffer, m_ParticleVertices.data(), m_ParticleVertices.size() * sizeof(ParticleVertex));
+		if (m_CustomParticleVertices.size() > m_CustomParticleVertexCapacity)
+		{
+			m_CustomParticleVertexCapacity = std::max<size_t>(m_CustomParticleVertices.size() * 2, 6 * 256);
+			m_CustomParticleVertexBuffer = Renderer::GetDevice()->createBuffer(nvrhi::BufferDesc()
+				.setByteSize(m_CustomParticleVertexCapacity * sizeof(CustomParticleVertex))
+				.setIsVertexBuffer(true)
+				.setInitialState(nvrhi::ResourceStates::VertexBuffer)
+				.setKeepInitialState(true)
+				.setDebugName("CustomParticleVertices"));
+		}
+		for (CustomParticleVertex& vertex : m_CustomParticleVertices)
+			vertex.Center = ToRelative(vertex.Center);
+		if (!m_CustomParticleVertices.empty())
+			commandList->writeBuffer(m_CustomParticleVertexBuffer, m_CustomParticleVertices.data(), m_CustomParticleVertices.size() * sizeof(CustomParticleVertex));
+
+		// particle_draw shaders: pipelines of shaders gone or reloaded (under a new ID) go, and so does the set
+		// of an emitter not drawn with one this frame.
+		std::erase_if(m_ParticleShaderPipelines, [](const auto& entry)
+		{
+			const Ref<CustomShader> shader = entry.second.Shader.lock();
+			return !shader || shader->GetID() != entry.first;
+		});
+		for (auto& [key, set] : m_ParticleShaderSets)
+			set.Used = false;
 
 		// Emitters far to near, so an alpha emitter in front covers one behind it. Distortion goes first,
 		// bending the scene as it was before any particle, and the glows draw over it.
@@ -3363,6 +3479,17 @@ namespace Bellows {
 			state.bindings = { draw.Distort ? m_SceneCopySet.Get() : GetTextureBindingSet(draw.TextureRef->GetHandle(), draw.TextureRef, draw.RepeatTexture),
 				m_FrameSet.Get() };
 			state.vertexBuffers = { nvrhi::VertexBufferBinding().setBuffer(m_ParticleVertexBuffer).setSlot(0).setOffset(0) };
+			if (draw.Shader)
+			{
+				nvrhi::IGraphicsPipeline* pipeline = GetParticleShaderPipeline(draw.Shader->GetShader(), false, draw.Additive);
+				if (!pipeline)
+					continue;
+				CustomShaderSet& set = m_ParticleShaderSets[draw.ShaderKey];
+				set.Used = true;
+				state.pipeline = pipeline;
+				state.bindings[1] = PrepareCustomShaderSet(commandList, set, *draw.Shader, "ParticleShaderSettings");
+				state.vertexBuffers = { nvrhi::VertexBufferBinding().setBuffer(m_CustomParticleVertexBuffer).setSlot(0).setOffset(0) };
+			}
 			commandList->setGraphicsState(state);
 			constants.Params = draw.Params[0];
 			// Particle.frag fogs added light out and covering light over: x + 2 says it's added.
@@ -3375,6 +3502,7 @@ namespace Bellows {
 			commandList->draw(nvrhi::DrawArguments().setVertexCount(draw.VertexCount).setStartVertexLocation(draw.FirstVertex));
 			m_Statistics.DrawCalls++;
 		}
+		std::erase_if(m_ParticleShaderSets, [](const auto& entry) { return !entry.second.Used; });
 	}
 
 	void SceneRenderer::RenderGpuParticles(nvrhi::ICommandList* commandList, const ParticleDraw& draw, const glm::vec3& cameraRight, const glm::vec3& cameraUp)
@@ -3395,6 +3523,16 @@ namespace Bellows {
 		state.framebuffer = m_HDRDepthFramebuffer;
 		state.viewport.addViewportAndScissorRect(nvrhi::Viewport(static_cast<float>(m_RenderWidth), static_cast<float>(m_RenderHeight)));
 		state.bindings = { emitter.GetDrawSet(draw.TextureRef->GetHandle(), Renderer::GetLinearClampSampler(), sorted), m_FrameSet.Get() };
+		if (draw.Shader)
+		{
+			nvrhi::IGraphicsPipeline* pipeline = GetParticleShaderPipeline(draw.Shader->GetShader(), true, draw.Additive);
+			if (!pipeline)
+				return;
+			CustomShaderSet& set = m_ParticleShaderSets[draw.ShaderKey];
+			set.Used = true;
+			state.pipeline = pipeline;
+			state.bindings[1] = PrepareCustomShaderSet(commandList, set, *draw.Shader, "ParticleShaderSettings");
+		}
 		state.indirectParams = emitter.GetArguments();
 		commandList->setGraphicsState(state);
 		ShaderInterop::TextData constants;
@@ -3408,6 +3546,37 @@ namespace Bellows {
 		commandList->setPushConstants(&constants, sizeof(constants));
 		commandList->drawIndirect(0);
 		m_Statistics.DrawCalls++;
+	}
+
+	nvrhi::IGraphicsPipeline* SceneRenderer::GetParticleShaderPipeline(const Ref<CustomShader>& shader, bool gpu, bool additive)
+	{
+		ParticleShaderPipelines& entry = m_ParticleShaderPipelines[shader->GetID()];
+		entry.Shader = shader;
+		const size_t slot = (gpu ? 2 : 0) + (additive ? 0 : 1);
+		if (!entry.Tried[slot])
+		{
+			entry.Tried[slot] = true;
+			// As the built-in particles' pipelines, with the shader's vertex and pixel stages and its settings
+			// in set 1.
+			nvrhi::GraphicsPipelineDesc desc;
+			desc.VS = shader->GetShader(gpu ? CustomShaderStage::GpuParticleVertex : CustomShaderStage::ParticleVertex);
+			desc.PS = shader->GetShader(CustomShaderStage::ParticleFragment);
+			if (!gpu)
+				desc.inputLayout = m_CustomParticleInputLayout;
+			desc.bindingLayouts = { gpu ? Renderer::GetGpuParticleDrawLayout() : Renderer::GetTextBindingLayout(), Renderer::GetEffectShaderBindingLayout() };
+			desc.renderState.rasterState.setCullNone().setDepthClipEnable(true);
+			desc.renderState.depthStencilState.setDepthTestEnable(true).setDepthWriteEnable(false).setDepthFunc(nvrhi::ComparisonFunc::LessOrEqual);
+			nvrhi::BlendState::RenderTarget blend;
+			blend.setBlendEnable(true)
+				.setSrcBlend(nvrhi::BlendFactor::One).setDestBlend(additive ? nvrhi::BlendFactor::One : nvrhi::BlendFactor::InvSrcAlpha)
+				.setSrcBlendAlpha(nvrhi::BlendFactor::Zero).setDestBlendAlpha(nvrhi::BlendFactor::One);
+			desc.renderState.blendState.targets[0] = blend;
+			if (desc.VS && desc.PS)
+				entry.Pipelines[slot] = Renderer::GetDevice()->createGraphicsPipeline(desc, nvrhi::FramebufferInfo().addColorFormat(c_HDRFormat).setDepthFormat(c_DepthFormat));
+			if (!entry.Pipelines[slot])
+				BW_CORE_ERROR("The GPU couldn't make a pipeline for the particle shader '{}': the particles using it are skipped", shader->GetPath());
+		}
+		return entry.Pipelines[slot];
 	}
 
 	nvrhi::IBindingSet* SceneRenderer::GetTextureBindingSet(nvrhi::ITexture* texture, std::shared_ptr<const void> owner, bool repeat)
@@ -3697,6 +3866,24 @@ namespace Bellows {
 			filter(m_SDRTexture, m_SDRFramebuffer);
 	}
 
+	nvrhi::IBindingSet* SceneRenderer::PrepareCustomShaderSet(nvrhi::ICommandList* commandList, CustomShaderSet& set, const ShaderParameters& parameters,
+		const char* name)
+	{
+		nvrhi::IBuffer* settings = set.Settings.Update(commandList, parameters, name);
+		const uint64_t shaderID = parameters.GetShader()->GetID();
+		if (!set.Set || set.BoundBuffer != settings || set.BindingsVersion != parameters.GetBindingsVersion() || set.ShaderID != shaderID)
+		{
+			nvrhi::BindingSetDesc desc;
+			desc.addItem(nvrhi::BindingSetItem::ConstantBuffer(0, m_FrameBuffer));
+			set.Settings.AddBindings(desc, parameters, Renderer::GetLinearWrapSampler());
+			set.Set = Renderer::GetDevice()->createBindingSet(desc, Renderer::GetEffectShaderBindingLayout());
+			set.BoundBuffer = settings;
+			set.BindingsVersion = parameters.GetBindingsVersion();
+			set.ShaderID = shaderID;
+		}
+		return set.Set;
+	}
+
 	nvrhi::IGraphicsPipeline* SceneRenderer::GetScreenEffectPipeline(const Ref<CustomShader>& shader)
 	{
 		auto [found, added] = m_ScreenEffectPipelines.try_emplace(shader->GetID());
@@ -3768,19 +3955,7 @@ namespace Bellows {
 			nvrhi::IGraphicsPipeline* pipeline = GetScreenEffectPipeline(effect.GetShader());
 			if (!pipeline)
 				continue;
-			ScreenEffectState& state = m_ScreenEffectStates[index];
-			nvrhi::IBuffer* settings = state.Settings.Update(commandList, effect, "ScreenEffectSettings");
-			const uint64_t shaderID = effect.GetShader()->GetID();
-			if (!state.Set || state.BoundBuffer != settings || state.BindingsVersion != effect.GetBindingsVersion() || state.ShaderID != shaderID)
-			{
-				nvrhi::BindingSetDesc desc;
-				desc.addItem(nvrhi::BindingSetItem::ConstantBuffer(0, m_FrameBuffer));
-				state.Settings.AddBindings(desc, effect, Renderer::GetLinearWrapSampler());
-				state.Set = Renderer::GetDevice()->createBindingSet(desc, Renderer::GetEffectShaderBindingLayout());
-				state.BoundBuffer = settings;
-				state.BindingsVersion = effect.GetBindingsVersion();
-				state.ShaderID = shaderID;
-			}
+			nvrhi::IBindingSet* effectSet = PrepareCustomShaderSet(commandList, m_ScreenEffectStates[index], effect, "ScreenEffectSettings");
 			// Each effect reads a copy of the image so far and draws over it; the SDR copy for screenshots gets
 			// the same, so a screenshot shows what the player sees.
 			const auto draw = [&](nvrhi::ITexture* image, nvrhi::IFramebuffer* framebuffer)
@@ -3790,7 +3965,7 @@ namespace Bellows {
 				graphics.pipeline = pipeline;
 				graphics.framebuffer = framebuffer;
 				graphics.viewport.addViewportAndScissorRect(nvrhi::Viewport(static_cast<float>(m_ViewportWidth), static_cast<float>(m_ViewportHeight)));
-				graphics.bindings = { m_ScreenEffectSet, state.Set };
+				graphics.bindings = { m_ScreenEffectSet, effectSet };
 				commandList->setGraphicsState(graphics);
 				commandList->draw(nvrhi::DrawArguments().setVertexCount(3));
 			};

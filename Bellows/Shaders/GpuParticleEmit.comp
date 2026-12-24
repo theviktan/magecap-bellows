@@ -6,7 +6,12 @@
 
 layout(local_size_x = 64) in;
 
-#include "Include/GpuParticleBuffers.glsl"
+#include "GpuParticleBuffers.glsl"
+
+// With a particles shader, its start() runs on each new particle.
+#ifdef BELLOWS_CUSTOM
+#include "ParticleMotion.glsl"
+#endif
 
 vec3 SpawnPosition(inout uint state)
 {
@@ -82,7 +87,22 @@ void main()
 	particle.Turning.x = u_Emitter.Turning.x + u_Emitter.Turning.y * RandomSigned(state);
 	particle.Turning.y = u_Emitter.Turning.z + u_Emitter.Turning.w * RandomSigned(state);
 	particle.Turning.z = Random01(state);
-	particle.Turning.w = 0.0;
+	particle.Turning.w = 1.0;
+	particle.Tint = vec4(1.0);
+	particle.Custom = vec4(0.0);
+#ifdef BELLOWS_CUSTOM
+	LoadMotionGlobals(particle, index, 0.0);
+#ifdef BELLOWS_CUSTOM_HAS_START
+	BellowsCustomStart();
+#endif
+	StoreMotionGlobals(particle);
+	// One it turns off at birth is never seen: no size, and gone at the next step.
+	if (!ACTIVE)
+	{
+		particle.Turning.w = 0.0;
+		particle.VelocityLifetime.w = 0.0;
+	}
+#endif
 	b_Particles[index] = particle;
 	b_NextAlive[b_Counters[2] + i] = index;
 }

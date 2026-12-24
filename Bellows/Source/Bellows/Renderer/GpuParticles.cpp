@@ -1,6 +1,7 @@
 #include "bwpch.h"
 #include "Bellows/Renderer/GpuParticles.h"
 
+#include "Bellows/Renderer/CustomShader.h"
 #include "Bellows/Renderer/Renderer.h"
 
 #include <algorithm>
@@ -52,6 +53,7 @@ namespace Bellows {
 		static_assert(sizeof(PassConstants) == 32, "GpuParticlePass layout mismatch");
 
 		constexpr uint32_t c_GroupSize = 64;
+		constexpr uint32_t c_ParticleBytes = 80;	// GpuParticles.glsl's GpuParticle: five vec4s
 		constexpr uint32_t c_PushConstantSlot = 31;	// As the Renderer's binding layouts have it
 
 		uint32_t Groups(uint32_t count)
@@ -93,8 +95,8 @@ namespace Bellows {
 			.setKeepInitialState(true)
 			.setDebugName("GpuParticleConstants"));
 		m_Particles = device->createBuffer(nvrhi::BufferDesc()
-			.setByteSize(static_cast<uint64_t>(m_Capacity) * 48)
-			.setStructStride(48)
+			.setByteSize(static_cast<uint64_t>(m_Capacity) * c_ParticleBytes)
+			.setStructStride(c_ParticleBytes)
 			.setCanHaveUAVs(true)
 			.setInitialState(nvrhi::ResourceStates::UnorderedAccess)
 			.setKeepInitialState(true)
@@ -151,10 +153,48 @@ namespace Bellows {
 		return m_ComputeSets[current];
 	}
 
-	void GpuParticleEmitter::Step(const ShaderInterop::GpuParticleData& data, bool clear)
+	bool GpuParticleEmitter::GetMotionPipelines(const Ref<CustomShader>& shader, nvrhi::IComputePipeline*& emit, nvrhi::IComputePipeline*& update)
+	{
+		std::erase_if(m_MotionPipelines, [](const auto& entry)
+		{
+			const Ref<CustomShader> held = entry.second.Shader.lock();
+			return !held || held->GetID() != entry.first;
+		});
+		auto [found, added] = m_MotionPipelines.try_emplace(shader->GetID());
+		MotionPipelines& pipelines = found->second;
+		if (added)
+		{
+			pipelines.Shader = shader;
+			const auto make = [&](CustomShaderStage stage)
+			{
+				nvrhi::ComputePipelineDesc desc;
+				desc.CS = shader->GetShader(stage);
+				desc.bindingLayouts = { Renderer::GetGpuParticleComputeLayout(), Renderer::GetParticleShaderComputeLayout() };
+				return desc.CS ? Renderer::GetDevice()->createComputePipeline(desc) : nullptr;
+			};
+			pipelines.Emit = make(CustomShaderStage::ParticleStart);
+			pipelines.Update = make(CustomShaderStage::ParticleProcess);
+			if (!pipelines.Emit || !pipelines.Update)
+				BW_CORE_ERROR("The GPU couldn't make the pipelines for the particles shader '{}': the particles move the built-in way", shader->GetPath());
+		}
+		emit = pipelines.Emit;
+		update = pipelines.Update;
+		return emit && update;
+	}
+
+	void GpuParticleEmitter::Step(const ShaderInterop::GpuParticleData& data, bool clear, const ShaderParameters* motion)
 	{
 		if (!m_Valid)
 			return;
+		nvrhi::IComputePipeline* emitPipeline = m_Pipelines->Emit;
+		nvrhi::IComputePipeline* updatePipeline = m_Pipelines->Update;
+		const bool custom = motion && motion->GetKind() == CustomShaderKind::Particles && motion->HasReadyShader()
+			&& GetMotionPipelines(motion->GetShader(), emitPipeline, updatePipeline);
+		if (!custom)
+		{
+			emitPipeline = m_Pipelines->Emit;
+			updatePipeline = m_Pipelines->Update;
+		}
 		m_Data = data;
 		m_Data.Counts.x = std::min(data.Counts.x, m_Capacity);
 		m_Data.Counts.y = m_Capacity;
@@ -167,11 +207,33 @@ namespace Bellows {
 		Renderer::ExecuteImmediate([&](nvrhi::ICommandList* commandList)
 		{
 			commandList->writeBuffer(m_Constants, &m_Data, sizeof(m_Data));
+			if (custom)
+			{
+				nvrhi::IBuffer* settings = m_MotionSettings.Update(commandList, *motion, "ParticleMotionSettings");
+				const uint64_t shaderID = motion->GetShader()->GetID();
+				if (!m_MotionSet || m_MotionBoundBuffer != settings || m_MotionBindingsVersion != motion->GetBindingsVersion() || m_MotionShaderID != shaderID)
+				{
+					nvrhi::BindingSetDesc desc;
+					m_MotionSettings.AddBindings(desc, *motion, Renderer::GetLinearWrapSampler());
+					m_MotionSet = Renderer::GetDevice()->createBindingSet(desc, Renderer::GetParticleShaderComputeLayout());
+					m_MotionBoundBuffer = settings;
+					m_MotionBindingsVersion = motion->GetBindingsVersion();
+					m_MotionShaderID = shaderID;
+				}
+			}
+			// The emit and update passes take the particles shader's settings as set 1.
+			const auto bindingsFor = [&](nvrhi::IComputePipeline* pipeline)
+			{
+				nvrhi::BindingSetVector bindings = { GetComputeSet(current) };
+				if (custom && (pipeline == emitPipeline || pipeline == updatePipeline))
+					bindings.push_back(m_MotionSet);
+				return bindings;
+			};
 			const auto run = [&](nvrhi::IComputePipeline* pipeline, uint32_t groups)
 			{
 				nvrhi::ComputeState state;
 				state.pipeline = pipeline;
-				state.bindings = { GetComputeSet(current) };
+				state.bindings = bindingsFor(pipeline);
 				commandList->setComputeState(state);
 				const PassConstants constants;
 				commandList->setPushConstants(&constants, sizeof(constants));
@@ -182,8 +244,8 @@ namespace Bellows {
 
 			// The live particles, as many as last step left: the dispatch's size is on the GPU.
 			nvrhi::ComputeState update;
-			update.pipeline = m_Pipelines->Update;
-			update.bindings = { GetComputeSet(current) };
+			update.pipeline = updatePipeline;
+			update.bindings = bindingsFor(updatePipeline);
 			update.indirectParams = m_Arguments;
 			commandList->setComputeState(update);
 			const PassConstants constants;
@@ -191,7 +253,7 @@ namespace Bellows {
 			commandList->dispatchIndirect(16);
 
 			run(m_Pipelines->Prepare, 1);
-			run(m_Pipelines->Emit, Groups(m_Data.Counts.x));
+			run(emitPipeline, Groups(m_Data.Counts.x));
 			run(m_Pipelines->Finish, 1);
 			commandList->copyBuffer(readback, 0, m_Counters, 0, 16);
 		});

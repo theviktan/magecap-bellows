@@ -665,6 +665,11 @@ namespace Bellows {
 			case CustomShaderStage::ShadowSkinnedVertex: return "ShadowSkinned.vert";
 			case CustomShaderStage::Shadow: return "Shadow.frag";
 			case CustomShaderStage::ScreenFragment: return "ScreenEffect.frag";
+			case CustomShaderStage::ParticleVertex: return "Particle.vert";
+			case CustomShaderStage::GpuParticleVertex: return "GpuParticle.vert";
+			case CustomShaderStage::ParticleFragment: return "Particle.frag";
+			case CustomShaderStage::ParticleStart: return "GpuParticleEmit.comp";
+			case CustomShaderStage::ParticleProcess: return "GpuParticleUpdate.comp";
 			case CustomShaderStage::Count: break;
 		}
 		return "";
@@ -678,7 +683,12 @@ namespace Bellows {
 			case CustomShaderStage::SkinnedVertex:
 			case CustomShaderStage::ShadowVertex:
 			case CustomShaderStage::ShadowSkinnedVertex:
+			case CustomShaderStage::ParticleVertex:
+			case CustomShaderStage::GpuParticleVertex:
 				return CustomShaderStageType::Vertex;
+			case CustomShaderStage::ParticleStart:
+			case CustomShaderStage::ParticleProcess:
+				return CustomShaderStageType::Compute;
 			default:
 				return CustomShaderStageType::Pixel;
 		}
@@ -689,6 +699,13 @@ namespace Bellows {
 		switch (stage)
 		{
 			case CustomShaderStage::ScreenFragment: return CustomShaderKind::Screen;
+			case CustomShaderStage::ParticleVertex:
+			case CustomShaderStage::GpuParticleVertex:
+			case CustomShaderStage::ParticleFragment:
+				return CustomShaderKind::ParticleDraw;
+			case CustomShaderStage::ParticleStart:
+			case CustomShaderStage::ParticleProcess:
+				return CustomShaderKind::Particles;
 			default: return CustomShaderKind::Surface;
 		}
 	}
@@ -1049,6 +1066,13 @@ namespace Bellows {
 				std::string function = GetCustomShaderEntryName(static_cast<CustomShaderEntry>(index));
 				function[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(function[0])));
 				include += "\nvoid BellowsCustom" + function + "()\n{\n" + named(description.Bodies[index]) + "}\n";
+			}
+			// A texture setting's name is a #define for the shader's own code, above. The engine shader's code
+			// after this include may use the same word for its own (a local 'noise'), so it ends here.
+			for (const ShaderSetting& setting : description.Settings)
+			{
+				if (setting.Type == ShaderSettingType::Texture)
+					include += "#undef " + setting.Name + "\n";
 			}
 			include += "\n#endif\n";
 			return include;

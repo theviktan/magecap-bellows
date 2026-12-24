@@ -1287,6 +1287,13 @@ while you edit; play starts each one afresh.
   alpha]` keys (each 0 to 1; alpha may be left out). Values go in a straight line between keys and
   stay level past the ends; keys are put in time order. An empty list (`[]`) goes back to start and
   end.
+* Custom shaders (`docs/Shaders.md`): `draw_shader`, a `particle_draw` shader that changes how the
+  particles look, and `motion_shader`, a `particles` shader that moves them (GPU particles only), each
+  a `.bshader` asset path or `""` for none. `set_draw_shader_parameter(name, value)` and
+  `get_draw_shader_parameter(name)` set and read one of its settings (a number, `True` or `False`, a
+  vector, `Vec4` or `Color`, or a texture's path), and read-only `draw_shader_parameters` and
+  `draw_shader_errors` list its settings' names and why it isn't used; the `motion_shader` ones are
+  alike. A file that isn't a shader of that kind raises `ValueError`.
 * Flipbooks (an animated texture sheet): `flipbook_columns` and `flipbook_rows` (1 to 16; frames
   go left to right, then top to bottom), `flipbook_fps` (0 plays the sheet once over each
   particle's life) and `flipbook_random_start`.
@@ -1378,6 +1385,9 @@ comet tails, spell streaks, tire marks. It is drawn with the particles. It recor
   alpha]` keys along it. `intensity` (above 1 it glows), `blend` (`"additive"` or `"alpha"`).
 * `texture` (an image asset; empty is soft toward its edges) and `texture_mode`: `"stretch"` lays it
   once along the whole trail, `"tile"` repeats it every `tile_length` meters.
+* `shader`, a `particle_draw` shader (`docs/Shaders.md`) that changes how it looks, or `""` for none,
+  with `set_shader_parameter(name, value)`, `get_shader_parameter(name)` and read-only
+  `shader_parameters` and `shader_errors`, as a ParticleEmitter's `draw_shader` has them.
 * `clear()` forgets every point (after a teleport); read-only `point_count`.
 
 Values out of range, NaN, an unknown blend, texture mode or facing, or a malformed curve key raise `ValueError`.
@@ -1401,6 +1411,8 @@ editor too.
   `intensity` (above 1 it glows), `blend` (`"additive"` or `"alpha"`).
 * `texture` (an image asset, repeated every `tile_length` meters, 0.01 to 1000; empty is soft
   toward its edges) and `scroll_speed` (tiles per second, -1000 to 1000) to make it flow.
+* `shader`, a `particle_draw` shader that changes how it looks, with `set_shader_parameter`,
+  `get_shader_parameter`, `shader_parameters` and `shader_errors`, as a Trail has them.
 * Wobble for lightning and energy: `segments` (1 to 256), `noise_amplitude` (meters, 0 to 100; 0
   is a straight beam), `noise_frequency` (waves along it, 0 to 100) and `noise_speed` (how fast it
   writhes, 0 to 1000). The two ends stay put.

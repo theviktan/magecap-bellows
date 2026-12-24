@@ -405,8 +405,11 @@ TEST_CASE("A scene's mesh emitter: chunks land on colliders in play, pass throug
 		top = std::max(top, chunk.Position.y);
 		landedCount += chunk.Landed ? 1 : 0;
 	}
-	// Forty chunks dropped on one spot can't all lie on the floor: they pile up.
-	CHECK(top > 0.3f);
+	// Forty chunks dropped on one spot can't all lie on the floor: they pile up. A 25 cm chunk alone on the
+	// floor is at most its corner's height up (0.2165 m), so one higher is lying on others. How the pile
+	// settles changes with the build's floating-point (a Release build's stood 0.29 m high, a Debug build's
+	// higher), so this checks only that it is a pile.
+	CHECK(top > 0.24f);
 	CHECK(landedCount >= 30);
 	const glm::vec3 crateEnd = heavy->GetWorldTransform(heavyCrate)[3];
 	CHECK(glm::length(crateEnd - crateStart) > 0.05f);
