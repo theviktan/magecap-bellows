@@ -33,6 +33,7 @@ namespace Bellows {
 			nvrhi::BindingLayoutHandle LineLayout;
 			nvrhi::BindingLayoutHandle TextLayout;
 			nvrhi::BindingLayoutHandle FrameLayout;
+			nvrhi::BindingLayoutHandle EffectShaderLayout;
 			nvrhi::BindingLayoutHandle GpuParticleComputeLayout;
 			nvrhi::BindingLayoutHandle GpuParticleDrawLayout;
 
@@ -215,6 +216,20 @@ namespace Bellows {
 				desc.setRegisterSpaceAndDescriptorSet(1);
 				desc.addItem(nvrhi::BindingLayoutItem::VolatileConstantBuffer(0));
 				s_Data->FrameLayout = device->createBindingLayout(desc);
+			}
+			{
+				// Set 1 of a screen effect's custom shader: the frame's data, then
+				// the shader's settings, textures and sampler (CustomShader.h).
+				nvrhi::BindingLayoutDesc desc;
+				desc.visibility = nvrhi::ShaderType::All;
+				desc.bindingOffsets = c_NoBindingOffsets;
+				desc.setRegisterSpaceAndDescriptorSet(1);
+				desc.addItem(nvrhi::BindingLayoutItem::VolatileConstantBuffer(0));
+				desc.addItem(nvrhi::BindingLayoutItem::ConstantBuffer(CustomShaders::c_SettingsBinding));
+				for (uint32_t slot = 0; slot < CustomShaders::c_MaxTextures; slot++)
+					desc.addItem(nvrhi::BindingLayoutItem::Texture_SRV(CustomShaders::c_FirstTextureBinding + slot));
+				desc.addItem(nvrhi::BindingLayoutItem::Sampler(CustomShaders::c_SamplerBinding));
+				s_Data->EffectShaderLayout = device->createBindingLayout(desc);
 			}
 			{
 				// A GPU emitter's settings, its particles, lists, counters, draw arguments and sort lists.
@@ -564,6 +579,7 @@ namespace Bellows {
 	nvrhi::IBindingLayout* Renderer::GetLineBindingLayout() { return s_Data->LineLayout; }
 	nvrhi::IBindingLayout* Renderer::GetTextBindingLayout() { return s_Data->TextLayout; }
 	nvrhi::IBindingLayout* Renderer::GetFrameBindingLayout() { return s_Data->FrameLayout; }
+	nvrhi::IBindingLayout* Renderer::GetEffectShaderBindingLayout() { return s_Data->EffectShaderLayout; }
 	nvrhi::IBindingLayout* Renderer::GetGpuParticleComputeLayout() { return s_Data->GpuParticleComputeLayout; }
 	nvrhi::IBindingLayout* Renderer::GetGpuParticleDrawLayout() { return s_Data->GpuParticleDrawLayout; }
 

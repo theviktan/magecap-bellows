@@ -3513,12 +3513,15 @@ namespace Bellows {
 			renderer->GetSettings().ShowSelectionOutline = false;
 			renderer->GetSettings().ShowSelectionGlow = false;
 			renderer->GetSettings().ShowUI = false;
+			renderer->GetSettings().ShowScreenEffects = true;
 			renderer->SetViewportSize(texture->GetWidth(), texture->GetHeight());
 			RenderCamera camera;
 			if (!GetCameraView(cameraEntity, glm::vec2(static_cast<float>(texture->GetWidth()), static_cast<float>(texture->GetHeight())), camera))
 				continue;
 			m_RenderingCameraTextures = true;
+			m_CameraTextureEntity = handle;
 			OnRender(*renderer, camera);
+			m_CameraTextureEntity = entt::null;
 			m_RenderingCameraTextures = false;
 			texture->DrawFrom(renderer->GetFinalImage());
 			drawn.insert(cameraEntity.GetUUID());
@@ -3623,6 +3626,26 @@ namespace Bellows {
 		UpdateRuntimeCaches();
 		UpdateHiddenParts();
 
+		// The screen effects of the camera the view is drawn through: a camera drawing into its texture, or the
+		// game's primary camera, which the editor's scene view shows too (SceneRendererSettings::ShowScreenEffects
+		// lets it hide them).
+		{
+			std::vector<ShaderParameters> effects;
+			Entity effectCamera = m_RenderingCameraTextures ? Entity(m_CameraTextureEntity, this) : GetPrimaryCameraEntity();
+			if (effectCamera && !m_Registry.all_of<InactiveComponent>(effectCamera))
+			{
+				if (const auto* screenEffects = effectCamera.TryGetComponent<ScreenEffectsComponent>())
+				{
+					for (const ScreenEffect& effect : screenEffects->Effects)
+					{
+						if (effect.Enabled && effect.Parameters.HasReadyShader())
+							effects.push_back(effect.Parameters);
+					}
+				}
+			}
+			renderer.SetScreenEffects(std::move(effects));
+		}
+
 		// Entities of groups hidden in the editor, with everything under them (editor view only).
 		std::unordered_set<entt::entity> hidden;
 		if (editorView && std::any_of(m_Groups.begin(), m_Groups.end(), [](const SceneGroup& group) { return group.HiddenInEditor; }))
@@ -3645,6 +3668,7 @@ namespace Bellows {
 		const bool showOutline = settings.ShowSelectionOutline;
 		const bool showGlow = settings.ShowSelectionGlow;
 		const bool showUI = settings.ShowUI;
+		const bool showScreenEffects = settings.ShowScreenEffects;
 		const float gridCellSize = settings.GridCellSize;
 		const int gridMajorEvery = settings.GridMajorEvery;
 		const glm::vec4 outlineColor = settings.OutlineColor;
@@ -3654,6 +3678,7 @@ namespace Bellows {
 		settings.ShowSelectionOutline = showOutline;
 		settings.ShowSelectionGlow = showGlow;
 		settings.ShowUI = showUI;
+		settings.ShowScreenEffects = showScreenEffects;
 		settings.GridCellSize = gridCellSize;
 		settings.GridMajorEvery = gridMajorEvery;
 		settings.OutlineColor = outlineColor;

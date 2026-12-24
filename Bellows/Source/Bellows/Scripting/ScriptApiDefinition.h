@@ -106,6 +106,16 @@ namespace Bellows::Scripting {
 			return effects[static_cast<size_t>(index)];
 		}
 
+		inline ScreenEffect& RequireScreenEffect(const ScreenEffectsRef& r, int index)
+		{
+			std::vector<ScreenEffect>& effects = r.Get().Effects;
+			if (index < 0 || static_cast<size_t>(index) >= effects.size())
+				throw ScriptValueError("ScreenEffects has " + std::to_string(effects.size()) + (effects.size() == 1 ? " effect" : " effects")
+					+ "; there's no number " + ShowPosition(index) + (effects.empty() ? std::string()
+					: effects.size() == 1 ? " (it's " + ShowPosition(0) + ")" : " (they're " + ShowPositions(effects.size()) + ")"));
+			return effects[static_cast<size_t>(index)];
+		}
+
 		inline AudioEffectType RequireEffectName(const std::string& name)
 		{
 			if (std::optional<AudioEffectType> type = AudioEffects::FromName(name))
@@ -4582,6 +4592,66 @@ namespace Bellows::Scripting {
 					throw ScriptValueError("A Decal's sort_order is from -1000 to 1000");
 				r.Get().SortOrder = v;
 			}, "Higher ones are drawn on top of lower ones (and win when too many are in view)");
+
+		auto screenEffects = api.template Class<ScreenEffectsRef>("ScreenEffects",
+			"On a camera: full-screen effects that run in order over what it draws, each a screen shader (.bshader with "
+			"shader_type screen) and its settings; see docs/Shaders.md. The first effect is {first}");
+		screenEffects.ReadOnly("effect_count", [](const ScreenEffectsRef& r) { return static_cast<int>(r.Get().Effects.size()); },
+			"How many effects it has, on or off");
+		screenEffects.Method("add_effect", [](const ScreenEffectsRef& r, const std::string& shader)
+			{
+				std::vector<ScreenEffect>& effects = r.Get().Effects;
+				if (effects.size() >= ScreenEffectsComponent::MaxEffects)
+					throw ScriptValueError("ScreenEffects has " + std::to_string(ScreenEffectsComponent::MaxEffects) + " effects, the most it can have");
+				ScreenEffect effect;
+				Detail::SetShaderPath(effect.Parameters, shader);
+				effects.push_back(std::move(effect));
+				return ScriptPosition { static_cast<int>(effects.size() - 1) };
+			}, "Adds an effect at the end, running after the others, with a screen shader's path (or \"\" to set it later); "
+			"gives back its number", Arg("shader", std::string()));
+		screenEffects.Method("remove_effect", [](const ScreenEffectsRef& r, ScriptPosition index)
+			{
+				Detail::RequireScreenEffect(r, index.Value);
+				r.Get().Effects.erase(r.Get().Effects.begin() + index.Value);
+			}, "Removes the effect with that number; the ones after it move up", Arg("index"));
+		screenEffects.Method("move_effect", [](const ScreenEffectsRef& r, ScriptPosition index, ScriptPosition to)
+			{
+				Detail::RequireScreenEffect(r, index.Value);
+				Detail::RequireScreenEffect(r, to.Value);
+				std::vector<ScreenEffect>& effects = r.Get().Effects;
+				ScreenEffect moved = std::move(effects[static_cast<size_t>(index.Value)]);
+				effects.erase(effects.begin() + index.Value);
+				effects.insert(effects.begin() + to.Value, std::move(moved));
+			}, "Moves an effect to another number in the order, the others making room", Arg("index"), Arg("to"));
+		screenEffects.Method("get_effect_shader", [](const ScreenEffectsRef& r, ScriptPosition index)
+			{
+				return Detail::RequireScreenEffect(r, index.Value).Parameters.ShaderPath;
+			}, "The screen shader's path of that effect, or \"\" for none", Arg("index"));
+		screenEffects.Method("set_effect_shader", [](const ScreenEffectsRef& r, ScriptPosition index, const std::string& shader)
+			{
+				Detail::SetShaderPath(Detail::RequireScreenEffect(r, index.Value).Parameters, shader);
+			}, "Sets that effect's screen shader by its path (\"\" for none)", Arg("index"), Arg("shader"));
+		screenEffects.Method("is_effect_enabled", [](const ScreenEffectsRef& r, ScriptPosition index)
+			{
+				return Detail::RequireScreenEffect(r, index.Value).Enabled;
+			}, "Whether that effect runs", Arg("index"));
+		screenEffects.Method("set_effect_enabled", [](const ScreenEffectsRef& r, ScriptPosition index, bool enabled)
+			{
+				Detail::RequireScreenEffect(r, index.Value).Enabled = enabled;
+			}, "Turns that effect on or off, keeping its shader and settings", Arg("index"), Arg("enabled"));
+		screenEffects.Method("set_effect_parameter", [](const ScreenEffectsRef& r, ScriptPosition index, const std::string& name, const ScriptValue& value)
+			{
+				Detail::SetShaderParameter(Detail::RequireScreenEffect(r, index.Value).Parameters, "Screen effect " + ShowPosition(index.Value), name, value);
+			}, "Sets one of that effect's shader settings: a number, true or false, a vector, Vec4 or Color, or a texture's path",
+			Arg("index"), Arg("name"), Arg("value"));
+		screenEffects.Method("get_effect_parameter", [](const ScreenEffectsRef& r, ScriptPosition index, const std::string& name)
+			{
+				return Detail::GetShaderParameter(Detail::RequireScreenEffect(r, index.Value).Parameters, "Screen effect " + ShowPosition(index.Value), name);
+			}, "One of that effect's shader settings, or the shader's default", Arg("index"), Arg("name"));
+		screenEffects.Method("effect_errors", [](const ScreenEffectsRef& r, ScriptPosition index)
+			{
+				return Detail::RequireScreenEffect(r, index.Value).Parameters.GetErrors();
+			}, "Why that effect's shader isn't used, as 'file:line: message' (empty when it is)", Arg("index"));
 
 		auto camera2D = api.template Class<Camera2DRef>("Camera2D",
 			"Makes the entity's Camera a 2D camera: orthographic, looking down -Z, with zoom, pixel-perfect sizing, following an "

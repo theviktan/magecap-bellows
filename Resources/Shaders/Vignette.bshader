@@ -1,0 +1,21 @@
+shader_type screen;
+
+// Darkens the edges of the screen, drawing the eye to the middle, as an old lens does.
+
+// How dark the corners get: 0 leaves them alone, 1 makes them black.
+uniform float strength : range(0.0, 1.0) = 0.5;
+// How far in from the edges the darkening starts: bigger reaches further toward the middle.
+uniform float size : range(0.0, 1.0) = 0.45;
+// The color the edges fade toward.
+uniform vec3 tint : color = vec3(0.0, 0.0, 0.0);
+
+void fragment() {
+	// 0 at the middle and 1 in the corners, following the screen's shape.
+	vec2 fromMiddle = (SCREEN_UV - 0.5) * 2.0;
+	float reach = length(fromMiddle) / sqrt(2.0);
+
+	// A little size even at 0, so the fade always has two different ends.
+	float spread = max(size, 0.01);
+	float edge = smoothstep(1.0 - spread, 1.0 + spread * 0.5, reach);
+	COLOR.rgb = mix(COLOR.rgb, tint, edge * strength);
+}

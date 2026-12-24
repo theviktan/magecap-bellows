@@ -22,8 +22,9 @@ can drive end to end.
   Imported models get simpler levels of detail (meshoptimizer), drawn where the difference is under a pixel,
   and occlusion culling leaves out what the biggest things in view hide, without changing the picture.
   **Custom shaders** (`.bshader`, Godot-style GLSL) give a material a look of its own: wind, dissolves,
-  toon shading, moving water, with settings in the Inspector and changes shown as soon as they're saved
-  ([docs/Shaders.md](docs/Shaders.md)).
+  toon shading, moving water, with settings in the Inspector and changes shown as soon as they're saved.
+  A camera's **Screen Effects** run screen shaders over the whole picture: vignettes, black and white,
+  big pixels, haze by distance ([docs/Shaders.md](docs/Shaders.md)).
 * **Terrain**: heightmap ground with up to eight painted texture layers (images, tints, normal maps),
   holes, shadows and collision, shaped and painted from scripts.
 * **Skeletal animation**: rigged, animated glTF models play their clips (walk, run, wave) through

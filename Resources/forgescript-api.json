@@ -6979,6 +6979,164 @@
 			]
 		},
 		{
+			"name": "ScreenEffects",
+			"doc": "On a camera: full-screen effects that run in order over what it draws, each a screen shader (.bshader with shader_type screen) and its settings; see docs/Shaders.md. The first effect is 1",
+			"members": [
+				{
+					"name": "effect_count",
+					"kind": "property",
+					"type": "int",
+					"readonly": true,
+					"doc": "How many effects it has, on or off"
+				},
+				{
+					"name": "add_effect",
+					"kind": "method",
+					"params": [
+						{
+							"name": "shader",
+							"type": "str",
+							"default": ""
+						}
+					],
+					"returns": "int",
+					"doc": "Adds an effect at the end, running after the others, with a screen shader's path (or \"\" to set it later); gives back its number"
+				},
+				{
+					"name": "remove_effect",
+					"kind": "method",
+					"params": [
+						{
+							"name": "index",
+							"type": "int"
+						}
+					],
+					"returns": "None",
+					"doc": "Removes the effect with that number; the ones after it move up"
+				},
+				{
+					"name": "move_effect",
+					"kind": "method",
+					"params": [
+						{
+							"name": "index",
+							"type": "int"
+						},
+						{
+							"name": "to",
+							"type": "int"
+						}
+					],
+					"returns": "None",
+					"doc": "Moves an effect to another number in the order, the others making room"
+				},
+				{
+					"name": "get_effect_shader",
+					"kind": "method",
+					"params": [
+						{
+							"name": "index",
+							"type": "int"
+						}
+					],
+					"returns": "str",
+					"doc": "The screen shader's path of that effect, or \"\" for none"
+				},
+				{
+					"name": "set_effect_shader",
+					"kind": "method",
+					"params": [
+						{
+							"name": "index",
+							"type": "int"
+						},
+						{
+							"name": "shader",
+							"type": "str"
+						}
+					],
+					"returns": "None",
+					"doc": "Sets that effect's screen shader by its path (\"\" for none)"
+				},
+				{
+					"name": "is_effect_enabled",
+					"kind": "method",
+					"params": [
+						{
+							"name": "index",
+							"type": "int"
+						}
+					],
+					"returns": "bool",
+					"doc": "Whether that effect runs"
+				},
+				{
+					"name": "set_effect_enabled",
+					"kind": "method",
+					"params": [
+						{
+							"name": "index",
+							"type": "int"
+						},
+						{
+							"name": "enabled",
+							"type": "bool"
+						}
+					],
+					"returns": "None",
+					"doc": "Turns that effect on or off, keeping its shader and settings"
+				},
+				{
+					"name": "set_effect_parameter",
+					"kind": "method",
+					"params": [
+						{
+							"name": "index",
+							"type": "int"
+						},
+						{
+							"name": "name",
+							"type": "str"
+						},
+						{
+							"name": "value",
+							"type": "Value"
+						}
+					],
+					"returns": "None",
+					"doc": "Sets one of that effect's shader settings: a number, true or false, a vector, Vec4 or Color, or a texture's path"
+				},
+				{
+					"name": "get_effect_parameter",
+					"kind": "method",
+					"params": [
+						{
+							"name": "index",
+							"type": "int"
+						},
+						{
+							"name": "name",
+							"type": "str"
+						}
+					],
+					"returns": "Value",
+					"doc": "One of that effect's shader settings, or the shader's default"
+				},
+				{
+					"name": "effect_errors",
+					"kind": "method",
+					"params": [
+						{
+							"name": "index",
+							"type": "int"
+						}
+					],
+					"returns": "list[str]",
+					"doc": "Why that effect's shader isn't used, as 'file:line: message' (empty when it is)"
+				}
+			]
+		},
+		{
 			"name": "Camera2D",
 			"doc": "Makes the entity's Camera a 2D camera: orthographic, looking down -Z, with zoom, pixel-perfect sizing, following an entity and limits. The Camera's orthographic_size is its view's height at zoom 1",
 			"members": [

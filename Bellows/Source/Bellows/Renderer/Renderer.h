@@ -51,6 +51,9 @@ namespace Bellows {
 		static nvrhi::IBindingLayout* GetLineBindingLayout();		// debug lines
 		static nvrhi::IBindingLayout* GetTextBindingLayout();		// text: font atlas, sampler, push constants
 		static nvrhi::IBindingLayout* GetFrameBindingLayout();		// set 1: the frame's data (particles' fog)
+		// Set 1 of a screen effect's custom shader: the frame's data (binding 0) and the
+		// shader's settings, textures and sampler (CustomShaders::c_SettingsBinding to c_SamplerBinding).
+		static nvrhi::IBindingLayout* GetEffectShaderBindingLayout();
 		static nvrhi::IBindingLayout* GetGpuParticleComputeLayout();	// GPU particles' compute passes (GpuParticleBuffers.glsl)
 		static nvrhi::IBindingLayout* GetGpuParticleDrawLayout();	// GPU particles' draw (GpuParticle.vert, Particle.frag)
 

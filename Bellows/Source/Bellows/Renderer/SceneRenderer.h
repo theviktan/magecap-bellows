@@ -9,6 +9,7 @@
 #include "Bellows/Renderer/Material.h"
 #include "Bellows/Renderer/Mesh.h"
 #include "Bellows/Renderer/ShaderInterop.h"
+#include "Bellows/Renderer/ShaderParameters.h"
 #include "Bellows/Renderer/TerrainRenderData.h"
 #include "Bellows/Renderer/Texture.h"
 #include "Bellows/Text/Font.h"
@@ -129,6 +130,7 @@ namespace Bellows {
 		bool ShowSelectionOutline = true;
 		bool ShowSelectionGlow = true;		// A faint glow fading out around the selection's outline
 		bool ShowUI = true;					// Screen UI (the editor can hide it while editing the 3D scene)
+		bool ShowScreenEffects = true;		// The camera's screen effects (the editor can hide them while editing)
 		glm::vec4 OutlineColor { 1.0f, 0.52f, 0.12f, 1.0f };
 	};
 
@@ -420,6 +422,11 @@ namespace Bellows {
 		// The color-blind filter (ColorBlindFilter.h) drawn over the finished frame, UI included: a
 		// correction matrix in linear RGB; the identity (the default) draws no filter.
 		void SetColorFilter(const glm::mat3& correction) { m_ColorFilter = correction; }
+		// The screen effects of the camera this view is drawn through (Screen Effects component), in the order
+		// they run: each a screen shader and its settings. Drawn after the world's sprites and text, before the
+		// editor's overlays and the game's UI, into the SDR copy for screenshots too. One without a ready
+		// screen shader is skipped, and none run while SceneRendererSettings::ShowScreenEffects is off.
+		void SetScreenEffects(std::vector<ShaderParameters> effects) { m_ScreenEffects = std::move(effects); }
 
 		// Records and submits all passes.
 		void EndScene();
@@ -653,6 +660,8 @@ namespace Bellows {
 		void RenderUI(nvrhi::ICommandList* commandList);
 		void RenderSelectionOutline(nvrhi::ICommandList* commandList);
 		void RenderColorFilter(nvrhi::ICommandList* commandList);
+		void RenderScreenEffects(nvrhi::ICommandList* commandList);
+		nvrhi::IGraphicsPipeline* GetScreenEffectPipeline(const Ref<CustomShader>& shader);
 		// A texture and sampler set for the text and UI pipelines. 'owner' keeps the texture alive while
 		// the set exists; sets whose owner nothing else holds are dropped at the next BeginScene.
 		nvrhi::IBindingSet* GetTextureBindingSet(nvrhi::ITexture* texture, std::shared_ptr<const void> owner, bool repeat = false);
@@ -928,6 +937,23 @@ namespace Bellows {
 		nvrhi::BufferHandle m_ColorFilterConstants;
 		nvrhi::TextureHandle m_ColorFilterSource;
 		nvrhi::BindingSetHandle m_ColorFilterSet;
+		// Screen effects: what each one binds (its settings in set 1), kept by its place in the list; the
+		// pipelines by shader ID; and the copy each one reads the image so far from.
+		struct ScreenEffectState
+		{
+			ShaderSettingsBuffer Settings;
+			nvrhi::BindingSetHandle Set;
+			nvrhi::IBuffer* BoundBuffer = nullptr;
+			uint64_t BindingsVersion = 0;
+			uint64_t ShaderID = 0;
+		};
+		std::vector<ShaderParameters> m_ScreenEffects;
+		std::vector<ScreenEffectState> m_ScreenEffectStates;
+		std::unordered_map<uint64_t, nvrhi::GraphicsPipelineHandle> m_ScreenEffectPipelines;
+		nvrhi::BufferHandle m_ScreenEffectConstants;
+		nvrhi::TextureHandle m_ScreenEffectSource;
+		nvrhi::ITexture* m_ScreenEffectDepth = nullptr;
+		nvrhi::BindingSetHandle m_ScreenEffectSet;
 		nvrhi::GraphicsPipelineHandle m_TextPipeline, m_TextIDPipeline;
 		nvrhi::GraphicsPipelineHandle m_SpritePipeline, m_SpriteIDPipeline, m_SpriteDepthPipeline;
 		nvrhi::GraphicsPipelineHandle m_UIPipeline, m_UIIDPipeline;

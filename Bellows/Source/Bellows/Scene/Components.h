@@ -13,6 +13,7 @@
 #include "Bellows/Renderer/Environment.h"
 #include "Bellows/Renderer/Material.h"
 #include "Bellows/Renderer/Mesh.h"
+#include "Bellows/Renderer/ShaderParameters.h"
 #include "Bellows/Scene/Effect.h"
 #include "Bellows/Scene/PathCurve.h"
 #include "Bellows/Scene/ScriptField.h"
@@ -542,6 +543,23 @@ namespace Bellows {
 		std::string TargetTexture;
 
 		glm::mat4 GetProjection(float aspectRatio) const;
+	};
+
+	// One full-screen effect: a screen shader (a .bshader with shader_type screen) and the values it gives
+	// the shader's settings. Without a shader that compiled, it does nothing.
+	struct ScreenEffect
+	{
+		bool Enabled = true;
+		ShaderParameters Parameters { CustomShaderKind::Screen };
+	};
+
+	// On a camera: effects that run in order over what the camera draws (the game's view, or the texture it
+	// draws into), after the world's sprites and text and before the editor's overlays and the game's UI.
+	// The editor's scene view runs the primary camera's too, unless its Screen Effects toggle hides them.
+	struct ScreenEffectsComponent
+	{
+		static constexpr size_t MaxEffects = 16;
+		std::vector<ScreenEffect> Effects;
 	};
 
 	// Makes the entity's Camera a 2D camera (it's added with one): always orthographic, looking down -Z,
@@ -1975,7 +1993,7 @@ namespace Bellows {
 	{
 	};
 
-	using AllComponents = ComponentGroup<TransformComponent, RelationshipComponent, MeshRendererComponent, MeshInstancesComponent, TerrainComponent, VoxelTerrainComponent, AnimatorComponent, NavAgentComponent, NavLinkComponent, BoneAttachmentComponent, CameraComponent, Camera2DComponent,
+	using AllComponents = ComponentGroup<TransformComponent, RelationshipComponent, MeshRendererComponent, MeshInstancesComponent, TerrainComponent, VoxelTerrainComponent, AnimatorComponent, NavAgentComponent, NavLinkComponent, BoneAttachmentComponent, CameraComponent, Camera2DComponent, ScreenEffectsComponent,
 		SpriteRendererComponent, SpriteAnimatorComponent, TimelineComponent, TileMapComponent, DirectionalLightComponent, PointLightComponent, SpotLightComponent, AreaLightComponent, GIVolumeComponent, ReflectionProbeComponent, SkyLightComponent,
 		RigidBodyComponent, BoxColliderComponent, SphereColliderComponent, CapsuleColliderComponent, MeshColliderComponent, JointComponent, RagdollComponent, CharacterControllerComponent,
 		RigidBody2DComponent, BoxCollider2DComponent, CircleCollider2DComponent, CapsuleCollider2DComponent,

@@ -147,6 +147,64 @@ map, roughness, normal map and so on), so a shader only changes what it needs to
 `discard;` in `surface()` leaves a hole there. Every pass runs `surface()`, so the hole goes through
 the mesh's shadow too, whatever the material's Alpha Mode.
 
+## Screen effects (`shader_type screen`)
+
+A screen shader changes the whole picture a camera sees, one pixel at a time: black and white, a
+vignette, big pixels, a haze that thickens with distance. Effects run after the scene is drawn and
+tone-mapped and after sprites and world text, and before the game's UI, so menus and health bars stay
+as they are. Screenshots show them, as the player sees them.
+
+1. In the **Content** panel, choose **Create > Shader > Vignette** (or another screen starter below).
+2. Select the camera the game looks through (the entity with the **Camera** marked **Primary**).
+3. In the **Inspector**, click **Add Component** and choose **Rendering > Screen Effects**.
+4. Click **Add Effect**, then drag `Vignette.bshader` from the Content panel onto the effect's
+   **Shader** field (or click the field and pick it). Its settings appear under it.
+5. The viewport shows the effect right away, while you edit. To hide the main camera's effects while you
+   work, click the **Screen Effects** button (the aperture icon) at the viewport's top right, or use
+   **View > Screen Effects**; through the game camera (Play) they always show, as the player sees them.
+
+A camera holds up to 16 effects, which run in order from the top: each one starts from what the one
+above it made. **Up** and **Down** change the order, **Remove** takes one out, and **Enabled** turns one
+off while keeping its settings. A Camera drawing into a texture (its **Target Texture**) runs its own
+effects into that texture.
+
+| Starter | What it does |
+|---------|--------------|
+| **Vignette** | Darkens the edges toward a color you choose. |
+| **Black and White** | Turns the picture gray, all the way or part of it, with an optional tint. |
+| **Pixelate** | Draws the picture in big square pixels. |
+| **Depth Haze** | A haze that starts some meters from the camera and thickens with distance. |
+
+```glsl
+shader_type screen;
+
+uniform float amount : range(0.0, 1.0) = 1.0;
+
+void fragment() {
+	float gray = dot(COLOR.rgb, vec3(0.2126, 0.7152, 0.0722));
+	COLOR.rgb = mix(COLOR.rgb, vec3(gray), amount);
+}
+```
+
+`fragment()` runs for each pixel of the screen. `COLOR` starts as that pixel of the picture so far, and
+what the function leaves in it is the new pixel.
+
+| Name | Type | |
+|------|------|-|
+| `COLOR` | `vec4` | The pixel. Change it to change the picture. Its colors are as the screen shows them, 0 to 1 (higher on an HDR screen). |
+| `SCREEN_UV` | `vec2` | Where the pixel is: (0, 0) at the top left, (1, 1) at the bottom right (read only). |
+| `SCREEN_PIXEL_SIZE` | `vec2` | One pixel's size in `SCREEN_UV` units: 1 divided by the screen's width and height (read only). |
+| `SCREEN_TEXTURE` | `sampler2D` | The picture so far, to read anywhere: `texture(SCREEN_TEXTURE, SCREEN_UV + offset)`. |
+| `DEPTH_TEXTURE` | `sampler2D` | The scene's depth, 0 near to 1 at the far plane. Sprites write theirs; text and the sky leave 1. |
+| `linear_depth(uv)` | `float` | How far the scene is from the camera at `uv`, in meters along the view; the far plane where nothing was drawn. |
+| `CAMERA_NEAR`, `CAMERA_FAR` | `float` | The camera's near and far planes, in meters (read only). |
+| `TIME` | `float` | Seconds (read only). |
+
+A screen shader's texture settings are read smoothly (linear filtering) and repeat past their edges.
+Its number settings are set per effect in the Inspector, or from a script (`ScreenEffects` in
+`docs/ScriptingAPI.md`). A screen shader on a material, or a surface shader on a screen effect, is
+listed under its Shader field and left out.
+
 ## Good to know
 
 - **Limits.** A shader has up to 4 texture settings, and its number settings fit in 256 bytes (16
@@ -181,3 +239,4 @@ Most of a Godot spatial shader carries over. What's different:
 | Render modes (`cull_disabled`, `blend_add`...) | The material's settings: **Double Sided**, **Alpha Mode**. `unlit` is the one render mode. |
 | `filter_*`, `repeat_*` hints | The material's **Texture Filter**, **Wrap U** and **Wrap V** |
 | `varying`, `instance uniform`, `global uniform` | Not yet |
+| A full-screen `canvas_item` shader on a ColorRect, with `hint_screen_texture` and `hint_depth_texture` | `shader_type screen;` on a camera's Screen Effects: `SCREEN_TEXTURE`, `DEPTH_TEXTURE` and `linear_depth()` are there without uniforms |

@@ -1,0 +1,14 @@
+shader_type screen;
+
+// Turns the picture to black and white, all at once or part of the way.
+
+// 1 is fully black and white; 0 leaves the colors as they are.
+uniform float amount : range(0.0, 1.0) = 1.0;
+// A color to wash the grays with (white for plain grays, a warm brown for an old photograph).
+uniform vec3 tint : color = vec3(1.0, 1.0, 1.0);
+
+void fragment() {
+	// How bright each color looks to the eye: green the most, blue the least.
+	float gray = dot(COLOR.rgb, vec3(0.2126, 0.7152, 0.0722));
+	COLOR.rgb = mix(COLOR.rgb, gray * tint, amount);
+}

@@ -965,6 +965,41 @@ class FeatureTest(bellows.Script):
         leader.destroy()
         self.check(camera_2d.follow is None, "a Camera2D follows nothing")
 
+        effects = entity.add_component(bellows.ScreenEffects)
+        self.check(effects.effect_count == 0, "ScreenEffects starts empty")
+        tint = effects.add_effect("Shaders/Screen Tint.bshader")
+        blank = effects.add_effect()
+        self.check(tint == 0 and blank == 1 and effects.effect_count == 2, "add_effect gives each effect's number")
+        self.check(effects.get_effect_shader(tint) == "Shaders/Screen Tint.bshader" and effects.get_effect_shader(blank) == ""
+                   and effects.is_effect_enabled(tint), "ScreenEffects effects start switched on")
+        # A game without the editor only loads shaders compiled; the settings come from the file either way.
+        self.check(isinstance(effects.effect_errors(tint), list), "ScreenEffects effect_errors")
+        self.check(close(effects.get_effect_parameter(tint, "amount"), 1.0) and close(effects.get_effect_parameter(tint, "tint"), (1.0, 1.0, 1.0))
+                   and effects.get_effect_parameter(tint, "overlay") == "", "screen effect parameters start at the shader's defaults")
+        effects.set_effect_parameter(tint, "tint", Vec3(1.0, 0.5, 0.25))
+        effects.set_effect_parameter(tint, "amount", 0.5)
+        effects.set_effect_parameter(tint, "overlay", "Textures/GroundTiles.png")
+        effects.set_effect_enabled(tint, False)
+        self.check(close(effects.get_effect_parameter(tint, "tint"), (1.0, 0.5, 0.25)) and close(effects.get_effect_parameter(tint, "amount"), 0.5)
+                   and effects.get_effect_parameter(tint, "overlay") == "Textures/GroundTiles.png" and not effects.is_effect_enabled(tint),
+                   "set_effect_parameter and set_effect_enabled")
+        effects.move_effect(tint, 1)
+        self.check(effects.get_effect_shader(1) == "Shaders/Screen Tint.bshader" and effects.get_effect_shader(0) == ""
+                   and close(effects.get_effect_parameter(1, "amount"), 0.5), "move_effect keeps an effect's settings")
+        effects.set_effect_shader(0, "Shaders/Screen Tint.bshader")
+        self.check(effects.get_effect_shader(0) == "Shaders/Screen Tint.bshader" and close(effects.get_effect_parameter(0, "amount"), 1.0),
+                   "set_effect_shader")
+        self.check(raises(lambda: effects.set_effect_shader(0, "Shaders/Shimmer.bshader"), ValueError)
+                   and raises(lambda: effects.set_effect_shader(0, "Textures/GroundTiles.png"), ValueError)
+                   and raises(lambda: effects.set_effect_parameter(0, "amont", 1.0), ValueError)
+                   and raises(lambda: effects.is_effect_enabled(2), ValueError)
+                   and raises(lambda: effects.remove_effect(-1), ValueError), "ScreenEffects refuses surface shaders, unknown settings and numbers")
+        effects.remove_effect(0)
+        self.check(effects.effect_count == 1 and effects.get_effect_shader(0) == "Shaders/Screen Tint.bshader", "remove_effect")
+        while effects.effect_count < 16:
+            effects.add_effect()
+        self.check(raises(lambda: effects.add_effect(), ValueError), "a camera holds 16 screen effects")
+
         text = entity.add_component(bellows.Text)
         self.check(text.text == "Text" and text.font == "" and text.alignment == "center", "Text defaults")
         text.text, text.size, text.color = "Score: 10\nLives: 3", 0.25, (1.0, 0.8, 0.2, 1.0)
@@ -1140,7 +1175,7 @@ class FeatureTest(bellows.Script):
         script.run_while_paused = True
         self.check(script.path == "Scripts/Spinner.py" and script.class_name == "Spinner" and script.run_while_paused, "ScriptComponent properties")
 
-        expected = ["Transform", "MeshRenderer", "Camera", "Camera2D", "SpriteRenderer", "TileMap", "PointLight", "SpotLight", "AreaLight", "GIVolume", "ReflectionProbe", "RigidBody", "BoxCollider", "SphereCollider",
+        expected = ["Transform", "MeshRenderer", "Camera", "Camera2D", "ScreenEffects", "SpriteRenderer", "TileMap", "PointLight", "SpotLight", "AreaLight", "GIVolume", "ReflectionProbe", "RigidBody", "BoxCollider", "SphereCollider",
                     "CapsuleCollider", "MeshCollider", "Joint", "Ragdoll", "Script", "AudioSource", "Animator", "Timeline", "NavAgent", "NavLink", "BoneAttachment", "AudioListener", "Text", "ParticleEmitter", "Trail", "Beam", "EffectShape", "Decal", "UICanvas", "UIRect", "UIImage",
                     "UILayout", "UIScroll", "UIButton", "UIToggle", "UISlider", "UIDropdown", "UITextInput", "UIBinding"]
         self.check(entity.components == expected, f"components list ({entity.components})")

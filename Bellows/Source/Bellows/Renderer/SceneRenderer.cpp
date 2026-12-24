@@ -231,6 +231,7 @@ namespace Bellows {
 		m_GridConstants = CreateVolatileConstantBuffer(sizeof(GridConstants), "GridConstants");
 		m_OutlineConstants = CreateVolatileConstantBuffer(sizeof(OutlineConstants), "OutlineConstants");
 		m_ColorFilterConstants = CreateVolatileConstantBuffer(sizeof(glm::vec4) * 3, "ColorFilterConstants");
+		m_ScreenEffectConstants = CreateVolatileConstantBuffer(sizeof(ShaderInterop::ScreenEffectData), "ScreenEffectConstants");
 		for (uint32_t i = 0; i < c_MaxBloomMips * 2; i++)
 			m_BloomConstants.push_back(CreateVolatileConstantBuffer(sizeof(BloomConstants), "BloomConstants"));
 
@@ -2058,6 +2059,7 @@ namespace Bellows {
 			m_Settings.ShowSelectionOutline = false;
 			m_Settings.ShowSelectionGlow = false;
 			m_Settings.ShowUI = false;
+			m_Settings.ShowScreenEffects = false;
 		}
 
 		const bool decalAtlasMade = PrepareDecals();
@@ -2213,6 +2215,7 @@ namespace Bellows {
 		timed("Tone Mapping", [&] { RenderTonemap(commandList); });
 		timed("Sprites", [&] { RenderSprites(commandList); });
 		timed("Text", [&] { RenderText(commandList); });
+		timed("Screen Effects", [&] { RenderScreenEffects(commandList); });
 		timed("Overlays", [&] { RenderOverlays(commandList); });
 		timed("Game UI", [&] { RenderUI(commandList); });
 		timed("Color Filter", [&] { RenderColorFilter(commandList); });
@@ -3692,6 +3695,109 @@ namespace Bellows {
 		filter(m_FinalTexture, m_FinalFramebuffer);
 		if (m_DrawSDRCopy && m_SDRTexture)
 			filter(m_SDRTexture, m_SDRFramebuffer);
+	}
+
+	nvrhi::IGraphicsPipeline* SceneRenderer::GetScreenEffectPipeline(const Ref<CustomShader>& shader)
+	{
+		auto [found, added] = m_ScreenEffectPipelines.try_emplace(shader->GetID());
+		if (added)
+		{
+			nvrhi::GraphicsPipelineDesc desc;
+			desc.VS = Renderer::GetShader("Fullscreen.vert");
+			desc.PS = shader->GetShader(CustomShaderStage::ScreenFragment);
+			desc.primType = nvrhi::PrimitiveType::TriangleList;
+			desc.bindingLayouts = { Renderer::GetPostProcessBindingLayout(), Renderer::GetEffectShaderBindingLayout() };
+			desc.renderState.rasterState.setCullNone().setDepthClipEnable(true);
+			desc.renderState.depthStencilState.setDepthTestEnable(false).setDepthWriteEnable(false);
+			if (desc.PS)
+				found->second = Renderer::GetDevice()->createGraphicsPipeline(desc, nvrhi::FramebufferInfo().addColorFormat(c_LDRFormat));
+			if (!found->second)
+				BW_CORE_ERROR("The GPU couldn't make a pipeline for the screen shader '{}': its effects are skipped", shader->GetPath());
+		}
+		return found->second;
+	}
+
+	void SceneRenderer::RenderScreenEffects(nvrhi::ICommandList* commandList)
+	{
+		// Pipelines of shaders no effect uses any more (removed, or reloaded under a new ID) go.
+		std::erase_if(m_ScreenEffectPipelines, [this](const auto& entry)
+		{
+			return std::none_of(m_ScreenEffects.begin(), m_ScreenEffects.end(),
+				[&](const ShaderParameters& effect) { return effect.GetShader() && effect.GetShader()->GetID() == entry.first; });
+		});
+		if (m_ScreenEffectStates.size() > m_ScreenEffects.size())
+			m_ScreenEffectStates.resize(m_ScreenEffects.size());
+		const bool any = std::any_of(m_ScreenEffects.begin(), m_ScreenEffects.end(), [](const ShaderParameters& effect) { return effect.HasReadyShader(); });
+		if (!any)
+		{
+			// No effects any more: the copy of the image and the set holding the depth texture go too.
+			m_ScreenEffectSet = nullptr;
+			m_ScreenEffectSource = nullptr;
+			m_ScreenEffectDepth = nullptr;
+			return;
+		}
+		if (!m_Settings.ShowScreenEffects)
+			return;
+
+		const nvrhi::TextureDesc& finalDesc = m_FinalTexture->getDesc();
+		if (!m_ScreenEffectSource || m_ScreenEffectSource->getDesc().width != finalDesc.width || m_ScreenEffectSource->getDesc().height != finalDesc.height
+			|| m_ScreenEffectDepth != m_DisplayDepthTexture.Get())
+		{
+			nvrhi::TextureDesc desc = finalDesc;
+			desc.debugName = "ScreenEffectSource";
+			desc.isRenderTarget = false;
+			desc.initialState = nvrhi::ResourceStates::ShaderResource;
+			desc.keepInitialState = true;
+			m_ScreenEffectSource = Renderer::GetDevice()->createTexture(desc);
+			m_ScreenEffectDepth = m_DisplayDepthTexture.Get();
+			m_ScreenEffectSet = CreatePostProcessSet(m_ScreenEffectConstants, { m_ScreenEffectSource, m_DisplayDepthTexture });
+		}
+
+		ShaderInterop::ScreenEffectData data;
+		data.InverseProjection = glm::inverse(m_UnjitteredProjection);
+		data.Screen = glm::vec4(1.0f / static_cast<float>(m_ViewportWidth), 1.0f / static_cast<float>(m_ViewportHeight), m_Camera.NearClip, m_Camera.FarClip);
+		data.Time = glm::vec4(CustomShaders::GetTime(), 0.0f, 0.0f, 0.0f);
+		commandList->writeBuffer(m_ScreenEffectConstants, &data, sizeof(data));
+
+		m_ScreenEffectStates.resize(m_ScreenEffects.size());
+		for (size_t index = 0; index < m_ScreenEffects.size(); index++)
+		{
+			const ShaderParameters& effect = m_ScreenEffects[index];
+			if (!effect.HasReadyShader())
+				continue;
+			nvrhi::IGraphicsPipeline* pipeline = GetScreenEffectPipeline(effect.GetShader());
+			if (!pipeline)
+				continue;
+			ScreenEffectState& state = m_ScreenEffectStates[index];
+			nvrhi::IBuffer* settings = state.Settings.Update(commandList, effect, "ScreenEffectSettings");
+			const uint64_t shaderID = effect.GetShader()->GetID();
+			if (!state.Set || state.BoundBuffer != settings || state.BindingsVersion != effect.GetBindingsVersion() || state.ShaderID != shaderID)
+			{
+				nvrhi::BindingSetDesc desc;
+				desc.addItem(nvrhi::BindingSetItem::ConstantBuffer(0, m_FrameBuffer));
+				state.Settings.AddBindings(desc, effect, Renderer::GetLinearWrapSampler());
+				state.Set = Renderer::GetDevice()->createBindingSet(desc, Renderer::GetEffectShaderBindingLayout());
+				state.BoundBuffer = settings;
+				state.BindingsVersion = effect.GetBindingsVersion();
+				state.ShaderID = shaderID;
+			}
+			// Each effect reads a copy of the image so far and draws over it; the SDR copy for screenshots gets
+			// the same, so a screenshot shows what the player sees.
+			const auto draw = [&](nvrhi::ITexture* image, nvrhi::IFramebuffer* framebuffer)
+			{
+				commandList->copyTexture(m_ScreenEffectSource, nvrhi::TextureSlice(), image, nvrhi::TextureSlice());
+				nvrhi::GraphicsState graphics;
+				graphics.pipeline = pipeline;
+				graphics.framebuffer = framebuffer;
+				graphics.viewport.addViewportAndScissorRect(nvrhi::Viewport(static_cast<float>(m_ViewportWidth), static_cast<float>(m_ViewportHeight)));
+				graphics.bindings = { m_ScreenEffectSet, state.Set };
+				commandList->setGraphicsState(graphics);
+				commandList->draw(nvrhi::DrawArguments().setVertexCount(3));
+			};
+			draw(m_FinalTexture, m_FinalFramebuffer);
+			if (m_DrawSDRCopy && m_SDRTexture)
+				draw(m_SDRTexture, m_SDRFramebuffer);
+		}
 	}
 
 	void SceneRenderer::AddUIQuad(nvrhi::IBindingSet* set, float distanceRange, const glm::vec4* clipRect, const UIVertex (&corners)[4])

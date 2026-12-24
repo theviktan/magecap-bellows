@@ -69,6 +69,7 @@ namespace Bellows {
 		ShadowVertex,			// Shadow.vert
 		ShadowSkinnedVertex,	// ShadowSkinned.vert
 		Shadow,					// Shadow.frag
+		ScreenFragment,			// ScreenEffect.frag: a screen effect
 		Count
 	};
 	constexpr size_t c_CustomShaderStageCount = static_cast<size_t>(CustomShaderStage::Count);

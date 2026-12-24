@@ -254,7 +254,7 @@ the game is paused, and `Physics` can run several times in one frame or not at a
 
 GPU scope names: `Viewport` (the editor viewport's renderer; `Scene` in a game) with its passes
 `Uploads`, `Shadows`, `Area Light Shadows`, `Depth Prepass`, `Ambient Occlusion`, `Contact Shadows`, `Opaque`, `Sky`,
-`Reflections`, `Transparent`, `Particles`, `TAA`, `Upscale`, `Bloom`, `Tone Mapping`, `Sprites`, `Text`, `Overlays`, `Game UI` and `Selection Outline` inside it, then
+`Reflections`, `Transparent`, `Particles`, `TAA`, `Upscale`, `Bloom`, `Tone Mapping`, `Sprites`, `Text`, `Screen Effects`, `Overlays`, `Game UI`, `Color Filter` and `Selection Outline` inside it, then
 `Editor UI`.
 
 ## Recipe: an agent builds and verifies a game

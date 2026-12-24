@@ -1,0 +1,18 @@
+shader_type screen;
+
+// A haze that thickens with distance from the camera, read from the depth of what's drawn.
+
+// The haze's color.
+uniform vec3 haze_color : color = vec3(0.6, 0.7, 0.8);
+// Meters from the camera where the haze begins.
+uniform float haze_start = 10.0;
+// Meters over which it goes from clear to as thick as it gets.
+uniform float haze_length = 60.0;
+// How thick it gets: 1 hides what's beyond completely.
+uniform float thickness : range(0.0, 1.0) = 0.8;
+
+void fragment() {
+	float meters = linear_depth(SCREEN_UV);
+	float haze = clamp((meters - haze_start) / max(haze_length, 0.01), 0.0, 1.0) * thickness;
+	COLOR.rgb = mix(COLOR.rgb, haze_color, haze);
+}
