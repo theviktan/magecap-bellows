@@ -36,6 +36,7 @@
 #include <imgui_internal.h>
 #include <imgui_stdlib.h>
 
+#include <cctype>
 #include <fstream>
 #include <limits>
 #include <optional>
@@ -5100,8 +5101,20 @@ namespace Bellows {
 				MaterialTexture::MetallicRoughness);
 			textureField("Occlusion Map", material->OcclusionMapPath, MaterialTextureUse::Data, &Material::SetOcclusionMap, MaterialTexture::Occlusion);
 			textureField("Emissive Map", material->EmissiveMapPath, MaterialTextureUse::Color, &Material::SetEmissiveMap, MaterialTexture::Emissive);
+			if (UI::PropertyAsset("Shader", material->ShaderPath, AssetType::Shader,
+				"A custom shader (.bshader) that changes how this material moves and looks; see docs/Shaders.md. "
+				"Its settings show below. Create one in the Content panel: Create > Shader"))
+			{
+				material->SetShader(AssetManager::GetShader(material->ShaderPath));
+				changed = true;
+			}
+			if (material->GetShader() && material->GetShader()->GetDescription().HasVertex)
+				changed |= UI::Property("Cull Margin", properties.CullMargin, 0.05f, 0.0f, Material::MaxCullMargin, "%.2f m",
+					"How far its shader's vertex() can move the mesh's points, in meters. Culling gives the mesh this much more room, "
+					"so a swaying top isn't cut off at the screen's edge or lost from shadows. Bigger costs a little drawing time");
 			UI::EndPropertyGrid();
 		}
+		changed |= DrawMaterialShaderSettings(material);
 
 		if (changed)
 		{
@@ -5111,6 +5124,145 @@ namespace Bellows {
 			m_PendingMaterialSave = material;
 			m_PendingMaterialPath = assetPath;
 		}
+		return changed;
+	}
+
+	bool InspectorPanel::DrawMaterialShaderSettings(const Ref<Material>& material)
+	{
+		const Ref<CustomShader>& shader = material->GetShader();
+		if (!shader)
+			return false;
+		bool changed = false;
+		ImGui::PushID("ShaderSettings");
+		if (ImGui::Button(ICON_BRACES "  Open Shader", ImVec2(-FLT_MIN, 0.0f)))
+			m_Editor.GetScriptEditor().OpenScript(shader->GetPath());
+		UI::Tooltip("Edit the shader's code in the Script workspace; saving it updates every material that uses it");
+
+		// What's wrong with it: the material draws without it until it's fixed.
+		if (!shader->IsReady())
+		{
+			ImGui::PushStyleColor(ImGuiCol_Text, Theme::ToVec4(Theme::Error));
+			ImGui::TextWrapped("%s", "The shader isn't used until these are fixed:");
+			ImGui::PopStyleColor();
+			for (const std::string& error : shader->GetErrors())
+				UI::TextMutedWrapped(error.c_str());
+		}
+
+		const ShaderDescription& description = shader->GetDescription();
+		if (!description.Settings.empty() && UI::BeginPropertyGrid("ShaderSettingsGrid"))
+		{
+			for (const ShaderSetting& setting : description.Settings)
+			{
+				// Shown as the rest of the Inspector reads ("edge_color" as "Edge Color"); the tooltip gives the
+				// name scripts use.
+				std::string shown;
+				bool wordStart = true;
+				for (const char c : setting.Name)
+				{
+					if (c == '_')
+					{
+						if (!shown.empty() && shown.back() != ' ')
+							shown += ' ';
+						wordStart = true;
+						continue;
+					}
+					shown += wordStart ? static_cast<char>(std::toupper(static_cast<unsigned char>(c))) : c;
+					wordStart = false;
+				}
+				if (!shown.empty() && shown.back() == ' ')
+					shown.pop_back();
+				if (shown.empty())
+					shown = setting.Name;
+				const std::string tooltipText = "'" + setting.Name + "' in the shader and in scripts. Right-click to set it back to the shader's default";
+				const char* label = shown.c_str();
+				const char* tooltip = tooltipText.c_str();
+				ImGui::PushID(setting.Name.c_str());
+				bool edited = false;
+				if (setting.Type == ShaderSettingType::Texture)
+				{
+					const auto& textures = material->GetShaderTextures();
+					const auto found = textures.find(setting.Name);
+					std::string path = found != textures.end() ? found->second.Path : std::string();
+					const std::string textureTooltip = "'" + setting.Name + "' in the shader and in scripts; empty reads its default (white, black or a flat normal)";
+					if (UI::PropertyAsset(label, path, AssetType::Texture, textureTooltip.c_str()))
+					{
+						if (path.empty())
+							material->ClearShaderTexture(setting.Name);
+						else
+						{
+							const MaterialTextureUse use = setting.Hint == ShaderSettingHint::Color ? MaterialTextureUse::Color
+								: setting.TextureDefault == ShaderTextureDefault::Normal ? MaterialTextureUse::Normal : MaterialTextureUse::Data;
+							material->SetShaderTexture(setting.Name, path, AssetManager::GetMaterialTexture(path, use));
+						}
+						changed = true;
+					}
+					ImGui::PopID();
+					continue;
+				}
+
+				glm::vec4 value = material->GetShaderValue(setting.Name).value_or(setting.Default);
+				switch (setting.Type)
+				{
+					case ShaderSettingType::Float:
+						edited = setting.Hint == ShaderSettingHint::Range ? UI::PropertySlider(label, value.x, setting.Min, setting.Max, "%.3f", tooltip)
+							: UI::Property(label, value.x, 0.01f, 0.0f, 0.0f, "%.3f", tooltip);
+						break;
+					case ShaderSettingType::Int:
+					{
+						int number = static_cast<int>(value.x);
+						const bool ranged = setting.Hint == ShaderSettingHint::Range;
+						edited = UI::Property(label, number, ranged ? static_cast<int>(std::ceil(setting.Min)) : 0, ranged ? static_cast<int>(std::floor(setting.Max)) : 0, tooltip);
+						value.x = static_cast<float>(number);
+						break;
+					}
+					case ShaderSettingType::Bool:
+					{
+						bool on = value.x != 0.0f;
+						edited = UI::Property(label, on, tooltip);
+						value.x = on ? 1.0f : 0.0f;
+						break;
+					}
+					case ShaderSettingType::Vec2:
+					{
+						glm::vec2 vector(value);
+						edited = UI::PropertyVec2(label, vector, 0.01f, tooltip);
+						value = glm::vec4(vector, 0.0f, 0.0f);
+						break;
+					}
+					case ShaderSettingType::Vec3:
+					{
+						glm::vec3 vector(value);
+						edited = setting.Hint == ShaderSettingHint::Color ? UI::PropertyColor(label, vector, false, tooltip)
+							: UI::PropertyVec3(label, vector, 0.0f, 0.01f, tooltip);
+						value = glm::vec4(vector, 0.0f);
+						break;
+					}
+					case ShaderSettingType::Vec4:
+						edited = setting.Hint == ShaderSettingHint::Color ? UI::PropertyColor(label, value, false, tooltip)
+							: UI::PropertyVec4(label, value, 0.01f, tooltip);
+						break;
+					case ShaderSettingType::Texture:
+						break;
+				}
+				if (edited)
+				{
+					material->SetShaderValue(setting.Name, value);
+					changed = true;
+				}
+				if (ImGui::BeginPopupContextItem("Reset"))
+				{
+					if (ImGui::MenuItem("Use the shader's default"))
+					{
+						material->ClearShaderValue(setting.Name);
+						changed = true;
+					}
+					ImGui::EndPopup();
+				}
+				ImGui::PopID();
+			}
+			UI::EndPropertyGrid();
+		}
+		ImGui::PopID();
 		return changed;
 	}
 

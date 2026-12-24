@@ -9,6 +9,7 @@
 #include "Bellows/Asset/TextureImport.h"
 #include "Bellows/Core/FileSystem.h"
 #include "Bellows/Core/Platform.h"
+#include "Bellows/Renderer/CustomShader.h"
 #include "Bellows/Scripting/ScriptEngine.h"
 #include "Bellows/Serialization/JsonUtils.h"
 
@@ -190,7 +191,31 @@ namespace Bellows {
 				return false;
 			}
 
+			// Custom shaders, compiled: a game has no compiler, so they're packed whether or not the project
+			// has an import cache. One that doesn't compile is left out, and its materials draw without it.
 			size_t imports = 0;
+			for (const auto& [assetPath, file] : files)
+			{
+				std::string extension = file.extension().string();
+				std::transform(extension.begin(), extension.end(), extension.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+				if (extension != ".bshader")
+					continue;
+				const Ref<CustomShader> shader = CustomShader::Load(assetPath, file);
+				if (!shader->IsReady())
+				{
+					const std::vector<std::string>& errors = shader->GetErrors();
+					note("Warning: the shader '" + assetPath + "' was packed without its compiled code, so its materials draw without it: "
+						+ (errors.empty() ? std::string("it didn't compile") : errors.front()));
+					continue;
+				}
+				if (!writer.AddBytes(ImportCache::GetPackedPath(assetPath, "shader", CustomShaders::c_ImportVersion, CustomShader::GetCacheDetails(), ".bshaderc"),
+					CustomShader::SaveCompiled(shader->GetSpirv())))
+				{
+					error = "the compiled shader '" + assetPath + "' could not be added to the pack";
+					return false;
+				}
+				imports++;
+			}
 			if (ImportCache::IsEnabled())
 			{
 				std::set<std::pair<std::string, MaterialTextureUse>> materialTextures;
@@ -201,7 +226,7 @@ namespace Bellows {
 					if (extension == ".bmat")
 					{
 						std::vector<std::pair<std::string, MaterialTextureUse>> textures;
-						AssetManager::AddMaterialFileTextures(file, textures);
+						AssetManager::AddMaterialFileTextures(file, textures, assets);
 						for (auto& [texture, use] : textures)
 							materialTextures.emplace(AssetPathOf(FromAssetPath(texture)), use);
 						continue;
@@ -263,7 +288,7 @@ namespace Bellows {
 				return false;
 			result.TotalBytes += bytes;
 			note("Assets packed: " + std::to_string(fileCount) + " files"
-				+ (imports > 0 ? ", with " + std::to_string(imports) + " imported textures and models" : std::string()));
+				+ (imports > 0 ? ", with " + std::to_string(imports) + " imported shaders, textures and models" : std::string()));
 			return true;
 		}
 

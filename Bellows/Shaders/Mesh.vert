@@ -29,9 +29,46 @@ layout(location = 12) out vec4 v_Color;		// The point color (white for none)
 // The prepass and lighting pass must produce bit-identical depth for EQUAL depth testing.
 invariant gl_Position;
 
+#ifdef BELLOWS_CUSTOM
+// A custom shader (Bellows compiles this file again with the .bshader's code; the built-in build has none).
+#include "BellowsCustom.glsl"
+#endif
+
 void main()
 {
-	vec4 worldPosition = a_Model * vec4(a_Position, 1.0);
+	vec3 position = a_Position;
+	vec3 objectNormal = a_Normal;
+	vec2 texCoord = a_TexCoord;
+	vec4 color = LoadColor();
+#ifdef BELLOWS_CUSTOM
+	// The custom shader's vertex() moves the point (and its normal, UV and color) in the mesh's own space.
+	VERTEX = position;
+	NORMAL = objectNormal;
+	UV = texCoord;
+	COLOR = color;
+	TIME = u_Frame.CustomShaderParams.w;
+	BellowsCustomVertex();
+	position = VERTEX;
+	objectNormal = NORMAL;
+	texCoord = UV;
+	color = COLOR;
+#endif
+	// Where the point was last frame, for TAA's motion vectors: a custom vertex() that moves points over
+	// time runs again with last frame's TIME.
+	vec3 previousPosition = position;
+#ifdef BELLOWS_CUSTOM
+	if (u_Frame.TemporalParams.x > 0.5)
+	{
+		VERTEX = a_Position;
+		NORMAL = a_Normal;
+		UV = a_TexCoord;
+		COLOR = LoadColor();
+		TIME = u_Frame.CustomShaderPrevious.x;
+		BellowsCustomVertex();
+		previousPosition = VERTEX;
+	}
+#endif
+	vec4 worldPosition = a_Model * vec4(position, 1.0);
 	// The cofactor matrix carries normals through any scale, mirrored or squashed flat, without an inverse.
 	mat3 model = mat3(a_Model);
 	mat3 normalMatrix = mat3(cross(model[1], model[2]), cross(model[2], model[0]), cross(model[0], model[1]));
@@ -39,17 +76,17 @@ void main()
 		normalMatrix = -normalMatrix;
 
 	v_WorldPosition = worldPosition.xyz;
-	v_Normal = normalize(normalMatrix * a_Normal);
+	v_Normal = normalize(normalMatrix * objectNormal);
 	// A mirrored transform flips the bitangent the fragment shader rebuilds from the normal and tangent.
 	v_Tangent = vec4(normalize(model * a_Tangent.xyz), determinant(model) < 0.0 ? -a_Tangent.w : a_Tangent.w);
-	v_TexCoord = a_TexCoord;
+	v_TexCoord = texCoord;
 	LoadUVMaps(a_TexCoord, v_UVMaps);
-	v_Color = LoadColor();
+	v_Color = color;
 	v_ViewDepth = -(u_Frame.View * worldPosition).z;
 	v_EntityID = a_EntityID;
 
 	v_CurrentClip = u_Frame.UnjitteredViewProjection * worldPosition;
-	v_PreviousClip = u_Frame.PreviousViewProjection * (a_PreviousModel * vec4(a_Position, 1.0));
+	v_PreviousClip = u_Frame.PreviousViewProjection * (a_PreviousModel * vec4(previousPosition, 1.0));
 
 	gl_Position = u_Frame.ViewProjection * worldPosition;
 }

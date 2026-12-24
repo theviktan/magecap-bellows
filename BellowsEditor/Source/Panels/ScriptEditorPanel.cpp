@@ -14,6 +14,7 @@
 
 #include <TextEditor.h>
 #include <languages/TextEditorC.h>
+#include <languages/TextEditorGlsl.h>
 #include <languages/TextEditorMarkdown.h>
 #include <languages/TextEditorPython.h>
 #include <imgui.h>
@@ -98,6 +99,11 @@ namespace Bellows {
 			for (char& c : result)
 				c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
 			return result;
+		}
+
+		bool IsShader(const std::filesystem::path& path)
+		{
+			return ToLower(path.extension().string()) == ".bshader";
 		}
 
 		bool IsMarkdown(const std::filesystem::path& path)
@@ -558,14 +564,18 @@ namespace Bellows {
 			case ScriptLanguage::None:
 				if (IsMarkdown(document.Path))
 					editor.SetLanguage(TextEditorMarkdown::getDefinition());
-				editor.SetWordWrapEnabled(true);
+				// A custom shader is GLSL: colored as code, with its lines kept whole.
+				if (IsShader(document.Path))
+					editor.SetLanguage(TextEditorGlsl::getDefinition());
+				else
+					editor.SetWordWrapEnabled(true);
 				break;
 		}
 		editor.SetTabSize(4);
 		editor.SetPalette(GetPalette());
 		editor.SetShowWhitespacesEnabled(false);
 		editor.SetShowLineNumbersEnabled(true);
-		editor.SetLineFoldingEnabled(document.Language != ScriptLanguage::None);
+		editor.SetLineFoldingEnabled(document.Language != ScriptLanguage::None || IsShader(document.Path));
 		editor.SetShowScrollbarMiniMapEnabled(true);
 		editor.SetLineSpacing(1.15f);
 

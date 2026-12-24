@@ -1,0 +1,28 @@
+shader_type surface;
+render_mode unlit;
+
+// Cel shading, like a cartoon: the sun's light in a few flat bands, with a bright rim at the edges.
+// It's unlit, so lamps and shadows don't change it: only the sun's direction and color shape it.
+
+// How many steps of light, from shadow to full light.
+uniform int bands : range(1, 8) = 3;
+// The color of the side away from the sun, multiplied by the material's albedo.
+uniform vec3 shadow_color : color = vec3(0.35, 0.35, 0.5);
+// How bright the rim of light at the edges is.
+uniform float rim_amount : range(0.0, 1.0) = 0.3;
+uniform vec3 rim_color : color = vec3(1.0, 1.0, 1.0);
+
+void surface() {
+	// How much the surface faces the sun, rounded up to the next band.
+	float facing = max(dot(NORMAL, LIGHT_DIRECTION), 0.0);
+	float band = ceil(facing * float(bands)) / float(bands);
+
+	// The sun's color at full strength, so a bright sun doesn't wash the bands out.
+	float brightest = max(LIGHT_COLOR.r, max(LIGHT_COLOR.g, LIGHT_COLOR.b));
+	vec3 sun = brightest > 0.0 ? LIGHT_COLOR / brightest : vec3(1.0);
+
+	// The rim: strongest where the surface turns away from the camera.
+	float rim = pow(1.0 - max(dot(NORMAL, VIEW_DIR), 0.0), 4.0) * rim_amount;
+
+	ALBEDO = ALBEDO * mix(shadow_color, sun, band) + rim_color * rim;
+}

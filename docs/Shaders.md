@@ -1,0 +1,182 @@
+# Custom shaders
+
+A custom shader is a small program, written in GLSL, that changes how a material moves and looks:
+grass that sways in the wind, an object that burns away, cartoon shading, moving water. You write it
+in a `.bshader` file, choose it in a material's **Shader** field, and every mesh drawn with that
+material uses it.
+
+Bellows' shaders are written the way Godot's are: settings are `uniform`s with hints, and two
+functions, `vertex()` and `surface()`, change named values such as `VERTEX` and `ALBEDO`. Bellows
+does the rest: lights, shadows, fog, reflections and every render pass.
+
+## Your first shader, step by step
+
+1. In the **Content** panel, open the folder you want the shader in (a `Shaders` folder is a good
+   home). Right-click an empty spot (or use the **+** button), choose **Create > Shader**, then
+   **Wind Sway**. A file `Wind Sway.bshader` appears, and it opens in the **Script** workspace.
+2. Make a material for it: **Create > Material**. Click the new material to show it in the
+   **Inspector**.
+3. In the Inspector, find the **Shader** field at the bottom of the material's settings. Drag
+   `Wind Sway.bshader` from the Content panel onto it (or click the field and pick it).
+4. The shader's settings (**Strength**, **Speed**, **Height**, **Direction**) appear under the
+   field. Change them and watch the viewport.
+5. Put the material on a mesh: select an entity with a **Mesh Renderer**, and drag the material onto
+   its **Material** field. Try it on a tall, thin mesh such as a cylinder.
+6. Back in the Script workspace, change the code (try doubling the `0.7` in `wave`), and save with
+   **Ctrl+S**. Within a second Bellows compiles it again and every material using it updates, while
+   editing and during Play.
+
+If the code has a mistake, the Console shows it with its line number (`Wind Sway.bshader:21: ...`),
+and the Inspector lists it under the Shader field. Until it's fixed the material draws as if it had no
+shader, so nothing disappears while you type.
+
+**Create > Shader > Blank Shader** starts from an empty shader with notes on what each part can do.
+The starters are copies: change them as much as you like.
+
+| Starter | What it does |
+|---------|--------------|
+| **Wind Sway** | Bends a mesh in the wind, more at the top than at the base. |
+| **Dissolve** | Burns the surface away in a cloudy pattern with a glowing edge; its shadow burns away too. |
+| **Toon** | Cartoon shading: the sun's light in flat bands, with a bright rim. |
+| **Scrolling Water** | Two ripple normal maps sliding across each other, and gentle waves. |
+
+## What a `.bshader` holds
+
+```glsl
+shader_type surface;           // Always first: a shader for mesh surfaces
+render_mode unlit;             // Optional: no lights; the color is ALBEDO plus EMISSION
+
+// Settings: each one shows in the Inspector of every material that uses the shader.
+uniform float strength : range(0.0, 2.0) = 1.0;
+uniform vec3 glow_color : color = vec3(1.0, 0.5, 0.0);
+uniform sampler2D mask : source_color, white;
+
+// Helpers: functions and constants of your own, usable from vertex() and surface().
+float pulse(float speed) {
+	return 0.5 + 0.5 * sin(TIME * speed);
+}
+
+// Optional: runs for each corner (vertex) of the mesh.
+void vertex() {
+	VERTEX += NORMAL * 0.02 * pulse(3.0);
+}
+
+// Runs for each pixel of the surface.
+void surface() {
+	EMISSION += glow_color * strength * texture(mask, UV).r * pulse(3.0);
+}
+```
+
+Comments (`//` and `/* */`) can go anywhere. Everything else is ordinary GLSL 4.5: `vec3`,
+`mix()`, `smoothstep()`, `texture()`, `if`, `for` and so on.
+
+### Settings (`uniform`)
+
+`uniform <type> <name> : <hints> = <default>;`, where the hints and the default are optional.
+
+| Type | Shown in the Inspector as | Default written as |
+|------|---------------------------|--------------------|
+| `float` | A number (a slider with `range`) | `= 0.5` |
+| `int` | A whole number (held to its `range`) | `= 3` |
+| `bool` | A checkbox | `= true` |
+| `vec2`, `vec3`, `vec4` | 2 to 4 numbers (a color picker with `color`) | `= vec3(1.0, 0.5, 0.0)`, or `= vec3(0.5)` for all of them |
+| `sampler2D` | A texture field | (none: use a hint) |
+
+| Hint | For | What it does |
+|------|-----|--------------|
+| `color` (or Godot's `source_color`) | `vec3`, `vec4` | A color picker; the default is white. |
+| `color` (or `source_color`) | `sampler2D` | The texture's pixels are colors (sRGB), like an albedo map. Without it they're read as data, like a mask. |
+| `range(low, high)` (or `hint_range`) | `float`, `int` | A slider from low to high; the default is low. |
+| `white`, `black` (or `hint_default_white`, `hint_default_black`) | `sampler2D` | What the shader reads while the material has no texture there (white if not given). |
+| `normal` (or `hint_normal`) | `sampler2D` | A normal map: loaded as one, and reads flat while empty. |
+
+Several hints are split by commas: `uniform sampler2D albedo_tex : source_color, black;`.
+
+The Inspector shows a setting's name as words (`edge_color` as **Edge Color**); scripts and the shader use
+the name as written, which its tooltip shows.
+
+A material keeps the values you set, saved in its `.bmat` file. A setting you never changed reads the
+shader's default, so changing a default in the shader changes it for those materials too.
+Right-click a setting in the Inspector and choose **Use the shader's default** to go back to it.
+
+### `vertex()`: moving the mesh
+
+Runs for each corner of the mesh before it's drawn, in the model's own space (before the entity's
+position, rotation and scale).
+
+Bellows doesn't draw what's off screen, and it judges that by the mesh's own size. When `vertex()` moves
+points further out (a treetop swaying, a wave rising), set the material's **Cull Margin** (it appears under
+the Shader field) to how far, in meters, they can go: the mesh gets that much more room, so it isn't cut off
+at the screen's edge or lost from shadows. It's 1 m to start; more costs a little drawing time. A mesh whose
+shader has `vertex()` is also left out of occlusion culling, so it never hides anything, nor is hidden.
+With TAA on, `vertex()` runs a second time with last frame's `TIME`, so movement over time gets its own
+motion vectors and doesn't smear.
+
+| Name | Type | |
+|------|------|-|
+| `VERTEX` | `vec3` | The corner's position. Change it to move the corner. |
+| `NORMAL` | `vec3` | The direction the surface faces there. |
+| `UV` | `vec2` | The first texture coordinates. |
+| `COLOR` | `vec4` | The mesh's vertex color (white if it has none). |
+| `TIME` | `float` | Seconds since the editor or game started (read only). |
+
+### `surface()`: coloring each pixel
+
+Runs for each pixel of the surface. The values start as the material makes them (its albedo color and
+map, roughness, normal map and so on), so a shader only changes what it needs to.
+
+| Name | Type | |
+|------|------|-|
+| `ALBEDO` | `vec3` | The base color. |
+| `ALPHA` | `float` | How opaque it is (with the material's Alpha Mode set to Mask or Blend). |
+| `METALLIC` | `float` | 0 for plastic, wood or stone; 1 for metal. |
+| `ROUGHNESS` | `float` | 0 for a mirror, 1 for chalk. |
+| `OCCLUSION` | `float` | How much light reaches into creases, 0 to 1. |
+| `EMISSION` | `vec3` | Light the surface gives off. |
+| `NORMAL` | `vec3` | The direction the surface faces, in world space. |
+| `UV`, `UV2` | `vec2` | The first and second texture coordinates (read only). |
+| `COLOR` | `vec4` | The vertex color (read only). |
+| `TIME` | `float` | Seconds (read only). |
+| `WORLD_POSITION` | `vec3` | Where the pixel is in the world (read only). |
+| `VIEW_DIR` | `vec3` | The direction from the pixel toward the camera (read only). |
+| `FRONT_FACING` | `bool` | False on the back of a double-sided surface (read only). |
+| `LIGHT_DIRECTION` | `vec3` | The direction toward the sun; straight up when the scene has none (read only). |
+| `LIGHT_COLOR` | `vec3` | The sun's color times its intensity; black without one (read only). |
+
+`discard;` in `surface()` leaves a hole there. Every pass runs `surface()`, so the hole goes through
+the mesh's shadow too, whatever the material's Alpha Mode.
+
+## Good to know
+
+- **Limits.** A shader has up to 4 texture settings, and its number settings fit in 256 bytes (16
+  `vec4`s; a `float`, `int` or `bool` takes 4 bytes, a `vec2` 8, a `vec3` or `vec4` 16). Its textures are
+  read with the material's **Texture Filter**, **Wrap U** and **Wrap V**.
+- **Helpers are shared** by `vertex()` and `surface()`, so they can't use what only pixels have:
+  `discard`, `dFdx`, `dFdy` and `fwidth`. Use those inside `surface()` itself.
+- **Names.** Settings and helpers can't take the names above, nor names starting with `gl_` or
+  `Bellows`. Use lowercase names (`wave_speed`) and they won't meet the engine's own.
+- **TIME** goes back to 0 every hour, so it keeps its precision in long sessions. Something that scrolls
+  with `TIME` jumps back once an hour; one that waves with `sin(TIME)` hardly shows it.
+- **Shadows** have no camera: there `VIEW_DIR` and `LIGHT_DIRECTION` are the surface's normal and
+  `LIGHT_COLOR` is white. Only `ALPHA` (and `discard`) change a shadow.
+- **Unlit** (`render_mode unlit`) shows `ALBEDO` plus `EMISSION` as they are, like a material's own
+  **Unlit**: no lamps, shade or shadows on it. It still casts shadows.
+- **Exported games** can't compile shaders. Bellows compiles each one when you export (or the first
+  time the editor loads it) and packs the result with the game. A shader with mistakes is packed
+  without it, with a warning in the export log, and its materials draw without it.
+
+## Coming from Godot
+
+Most of a Godot spatial shader carries over. What's different:
+
+| Godot | Bellows |
+|-------|---------|
+| `shader_type spatial;` | `shader_type surface;` |
+| `void fragment()` | `void surface()` |
+| `void light()` | None: Bellows lights the surface. For a look of your own, use `render_mode unlit` and `LIGHT_DIRECTION`/`LIGHT_COLOR`. |
+| `NORMAL` in `fragment()` is in view space | `NORMAL` in `surface()` is in world space |
+| `NORMAL_MAP` | The material's own Normal Map, or set `NORMAL` |
+| `MODEL_MATRIX`, `VIEW_MATRIX` and other matrices | Not yet |
+| Render modes (`cull_disabled`, `blend_add`...) | The material's settings: **Double Sided**, **Alpha Mode**. `unlit` is the one render mode. |
+| `filter_*`, `repeat_*` hints | The material's **Texture Filter**, **Wrap U** and **Wrap V** |
+| `varying`, `instance uniform`, `global uniform` | Not yet |

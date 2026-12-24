@@ -944,6 +944,131 @@ namespace Bellows::Scripting {
 			return text.empty() ? "none" : text;
 		}
 
+		// A material's custom shader's setting names, in the file's order (none without a shader).
+		inline std::vector<std::string> ShaderParameterNames(const Material& material)
+		{
+			std::vector<std::string> names;
+			if (const Ref<CustomShader>& shader = material.GetShader())
+			{
+				for (const ShaderSetting& setting : shader->GetDescription().Settings)
+					names.push_back(setting.Name);
+			}
+			return names;
+		}
+
+		// A setting of a material's custom shader, or a ScriptValueError naming the ones it has.
+		inline const ShaderSetting& RequireShaderSetting(const Material& material, const std::string& name)
+		{
+			const Ref<CustomShader>& shader = material.GetShader();
+			if (!shader)
+				throw ScriptValueError("Material '" + material.GetName() + "' has no shader: set its shader to a .bshader first");
+			if (const ShaderSetting* setting = shader->GetDescription().FindSetting(name))
+				return *setting;
+			throw ScriptValueError("The shader '" + shader->GetPath() + "' has no parameter '" + name + "'; it has: " + ListNames(ShaderParameterNames(material)));
+		}
+
+		inline MaterialTextureUse GetShaderTextureUse(const ShaderSetting& setting)
+		{
+			if (setting.Hint == ShaderSettingHint::Color)
+				return MaterialTextureUse::Color;
+			return setting.TextureDefault == ShaderTextureDefault::Normal ? MaterialTextureUse::Normal : MaterialTextureUse::Data;
+		}
+
+		// Sets a custom shader's setting: true or false for a bool, a number for a float or int (a whole
+		// one), a vector or a list of numbers for a vecN (Vec2 and Vec4 come as lists), a texture's path for
+		// a sampler2D ("" for none).
+		inline void SetShaderParameter(Material& material, const std::string& name, const ScriptValue& value)
+		{
+			const ShaderSetting& setting = RequireShaderSetting(material, name);
+			if (setting.Type == ShaderSettingType::Texture)
+			{
+				const std::string* path = std::get_if<std::string>(&value.Data);
+				if (!path)
+					throw ScriptValueError("The shader parameter '" + name + "' is a texture: give its path, or \"\" for none");
+				if (path->empty())
+				{
+					material.ClearShaderTexture(name);
+					return;
+				}
+				Ref<Texture2D> texture = AssetManager::GetMaterialTexture(*path, GetShaderTextureUse(setting));
+				if (!texture)
+					throw ScriptValueError("Texture '" + *path + "' could not be loaded");
+				material.SetShaderTexture(name, *path, std::move(texture));
+				return;
+			}
+
+			const uint32_t components = setting.GetComponentCount();
+			glm::vec4 result(0.0f);
+			bool good = false;
+			if (setting.Type == ShaderSettingType::Bool)
+			{
+				if (const bool* on = std::get_if<bool>(&value.Data))
+				{
+					result.x = *on ? 1.0f : 0.0f;
+					good = true;
+				}
+			}
+			else if (components == 1)
+			{
+				if (const double* number = std::get_if<double>(&value.Data))
+				{
+					result.x = static_cast<float>(*number);
+					good = std::isfinite(result.x) && (setting.Type != ShaderSettingType::Int || std::floor(*number) == *number);
+				}
+			}
+			else if (const glm::vec3* vector = std::get_if<glm::vec3>(&value.Data))
+			{
+				// Script vectors are 3D: a vec2 takes x and y.
+				result = glm::vec4(*vector, 0.0f);
+				good = components <= 3;
+			}
+			else if (const ScriptValueList* list = std::get_if<ScriptValueList>(&value.Data); list && list->size() == components)
+			{
+				good = true;
+				for (size_t i = 0; i < components && good; i++)
+				{
+					const double* number = std::get_if<double>(&(*list)[i].Data);
+					good = number != nullptr;
+					if (good)
+						result[static_cast<glm::length_t>(i)] = static_cast<float>(*number);
+				}
+			}
+			good = good && std::isfinite(result.x) && std::isfinite(result.y) && std::isfinite(result.z) && std::isfinite(result.w);
+			if (!good)
+			{
+				const char* expected = setting.Type == ShaderSettingType::Bool ? "true or false"
+					: setting.Type == ShaderSettingType::Int ? "a whole number"
+					: setting.Type == ShaderSettingType::Float ? "a number"
+					: setting.Type == ShaderSettingType::Vec2 ? "a Vec2 (or a vector, or a list of 2 numbers)"
+					: setting.Type == ShaderSettingType::Vec3 ? "a vector, or a list of 3 numbers"
+					: "a Vec4 or Color, or a list of 4 numbers";
+				throw ScriptValueError("The shader parameter '" + name + "' takes " + expected);
+			}
+			material.SetShaderValue(name, result);
+		}
+
+		// What a custom shader's setting reads now: the material's value, else the shader's default.
+		inline ScriptValue GetShaderParameter(const Material& material, const std::string& name)
+		{
+			const ShaderSetting& setting = RequireShaderSetting(material, name);
+			if (setting.Type == ShaderSettingType::Texture)
+			{
+				const auto& textures = material.GetShaderTextures();
+				const auto found = textures.find(name);
+				return found != textures.end() ? found->second.Path : std::string();
+			}
+			const glm::vec4 value = material.GetShaderValue(name).value_or(setting.Default);
+			switch (setting.Type)
+			{
+				case ShaderSettingType::Bool:	return value.x != 0.0f;
+				case ShaderSettingType::Float:
+				case ShaderSettingType::Int:	return static_cast<double>(value.x);
+				case ShaderSettingType::Vec3:	return glm::vec3(value);
+				case ShaderSettingType::Vec2:	return ScriptValueList { double(value.x), double(value.y) };
+				default:						return ScriptValueList { double(value.x), double(value.y), double(value.z), double(value.w) };
+			}
+		}
+
 		// A MeshRenderer's mesh, loaded if need be. Built-in shapes come from the renderer, so without one
 		// (a dedicated server, CPU-only tests) there is none, and no missing-file error for it either.
 		inline Ref<Mesh> LoadMesh(const MeshRendererComponent& c)
@@ -1792,6 +1917,14 @@ namespace Bellows::Scripting {
 		material.Property("unlit", [](const ScriptMaterial& m) { return m.Instance->GetProperties().Unlit; },
 			[](const ScriptMaterial& m, bool v) { m.Instance->EditProperties().Unlit = v; },
 			"Shown as its albedo (and emissive) with no lights, shade or shadows on it, for flat-shaded art and sprites. It still casts shadows");
+		material.Property("cull_margin", [](const ScriptMaterial& m) { return m.Instance->GetProperties().CullMargin; },
+			[](const ScriptMaterial& m, float v)
+			{
+				if (!std::isfinite(v) || v < 0.0f || v > Material::MaxCullMargin)
+					throw ScriptValueError("A material's cull_margin is 0 to " + std::to_string(static_cast<int>(Material::MaxCullMargin)) + " meters");
+				m.Instance->EditProperties().CullMargin = v;
+			},
+			"How far, in meters, its custom shader's vertex() may move the mesh's points: culling gives the mesh that much more room");
 		material.Property("texture_filter", [](const ScriptMaterial& m) { return std::string(TextureFilterToString(m.Instance->GetProperties().Filter)); },
 			[](const ScriptMaterial& m, const std::string& v)
 			{
@@ -1861,6 +1994,35 @@ namespace Bellows::Scripting {
 		uvMapProperty("metallic_roughness_uv_map", MaterialTexture::MetallicRoughness, "The UV map (0 to 7) the metallic/roughness texture reads");
 		uvMapProperty("occlusion_uv_map", MaterialTexture::Occlusion, "The UV map (0 to 7) the occlusion texture reads");
 		uvMapProperty("emissive_uv_map", MaterialTexture::Emissive, "The UV map (0 to 7) the emissive texture reads");
+		material.Property("shader", [](const ScriptMaterial& m) { return m.Instance->ShaderPath; },
+			[](const ScriptMaterial& m, const std::string& path)
+			{
+				if (path.empty())
+				{
+					m.Instance->ShaderPath.clear();
+					m.Instance->SetShader(nullptr);
+					return;
+				}
+				if (AssetManager::GetAssetType(path) != AssetType::Shader || !AssetManager::Exists(path))
+					throw ScriptValueError("'" + path + "' isn't a custom shader in the project (a .bshader file)");
+				m.Instance->ShaderPath = path;
+				m.Instance->SetShader(AssetManager::GetShader(path));
+			}, "The custom shader (.bshader) the material draws with, or \"\" for none; see docs/Shaders.md");
+		material.ReadOnly("shader_parameters", [](const ScriptMaterial& m) { return Detail::ShaderParameterNames(*m.Instance); },
+			"The names of the shader's settings (its uniforms), in the file's order");
+		material.ReadOnly("shader_errors", [](const ScriptMaterial& m)
+			{
+				return m.Instance->GetShader() ? m.Instance->GetShader()->GetErrors() : std::vector<std::string>();
+			}, "Why the shader isn't used, as 'file:line: message' (empty when it compiled)");
+		material.Method("set_shader_parameter", [](const ScriptMaterial& m, const std::string& name, const ScriptValue& value)
+			{
+				Detail::SetShaderParameter(*m.Instance, name, value);
+			}, "Sets one of the shader's settings for this material: a number, true or false, a vector, Vec4 or Color, or a texture's path",
+			Arg("name"), Arg("value"));
+		material.Method("get_shader_parameter", [](const ScriptMaterial& m, const std::string& name)
+			{
+				return Detail::GetShaderParameter(*m.Instance, name);
+			}, "One of the shader's settings as this material has it, or the shader's default", Arg("name"));
 		material.Method("save", [](ScriptMaterial& m, const std::string& path)
 			{
 				if (!AssetManager::SaveMaterial(m.Instance, path))

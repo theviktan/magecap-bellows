@@ -32,6 +32,7 @@ namespace Bellows {
 			std::unordered_map<std::string, Ref<SpriteFrames>> SpriteFrameSets;
 			std::unordered_map<std::string, Ref<Timeline>> Timelines;
 			std::unordered_map<std::string, Ref<Effect>> Effects;
+			std::unordered_map<std::string, Ref<CustomShader>> Shaders;
 			std::unordered_set<std::string> ReportedMissing;
 			// Mesh paths and texture keys Preload couldn't load: Get reports them without trying again.
 			std::unordered_set<std::string> FailedPreloads;
@@ -57,6 +58,98 @@ namespace Bellows {
 		{
 			AssetDatabase::AddAssetIDs(json);
 			return json;
+		}
+
+		// A material's custom shader in its file: "Shader" (the .bshader's path), "ShaderValues" (numbers by
+		// setting name: one number, true or false, or a list of 2 to 4) and "ShaderTextures" (paths by name).
+		void WriteMaterialShader(const Material& material, Json& json)
+		{
+			if (material.ShaderPath.empty())
+				return;
+			json["Shader"] = material.ShaderPath;
+			const ShaderDescription* description = material.GetShader() ? &material.GetShader()->GetDescription() : nullptr;
+			Json values = Json::object();
+			for (const auto& [name, value] : material.GetShaderValues())
+			{
+				// A name the shader hasn't got (or a shader that can't be read) keeps all four numbers.
+				const ShaderSetting* setting = description ? description->FindSetting(name) : nullptr;
+				const uint32_t components = setting ? setting->GetComponentCount() : 4;
+				if (setting && setting->Type == ShaderSettingType::Bool)
+					values[name] = value.x != 0.0f;
+				else if (components == 1)
+					values[name] = value.x;
+				else
+				{
+					Json list = Json::array();
+					for (uint32_t component = 0; component < components; component++)
+						list.push_back(value[static_cast<glm::length_t>(component)]);
+					values[name] = std::move(list);
+				}
+			}
+			if (!values.empty())
+				json["ShaderValues"] = std::move(values);
+			Json textures = Json::object();
+			for (const auto& [name, texture] : material.GetShaderTextures())
+				textures[name] = texture.Path;
+			if (!textures.empty())
+				json["ShaderTextures"] = std::move(textures);
+		}
+
+		// The use a custom shader's texture is loaded for: a color (sRGB), a normal map or data.
+		MaterialTextureUse GetShaderTextureUse(const Material& material, const std::string& name)
+		{
+			const ShaderSetting* setting = material.GetShader() ? material.GetShader()->GetDescription().FindSetting(name) : nullptr;
+			if (setting && setting->Hint == ShaderSettingHint::Color)
+				return MaterialTextureUse::Color;
+			if (setting && setting->TextureDefault == ShaderTextureDefault::Normal)
+				return MaterialTextureUse::Normal;
+			return MaterialTextureUse::Data;
+		}
+
+		void ReadMaterialShader(const Json& json, Material& material)
+		{
+			JsonRead(json, "Shader", material.ShaderPath);
+			if (material.ShaderPath.empty())
+				return;
+			material.SetShader(AssetManager::GetShader(material.ShaderPath));
+			if (const auto values = json.find("ShaderValues"); values != json.end() && values->is_object())
+			{
+				for (auto it = values->begin(); it != values->end(); ++it)
+				{
+					glm::vec4 value(0.0f);
+					bool good = true;
+					if (it->is_boolean())
+						value.x = it->get<bool>() ? 1.0f : 0.0f;
+					else if (it->is_number())
+						value.x = it->get<float>();
+					else if (it->is_array() && it->size() >= 1 && it->size() <= 4)
+					{
+						for (size_t component = 0; component < it->size() && good; component++)
+						{
+							good = (*it)[component].is_number();
+							if (good)
+								value[static_cast<glm::length_t>(component)] = (*it)[component].get<float>();
+						}
+					}
+					else
+						good = false;
+					if (good && std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z) && std::isfinite(value.w))
+						material.SetShaderValue(it.key(), value);
+					else
+						BW_CORE_WARN("Material '{}': the shader setting '{}' isn't a number, true or false, or a list of 2 to 4 numbers; it reads its default",
+							material.GetName(), it.key());
+				}
+			}
+			if (const auto textures = json.find("ShaderTextures"); textures != json.end() && textures->is_object())
+			{
+				for (auto it = textures->begin(); it != textures->end(); ++it)
+				{
+					if (!it->is_string() || it->get_ref<const std::string&>().empty())
+						continue;
+					const std::string& path = it->get_ref<const std::string&>();
+					material.SetShaderTexture(it.key(), path, AssetManager::GetMaterialTexture(path, GetShaderTextureUse(material, it.key())));
+				}
+			}
 		}
 
 		void ReportMissing(const std::string& assetPath, const char* kind)
@@ -88,6 +181,7 @@ namespace Bellows {
 			case AssetType::Terrain:		return "Terrain";
 			case AssetType::Effect:			return "Effect";
 			case AssetType::Voxels:			return "Voxel Terrain";
+			case AssetType::Shader:			return "Shader";
 		}
 		return "None";
 	}
@@ -154,6 +248,7 @@ namespace Bellows {
 		if (extension == ".bterrain") return AssetType::Terrain;
 		if (extension == ".beffect") return AssetType::Effect;
 		if (extension == ".bvoxel") return AssetType::Voxels;
+		if (extension == ".bshader") return AssetType::Shader;
 		return AssetType::None;
 	}
 
@@ -256,7 +351,8 @@ namespace Bellows {
 
 	}
 
-	void AssetManager::AddMaterialFileTextures(const std::filesystem::path& absolutePath, std::vector<std::pair<std::string, MaterialTextureUse>>& textures)
+	void AssetManager::AddMaterialFileTextures(const std::filesystem::path& absolutePath, std::vector<std::pair<std::string, MaterialTextureUse>>& textures,
+		const std::filesystem::path& assetDirectory)
 	{
 		const std::optional<std::string> text = FileSystem::ReadTextFile(absolutePath);
 		if (!text)
@@ -270,6 +366,32 @@ namespace Bellows {
 			JsonRead(json, key, path);
 			if (!path.empty())
 				textures.emplace_back(std::move(path), use);
+		}
+
+		// The custom shader's textures, used as its settings say (the shader is only read, not compiled).
+		const auto shaderTextures = json.find("ShaderTextures");
+		if (shaderTextures == json.end() || !shaderTextures->is_object() || shaderTextures->empty())
+			return;
+		std::string shaderPath;
+		JsonRead(json, "Shader", shaderPath);
+		ShaderDescription description;
+		if (!shaderPath.empty())
+		{
+			const std::filesystem::path shaderFile = assetDirectory.empty() ? GetAbsolutePath(shaderPath) : assetDirectory / std::filesystem::path(reinterpret_cast<const char8_t*>(shaderPath.c_str()));
+			if (const std::optional<std::string> shaderText = FileSystem::ReadTextFile(shaderFile))
+				description = CustomShaders::Parse(*shaderText);
+		}
+		for (auto it = shaderTextures->begin(); it != shaderTextures->end(); ++it)
+		{
+			if (!it->is_string() || it->get_ref<const std::string&>().empty())
+				continue;
+			const ShaderSetting* setting = description.FindSetting(it.key());
+			MaterialTextureUse use = MaterialTextureUse::Data;
+			if (setting && setting->Hint == ShaderSettingHint::Color)
+				use = MaterialTextureUse::Color;
+			else if (setting && setting->TextureDefault == ShaderTextureDefault::Normal)
+				use = MaterialTextureUse::Normal;
+			textures.emplace_back(it->get<std::string>(), use);
 		}
 	}
 
@@ -436,6 +558,51 @@ namespace Bellows {
 		return material;
 	}
 
+	Ref<CustomShader> AssetManager::GetShader(const std::string& assetPath)
+	{
+		if (assetPath.empty())
+			return nullptr;
+		AssetCache& cache = GetCache();
+		if (auto it = cache.Shaders.find(assetPath); it != cache.Shaders.end())
+			return it->second;
+		Ref<CustomShader> shader = CustomShader::Load(assetPath);
+		if (!shader->IsReady() && cache.ReportedMissing.insert(assetPath).second)
+		{
+			for (const std::string& error : shader->GetErrors())
+				BW_CORE_ERROR("{}", error);
+		}
+		cache.Shaders[assetPath] = shader;
+		return shader;
+	}
+
+	Ref<CustomShader> AssetManager::ReloadShader(const std::string& assetPath)
+	{
+		if (assetPath.empty())
+			return nullptr;
+		AssetCache& cache = GetCache();
+		Ref<CustomShader> shader = CustomShader::Load(assetPath);
+		for (const std::string& error : shader->GetErrors())
+			BW_CORE_ERROR("{}", error);
+		// The loaded shader takes on the new code in place, reaching materials scripts made and copies too.
+		if (const auto loaded = cache.Shaders.find(assetPath); loaded != cache.Shaders.end() && loaded->second)
+		{
+			loaded->second->TakeFrom(*shader);
+			shader = loaded->second;
+		}
+		cache.Shaders[assetPath] = shader;
+		cache.ReportedMissing.erase(assetPath);
+		for (const auto& [path, material] : cache.Materials)
+		{
+			if (!material || material->ShaderPath != assetPath)
+				continue;
+			material->SetShader(shader);
+			const std::map<std::string, Material::ShaderTexture> textures = material->GetShaderTextures();
+			for (const auto& [name, texture] : textures)
+				material->SetShaderTexture(name, texture.Path, GetMaterialTexture(texture.Path, GetShaderTextureUse(*material, name)));
+		}
+		return shader;
+	}
+
 	Ref<Texture2D> AssetManager::GetRuntimeTexture(const std::string& assetPath, TextureColorSpace colorSpace)
 	{
 		const Ref<RuntimeTexture> runtime = RuntimeTextures::Find(assetPath);
@@ -546,6 +713,7 @@ namespace Bellows {
 		json["AlphaCutoff"] = properties.AlphaCutoff;
 		json["DoubleSided"] = properties.DoubleSided;
 		json["Unlit"] = properties.Unlit;
+		json["CullMargin"] = properties.CullMargin;
 		json["TextureFilter"] = TextureFilterToString(properties.Filter);
 		json["WrapU"] = TextureWrapToString(properties.WrapU);
 		json["WrapV"] = TextureWrapToString(properties.WrapV);
@@ -567,6 +735,7 @@ namespace Bellows {
 		json["RoughnessMap"] = material->RoughnessMapPath;
 		json["MetallicMap"] = material->MetallicMapPath;
 		json["EmissiveMap"] = material->EmissiveMapPath;
+		WriteMaterialShader(*material, json);
 		AssetDatabase::AddAssetIDs(json);
 
 		if (!FileSystem::WriteTextFile(GetAbsolutePath(assetPath), json.dump(1, '\t')))
@@ -608,6 +777,12 @@ namespace Bellows {
 		JsonRead(json, "AlphaCutoff", properties.AlphaCutoff);
 		JsonRead(json, "DoubleSided", properties.DoubleSided);
 		JsonRead(json, "Unlit", properties.Unlit);
+		JsonRead(json, "CullMargin", properties.CullMargin);
+		if (!std::isfinite(properties.CullMargin) || properties.CullMargin < 0.0f || properties.CullMargin > Material::MaxCullMargin)
+		{
+			BW_CORE_WARN("Material '{}': its CullMargin is held to 0 to {} meters", material->GetName(), Material::MaxCullMargin);
+			properties.CullMargin = std::isfinite(properties.CullMargin) ? std::clamp(properties.CullMargin, 0.0f, Material::MaxCullMargin) : 1.0f;
+		}
 		JsonRead(json, "UVTiling", properties.UVTiling);
 		JsonRead(json, "UVOffset", properties.UVOffset);
 		if (const auto uvMaps = json.find("UVMaps"); uvMaps != json.end() && uvMaps->is_object())
@@ -654,6 +829,7 @@ namespace Bellows {
 		material->SetEmissiveMap(GetMaterialTexture(material->EmissiveMapPath, MaterialTextureUse::Color));
 		material->SetRoughnessMap(GetMaterialTexture(material->RoughnessMapPath, MaterialTextureUse::Data));
 		material->SetMetallicMap(GetMaterialTexture(material->MetallicMapPath, MaterialTextureUse::Data));
+		ReadMaterialShader(json, *material);
 		return material;
 	}
 
@@ -1093,6 +1269,7 @@ namespace Bellows {
 		cache.SpriteFrameSets.erase(assetPath);
 		cache.Timelines.erase(assetPath);
 		cache.Effects.erase(assetPath);
+		cache.Shaders.erase(assetPath);
 		cache.Fonts.erase(assetPath);
 		cache.Themes.erase(assetPath);
 		cache.Meshes.erase(assetPath);
@@ -1119,6 +1296,7 @@ namespace Bellows {
 		cache.SpriteFrameSets.clear();
 		cache.Timelines.clear();
 		cache.Effects.clear();
+		cache.Shaders.clear();
 		cache.ReportedMissing.clear();
 		cache.FailedPreloads.clear();
 		RuntimeTextures::Clear();

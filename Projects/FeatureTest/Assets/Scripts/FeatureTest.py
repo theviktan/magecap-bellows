@@ -1272,6 +1272,41 @@ class FeatureTest(bellows.Script):
         except ValueError:
             self.check(True, "missing textures are rejected")
 
+        # A custom shader's settings: read from its file, so they work in a game that only loads it compiled.
+        shaded = bellows.Material("Shaded")
+        self.check(shaded.shader == "" and shaded.shader_parameters == [], "a material has no shader by default")
+        shaded.shader = "Shaders/Shimmer.bshader"
+        self.check(shaded.shader == "Shaders/Shimmer.bshader"
+                   and shaded.shader_parameters == ["speed", "tint", "pulse", "offset", "steps", "glow"], "Material shader and its parameters")
+        self.check(close(shaded.get_shader_parameter("speed"), 1.0) and shaded.get_shader_parameter("pulse") is True
+                   and shaded.get_shader_parameter("glow") == "", "shader parameters start at the shader's defaults")
+        shaded.set_shader_parameter("speed", 2.5)
+        shaded.set_shader_parameter("tint", Vec4(1.0, 0.5, 0.0, 1.0))
+        shaded.set_shader_parameter("pulse", False)
+        shaded.set_shader_parameter("offset", Vec2(0.25, 0.5))
+        shaded.set_shader_parameter("steps", 3)
+        shaded.set_shader_parameter("glow", "Textures/GroundTiles.png")
+        self.check(close(shaded.get_shader_parameter("speed"), 2.5) and close(shaded.get_shader_parameter("tint"), (1.0, 0.5, 0.0, 1.0))
+                   and shaded.get_shader_parameter("pulse") is False and close(shaded.get_shader_parameter("offset"), (0.25, 0.5))
+                   and shaded.get_shader_parameter("steps") == 3 and shaded.get_shader_parameter("glow") == "Textures/GroundTiles.png",
+                   "set_shader_parameter and get_shader_parameter")
+        self.check(raises(lambda: shaded.set_shader_parameter("sped", 1.0), ValueError)
+                   and raises(lambda: shaded.set_shader_parameter("pulse", 1.0), ValueError)
+                   and raises(lambda: shaded.set_shader_parameter("steps", 2.5), ValueError)
+                   and raises(lambda: shaded.set_shader_parameter("glow", "Textures/Missing.png"), ValueError),
+                   "shader parameters refuse unknown names, wrong kinds and missing textures")
+        shaded.set_shader_parameter("glow", "")
+        self.check(shaded.get_shader_parameter("glow") == "", "a shader texture is cleared with \"\"")
+        self.check(raises(lambda: setattr(shaded, "shader", "Textures/GroundTiles.png"), ValueError), "only .bshader files are shaders")
+        self.check(isinstance(shaded.shader_errors, list), "Material shader_errors")
+        self.check(close(shaded.cull_margin, 1.0), "a material's cull margin starts at 1 m")
+        shaded.cull_margin = 2.5
+        self.check(close(shaded.cull_margin, 2.5) and raises(lambda: setattr(shaded, "cull_margin", -1.0), ValueError),
+                   "Material cull_margin, and a negative one is refused")
+        shaded.shader = ""
+        self.check(shaded.shader == "" and shaded.shader_parameters == []
+                   and raises(lambda: shaded.get_shader_parameter("speed"), ValueError), "clearing a material's shader")
+
         entity = bellows.create_entity("Material Test")
         renderer = entity.add_component(bellows.MeshRenderer)
         renderer.mesh = "Builtin/Cube"

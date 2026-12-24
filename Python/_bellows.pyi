@@ -1586,6 +1586,11 @@ class Material:
     @unlit.setter
     def unlit(self, value: bool) -> None: ...
     @property
+    def cull_margin(self) -> float:
+        """How far, in meters, its custom shader's vertex() may move the mesh's points: culling gives the mesh that much more room"""
+    @cull_margin.setter
+    def cull_margin(self, value: float) -> None: ...
+    @property
     def texture_filter(self) -> str:
         """How its textures are read between pixels: "Linear" (smooth) or "Nearest" (pixelated, for pixel art and palettes)"""
     @texture_filter.setter
@@ -1686,6 +1691,21 @@ class Material:
         """The UV map (0 to 7) the emissive texture reads"""
     @emissive_uv_map.setter
     def emissive_uv_map(self, value: int) -> None: ...
+    @property
+    def shader(self) -> str:
+        """The custom shader (.bshader) the material draws with, or "" for none; see docs/Shaders.md"""
+    @shader.setter
+    def shader(self, value: str) -> None: ...
+    @property
+    def shader_parameters(self) -> list[str]:
+        """The names of the shader's settings (its uniforms), in the file's order"""
+    @property
+    def shader_errors(self) -> list[str]:
+        """Why the shader isn't used, as 'file:line: message' (empty when it compiled)"""
+    def set_shader_parameter(self, name: str, value: typing.Any) -> None:
+        """Sets one of the shader's settings for this material: a number, true or false, a vector, Vec4 or Color, or a texture's path"""
+    def get_shader_parameter(self, name: str) -> typing.Any:
+        """One of the shader's settings as this material has it, or the shader's default"""
     def save(self, path: str) -> None:
         """Writes the material to a .bmat file in the project"""
     def __repr__(self) -> str: ...

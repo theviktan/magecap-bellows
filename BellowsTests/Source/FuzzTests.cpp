@@ -1,5 +1,5 @@
 // Fuzz tests for every loader that reads a file a user or a download could hand the engine: images,
-// glTF models, fonts, audio, scenes, prefabs, materials, UI themes, import settings and project files;
+// glTF models, fonts, audio, scenes, prefabs, materials, custom shaders, UI themes, import settings and project files;
 // and for ForgeScript's tools, which read every script a user types: the compiler, the checker, the
 // formatter and the language server.
 // Each test mutates a valid file many times over (flipped bits, special values, cut and copied
@@ -30,6 +30,7 @@
 #include "Bellows/Core/PlayerControls.h"
 #include "Bellows/Navigation/NavMesh.h"
 #include "Bellows/Project/Project.h"
+#include "Bellows/Renderer/CustomShader.h"
 #include "Bellows/Renderer/LightProbes.h"
 #include "Bellows/Renderer/Mesh.h"
 #include "Bellows/Renderer/Texture.h"
@@ -836,6 +837,98 @@ TEST_CASE("Fuzz: damaged imported textures (.btex) are loaded or refused, never 
 			height = std::max(height / 2, 1u);
 		}
 	});
+}
+
+TEST_CASE("Fuzz: damaged custom shaders (.bshader, .bshaderc) and their materials are read or refused, never crash")
+{
+	// The starters (Resources/Shaders), with Windows' line ends taken out so a seed makes the same inputs everywhere.
+	const std::filesystem::path source = BellowsTests::GetSourceDirectory();
+	std::vector<std::filesystem::path> files;
+	for (const std::filesystem::directory_entry& entry : std::filesystem::directory_iterator(source / "Resources" / "Shaders"))
+	{
+		if (entry.path().extension() == ".bshader")
+			files.push_back(entry.path());
+	}
+	std::sort(files.begin(), files.end());
+	std::vector<Bytes> texts;
+	for (const std::filesystem::path& file : files)
+	{
+		std::optional<std::string> text = FileSystem::ReadTextFile(file);
+		REQUIRE(text);
+		text->erase(std::remove(text->begin(), text->end(), '\r'), text->end());
+		texts.emplace_back(text->begin(), text->end());
+	}
+	REQUIRE(texts.size() >= 4);
+
+	// A compiled shader, as the import cache and an exported game keep it.
+	const std::string firstText(texts.front().begin(), texts.front().end());
+	const Ref<CustomShader> compiled = CustomShader::FromSource("Starter.bshader", firstText);
+	REQUIRE(compiled->IsReady());
+	const std::vector<uint8_t> saved = CustomShader::SaveCompiled(compiled->GetSpirv());
+	const Bytes compiledSeed(saved.begin(), saved.end());
+
+	// A material that uses a shader, with values of every shape and a texture.
+	const std::filesystem::path folder = GetFuzzDirectory("CustomShaders");
+	AssetManager::SetAssetDirectory(folder);
+	REQUIRE(FileSystem::WriteTextFile(folder / "Shaders" / "Starter.bshader", firstText));
+	Json material;
+	material["Name"] = "Shaded";
+	material["Shader"] = "Shaders/Starter.bshader";
+	material["ShaderValues"]["amount"] = 0.5;
+	material["ShaderValues"]["edge_color"] = Json::array({ 1.0, 0.5, 0.0 });
+	material["ShaderValues"]["flag"] = true;
+	material["ShaderTextures"]["ripples"] = "Textures/Ripples.png";
+
+	RunFuzzer(0x5BADu, 900, 3, [&](Mutator& mutator, size_t target)
+	{
+		if (target == 0)
+		{
+			const Bytes bytes = mutator.MutateBytes(texts[mutator.Below(texts.size())]);
+			WriteInput(folder / "Input.bshader", bytes.data(), bytes.size());
+			const std::string text(bytes.begin(), bytes.end());
+			const ShaderDescription description = CustomShaders::Parse(text);
+			if (!description.IsValid())
+			{
+				for (const ShaderMessage& message : description.Errors)
+					REQUIRE_FALSE(message.Text.empty());
+				return;
+			}
+			// What's read fits the GPU's limits, and makes an include for every stage.
+			REQUIRE(description.BlockSize <= CustomShaders::c_MaxSettingsBytes);
+			REQUIRE(description.TextureCount <= CustomShaders::c_MaxTextures);
+			for (size_t stage = 0; stage < c_CustomShaderStageCount; stage++)
+				REQUIRE_FALSE(CustomShaders::MakeInclude(description, static_cast<CustomShaderStage>(stage), "Input.bshader").empty());
+			// Compiling is slow, so only some inputs are compiled: they compile, or say why not.
+			if (mutator.OneIn(20))
+			{
+				const Ref<CustomShader> shader = CustomShader::FromSource("Input.bshader", text);
+				REQUIRE((shader->IsReady() || !shader->GetErrors().empty()));
+			}
+		}
+		else if (target == 1)
+		{
+			const Bytes bytes = mutator.MutateBytes(compiledSeed);
+			WriteInput(folder / "Input.bshaderc", bytes.data(), bytes.size());
+			std::array<std::vector<uint32_t>, c_CustomShaderStageCount> spirv;
+			if (!CustomShader::LoadCompiled(std::span<const uint8_t>(bytes.data(), bytes.size()), spirv))
+				return;
+			// What loads is SPIR-V for every stage: whole words, starting with its magic number.
+			for (const std::vector<uint32_t>& words : spirv)
+				REQUIRE((!words.empty() && words.front() == 0x07230203u));
+		}
+		else
+		{
+			const std::string text = mutator.MutateJson(material);
+			WriteInput(folder / "Input.bmat", text.data(), text.size());
+			if (const Ref<Material> loaded = AssetManager::LoadMaterialFile(folder / "Input.bmat"))
+			{
+				for (const auto& [name, value] : loaded->GetShaderValues())
+					REQUIRE((std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z) && std::isfinite(value.w)));
+			}
+		}
+	});
+	AssetManager::ClearCache();
+	AssetManager::SetAssetDirectory({});
 }
 
 TEST_CASE("Fuzz: damaged voxel terrain files are loaded or refused, never crash, and what loads digs and meshes")

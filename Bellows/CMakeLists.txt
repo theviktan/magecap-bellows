@@ -76,6 +76,53 @@ bellows_compile_shaders(BellowsShaders
 	SOURCES ${BELLOWS_SHADER_SOURCES})
 add_dependencies(Bellows BellowsShaders)
 
+# --- Custom shaders -----------------------------------------------------------
+# A .bshader is compiled into these shaders' custom paths (#ifdef BELLOWS_CUSTOM), so their sources and
+# includes go into the shader compiler, and the engine keeps a hash of them: compiled custom shaders in
+# the import cache and in exported packs are named by it, and a changed engine shader names new ones.
+set(BELLOWS_CUSTOM_SHADER_FILES
+	"${CMAKE_CURRENT_SOURCE_DIR}/Shaders/Mesh.vert"
+	"${CMAKE_CURRENT_SOURCE_DIR}/Shaders/MeshSkinned.vert"
+	"${CMAKE_CURRENT_SOURCE_DIR}/Shaders/DepthNormal.frag"
+	"${CMAKE_CURRENT_SOURCE_DIR}/Shaders/PBR.frag"
+	"${CMAKE_CURRENT_SOURCE_DIR}/Shaders/Shadow.vert"
+	"${CMAKE_CURRENT_SOURCE_DIR}/Shaders/ShadowSkinned.vert"
+	"${CMAKE_CURRENT_SOURCE_DIR}/Shaders/Shadow.frag")
+file(GLOB BELLOWS_SHADER_INCLUDES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/Shaders/Include/*.glsl")
+list(APPEND BELLOWS_CUSTOM_SHADER_FILES ${BELLOWS_SHADER_INCLUDES})
+list(JOIN BELLOWS_CUSTOM_SHADER_FILES "\n" BELLOWS_CUSTOM_SHADER_LINES)
+file(WRITE "${PROJECT_BINARY_DIR}/Generated/CustomShaderFiles.txt" "${BELLOWS_CUSTOM_SHADER_LINES}\n")
+
+set(BELLOWS_SHADER_HASH_SOURCE "${PROJECT_BINARY_DIR}/Generated/EngineShaderHash.cpp")
+add_custom_command(
+	OUTPUT "${BELLOWS_SHADER_HASH_SOURCE}"
+	COMMAND "${CMAKE_COMMAND}" "-DOUTPUT=${BELLOWS_SHADER_HASH_SOURCE}" "-DBASE_DIR=${CMAKE_CURRENT_SOURCE_DIR}/Shaders"
+		-DFUNCTION=GetEngineShaderHash -DHASH_ONLY=ON "-DFILES_LIST=${PROJECT_BINARY_DIR}/Generated/CustomShaderFiles.txt"
+		-P "${PROJECT_SOURCE_DIR}/cmake/BellowsEmbedFiles.cmake"
+	DEPENDS ${BELLOWS_CUSTOM_SHADER_FILES} "${PROJECT_SOURCE_DIR}/cmake/BellowsEmbedFiles.cmake"
+	COMMENT "Hashing the engine's mesh shaders"
+	VERBATIM)
+target_sources(Bellows PRIVATE "${BELLOWS_SHADER_HASH_SOURCE}")
+
+# The shader compiler (glslang): only the editor and the tests link it, so exported games carry
+# compiled custom shaders, not the compiler.
+set(BELLOWS_SHADER_SOURCES_EMBEDDED "${PROJECT_BINARY_DIR}/Generated/EngineShaderSources.cpp")
+add_custom_command(
+	OUTPUT "${BELLOWS_SHADER_SOURCES_EMBEDDED}"
+	COMMAND "${CMAKE_COMMAND}" "-DOUTPUT=${BELLOWS_SHADER_SOURCES_EMBEDDED}" "-DBASE_DIR=${CMAKE_CURRENT_SOURCE_DIR}/Shaders"
+		-DFUNCTION=GetEngineShaderSource "-DFILES_LIST=${PROJECT_BINARY_DIR}/Generated/CustomShaderFiles.txt"
+		-P "${PROJECT_SOURCE_DIR}/cmake/BellowsEmbedFiles.cmake"
+	DEPENDS ${BELLOWS_CUSTOM_SHADER_FILES} "${PROJECT_SOURCE_DIR}/cmake/BellowsEmbedFiles.cmake"
+	COMMENT "Embedding the engine's mesh shaders in the shader compiler"
+	VERBATIM)
+add_library(BellowsShaderCompiler STATIC
+	"${CMAKE_CURRENT_SOURCE_DIR}/ShaderCompiler/ShaderCompiler.cpp"
+	"${CMAKE_CURRENT_SOURCE_DIR}/ShaderCompiler/ShaderCompiler.h"
+	"${BELLOWS_SHADER_SOURCES_EMBEDDED}")
+target_include_directories(BellowsShaderCompiler PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/ShaderCompiler")
+target_link_libraries(BellowsShaderCompiler PUBLIC Bellows PRIVATE glslang::glslang glslang::glslang-default-resource-limits)
+bellows_set_compile_options(BellowsShaderCompiler)
+
 # --- Resources ----------------------------------------------------------------
 # Engine resources (fonts, icons, the Python package) are mirrored next to the executables.
 add_custom_target(BellowsResources ALL

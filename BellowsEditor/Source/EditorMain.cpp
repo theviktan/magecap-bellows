@@ -17,6 +17,7 @@
 #include "EditorLayer.h"
 #include "EditorScriptAPI.h"
 #include "ScriptCheckCommand.h"
+#include "ShaderCompiler.h"
 
 #include "Bellows/Core/Application.h"
 #include "Bellows/Core/BuildInfo.h"
@@ -77,6 +78,8 @@ int main(int argc, char** argv)
 {
 	const ApplicationCommandLineArgs args = ApplicationCommandLineArgs::FromArgv(argc, argv);
 	Platform::ConnectConsole(args.Has("--console"));
+	// The editor compiles custom shaders (.bshader); exported games load them compiled.
+	ShaderCompiler::Register();
 	if (args.Has("--help") || args.Has("-h"))
 	{
 		PrintUsage();

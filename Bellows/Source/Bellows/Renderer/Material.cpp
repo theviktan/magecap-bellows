@@ -4,6 +4,10 @@
 #include "Bellows/Renderer/Renderer.h"
 #include "Bellows/Renderer/ShaderInterop.h"
 
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+
 namespace Bellows {
 
 	const char* MaterialTextureToString(MaterialTexture texture)
@@ -125,6 +129,50 @@ namespace Bellows {
 			m_Dirty = false;
 		}
 
+		// A custom shader's settings, laid out as its block (std140): a value the material sets, else the default.
+		const bool ready = HasReadyShader();
+		const uint64_t shaderID = ready ? m_Shader->GetID() : 0;
+		if (ready && (m_SettingsDirty || shaderID != m_BoundShaderID || !m_SettingsBuffer))
+		{
+			if (!m_SettingsBuffer)
+			{
+				m_SettingsBuffer = device->createBuffer(nvrhi::BufferDesc()
+					.setByteSize(CustomShaders::c_MaxSettingsBytes)
+					.setIsConstantBuffer(true)
+					.setInitialState(nvrhi::ResourceStates::ConstantBuffer)
+					.setKeepInitialState(true)
+					.setDebugName("MaterialShaderSettings_" + m_Name));
+				m_BindingSetDirty = true;
+			}
+			std::array<uint8_t, CustomShaders::c_MaxSettingsBytes> bytes {};
+			for (const ShaderSetting& setting : m_Shader->GetDescription().Settings)
+			{
+				if (setting.Type == ShaderSettingType::Texture)
+					continue;
+				const auto found = m_ShaderValues.find(setting.Name);
+				const glm::vec4 value = found != m_ShaderValues.end() ? found->second : setting.Default;
+				for (uint32_t component = 0; component < setting.GetComponentCount(); component++)
+				{
+					const float number = value[static_cast<int>(component)];
+					// int and bool are 32-bit integers in the block; numbers are floats.
+					if (setting.Type == ShaderSettingType::Int || setting.Type == ShaderSettingType::Bool)
+					{
+						const int32_t whole = setting.Type == ShaderSettingType::Bool ? (number != 0.0f ? 1 : 0)
+							: static_cast<int32_t>(std::clamp(std::round(number), -2147483520.0f, 2147483520.0f));
+						std::memcpy(bytes.data() + setting.Offset + component * 4, &whole, 4);
+					}
+					else
+					{
+						std::memcpy(bytes.data() + setting.Offset + component * 4, &number, 4);
+					}
+				}
+			}
+			commandList->writeBuffer(m_SettingsBuffer, bytes.data(), bytes.size());
+			m_SettingsDirty = false;
+		}
+		if (shaderID != m_BoundShaderID)
+			m_BindingSetDirty = true;
+
 		nvrhi::ISampler* sampler = Renderer::GetMaterialSampler(m_Properties.Filter, m_Properties.WrapU, m_Properties.WrapV);
 		if (m_BindingSetDirty || !m_BindingSet || sampler != m_BoundSampler)
 		{
@@ -148,12 +196,55 @@ namespace Bellows {
 			desc.addItem(nvrhi::BindingSetItem::Texture_SRV(7, textureOr(m_RoughnessMap, white)));
 			desc.addItem(nvrhi::BindingSetItem::Texture_SRV(8, textureOr(m_MetallicMap, white)));
 
+			// The custom shader's settings and textures, or zeros and white for a material without one.
+			nvrhi::ITexture* customTextures[CustomShaders::c_MaxTextures] = { white, white, white, white };
+			if (ready)
+			{
+				for (const ShaderSetting& setting : m_Shader->GetDescription().Settings)
+				{
+					if (setting.Type != ShaderSettingType::Texture)
+						continue;
+					nvrhi::ITexture* fallback = setting.TextureDefault == ShaderTextureDefault::Black ? Renderer::GetBlackTexture()->GetHandle()
+						: setting.TextureDefault == ShaderTextureDefault::Normal ? normal : white;
+					const auto found = m_ShaderTextures.find(setting.Name);
+					customTextures[setting.TextureSlot] = textureOr(found != m_ShaderTextures.end() ? found->second.Texture : nullptr, fallback);
+				}
+			}
+			desc.addItem(nvrhi::BindingSetItem::ConstantBuffer(CustomShaders::c_SettingsBinding,
+				ready ? m_SettingsBuffer.Get() : Renderer::GetEmptyCustomSettingsBuffer()));
+			for (uint32_t slot = 0; slot < CustomShaders::c_MaxTextures; slot++)
+				desc.addItem(nvrhi::BindingSetItem::Texture_SRV(CustomShaders::c_FirstTextureBinding + slot, customTextures[slot]));
+
 			m_BindingSet = device->createBindingSet(desc, Renderer::GetMaterialBindingLayout());
 			m_BindingSetDirty = false;
 			m_BoundSampler = sampler;
+			m_BoundShaderID = shaderID;
 		}
 
 		return m_BindingSet;
+	}
+
+	std::optional<glm::vec4> Material::GetShaderValue(const std::string& name) const
+	{
+		if (!m_Shader)
+			return std::nullopt;
+		const ShaderSetting* setting = m_Shader->GetDescription().FindSetting(name);
+		if (!setting || setting->Type == ShaderSettingType::Texture)
+			return std::nullopt;
+		const auto found = m_ShaderValues.find(name);
+		return found != m_ShaderValues.end() ? found->second : setting->Default;
+	}
+
+	void Material::SetShaderTexture(const std::string& name, std::string path, Ref<Texture2D> texture)
+	{
+		m_ShaderTextures[name] = { std::move(path), std::move(texture) };
+		m_BindingSetDirty = true;
+	}
+
+	void Material::ClearShaderTexture(const std::string& name)
+	{
+		m_ShaderTextures.erase(name);
+		m_BindingSetDirty = true;
 	}
 
 	Ref<Material> Material::Clone() const
@@ -174,6 +265,10 @@ namespace Bellows {
 		clone->EmissiveMapPath = EmissiveMapPath;
 		clone->RoughnessMapPath = RoughnessMapPath;
 		clone->MetallicMapPath = MetallicMapPath;
+		clone->m_Shader = m_Shader;
+		clone->ShaderPath = ShaderPath;
+		clone->m_ShaderValues = m_ShaderValues;
+		clone->m_ShaderTextures = m_ShaderTextures;
 		return clone;
 	}
 
@@ -210,6 +305,27 @@ namespace Bellows {
 		EmissiveMapPath = source.EmissiveMapPath;
 		RoughnessMapPath = source.RoughnessMapPath;
 		MetallicMapPath = source.MetallicMapPath;
+
+		if (m_Shader != source.m_Shader)
+		{
+			m_Shader = source.m_Shader;
+			m_BindingSetDirty = true;
+			m_SettingsDirty = true;
+		}
+		ShaderPath = source.ShaderPath;
+		if (m_ShaderValues != source.m_ShaderValues)
+		{
+			m_ShaderValues = source.m_ShaderValues;
+			m_SettingsDirty = true;
+		}
+		bool texturesMatch = m_ShaderTextures.size() == source.m_ShaderTextures.size();
+		for (auto mine = m_ShaderTextures.cbegin(), theirs = source.m_ShaderTextures.cbegin(); texturesMatch && mine != m_ShaderTextures.cend(); ++mine, ++theirs)
+			texturesMatch = mine->first == theirs->first && mine->second.Texture == theirs->second.Texture && mine->second.Path == theirs->second.Path;
+		if (!texturesMatch)
+		{
+			m_ShaderTextures = source.m_ShaderTextures;
+			m_BindingSetDirty = true;
+		}
 	}
 
 }

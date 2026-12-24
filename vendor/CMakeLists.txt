@@ -231,6 +231,27 @@ else()
 	target_link_libraries(BellowsAccessKit INTERFACE Threads::Threads ${CMAKE_DL_LIBS} m rt util)
 endif()
 
+# --- Shader compiler for custom shaders (glslang, BSD-3-Clause and others) -----
+# The editor compiles a project's .bshader files to SPIR-V with it; exported games load the compiled
+# results from their asset pack. Only the GLSL front end and the SPIR-V back end are built: no HLSL,
+# no optimizer (it needs SPIRV-Tools), no command-line tools or tests. RTTI stays on, as in the engine,
+# so sanitizer builds (UBSan's vptr checks) can see glslang's types.
+set(ENABLE_GLSLANG_BINARIES OFF CACHE BOOL "" FORCE)
+set(GLSLANG_TESTS OFF CACHE BOOL "" FORCE)
+set(GLSLANG_ENABLE_INSTALL OFF CACHE BOOL "" FORCE)
+set(BUILD_EXTERNAL OFF CACHE BOOL "" FORCE)
+set(ENABLE_HLSL OFF CACHE BOOL "" FORCE)
+set(ENABLE_OPT OFF CACHE BOOL "" FORCE)
+set(ENABLE_PCH OFF CACHE BOOL "" FORCE)
+set(ENABLE_GLSLANG_JS OFF CACHE BOOL "" FORCE)
+set(ENABLE_RTTI ON CACHE BOOL "" FORCE)
+add_subdirectory(glslang EXCLUDE_FROM_ALL)
+foreach(glslangTarget glslang glslang-default-resource-limits GenericCodeGen MachineIndependent OSDependent SPIRV)
+	if(TARGET ${glslangTarget})
+		set_target_properties(${glslangTarget} PROPERTIES POSITION_INDEPENDENT_CODE ON)
+	endif()
+endforeach()
+
 # --- Single-header libraries --------------------------------------------------
 add_library(BellowsHeaderLibs INTERFACE)
 target_include_directories(BellowsHeaderLibs SYSTEM INTERFACE

@@ -38,6 +38,8 @@ namespace Bellows {
 		// Shared binding layouts (see the GLSL include files for the matching declarations).
 		static nvrhi::IBindingLayout* GetSceneBindingLayout();		// set 0 of mesh passes
 		static nvrhi::IBindingLayout* GetMaterialBindingLayout();	// set 1 of mesh passes
+		// Zeros the size of a custom shader's settings, for materials without one (CustomShader.h).
+		static nvrhi::IBuffer* GetEmptyCustomSettingsBuffer();
 		static nvrhi::IBindingLayout* GetTerrainBindingLayout();	// set 1 of a terrain's lighting pass
 		static nvrhi::IBindingLayout* GetShadowBindingLayout();		// set 0 of the shadow pass
 		static nvrhi::IBindingLayout* GetSkinBindingLayout();		// set 2 of skinned mesh passes: joint matrices
@@ -82,7 +84,8 @@ namespace Bellows {
 
 		// Copies a color texture to the CPU as RGBA8 (supports RGBA8, BGRA8, sRGB variants and RGBA16F).
 		static Image ReadbackTexture(nvrhi::ITexture* texture);
-		// Copies an RGBA16F or RGBA32F texture to the CPU as it is, values above 1 and all, row by row.
+		// Copies an RGBA16F, RGBA32F or RG16F (as x and y, with z 0 and w 1) texture to the CPU as it is,
+		// values above 1 and all, row by row.
 		static std::vector<glm::vec4> ReadbackTextureFloat(nvrhi::ITexture* texture);
 		// Reads one pixel of an R32_UINT texture (entity picking).
 		static uint32_t ReadbackPixelUInt(nvrhi::ITexture* texture, uint32_t x, uint32_t y);

@@ -29,6 +29,7 @@ Exported games include the runtime libraries marked with *.
 | [AccessKit](https://github.com/AccessKit/accesskit-c) * | 0.24.0 (C bindings), with its Rust crates (below) | Screen readers reading and using game UI (UI Automation on Windows, AT-SPI on Linux) | MIT or Apache-2.0 (parts from Chromium, BSD-3-Clause: `LICENSE.chromium`) |
 | [meshoptimizer](https://github.com/zeux/meshoptimizer) * | 1.3 | Simpler meshes for levels of detail | MIT |
 | [bc7enc_rdo](https://github.com/richgel999/bc7enc_rdo) | master (bc7enc and rgbcx only) | Compressing imported textures to BC7 and BC5 (the editor; exported games load them already compressed) | MIT (or public domain, Unlicense) |
+| [glslang](https://github.com/KhronosGroup/glslang) | 16.7.0 (GLSL front end and SPIR-V back end only) | Compiling custom shaders (`.bshader`) in the editor (exported games load them already compiled) | BSD-3-Clause, with parts under BSD-2-Clause, MIT and Apache-2.0 |
 | [tinyexr](https://github.com/syoyo/tinyexr) * | 3.4.0 | OpenEXR image loading | BSD-3-Clause (includes OpenEXR code, BSD-3-Clause) |
 | [nlohmann/json](https://github.com/nlohmann/json) * | 3.12.0 | Scene, prefab and project files | MIT |
 | [portable-file-dialogs](https://github.com/samhocevar/portable-file-dialogs) | master | Native file dialogs in the editor | WTFPL / public domain |

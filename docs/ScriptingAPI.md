@@ -2237,6 +2237,29 @@ BMP or OpenEXR (`.exr`); a `.hdr` image works too. As material maps, EXR and HDR
 at 8 bits per channel (values above 1 are clipped). Sky Light environments take `.hdr` or `.exr`. `save(path)` writes
 a `.bmat`.
 
+A material can draw with a custom shader (a `.bshader`, see [Shaders.md](Shaders.md)):
+
+```python
+glass = bellows.Material.load("Materials/Glass.bmat")
+glass.shader = "Shaders/Dissolve.bshader"            # "" for none
+glass.set_shader_parameter("amount", 0.4)
+glass.set_shader_parameter("edge_color", Vec4(1.0, 0.5, 0.0, 1.0))
+print(glass.shader_parameters)                       # ['amount', 'pattern_scale', 'edge_width', ...]
+```
+
+`shader` is the shader's asset path; a path that isn't a `.bshader` in the project raises `ValueError`.
+`shader_parameters` lists its settings (its `uniform`s) in the file's order. `set_shader_parameter(name,
+value)` sets one for this material: `True`/`False` for a `bool`, a number for a `float` or an `int` (a whole
+one), a `Vec2`, `Vec3`, `Vec4` or `Color` (or a list of 2 to 4 numbers) for a vector, and a texture's path for a
+`sampler2D` (`""` for none). A name the shader hasn't got, or a value of the wrong kind, raises `ValueError`.
+`cull_margin` (meters, 0 to 1000, 1 to start) is how far its shader's `vertex()` may move the mesh's points;
+culling gives the mesh that much more room. `get_shader_parameter(name)` gives the material's value, or the shader's default: a number, `True`/`False`, a
+`Vec3` for a `vec3`, a list of numbers for a `vec2` or `vec4`, a path for a texture. `shader_errors` lists why
+the shader isn't drawn (`"Dissolve.bshader:12: ..."`), empty when it compiled. In the editor a shader saved
+during Play compiles again at once, and `shader_errors` and `shader_parameters` read the new file from then on,
+for every material that uses it. In ForgeScript the same names
+work: `set glass.shader to "Shaders/Dissolve.bshader"`, `glass.set_shader_parameter("amount", 0.4)`.
+
 ## Textures scripts draw on
 
 ```python

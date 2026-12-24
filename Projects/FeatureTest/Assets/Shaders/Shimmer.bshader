@@ -1,0 +1,14 @@
+shader_type surface;
+
+// FeatureTest's custom shader: a setting of each kind the scripts set and read back.
+uniform float speed : range(0.0, 10.0) = 1.0;
+uniform vec4 tint : color;
+uniform bool pulse = true;
+uniform vec2 offset;
+uniform int steps = 2;
+uniform sampler2D glow : source_color, black;
+
+void surface() {
+	float wave = pulse ? 0.5 + 0.5 * sin(TIME * speed) : 1.0;
+	EMISSION += texture(glow, UV + offset).rgb * tint.rgb * wave * float(steps);
+}
