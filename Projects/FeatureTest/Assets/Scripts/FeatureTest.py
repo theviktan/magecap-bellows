@@ -1464,6 +1464,9 @@ class FeatureTest(bellows.Script):
         hills.transform.translation = Vec3(500.0, 0.0, 500.0)
         ground = hills.add_component(bellows.Terrain)
         self.check(ground.terrain == "" and ground.size == 256.0 and ground.layer_count == 1 and ground.collision, "Terrain defaults")
+        self.check(raises(lambda: setattr(ground, "terrain", "../../Outside.bterrain"), ValueError)
+                   and raises(lambda: setattr(ground, "terrain", "/tmp/Outside.bterrain"), ValueError) and ground.terrain == "",
+                   "a Terrain's file must be in the project (save() writes back to it)")
         ground.size = 64.0
         self.check(abs(ground.height_at(Vec3(500.0, 99.0, 500.0))) < 1e-4, "a new terrain is flat")
         ground.sculpt(Vec3(500.0, 0.0, 500.0), 8.0, 5.0)
@@ -1492,6 +1495,9 @@ class FeatureTest(bellows.Script):
         voxels = quarry.add_component(bellows.VoxelTerrain)
         self.check(voxels.voxels == "" and voxels.style == "blocky" and voxels.voxel_size == 1.0 and voxels.material_count == 3
                    and voxels.collision, "VoxelTerrain defaults")
+        self.check(raises(lambda: setattr(voxels, "voxels", "../../Outside.bvoxel"), ValueError)
+                   and raises(lambda: setattr(voxels, "voxels", "C:/Outside.bvoxel"), ValueError) and voxels.voxels == "",
+                   "a VoxelTerrain's file must be in the project (save() writes back to it)")
         self.check(close(voxels.grid_size, (64.0, 32.0, 64.0)) and voxels.solid_count == 64 * 8 * 64, "a new VoxelTerrain has a floor")
         self.check(voxels.get_voxel(Vec3(-500.0, 7.5, 500.0)) == 1 and voxels.get_voxel(Vec3(-500.0, 8.5, 500.0)) == 0, "get_voxel")
         ore = voxels.add_material("Ore", (0.9, 0.7, 0.2), hits=2)
@@ -1547,7 +1553,7 @@ class FeatureTest(bellows.Script):
         asset_directory = pathlib.Path(__file__).resolve().parent.parent
         saved_path = "Materials/_FeatureTestSaved.bmat"
         self.check(all(raises(lambda path=path: material.save(path), ValueError)
-                       for path in ("../Saved.bmat", "/tmp/Saved.bmat", "Materials/../../Saved.bmat")),
+                       for path in ("../Saved.bmat", "/tmp/Saved.bmat", "Materials/../../Saved.bmat", "Scripts/Saved.py")),
                    "a Material saves only inside the project's assets")
         material.save(saved_path)
         saved_file = asset_directory / saved_path

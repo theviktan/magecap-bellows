@@ -81,7 +81,7 @@ namespace Bellows::Scripting {
 				start = end + 1;
 			}
 			if (!inside)
-				throw ScriptValueError(std::string(what) + " is saved inside the project's assets, with a path like \"Folder/Name\", not '" + path + "'");
+				throw ScriptValueError(std::string(what) + " goes inside the project's assets, at a path from the Assets folder, not '" + path + "'");
 			return path;
 		}
 
@@ -450,7 +450,11 @@ namespace Bellows::Scripting {
 
 		inline std::string RequireTerrainPath(const std::string& path)
 		{
-			if (!path.empty() && AssetManager::GetAssetType(path) != AssetType::Terrain)
+			if (path.empty())
+				return path;
+			// save() writes back to this file, so it has to be one in the project.
+			RequireProjectPath(path, "A Terrain's file");
+			if (AssetManager::GetAssetType(path) != AssetType::Terrain)
 				throw ScriptValueError("A Terrain reads a .bterrain file, not '" + path + "'");
 			return path;
 		}
@@ -2057,6 +2061,8 @@ namespace Bellows::Scripting {
 		material.Method("save", [](ScriptMaterial& m, const std::string& path)
 			{
 				Detail::RequireProjectPath(path, "A Material");
+				if (AssetManager::GetAssetType(path) != AssetType::Material)
+					throw ScriptValueError("A Material is saved as a .bmat file, not '" + path + "'");
 				if (!AssetManager::SaveMaterial(m.Instance, path))
 					throw std::runtime_error("Could not save material to '" + path + "'");
 				m.Path = path;
@@ -2617,6 +2623,9 @@ namespace Bellows::Scripting {
 		voxelClass.Property("voxels", [](const VoxelTerrainRef& r) { return r.Get().VoxelPath; },
 			[](const VoxelTerrainRef& r, const std::string& v)
 			{
+				// save() writes back to this file, so it has to be one in the project.
+				if (!v.empty())
+					Detail::RequireProjectPath(v, "A voxel terrain file");
 				if (!v.empty() && AssetManager::GetAssetType(v) != AssetType::Voxels)
 					throw ScriptValueError("A voxel terrain file's name ends in .bvoxel, not '" + v + "'");
 				r.Get().VoxelPath = v;

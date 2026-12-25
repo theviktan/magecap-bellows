@@ -422,7 +422,7 @@ side; the grid has one more height than that each way) and `layer_count`.
 | `grid_height(column, row)`, `set_grid_height(column, row, height)` | One grid point's height, for making ground from code; column and row are from 0 to `resolution`. |
 | `add_layer(albedo="", tint=(1, 1, 1), tile_size=4, normal="")` | Adds a texture layer (an image, a tint, or both) that repeats every `tile_size` meters, up to 8; returns its index. |
 | `set_layer(index, albedo, tint, tile_size, normal)`, `layer_albedo(index)`, `layer_tint(index)`, `layer_tile_size(index)`, `remove_layer(index)` | Change, read and remove layers. |
-| `save()`, `create_file(path, resolution=256)` | Save the terrain to its file, or make a new flat one (16 to 4096 cells a side) and show it. Editor only: they raise `ValueError` while the game runs. |
+| `save()`, `create_file(path, resolution=256)` | Save the terrain to its file, or make a new flat one (16 to 4096 cells a side) and show it. Editor only: they raise `ValueError` while the game runs. The file, and `terrain`, must be inside the project's assets. |
 
 Changes a script makes while the game runs go to the running game's own copy, never the file, so the
 edited scene comes back as it was. Bad values (a layer or grid point that isn't there, a size out of range,
@@ -481,7 +481,7 @@ or the model `set_debris_mesh` gives it (scaled so its longest side is `debris_s
 | `generate(seed, hill_height=8, bumpiness=0.5, caves=0.3, top_depth=1, middle_depth=3)` | Fills the whole grid with land, the same every time for the same seed: hills about 40 percent of the way up the grid, rising and falling up to `hill_height` voxels from valley to top (0 to 256), long and gentle at `bumpiness` 0 and small and rough at 1; `top_depth` voxels of material 1 (grass) at the surface, `middle_depth` of material 2 (dirt) under it, and material 3 (stone) below (0 to 64 each, measured across the slope, so on a hillside the layers reach further down; with fewer materials the last one stands in); and tunnels through the stone from `caves` 0 (none) to 1 (much of it hollow), never through the bottom layer. A smooth terrain gets a smooth surface. It clears all damage. The Inspector's **Generate** does the same in the editor. |
 | `add_material(name, color=(1, 1, 1), top="", side="", bottom="", hits=1)` | Adds a material (up to 255) and returns its number. |
 | `material_number(name)`, `material_name(material)` | A material's number by name (0 when there's none), and its name. |
-| `save()`, `create_file(path)` | Save the voxels to the terrain's file, or save the voxels it shows now to a new `.bvoxel` file and show that. Editor only: they raise `ValueError` while the game runs. |
+| `save()`, `create_file(path)` | Save the voxels to the terrain's file, or save the voxels it shows now to a new `.bvoxel` file and show that. Editor only: they raise `ValueError` while the game runs. The file, and `voxels`, must be inside the project's assets. |
 
 Changes a script makes while the game runs go to the running game's own copy, never the file. Bad values (a
 material number that isn't there, a radius of 0, a style other than the two) raise `ValueError` saying
@@ -2263,8 +2263,9 @@ entity.get_component(bellows.MeshRenderer).material = gold
 gold.save("Materials/Gold.bmat")          # Optional: write it into the project
 ```
 
-Every `save(path)` and `create_file(path)` writes inside the project's assets. The path is relative to the
-Assets folder, like `"Materials/Gold.bmat"`. An absolute path, a drive letter or a `..` part raises `ValueError`.
+Every `save(path)` and `create_file(path)` writes inside the project's assets, and so does a Terrain's or
+Voxel Terrain's `save()`, back to its `terrain` or `voxels` file. The path is relative to the Assets folder,
+like `"Materials/Gold.bmat"`. An absolute path, a drive letter or a `..` part raises `ValueError`.
 
 `Material(name="Material", color=None, metallic=0.0, roughness=0.5)` creates a runtime material;
 `Material.load(path)` opens a `.bmat`. Properties: `name`, `path`, `color`, `metallic`,
