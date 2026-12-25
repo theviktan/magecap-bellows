@@ -390,13 +390,14 @@ TEST_CASE("[gpu] During play a camera draws its view into a texture, which a mat
 TEST_CASE("save() and create_file() take only paths inside the project's assets")
 {
 	using Bellows::Scripting::Detail::RequireProjectPath;
-	for (const char* inside : { "Textures/Canvas.png", "Canvas.png", "Models/Rocks/Big.glb", "Tiles/..Forest.btileset", "Maps/a..b/World.bterrain" })
+	for (const char* inside : { "Textures/Canvas.png", "Canvas.png", "Models/Rocks/Big.glb", "Tiles/..Forest.btileset", "Maps/a..b/World.bterrain", "./Canvas.png", "Textures//Canvas.png", "My Maps/World.bterrain" })
 	{
 		CAPTURE(inside);
 		CHECK(RequireProjectPath(inside, "A file") == inside);
 	}
 	for (const char* outside : { "", "../Canvas.png", "Textures/../../Canvas.png", "Textures/..", "/tmp/Canvas.png",
-		"\\\\server\\Canvas.png", "C:/Canvas.png", "C:Canvas.png", "Textures\\..\\..\\Canvas.png" })
+		"\\\\server\\Canvas.png", "C:/Canvas.png", "C:Canvas.png", "Textures\\..\\..\\Canvas.png",
+		"Textures/.. /Canvas.png", "Textures/.../Canvas.png", "Textures/ /Canvas.png" })
 	{
 		CAPTURE(outside);
 		CHECK_THROWS_AS(RequireProjectPath(outside, "A file"), Bellows::Scripting::ScriptValueError);
