@@ -7,7 +7,7 @@ with new language or tool features, the patch number with fixes.
 
 Built by MageCap Games. AI tools assist with development; every change is directed, reviewed and tested by a human developer before release.
 
-## 2.0.0 (not released yet)
+## 2.0.0 (2026-12-25)
 
 - **The engine's numbered things count from 1** (Ron, Dec 21 and 22): bus effects, MeshInstances'
   copies, Terrain layers, Path points, SpriteAnimator `frame` and `start_frame`, tileset tiles, a
