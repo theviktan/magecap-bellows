@@ -70,6 +70,9 @@ namespace Bellows {
 		ShadowSkinnedVertex,	// ShadowSkinned.vert
 		Shadow,					// Shadow.frag
 		ScreenFragment,			// ScreenEffect.frag: a screen effect
+		SpriteVertex,			// Sprite.vert
+		SpriteFragment,			// Sprite.frag
+		SpriteID,				// SpriteID.frag: the entity ID image's cut, for picking
 		Count
 	};
 	constexpr size_t c_CustomShaderStageCount = static_cast<size_t>(CustomShaderStage::Count);
@@ -181,8 +184,9 @@ namespace Bellows {
 
 		// Reads a .bshader's text. Never fails: what's wrong is in the description's Errors.
 		ShaderDescription Parse(std::string_view text);
-		// A new .bshader's text: a setting, and vertex() and surface() with notes on what they can change.
-		std::string_view GetBlankSource();
+		// A new .bshader's text: a setting, and the kind's functions with notes on what they can change. A
+		// surface shader's for every kind but sprite.
+		std::string_view GetBlankSource(CustomShaderKind kind = CustomShaderKind::Surface);
 
 		// Settings live in set 1 for every kind, at c_SettingsBinding and the texture bindings after it.
 		// A surface shader's textures use the material's sampler (binding 6); the other kinds' engine

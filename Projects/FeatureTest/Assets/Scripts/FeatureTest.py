@@ -914,6 +914,19 @@ class FeatureTest(bellows.Script):
                    and raises(lambda: setattr(sprite, "region", [1, 2, 3]), ValueError) and raises(lambda: setattr(sprite, "pixels_per_unit", 0.0), ValueError)
                    and raises(lambda: setattr(sprite, "sorting_layer", 5000), ValueError) and raises(lambda: setattr(sprite, "pivot", Vec3(float("nan"), 0.0, 0.0)), ValueError),
                    "SpriteRenderer limits")
+        # A sprite shader's settings: read from its file, so they work in a game that only loads it compiled.
+        self.check(sprite.shader == "" and sprite.shader_parameters == [] and sprite.shader_errors == [], "a sprite has no shader by default")
+        sprite.shader = "Shaders/Sprite Glint.bshader"
+        self.check(sprite.shader == "Shaders/Sprite Glint.bshader" and sprite.shader_parameters == ["speed", "glint_color", "streaks"],
+                   "SpriteRenderer shader and its parameters")
+        sprite.set_shader_parameter("speed", 2.0)
+        sprite.set_shader_parameter("streaks", "Textures/GroundTiles.png")
+        self.check(close(sprite.get_shader_parameter("speed"), 2.0) and close(sprite.get_shader_parameter("glint_color"), (1.0, 1.0, 0.8, 1.0))
+                   and sprite.get_shader_parameter("streaks") == "Textures/GroundTiles.png", "a sprite's set_shader_parameter and get_shader_parameter")
+        self.check(raises(lambda: setattr(sprite, "shader", "Shaders/Shimmer.bshader"), ValueError)
+                   and raises(lambda: sprite.set_shader_parameter("sped", 1.0), ValueError), "a sprite refuses surface shaders and unknown settings")
+        sprite.shader = ""
+        self.check(sprite.shader == "" and sprite.shader_parameters == [], "a sprite's shader is cleared with \"\"")
 
         sprite_animator = entity.add_component(bellows.SpriteAnimator)
         self.check(sprite_animator.frames == "" and sprite_animator.start_clip == "" and sprite_animator.start_frame == 0 and sprite_animator.play_on_start

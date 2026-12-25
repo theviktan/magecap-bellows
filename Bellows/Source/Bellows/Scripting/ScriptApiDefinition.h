@@ -4762,6 +4762,22 @@ namespace Bellows::Scripting {
 			[](const SpriteRendererRef& r, const std::vector<float>& v) { r.Get().Border = Detail::RequireEdges(v, "border"); },
 			"For \"Sliced\": the image's edges [left, top, right, bottom] in pixels that keep their size");
 		sprite.Property("visible", [](const SpriteRendererRef& r) { return r.Get().Visible; }, [](const SpriteRendererRef& r, bool v) { r.Get().Visible = v; }, "");
+		sprite.Property("shader", [](const SpriteRendererRef& r) { return r.Get().Shader.ShaderPath; },
+			[](const SpriteRendererRef& r, const std::string& path) { Detail::SetShaderPath(r.Get().Shader, path); },
+			"The custom sprite shader (.bshader) the sprite draws with, or \"\" for none; see docs/Shaders.md");
+		sprite.ReadOnly("shader_parameters", [](const SpriteRendererRef& r) { return Detail::ShaderParameterNames(r.Get().Shader); },
+			"The names of the shader's settings (its uniforms), in the file's order");
+		sprite.ReadOnly("shader_errors", [](const SpriteRendererRef& r) { return r.Get().Shader.GetErrors(); },
+			"Why the shader isn't used, as 'file:line: message' (empty when it compiled)");
+		sprite.Method("set_shader_parameter", [](const SpriteRendererRef& r, const std::string& name, const ScriptValue& value)
+			{
+				Detail::SetShaderParameter(r.Get().Shader, "The SpriteRenderer of '" + r.GetEntity().GetName() + "'", name, value);
+			}, "Sets one of the shader's settings for this sprite: a number, true or false, a vector, Vec4 or Color, or a texture's path",
+			Arg("name"), Arg("value"));
+		sprite.Method("get_shader_parameter", [](const SpriteRendererRef& r, const std::string& name)
+			{
+				return Detail::GetShaderParameter(r.Get().Shader, "The SpriteRenderer of '" + r.GetEntity().GetName() + "'", name);
+			}, "One of the shader's settings as this sprite has it, or the shader's default", Arg("name"));
 
 		auto spriteAnimator = api.template Class<SpriteAnimatorRef>("SpriteAnimator",
 			"Plays the clips of a sprite frames set (.bspriteframes) on the entity's SpriteRenderer, which then draws the clip's "

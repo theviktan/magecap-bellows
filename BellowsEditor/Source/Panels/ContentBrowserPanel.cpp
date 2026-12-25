@@ -30,6 +30,7 @@
 #include <cctype>
 #include <cfloat>
 #include <cmath>
+#include <map>
 #include <optional>
 
 namespace Bellows {
@@ -782,7 +783,7 @@ namespace Bellows {
 		}
 		if (ImGui::BeginMenu(ICON_BRACES "  Shader"))
 		{
-			// A custom shader for materials (docs/Shaders.md): blank, or a copy of a starter to learn from.
+			// A custom shader (docs/Shaders.md): blank, or a copy of a starter to learn from.
 			const auto create = [this](const std::string& name, const std::string& text)
 			{
 				const std::filesystem::path path = MakeUniquePath(name, ".bshader");
@@ -795,27 +796,34 @@ namespace Bellows {
 				m_Editor.GetScriptEditor().OpenScript(path);
 				m_LastRefreshTime = -1.0;
 			};
-			if (ImGui::MenuItem("Blank Shader"))
-				create("NewShader", std::string(CustomShaders::GetBlankSource()));
+			if (ImGui::MenuItem("Blank Surface Shader"))
+				create("NewShader", std::string(CustomShaders::GetBlankSource(CustomShaderKind::Surface)));
+			ImGui::SetItemTooltip("For materials: changes how a mesh looks and moves");
+			if (ImGui::MenuItem("Blank Sprite Shader"))
+				create("NewSpriteShader", std::string(CustomShaders::GetBlankSource(CustomShaderKind::Sprite)));
+			ImGui::SetItemTooltip("For Sprite Renderers: changes how a sprite looks and moves");
+			// The starters, grouped by what they're for (their shader_type).
 			const std::filesystem::path starters = Platform::GetExecutableDirectory() / "Resources" / "Shaders";
-			std::vector<std::filesystem::path> files;
+			std::map<CustomShaderKind, std::vector<std::pair<std::filesystem::path, std::string>>> groups;
 			std::error_code error;
 			for (const auto& entry : std::filesystem::directory_iterator(starters, error))
 			{
-				if (entry.path().extension() == ".bshader")
-					files.push_back(entry.path());
-			}
-			std::sort(files.begin(), files.end());
-			if (!files.empty())
-				ImGui::Separator();
-			for (const std::filesystem::path& file : files)
-			{
-				if (!ImGui::MenuItem(file.stem().string().c_str()))
+				if (entry.path().extension() != ".bshader")
 					continue;
-				if (const std::optional<std::string> text = FileSystem::ReadTextFile(file))
-					create(file.stem().string(), *text);
-				else
-					m_Editor.ShowMessage("Could not read the starter '" + file.filename().string() + "'.");
+				if (std::optional<std::string> text = FileSystem::ReadTextFile(entry.path()))
+					groups[CustomShaders::Parse(*text).Kind].emplace_back(entry.path(), std::move(*text));
+			}
+			for (auto& [kind, files] : groups)
+			{
+				std::sort(files.begin(), files.end());
+				const char* heading = kind == CustomShaderKind::Surface ? "For materials" : kind == CustomShaderKind::Sprite ? "For sprites"
+					: kind == CustomShaderKind::Screen ? "For screen effects" : "For particles";
+				ImGui::SeparatorText(heading);
+				for (const auto& [file, text] : files)
+				{
+					if (ImGui::MenuItem(file.stem().string().c_str()))
+						create(file.stem().string(), text);
+				}
 			}
 			ImGui::EndMenu();
 		}

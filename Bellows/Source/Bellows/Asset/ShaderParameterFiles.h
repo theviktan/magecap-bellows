@@ -29,5 +29,8 @@ namespace Bellows::ShaderParameterFiles {
 	// is only read, not compiled: its path is under 'assetDirectory' (the open project's assets when
 	// empty).
 	void AddFileTextures(const Json& json, const std::filesystem::path& assetDirectory, std::vector<std::pair<std::string, MaterialTextureUse>>& textures);
+	// The same for every shader inside a scene, prefab or effect file (each object that has
+	// "ShaderTextures", such as a sprite's), at any depth.
+	void AddNestedFileTextures(const Json& json, const std::filesystem::path& assetDirectory, std::vector<std::pair<std::string, MaterialTextureUse>>& textures);
 
 }

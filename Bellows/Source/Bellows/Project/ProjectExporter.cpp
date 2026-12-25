@@ -6,6 +6,7 @@
 #include "Bellows/Asset/ImportCache.h"
 #include "Bellows/Asset/MeshImporter.h"
 #include "Bellows/Asset/ModelCache.h"
+#include "Bellows/Asset/ShaderParameterFiles.h"
 #include "Bellows/Asset/TextureImport.h"
 #include "Bellows/Core/FileSystem.h"
 #include "Bellows/Core/Platform.h"
@@ -227,6 +228,19 @@ namespace Bellows {
 					{
 						std::vector<std::pair<std::string, MaterialTextureUse>> textures;
 						AssetManager::AddMaterialFileTextures(file, textures, assets);
+						for (auto& [texture, use] : textures)
+							materialTextures.emplace(AssetPathOf(FromAssetPath(texture)), use);
+						continue;
+					}
+					if (extension == ".bscene" || extension == ".bprefab" || extension == ".beffect")
+					{
+						// Shaders on sprites and other components keep their textures in the file too.
+						const std::optional<std::string> text = FileSystem::ReadTextFile(file);
+						const Json json = text ? ParseJson(*text) : Json(Json::value_t::discarded);
+						if (json.is_discarded())
+							continue;
+						std::vector<std::pair<std::string, MaterialTextureUse>> textures;
+						ShaderParameterFiles::AddNestedFileTextures(json, assets, textures);
 						for (auto& [texture, use] : textures)
 							materialTextures.emplace(AssetPathOf(FromAssetPath(texture)), use);
 						continue;

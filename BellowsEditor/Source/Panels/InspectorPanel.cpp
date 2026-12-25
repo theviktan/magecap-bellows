@@ -1303,11 +1303,19 @@ namespace Bellows {
 				UI::Property("Sorting Layer", c.SortingLayer, -1000, 1000, "Higher layers are drawn over lower ones");
 				UI::Property("Order In Layer", c.OrderInLayer, -32768, 32767, "In one layer, higher orders are drawn over lower ones");
 				UI::Property("Visible", c.Visible);
+				if (UI::PropertyAsset("Shader", c.Shader.ShaderPath, AssetType::Shader,
+					"A sprite shader (.bshader with shader_type sprite): its vertex() moves the corners and its fragment() changes "
+					"each pixel's color; see docs/Shaders.md. Its settings show below. Create one in the Content panel: Create > Shader"))
+				{
+					c.Shader.SetShader(AssetManager::GetShader(c.Shader.ShaderPath));
+					m_Editor.CommitChange("Set sprite shader");
+				}
 				c.Region = glm::max(c.Region, glm::vec4(0.0f));
 				c.Border = glm::max(c.Border, glm::vec4(0.0f));
 				c.Size = glm::max(c.Size, glm::vec2(0.0f));
 				UI::EndPropertyGrid();
 			}
+			DrawShaderParameters(c.Shader, "every sprite that uses it");
 			// The region (and a sliced sprite's border), picked on the image.
 			const char* label = m_ShowSpriteRegion ? ICON_CROP "  Hide Region Picker" : ICON_CROP "  Pick Region";
 			if (ImGui::Button(label, ImVec2(ImGui::GetContentRegionAvail().x, 0.0f)))

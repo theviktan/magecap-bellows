@@ -228,6 +228,10 @@ function test_components()
 	set picture.flip_x to true
 	check(picture.region[1] is 16 and picture.region[4] is 32 and picture.filter is "Nearest" and picture.flip_x and picture.draw_mode is "Simple", "SpriteRenderer properties")
 	check(fails(function() set picture.draw_mode to "Tiled" end), "a SpriteRenderer's draw mode is checked")
+	set picture.shader to "Shaders/Sprite Glint.bshader"
+	picture.set_shader_parameter("glint_color", [1, 0, 0, 1])
+	check(picture.shader_parameters.join(", ") is "speed, glint_color, streaks" and close(picture.get_shader_parameter("glint_color"), [1, 0, 0, 1]), "a sprite's shader from ForgeScript")
+	check(fails(function() set picture.shader to "Shaders/Shimmer.bshader" end), "a sprite refuses a surface shader")
 
 	set view to thing.add_component("Camera2D")
 	check(thing.has_component("Camera"), "a Camera2D comes with a Camera")

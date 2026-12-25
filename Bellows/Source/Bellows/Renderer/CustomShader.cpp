@@ -89,8 +89,9 @@ namespace Bellows {
 				"vec3 ALBEDO;\nfloat ALPHA;\nfloat METALLIC;\nfloat ROUGHNESS;\nfloat OCCLUSION;\nvec3 EMISSION;\n"
 				"vec2 UV2;\nvec3 WORLD_POSITION;\nvec3 VIEW_DIR;\nbool FRONT_FACING;\nvec3 LIGHT_DIRECTION;\nvec3 LIGHT_COLOR;\n",
 			};
+			// A sprite shader may only move the corners, or only color the pixels.
 			static const KindInfo sprite {
-				EntryBit(CustomShaderEntry::Vertex) | EntryBit(CustomShaderEntry::Fragment), EntryBit(CustomShaderEntry::Fragment), false, false,
+				EntryBit(CustomShaderEntry::Vertex) | EntryBit(CustomShaderEntry::Fragment), 0, true, false,
 				"vec2 VERTEX;\nvec2 UV;\nvec4 COLOR;\nfloat TIME;\nvec2 TEXTURE_PIXEL_SIZE;\n"
 				"#define TEXTURE sampler2D(BellowsSpriteTexture, BellowsSpriteSampler)\n",
 			};
@@ -665,6 +666,9 @@ namespace Bellows {
 			case CustomShaderStage::ShadowSkinnedVertex: return "ShadowSkinned.vert";
 			case CustomShaderStage::Shadow: return "Shadow.frag";
 			case CustomShaderStage::ScreenFragment: return "ScreenEffect.frag";
+			case CustomShaderStage::SpriteVertex: return "Sprite.vert";
+			case CustomShaderStage::SpriteFragment: return "Sprite.frag";
+			case CustomShaderStage::SpriteID: return "SpriteID.frag";
 			case CustomShaderStage::Count: break;
 		}
 		return "";
@@ -678,6 +682,7 @@ namespace Bellows {
 			case CustomShaderStage::SkinnedVertex:
 			case CustomShaderStage::ShadowVertex:
 			case CustomShaderStage::ShadowSkinnedVertex:
+			case CustomShaderStage::SpriteVertex:
 				return CustomShaderStageType::Vertex;
 			default:
 				return CustomShaderStageType::Pixel;
@@ -689,7 +694,12 @@ namespace Bellows {
 		switch (stage)
 		{
 			case CustomShaderStage::ScreenFragment: return CustomShaderKind::Screen;
-			default: return CustomShaderKind::Surface;
+			case CustomShaderStage::SpriteVertex:
+			case CustomShaderStage::SpriteFragment:
+			case CustomShaderStage::SpriteID:
+				return CustomShaderKind::Sprite;
+			default:
+				return CustomShaderKind::Surface;
 		}
 	}
 
@@ -734,8 +744,27 @@ namespace Bellows {
 
 	namespace CustomShaders {
 
-		std::string_view GetBlankSource()
+		std::string_view GetBlankSource(CustomShaderKind kind)
 		{
+			if (kind == CustomShaderKind::Sprite)
+			{
+				return
+					"shader_type sprite;\n"
+					"\n"
+					"// Settings: each one shows in the Inspector of a sprite that uses this shader.\n"
+					"uniform vec4 tint : color = vec4(1.0, 1.0, 1.0, 1.0);\n"
+					"\n"
+					"// Runs for each corner of the sprite (you can leave it out). It can change VERTEX (the corner, in the\n"
+					"// sprite's own units), UV and COLOR, and read TIME (seconds).\n"
+					"void vertex() {\n"
+					"}\n"
+					"\n"
+					"// Runs for each pixel. COLOR starts as the image's color times the sprite's Color; it can change it,\n"
+					"// and read UV, VERTEX, TIME, TEXTURE and TEXTURE_PIXEL_SIZE (the size of one of the image's pixels in UV).\n"
+					"void fragment() {\n"
+					"\tCOLOR *= tint;\n"
+					"}\n";
+			}
 			return
 				"shader_type surface;\n"
 				"\n"

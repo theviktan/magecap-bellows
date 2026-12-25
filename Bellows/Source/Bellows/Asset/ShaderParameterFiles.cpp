@@ -138,4 +138,27 @@ namespace Bellows::ShaderParameterFiles {
 		}
 	}
 
+	void AddNestedFileTextures(const Json& json, const std::filesystem::path& assetDirectory, std::vector<std::pair<std::string, MaterialTextureUse>>& textures)
+	{
+		// ParseJson refuses files nested past MaxJsonNesting, so this stays shallow.
+		if (json.is_object())
+		{
+			if (json.contains("ShaderTextures"))
+				AddFileTextures(json, assetDirectory, textures);
+			for (const auto& [key, value] : json.items())
+			{
+				if (value.is_object() || value.is_array())
+					AddNestedFileTextures(value, assetDirectory, textures);
+			}
+		}
+		else if (json.is_array())
+		{
+			for (const Json& value : json)
+			{
+				if (value.is_object() || value.is_array())
+					AddNestedFileTextures(value, assetDirectory, textures);
+			}
+		}
+	}
+
 }

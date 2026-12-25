@@ -1018,6 +1018,11 @@ then depth (far to near), then the order they were made in. A sprite's size is i
   bottom]` in pixels) keeps its size and the middle stretches to `size` (`Vec3`, x and y used, in
   world units). Panels and frames that grow without stretching their corners.
 * `visible`.
+* `shader`: a sprite shader (`.bshader` with `shader_type sprite`, see `docs/Shaders.md`), or `""` for
+  none; a file that isn't a shader, or a shader of another kind, raises `ValueError`.
+  `shader_parameters` (read only) lists its settings' names, and `shader_errors` (read only) why it
+  isn't used. `set_shader_parameter(name, value)` and `get_shader_parameter(name)` work as on a
+  `Material`.
 
 Values out of range, unknown names or NaN raise `ValueError`.
 

@@ -18,10 +18,12 @@
 #include <glm/glm.hpp>
 #include <nvrhi/nvrhi.h>
 
+#include <array>
 #include <functional>
 #include <memory>
 #include <optional>
 #include <span>
+#include <string>
 #include <unordered_map>
 #include <vector>
 
@@ -234,6 +236,7 @@ namespace Bellows {
 		glm::vec2 TexCoord { 0.0f };
 		glm::vec4 Color { 1.0f };		// sRGB with alpha, as the finished frame is
 		uint32_t EntityID = 0;			// For picking and the selection outline
+		glm::vec2 Local { 0.0f };		// The point in the sprite's own units, before its matrix: a custom shader's VERTEX
 	};
 
 	// One camera-facing particle for SubmitParticles.
@@ -406,9 +409,11 @@ namespace Bellows {
 		// mapping, so the image's sRGB colors come out exactly (pixel art). They're tested against the 3D
 		// scene's depth without writing it, and drawn by 'sortingLayer', then 'orderInLayer', then far to
 		// near, then in the order submitted; runs of one texture and filter are one draw call. Without a
-		// texture, each quad is its vertices' plain color.
+		// texture, each quad is its vertices' plain color. A sprite shader (one that's ready) runs on the
+		// quads: its vertex() moves the vertices' Local points, which 'world' places (so it's needed with a
+		// shader that has vertex()), and its fragment() changes their color.
 		void SubmitSprites(const SpriteVertex* vertices, size_t count, const Ref<Texture2D>& texture, TextureFilter filter,
-			int sortingLayer, int orderInLayer);
+			int sortingLayer, int orderInLayer, const ShaderParameters* shader = nullptr, const glm::mat4* world = nullptr);
 
 		// Decals: an image (or a plain color) projected onto opaque surfaces, blended into their color
 		// before lighting, so it's lit and shadowed with them. 'boxToWorld' places the unit box (-0.5
@@ -602,6 +607,34 @@ namespace Bellows {
 			uint32_t Sequence = 0;		// The order it was submitted in
 			uint32_t FirstVertex = 0;
 			uint32_t VertexCount = 0;
+			int32_t Shader = -1;		// Its entry in m_SpriteShaderDraws, or -1 for the built-in look
+		};
+
+		// What a sprite drawn with a custom shader needs, kept from SubmitSprites to RenderSprites.
+		struct SpriteShaderDraw
+		{
+			Ref<CustomShader> Shader;
+			std::array<uint8_t, CustomShaders::c_MaxSettingsBytes> Settings {};
+			std::array<nvrhi::ITexture*, CustomShaders::c_MaxTextures> Textures {};
+			std::array<Ref<Texture2D>, CustomShaders::c_MaxTextures> KeepTextures;	// Alive until it's drawn
+			glm::mat4 World { 1.0f };
+		};
+
+		// A sprite shader's pipelines: the color, the entity ID image's and the depth after it, made the first
+		// time a sprite draws with it.
+		struct SpriteShaderPipelines
+		{
+			std::weak_ptr<CustomShader> Shader;
+			nvrhi::GraphicsPipelineHandle Color, ID, Depth;
+			bool Failed = false;			// The GPU refused one: its sprites are drawn as they are
+		};
+
+		// A sprite shader's settings and textures as set 1 holds them, kept while sprites draw with them.
+		struct SpriteShaderSet
+		{
+			nvrhi::BufferHandle Settings;
+			nvrhi::BindingSetHandle Set;
+			uint64_t LastFrame = 0;
 		};
 
 		// One block of text: a run of vertices sharing a font, drawn far to near.
@@ -655,6 +688,11 @@ namespace Bellows {
 		void RenderBloom(nvrhi::ICommandList* commandList);
 		void RenderTonemap(nvrhi::ICommandList* commandList);
 		void RenderSprites(nvrhi::ICommandList* commandList);
+		// A sprite shader's pipelines, made the first time; null when one couldn't be made.
+		SpriteShaderPipelines* GetSpriteShaderPipelines(const Ref<CustomShader>& shader);
+		// Set 1 of a sprite drawn with a custom shader: its settings and textures, made once for each
+		// different set and let go a few frames after the last sprite that used it.
+		nvrhi::IBindingSet* GetSpriteShaderSet(nvrhi::ICommandList* commandList, const SpriteShaderDraw& draw);
 		void RenderText(nvrhi::ICommandList* commandList);
 		void RenderOverlays(nvrhi::ICommandList* commandList);
 		void RenderUI(nvrhi::ICommandList* commandList);
@@ -777,6 +815,13 @@ namespace Bellows {
 		std::vector<SpriteVertex> m_SpriteVertices;
 		std::vector<SpriteDraw> m_SpriteDraws;
 		std::vector<SpriteVertex> m_SortedSpriteVertices;	// RenderSprites' upload, in drawing order
+		std::vector<SpriteShaderDraw> m_SpriteShaderDraws;
+		std::unordered_map<uint64_t, SpriteShaderPipelines> m_SpriteShaderPipelines;	// By shader ID
+		std::unordered_map<std::string, SpriteShaderSet> m_SpriteShaderSets;			// By the set's contents
+		nvrhi::BindingLayoutHandle m_SpriteShaderLayout;	// Set 1: settings, textures and their sampler
+		nvrhi::InputLayoutHandle m_SpriteShaderInputLayout;	// The sprite vertex with its Local point
+		nvrhi::RenderState m_SpriteState;					// The built-in sprite colors' states, for custom shaders
+		uint64_t m_SpriteFrame = 0;
 		std::vector<ParticleVertex> m_ParticleVertices;
 		std::vector<ParticleDraw> m_ParticleDraws;
 		std::vector<glm::vec3> m_StripSides;		// SubmitStrip's working space, kept to avoid allocating each frame

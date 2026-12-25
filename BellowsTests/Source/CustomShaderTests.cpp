@@ -4,6 +4,7 @@
 
 #include "Bellows/Asset/AssetManager.h"
 #include "Bellows/Asset/MeshImporter.h"
+#include "Bellows/Asset/ShaderParameterFiles.h"
 #include "Bellows/Core/FileSystem.h"
 #include "Bellows/Math/Math.h"
 #include "Bellows/Renderer/CustomShader.h"
@@ -11,6 +12,10 @@
 #include "Bellows/Renderer/Renderer.h"
 #include "Bellows/Renderer/SceneRenderer.h"
 #include "Bellows/Renderer/ShaderParameters.h"
+#include "Bellows/Scene/Components.h"
+#include "Bellows/Scene/Scene.h"
+#include "Bellows/Scene/SceneSerializer.h"
+#include "Bellows/Scene/SpriteSystem.h"
 #include "Bellows/Serialization/JsonUtils.h"
 #include "ShaderCompiler.h"
 
@@ -168,6 +173,9 @@ TEST_CASE("The blank shader and every starter in Resources/Shaders compile")
 	REQUIRE(CustomShaders::HasCompiler());
 	const Ref<CustomShader> blank = CustomShader::FromSource("NewShader.bshader", CustomShaders::GetBlankSource());
 	CHECK_MESSAGE(blank->IsReady(), (blank->GetErrors().empty() ? std::string() : blank->GetErrors().front()));
+	const Ref<CustomShader> blankSprite = CustomShader::FromSource("NewSpriteShader.bshader", CustomShaders::GetBlankSource(CustomShaderKind::Sprite));
+	CHECK_MESSAGE(blankSprite->IsReady(), (blankSprite->GetErrors().empty() ? std::string() : blankSprite->GetErrors().front()));
+	CHECK(blankSprite->GetKind() == CustomShaderKind::Sprite);
 
 	const std::filesystem::path folder = std::filesystem::path(BELLOWS_SOURCE_DIR) / "Resources" / "Shaders";
 	std::vector<std::string> names;
@@ -183,7 +191,7 @@ TEST_CASE("The blank shader and every starter in Resources/Shaders compile")
 		names.push_back(entry.path().stem().string());
 	}
 	std::sort(names.begin(), names.end());
-	CHECK(names == std::vector<std::string> { "Black and White", "Depth Haze", "Dissolve", "Pixelate", "Scrolling Water", "Toon", "Vignette", "Wind Sway" });
+	CHECK(names == std::vector<std::string> { "Black and White", "Depth Haze", "Dissolve", "Pixelate", "Scrolling Water", "Sprite Dissolve", "Sprite Flash", "Sprite Outline", "Sprite Sway", "Toon", "Vignette", "Wind Sway" });
 }
 
 TEST_CASE("A .bshader's mistakes are named at their lines")
@@ -263,6 +271,22 @@ TEST_CASE("A custom shader compiles into every stage, and its compile errors nam
 		REQUIRE(spirv.size() > 5);
 		CHECK(spirv[0] == 0x07230203u);
 	}
+
+	// A sprite shader compiles into the sprite stages only.
+	Ref<CustomShader> sprite = CustomShader::FromSource("Shaders/Wave.bshader",
+		"shader_type sprite;\nuniform sampler2D noise;\nvoid vertex() { VERTEX.x += sin(TIME); }\nvoid fragment() { COLOR *= texture(noise, UV) * texture(TEXTURE, UV); }\n");
+	REQUIRE_MESSAGE(sprite->IsReady(), (sprite->GetErrors().empty() ? std::string() : sprite->GetErrors()[0]));
+	for (size_t stage = 0; stage < sprite->GetSpirv().size(); stage++)
+	{
+		const bool ours = GetCustomShaderStageKind(static_cast<CustomShaderStage>(stage)) == CustomShaderKind::Sprite;
+		CHECK(sprite->GetSpirv()[stage].empty() != ours);
+	}
+	// Pixel-only words in a sprite's vertex() are refused there, with the hint naming fragment().
+	const Ref<CustomShader> pixelWords = CustomShader::FromSource("Shaders/Bad.bshader",
+		"shader_type sprite;\nvoid vertex() { VERTEX.x += dFdx(UV.x); }\nvoid fragment() {}\n");
+	CHECK_FALSE(pixelWords->IsReady());
+	REQUIRE_FALSE(pixelWords->GetErrors().empty());
+	CHECK(pixelWords->GetErrors().front().find("inside fragment() itself") != std::string::npos);
 
 	// A shader with no settings, textures or vertex() compiles too (its block gets a placeholder member).
 	CHECK(CustomShader::FromSource("Plain.bshader", "shader_type surface;\nvoid surface() { ROUGHNESS = 0.2; }\n")->IsReady());
@@ -431,6 +455,79 @@ void surface() { EMISSION += tint * strength * texture(mask, UV).r; }
 	AssetManager::SetAssetDirectory({});
 }
 
+TEST_CASE("Sprites save and load their custom shader, its settings and textures, and export their textures")
+{
+	REQUIRE(CustomShaders::HasCompiler());
+	const std::filesystem::path assets = BellowsTests::GetTestOutputDirectory() / "SpriteShader";
+	std::filesystem::remove_all(assets);
+	AssetManager::SetAssetDirectory(assets);
+	REQUIRE(FileSystem::WriteTextFile(assets / "Shaders" / "Flash.bshader", R"(shader_type sprite;
+uniform float amount : range(0.0, 1.0) = 0.0;
+uniform sampler2D pattern : source_color;
+void fragment() { COLOR.rgb = mix(COLOR.rgb, texture(pattern, UV).rgb, amount); }
+)"));
+
+	{
+		Scene scene;
+		Entity hero = scene.CreateEntity("Hero");
+		SpriteRendererComponent& sprite = hero.AddComponent<SpriteRendererComponent>();
+		sprite.Shader.ShaderPath = "Shaders/Flash.bshader";
+		sprite.Shader.SetShader(AssetManager::GetShader(sprite.Shader.ShaderPath));
+		REQUIRE(sprite.Shader.HasReadyShader());
+		sprite.Shader.SetValue("amount", glm::vec4(0.5f, 0.0f, 0.0f, 0.0f));
+		sprite.Shader.SetTexture("pattern", "Textures/Stripes.png", nullptr);
+		scene.CreateEntity("Plain").AddComponent<SpriteRendererComponent>();
+		REQUIRE(SceneSerializer::Serialize(scene, assets / "Scenes" / "Sprites.bscene"));
+	}
+
+	// The scene file keeps it beside the sprite's other settings; a sprite without one writes nothing.
+	const Json json = Json::parse(*FileSystem::ReadTextFile(assets / "Scenes" / "Sprites.bscene"));
+	int withShader = 0;
+	int without = 0;
+	for (const Json& entity : json["Entities"])
+	{
+		if (!entity.contains("SpriteRenderer"))
+			continue;
+		const Json& sprite = entity["SpriteRenderer"];
+		if (sprite.contains("Shader"))
+		{
+			withShader++;
+			CHECK(sprite["Shader"] == "Shaders/Flash.bshader");
+			CHECK(sprite["ShaderValues"]["amount"].get<float>() == doctest::Approx(0.5f));
+			CHECK(sprite["ShaderTextures"]["pattern"] == "Textures/Stripes.png");
+		}
+		else
+			without++;
+	}
+	CHECK(withShader == 1);
+	CHECK(without == 1);
+
+	Scene loaded;
+	REQUIRE(SceneSerializer::Deserialize(loaded, assets / "Scenes" / "Sprites.bscene"));
+	bool found = false;
+	for (auto [handle, tag, sprite] : loaded.GetRegistry().view<TagComponent, SpriteRendererComponent>().each())
+	{
+		if (tag.Tag != "Hero")
+			continue;
+		found = true;
+		CHECK(sprite.Shader.GetKind() == CustomShaderKind::Sprite);
+		CHECK(sprite.Shader.ShaderPath == "Shaders/Flash.bshader");
+		CHECK(sprite.Shader.HasReadyShader());
+		CHECK(sprite.Shader.GetValue("amount")->x == doctest::Approx(0.5f));
+		CHECK(sprite.Shader.GetTextures().at("pattern").Path == "Textures/Stripes.png");
+	}
+	CHECK(found);
+
+	// The exporter finds the textures of shaders inside scenes, used as their hints say.
+	std::vector<std::pair<std::string, MaterialTextureUse>> textures;
+	ShaderParameterFiles::AddNestedFileTextures(json, assets, textures);
+	REQUIRE(textures.size() == 1);
+	CHECK(textures[0] == std::make_pair(std::string("Textures/Stripes.png"), MaterialTextureUse::Color));
+
+	AssetManager::ClearCache();
+	AssetManager::SetAssetDirectory({});
+}
+
 TEST_CASE("Godot's names for a shader's type and functions are pointed to Bellows' names")
 {
 	const ShaderDescription spatial = CustomShaders::Parse("shader_type spatial;\nvoid surface() {}\n");
@@ -477,6 +574,9 @@ TEST_CASE("Each kind of shader has its own functions, and the parser names the o
 	CHECK(HasErrorAt(CustomShaders::Parse("shader_type particles;\n"), 0, "start() and process(), or one of them"));
 	CHECK(HasErrorAt(CustomShaders::Parse("shader_type sprite;\nrender_mode unlit;\nvoid fragment() {}\n"), 2, "for surface shaders"));
 	CHECK(HasErrorAt(CustomShaders::Parse("shader_type sprite;\nvoid fragment() {}\nvoid light() {}\n"), 3, "no light()"));
+	// A sprite shader may have only one of its functions, but not neither.
+	CHECK(CustomShaders::Parse("shader_type sprite;\nvoid vertex() { VERTEX.y += 1.0; }\n").IsValid());
+	CHECK(HasErrorAt(CustomShaders::Parse("shader_type sprite;\n"), 0, "vertex() and fragment(), or one of them"));
 	// Every kind's built-in names are kept from settings, so a setting's name works in any kind.
 	CHECK(HasErrorAt(CustomShaders::Parse("shader_type surface;\nuniform float LIFE;\nvoid surface() {}\n"), 2, "a name the shader already uses"));
 	CHECK(HasErrorAt(CustomShaders::Parse("shader_type surface;\nuniform float linear_depth;\nvoid surface() {}\n"), 2, "a name the shader already uses"));
@@ -914,5 +1014,132 @@ TEST_CASE("[gpu] With TAA, a custom vertex() that moves points over time gives t
 	INFO("motion " << slidingMotion.x << ", " << slidingMotion.y);
 	CHECK(std::abs(slidingMotion.x) > 0.005f);
 	CHECK(std::abs(slidingMotion.y) < std::abs(slidingMotion.x) * 0.2f);
+	CHECK(RenderDevice::GetValidationErrorCount() == 0);
+}
+
+namespace {
+
+	struct SpritePicture
+	{
+		Image Picture;
+		uint32_t CenterID = 0;
+		uint32_t LeftID = 0;		// Where a second sprite, to the left, is
+	};
+
+	// A one-unit gray sprite (no image) facing the camera, entity 5, and optionally a second one to its left,
+	// entity 6, with the same shader. 'world' places the first.
+	SpritePicture RenderSprite(const char* name, const ShaderParameters* shader, bool second = false,
+		const glm::mat4& world = glm::mat4(1.0f))
+	{
+		SceneRenderer renderer;
+		renderer.SetViewportSize(320, 180);
+		renderer.GetSettings().Vignette = 0.0f;
+		renderer.GetSettings().BloomEnabled = false;
+		SpriteRendererComponent sprite;
+		sprite.Color = glm::vec4(0.5f, 0.5f, 0.5f, 1.0f);
+		for (int frame = 0; frame < 2; frame++)
+		{
+			RenderCamera camera;
+			camera.Position = glm::vec3(0.0f, 0.0f, 3.0f);
+			camera.View = glm::lookAt(camera.Position, glm::vec3(0.0f), glm::vec3(0.0f, 1.0f, 0.0f));
+			camera.NearClip = 0.1f;
+			camera.FarClip = 100.0f;
+			camera.Projection = Math::PerspectiveProjection(glm::radians(50.0f), 320.0f / 180.0f, camera.NearClip, camera.FarClip);
+			renderer.BeginScene(camera);
+			std::vector<SpriteVertex> vertices;
+			SpriteSystem::BuildVertices(sprite, glm::vec2(0.0f), world, 5, vertices);
+			renderer.SubmitSprites(vertices.data(), vertices.size(), nullptr, TextureFilter::Linear, 0, 0, shader, &world);
+			if (second)
+			{
+				const glm::mat4 left = glm::translate(glm::mat4(1.0f), glm::vec3(-1.5f, 0.0f, 0.0f));
+				vertices.clear();
+				SpriteSystem::BuildVertices(sprite, glm::vec2(0.0f), left, 6, vertices);
+				renderer.SubmitSprites(vertices.data(), vertices.size(), nullptr, TextureFilter::Linear, 0, 0, shader, &left);
+			}
+			renderer.EndScene();
+		}
+		SpritePicture result;
+		result.Picture = Renderer::ReadbackTexture(renderer.GetFinalImage());
+		REQUIRE(result.Picture.IsValid());
+		result.Picture.SavePNG(BellowsTests::GetTestOutputDirectory() / (std::string("SpriteShader_") + name + ".png"));
+		result.CenterID = renderer.ReadEntityID(160, 90);
+		// The second sprite's middle: 1.5 units left of the first at 3 units away, with a 50-degree view.
+		const float unitsPerPixel = 2.0f * 3.0f * std::tan(glm::radians(25.0f)) / 180.0f;
+		result.LeftID = renderer.ReadEntityID(static_cast<uint32_t>(160.0f - 1.5f / unitsPerPixel), 90);
+		return result;
+	}
+
+	ShaderParameters SpriteShader(const char* name, const std::string& code)
+	{
+		ShaderParameters parameters(CustomShaderKind::Sprite);
+		const Ref<CustomShader> shader = CustomShader::FromSource(std::string(name) + ".bshader", code);
+		INFO((shader->GetErrors().empty() ? std::string() : shader->GetErrors().front()));
+		REQUIRE(shader->IsReady());
+		parameters.SetShader(shader);
+		return parameters;
+	}
+
+}
+
+TEST_CASE("[gpu] A sprite shader recolors a sprite, reads its settings and textures, moves its corners and keeps picking to its shape")
+{
+	Application& application = BellowsTests::GetTestApplication();
+	REQUIRE(application.IsValid());
+	RenderDevice::ResetValidationErrorCount();
+
+	const SpritePicture plain = RenderSprite("Plain", nullptr, true);
+	const glm::vec4 gray = plain.Picture.GetAverageColor(150, 80, 20, 20);
+	CHECK(std::abs(gray.r - 0.5f) < 0.03f);
+	CHECK(plain.CenterID == 5u);
+	CHECK(plain.LeftID == 6u);
+
+	// fragment() replaces the color, on both sprites; picking still finds them.
+	const ShaderParameters red = SpriteShader("Red", "shader_type sprite;\nvoid fragment() { COLOR = vec4(1.0, 0.0, 0.0, COLOR.a); }\n");
+	const SpritePicture redPicture = RenderSprite("Red", &red, true);
+	const glm::vec4 redCenter = redPicture.Picture.GetAverageColor(150, 80, 20, 20);
+	CHECK(redCenter.r > 0.9f);
+	CHECK(redCenter.g < 0.05f);
+	CHECK(redPicture.CenterID == 5u);
+	CHECK(redPicture.LeftID == 6u);
+
+	// A setting as the sprite sets it, and a texture setting, black by its hint until one is given. TEXTURE
+	// is the sprite's image (white without one).
+	ShaderParameters settings = SpriteShader("Settings", R"(shader_type sprite;
+uniform vec3 tint : color;
+uniform sampler2D glow : black;
+void fragment() { COLOR.rgb = tint * texture(TEXTURE, UV).rgb + texture(glow, UV).rgb; }
+)");
+	settings.SetValue("tint", glm::vec4(0.0f, 0.8f, 0.0f, 0.0f));
+	const glm::vec4 green = RenderSprite("Settings", &settings).Picture.GetAverageColor(150, 80, 20, 20);
+	CHECK(green.g > 0.7f);
+	CHECK(green.r < 0.05f);
+	settings.SetTexture("glow", "Builtin/White", Renderer::GetWhiteTexture());
+	const glm::vec4 white = RenderSprite("SettingsTexture", &settings).Picture.GetAverageColor(150, 80, 20, 20);
+	CHECK(white.r > 0.9f);
+	CHECK(white.b > 0.9f);
+
+	// vertex() moves the corners in the sprite's own units, which its matrix (here scaled by 2) places: a
+	// move of 1 unit right goes 2 world units, so the two-unit sprite leaves the middle for the right.
+	const ShaderParameters moved = SpriteShader("Moved", "shader_type sprite;\nvoid vertex() { VERTEX.x += 1.0; }\nvoid fragment() {}\n");
+	const glm::mat4 doubled = glm::scale(glm::mat4(1.0f), glm::vec3(2.0f));
+	const SpritePicture movedPicture = RenderSprite("Moved", &moved, false, doubled);
+	CHECK(movedPicture.CenterID == 0u);
+	const float unitsPerPixel = 2.0f * 3.0f * std::tan(glm::radians(25.0f)) / 180.0f;
+	const uint32_t movedX = static_cast<uint32_t>(160.0f + 2.0f / unitsPerPixel);
+	CHECK(movedPicture.Picture.GetPixelNormalized(movedX, 90).r > 0.4f);
+
+	// A clear pixel isn't drawn or picked.
+	const ShaderParameters clear = SpriteShader("Clear", "shader_type sprite;\nvoid fragment() { COLOR.a = 0.0; }\n");
+	const SpritePicture clearPicture = RenderSprite("Clear", &clear);
+	CHECK(clearPicture.CenterID == 0u);
+	CHECK(glm::length(glm::vec3(clearPicture.Picture.GetAverageColor(150, 80, 20, 20)) - glm::vec3(gray)) > 0.05f);
+
+	// A surface shader isn't a sprite's: the sprite draws as it is.
+	ShaderParameters wrongKind(CustomShaderKind::Sprite);
+	wrongKind.SetShader(CustomShader::FromSource("Surface.bshader", "shader_type surface;\nvoid surface() { ALBEDO = vec3(1.0, 0.0, 0.0); }\n"));
+	CHECK_FALSE(wrongKind.HasReadyShader());
+	const glm::vec4 asItIs = RenderSprite("WrongKind", &wrongKind).Picture.GetAverageColor(150, 80, 20, 20);
+	CHECK(glm::length(glm::vec3(asItIs) - glm::vec3(gray)) < 0.02f);
+
 	CHECK(RenderDevice::GetValidationErrorCount() == 0);
 }

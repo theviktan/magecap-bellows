@@ -1,0 +1,16 @@
+shader_type sprite;
+
+// FeatureTest's sprite shader: a band of light that sweeps across the sprite, and a gentle bob.
+
+uniform float speed = 1.0;
+uniform vec4 glint_color : color = vec4(1.0, 1.0, 0.8, 1.0);
+uniform sampler2D streaks : source_color;
+
+void vertex() {
+	VERTEX.y += sin(TIME * 2.0) * 0.05;
+}
+
+void fragment() {
+	float band = 1.0 - smoothstep(0.0, 0.08, abs(fract(UV.x - TIME * speed * 0.5) - 0.5));
+	COLOR.rgb = mix(COLOR.rgb, glint_color.rgb * texture(streaks, UV).rgb, band * glint_color.a);
+}

@@ -44,11 +44,12 @@ namespace Bellows {
 				if (max.x - min.x <= 0.0f || max.y - min.y <= 0.0f)
 					return;
 				// uvMin goes with the quad's bottom-left; an image's V grows downward, so it's the bottom's V.
+				// Each corner keeps its point in the sprite's own units too, for a custom shader's vertex().
 				const SpriteVertex corners[4] = {
-					{ glm::vec3(world * glm::vec4(min.x, min.y, 0.0f, 1.0f)), { uvMin.x, uvMin.y }, color, entityID },
-					{ glm::vec3(world * glm::vec4(max.x, min.y, 0.0f, 1.0f)), { uvMax.x, uvMin.y }, color, entityID },
-					{ glm::vec3(world * glm::vec4(max.x, max.y, 0.0f, 1.0f)), { uvMax.x, uvMax.y }, color, entityID },
-					{ glm::vec3(world * glm::vec4(min.x, max.y, 0.0f, 1.0f)), { uvMin.x, uvMax.y }, color, entityID },
+					{ glm::vec3(world * glm::vec4(min.x, min.y, 0.0f, 1.0f)), { uvMin.x, uvMin.y }, color, entityID, { min.x, min.y } },
+					{ glm::vec3(world * glm::vec4(max.x, min.y, 0.0f, 1.0f)), { uvMax.x, uvMin.y }, color, entityID, { max.x, min.y } },
+					{ glm::vec3(world * glm::vec4(max.x, max.y, 0.0f, 1.0f)), { uvMax.x, uvMax.y }, color, entityID, { max.x, max.y } },
+					{ glm::vec3(world * glm::vec4(min.x, max.y, 0.0f, 1.0f)), { uvMin.x, uvMax.y }, color, entityID, { min.x, max.y } },
 				};
 				for (int index : { 0, 1, 2, 0, 2, 3 })
 					out.push_back(corners[index]);
