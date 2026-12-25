@@ -62,6 +62,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -70,14 +71,17 @@ namespace Bellows::Scripting {
 	namespace Detail {
 
 		// save() and create_file() write into the project's assets, so a path that would land anywhere else
-		// (absolute, a drive letter, or a ".." part) raises ValueError, as use() refuses one.
+		// (absolute, a drive letter, or a ".." part) raises ValueError, as use() refuses one. Windows drops
+		// trailing dots and spaces from a part, so a part of only dots and spaces (".. ", "...") is refused
+		// too; a lone "." is harmless.
 		inline const std::string& RequireProjectPath(const std::string& path, const char* what)
 		{
 			bool inside = !path.empty() && path.front() != '/' && path.front() != '\\' && path.find(':') == std::string::npos;
 			for (size_t start = 0; inside && start <= path.size();)
 			{
 				const size_t end = std::min(path.find_first_of("/\\", start), path.size());
-				inside = path.compare(start, end - start, "..") != 0;
+				const std::string_view part(path.data() + start, end - start);
+				inside = part == "." || part.empty() || part.find_first_not_of(". ") != std::string_view::npos;
 				start = end + 1;
 			}
 			if (!inside)
@@ -2595,6 +2599,8 @@ namespace Bellows::Scripting {
 				const std::string& path = r.Get().TerrainPath;
 				if (path.empty())
 					throw ScriptValueError("This Terrain has no .bterrain file to save to; set 'terrain' to one first");
+				// A scene file can name any path, so it's checked here too, not only when a script sets it.
+				Detail::RequireProjectPath(path, "A Terrain's file");
 				owner.GetScene()->GetTerrainData(owner);
 				if (!AssetManager::SaveTerrain(r.Get().RuntimeData, path))
 					throw ScriptValueError("The terrain could not be saved to '" + path + "'");
@@ -2844,6 +2850,8 @@ namespace Bellows::Scripting {
 				const std::string& path = r.Get().VoxelPath;
 				if (path.empty())
 					throw ScriptValueError("This Voxel Terrain has no .bvoxel file to save to; use create_file first");
+				// A scene file can name any path, so it's checked here too, not only when a script sets it.
+				Detail::RequireProjectPath(path, "A voxel terrain file");
 				owner.GetScene()->GetVoxelData(owner);
 				if (!AssetManager::SaveVoxels(r.Get().RuntimeData, path))
 					throw ScriptValueError("The voxel terrain could not be saved to '" + path + "'");
