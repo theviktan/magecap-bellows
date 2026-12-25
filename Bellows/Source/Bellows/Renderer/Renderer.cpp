@@ -35,6 +35,7 @@ namespace Bellows {
 			nvrhi::BindingLayoutHandle FrameLayout;
 			nvrhi::BindingLayoutHandle EffectShaderLayout;
 			nvrhi::BindingLayoutHandle GpuParticleComputeLayout;
+			nvrhi::BindingLayoutHandle ParticleShaderComputeLayout;
 			nvrhi::BindingLayoutHandle GpuParticleDrawLayout;
 
 			nvrhi::SamplerHandle LinearClamp;
@@ -218,7 +219,7 @@ namespace Bellows {
 				s_Data->FrameLayout = device->createBindingLayout(desc);
 			}
 			{
-				// Set 1 of a screen effect's custom shader: the frame's data, then
+				// Set 1 of a screen effect's or particle_draw shader: the frame's data, then
 				// the shader's settings, textures and sampler (CustomShader.h).
 				nvrhi::BindingLayoutDesc desc;
 				desc.visibility = nvrhi::ShaderType::All;
@@ -230,6 +231,18 @@ namespace Bellows {
 					desc.addItem(nvrhi::BindingLayoutItem::Texture_SRV(CustomShaders::c_FirstTextureBinding + slot));
 				desc.addItem(nvrhi::BindingLayoutItem::Sampler(CustomShaders::c_SamplerBinding));
 				s_Data->EffectShaderLayout = device->createBindingLayout(desc);
+			}
+			{
+				// Set 1 of a particles shader's compute passes: its settings, textures and sampler.
+				nvrhi::BindingLayoutDesc desc;
+				desc.visibility = nvrhi::ShaderType::Compute;
+				desc.bindingOffsets = c_NoBindingOffsets;
+				desc.setRegisterSpaceAndDescriptorSet(1);
+				desc.addItem(nvrhi::BindingLayoutItem::ConstantBuffer(CustomShaders::c_SettingsBinding));
+				for (uint32_t slot = 0; slot < CustomShaders::c_MaxTextures; slot++)
+					desc.addItem(nvrhi::BindingLayoutItem::Texture_SRV(CustomShaders::c_FirstTextureBinding + slot));
+				desc.addItem(nvrhi::BindingLayoutItem::Sampler(CustomShaders::c_SamplerBinding));
+				s_Data->ParticleShaderComputeLayout = device->createBindingLayout(desc);
 			}
 			{
 				// A GPU emitter's settings, its particles, lists, counters, draw arguments and sort lists.
@@ -261,7 +274,7 @@ namespace Bellows {
 
 			return s_Data->SceneLayout && s_Data->MaterialLayout && s_Data->TerrainLayout && s_Data->ShadowLayout && s_Data->SkinLayout && s_Data->MeshUVMapsLayout
 				&& s_Data->PostProcessLayout && s_Data->ComputeLayout && s_Data->LineLayout && s_Data->TextLayout && s_Data->FrameLayout
-				&& s_Data->GpuParticleComputeLayout && s_Data->GpuParticleDrawLayout;
+				&& s_Data->GpuParticleComputeLayout && s_Data->GpuParticleDrawLayout && s_Data->ParticleShaderComputeLayout;
 		}
 
 		void CreateSamplers()
@@ -581,6 +594,7 @@ namespace Bellows {
 	nvrhi::IBindingLayout* Renderer::GetFrameBindingLayout() { return s_Data->FrameLayout; }
 	nvrhi::IBindingLayout* Renderer::GetEffectShaderBindingLayout() { return s_Data->EffectShaderLayout; }
 	nvrhi::IBindingLayout* Renderer::GetGpuParticleComputeLayout() { return s_Data->GpuParticleComputeLayout; }
+	nvrhi::IBindingLayout* Renderer::GetParticleShaderComputeLayout() { return s_Data->ParticleShaderComputeLayout; }
 	nvrhi::IBindingLayout* Renderer::GetGpuParticleDrawLayout() { return s_Data->GpuParticleDrawLayout; }
 
 	nvrhi::ISampler* Renderer::GetLinearClampSampler() { return s_Data->LinearClamp; }

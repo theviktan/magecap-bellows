@@ -1,0 +1,13 @@
+shader_type particle_draw;
+
+// Tints particles, trails and beams, for FeatureTest's particle shader checks.
+uniform vec3 tint : color = vec3(1.0, 1.0, 1.0);
+uniform float grow : range(0.0, 2.0) = 1.0;
+
+void vertex() {
+	SIZE *= grow;
+}
+
+void fragment() {
+	COLOR.rgb *= tint;
+}

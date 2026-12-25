@@ -73,6 +73,11 @@ namespace Bellows {
 		SpriteVertex,			// Sprite.vert
 		SpriteFragment,			// Sprite.frag
 		SpriteID,				// SpriteID.frag: the entity ID image's cut, for picking
+		ParticleVertex,			// Particle.vert: CPU particles, trails and beams
+		GpuParticleVertex,		// GpuParticle.vert: GPU particles
+		ParticleFragment,		// Particle.frag: every particle_draw draw
+		ParticleStart,			// GpuParticleEmit.comp: a particles shader's start()
+		ParticleProcess,		// GpuParticleUpdate.comp: its process()
 		Count
 	};
 	constexpr size_t c_CustomShaderStageCount = static_cast<size_t>(CustomShaderStage::Count);

@@ -1,0 +1,25 @@
+shader_type particles;
+
+// Sends GPU particles circling the emitter's up axis as they rise: whirlwinds, portals, magic swirls.
+// Works best with World Space off, so they circle the emitter wherever it goes.
+
+// Turns per second around the axis (below 0, the other way).
+uniform float turns : range(-5.0, 5.0) = 0.75;
+// Meters from the axis each particle circles at.
+uniform float radius : range(0.0, 10.0) = 1.0;
+// How fast each one finds its circle: higher snaps to it sooner.
+uniform float pull : range(0.0, 20.0) = 4.0;
+
+void start() {
+	// Each particle starts at its own angle; CUSTOM.x keeps it.
+	CUSTOM.x = RANDOM * 6.2832;
+}
+
+void process() {
+	CUSTOM.x += turns * 6.2832 * DELTA;
+	vec2 target = vec2(cos(CUSTOM.x), sin(CUSTOM.x)) * radius;
+	// Ease across toward the point on the circle, keeping the height the emitter gives it.
+	float ease = 1.0 - exp(-pull * DELTA);
+	POSITION.xz = mix(POSITION.xz, target, ease);
+	VELOCITY.xz = vec2(0.0);
+}

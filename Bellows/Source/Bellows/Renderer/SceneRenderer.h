@@ -257,6 +257,12 @@ namespace Bellows {
 		FacingMode Facing = FacingMode::Camera;
 		glm::vec3 Axis { 0.0f, 1.0f, 0.0f };	// Stretched: the way it moves; Flat: the plane's normal (world)
 		float Length = 0.0f;			// Stretched: meters added to its length along Axis
+		// What a particle_draw shader reads (SubmitParticles' 'shader'): its life (0 born to 1 gone),
+		// seconds since born, its own 0-1 random, and its number.
+		float Life = 0.0f;
+		float Age = 0.0f;
+		float Random = 0.0f;
+		uint32_t Index = 0;
 	};
 
 	// One point along a strip (a trail, a ribbon, a beam): where it is, how wide, its color, and how far
@@ -269,6 +275,10 @@ namespace Bellows {
 		float U = 0.0f;
 		// The way across the strip, in world space; zero turns it to the camera there.
 		glm::vec3 Side { 0.0f };
+		// What a particle_draw shader reads as LIFE and AGE here (SubmitStrip's 'shader'): those of the point
+		// a trail laid here (0 new to 1 gone, and seconds); a beam's LIFE is 0 and its AGE its own.
+		float Life = 0.0f;
+		float Age = 0.0f;
 	};
 
 	// One corner of an effect surface (an EffectShape): where it is in the world, the way it faces,
@@ -394,14 +404,20 @@ namespace Bellows {
 		// pass (so they're tonemapped and bloom), depth-tested against the scene without writing depth.
 		// Additive ones add light; alpha ones are sorted far to near. Without a texture, each quad is
 		// a soft round dot; a texture's color and alpha are multiplied by the particle's color.
-		void SubmitParticles(const ParticleQuad* quads, size_t count, bool additive, const Ref<Texture2D>& texture = nullptr);
+		// A 'shader' with a ready particle_draw shader draws them through it (docs/Shaders.md); without
+		// one, or with a shader of another kind or that isn't ready, they draw the built-in way.
+		void SubmitParticles(const ParticleQuad* quads, size_t count, bool additive, const Ref<Texture2D>& texture = nullptr,
+			const ShaderParameters* shader = nullptr);
 		// A GPU emitter's particles, as its last step left them; 'center' (world) orders it among the
 		// other emitters, and an alpha emitter's own particles are sorted on the GPU, far to near.
-		void SubmitGpuParticles(const Ref<GpuParticleEmitter>& emitter, bool additive, const Ref<Texture2D>& texture, const glm::vec3& center);
+		void SubmitGpuParticles(const Ref<GpuParticleEmitter>& emitter, bool additive, const Ref<Texture2D>& texture, const glm::vec3& center,
+			const ShaderParameters* shader = nullptr);
 		// A strip through 'points' (two or more), turned to face the camera along its length, drawn with
 		// the particles. 'repeatTexture' tiles the texture along U past 0 to 1 (scrolling beams, tiled
 		// trails); otherwise U is clamped. Without a texture, the strip fades out toward its edges.
-		void SubmitStrip(const StripPoint* points, size_t count, bool additive, const Ref<Texture2D>& texture = nullptr, bool repeatTexture = false);
+		// 'shader' as SubmitParticles'; 'random' is the strip's RANDOM there.
+		void SubmitStrip(const StripPoint* points, size_t count, bool additive, const Ref<Texture2D>& texture = nullptr, bool repeatTexture = false,
+			const ShaderParameters* shader = nullptr, float random = 0.0f);
 		// An effect surface as a triangle list ('count' a multiple of 3), drawn with the particles.
 		void SubmitEffectMesh(const EffectVertex* vertices, size_t count, const EffectMaterial& material);
 
@@ -565,6 +581,21 @@ namespace Bellows {
 			glm::vec4 Color;
 		};
 
+		// A corner of a particle drawn with a particle_draw shader, not yet placed (Particle.vert places it).
+		struct CustomParticleVertex
+		{
+			glm::vec3 Center;		// World space here, camera-relative once uploaded
+			glm::vec2 Corner;		// VERTEX: -0.5 to 0.5, in SIZEs
+			glm::vec3 AxisX;
+			glm::vec3 AxisY;
+			glm::vec3 Shape;		// SIZE, ROTATION, meters added along AxisY
+			glm::vec2 TexCoord;
+			glm::vec4 Color;
+			glm::vec3 Life;			// LIFE, AGE, RANDOM
+			uint32_t Index;
+			glm::vec4 Custom;
+		};
+
 		// One emitter's particles: a run of vertices sharing a texture and a blend.
 		struct ParticleDraw
 		{
@@ -573,6 +604,10 @@ namespace Bellows {
 			bool RepeatTexture = false;
 			bool Distort = false;		// Bends the scene behind it (ParticleDistort.frag) instead of drawing color
 			Ref<GpuParticleEmitter> Gpu;	// A GPU emitter's particles, drawn from its storage (no vertices here)
+			// A particle_draw shader's draw: its parameters, kept by what they belong to (the emitter's), with
+			// its vertices in m_CustomParticleVertices.
+			std::optional<ShaderParameters> Shader;
+			const void* ShaderKey = nullptr;
 			glm::vec4 Params[4] {};		// The fragment shader's parameters
 			uint32_t FirstVertex = 0;
 			uint32_t VertexCount = 0;
@@ -682,6 +717,8 @@ namespace Bellows {
 		void RenderTransparent(nvrhi::ICommandList* commandList);
 		void RenderParticles(nvrhi::ICommandList* commandList);
 		void RenderGpuParticles(nvrhi::ICommandList* commandList, const ParticleDraw& draw, const glm::vec3& cameraRight, const glm::vec3& cameraUp);
+		// A particle_draw shader's pipeline for CPU (or GPU) particles with that blend, made when first needed.
+		nvrhi::IGraphicsPipeline* GetParticleShaderPipeline(const Ref<CustomShader>& shader, bool gpu, bool additive);
 		// Picks the frame's decals and their atlas layers; true when it made the atlas (new binding sets needed).
 		bool PrepareDecals();
 		void UploadDecals(nvrhi::ICommandList* commandList);
@@ -827,6 +864,7 @@ namespace Bellows {
 		std::vector<glm::vec3> m_StripSides;		// SubmitStrip's working space, kept to avoid allocating each frame
 		std::vector<uint8_t> m_StripSideKnown;
 		std::vector<uint32_t> m_ParticleOrder;		// Scratch: an alpha emitter's quads far to near
+		std::vector<CustomParticleVertex> m_CustomParticleVertices;
 		std::vector<DecalDraw> m_Decals;
 		ShaderInterop::DecalData m_DecalData {};
 		std::vector<DecalLayer> m_DecalLayers;		// One per atlas layer, once the atlas exists
@@ -982,18 +1020,23 @@ namespace Bellows {
 		nvrhi::BufferHandle m_ColorFilterConstants;
 		nvrhi::TextureHandle m_ColorFilterSource;
 		nvrhi::BindingSetHandle m_ColorFilterSet;
-		// Screen effects: what each one binds (its settings in set 1), kept by its place in the list; the
-		// pipelines by shader ID; and the copy each one reads the image so far from.
-		struct ScreenEffectState
+		// What a screen effect or particle_draw shader binds as set 1: the frame's data, then its settings,
+		// textures and sampler, made again when they change.
+		struct CustomShaderSet
 		{
 			ShaderSettingsBuffer Settings;
 			nvrhi::BindingSetHandle Set;
 			nvrhi::IBuffer* BoundBuffer = nullptr;
 			uint64_t BindingsVersion = 0;
 			uint64_t ShaderID = 0;
+			bool Used = false;		// Particles: drawn this frame (the others' sets go)
 		};
+		nvrhi::IBindingSet* PrepareCustomShaderSet(nvrhi::ICommandList* commandList, CustomShaderSet& set, const ShaderParameters& parameters,
+			const char* name);
+		// Screen effects: what each one binds, kept by its place in the list; the pipelines by shader ID;
+		// and the copy each one reads the image so far from.
 		std::vector<ShaderParameters> m_ScreenEffects;
-		std::vector<ScreenEffectState> m_ScreenEffectStates;
+		std::vector<CustomShaderSet> m_ScreenEffectStates;
 		std::unordered_map<uint64_t, nvrhi::GraphicsPipelineHandle> m_ScreenEffectPipelines;
 		nvrhi::BufferHandle m_ScreenEffectConstants;
 		nvrhi::TextureHandle m_ScreenEffectSource;
@@ -1004,6 +1047,20 @@ namespace Bellows {
 		nvrhi::GraphicsPipelineHandle m_UIPipeline, m_UIIDPipeline;
 		nvrhi::GraphicsPipelineHandle m_ParticleAdditivePipeline, m_ParticleAlphaPipeline, m_ParticleDistortPipeline;
 		nvrhi::GraphicsPipelineHandle m_GpuParticleAdditivePipeline, m_GpuParticleAlphaPipeline;
+		// particle_draw shaders: pipelines by shader ID (CPU additive, CPU alpha, GPU additive, GPU alpha), kept
+		// while the shader lives under that ID (a reload gives it a new one), and each emitter's set 1 by what
+		// its parameters belong to.
+		struct ParticleShaderPipelines
+		{
+			std::weak_ptr<CustomShader> Shader;
+			std::array<nvrhi::GraphicsPipelineHandle, 4> Pipelines;
+			std::array<bool, 4> Tried {};
+		};
+		std::unordered_map<uint64_t, ParticleShaderPipelines> m_ParticleShaderPipelines;
+		std::unordered_map<const void*, CustomShaderSet> m_ParticleShaderSets;
+		nvrhi::InputLayoutHandle m_CustomParticleInputLayout;
+		nvrhi::BufferHandle m_CustomParticleVertexBuffer;
+		size_t m_CustomParticleVertexCapacity = 0;
 		nvrhi::GraphicsPipelineHandle m_DecalCopyPipeline;
 
 		// Constant buffers

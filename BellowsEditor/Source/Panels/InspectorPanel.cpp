@@ -1991,7 +1991,26 @@ namespace Bellows {
 				{
 					UI::Property("World Space", c.WorldSpace, "Born particles stay where they are when the entity moves; off, they move with it");
 				}
+				if (c.Look == ParticleLook::Sprite && UI::PropertyAsset("Motion Shader", c.MotionShader.ShaderPath, AssetType::Shader,
+					"A particles shader (.bshader with shader_type particles) whose start() and process() move GPU particles after the "
+					"settings above; see docs/Shaders.md. Its settings show below. Create one in the Content panel: Create > Shader"))
+				{
+					c.MotionShader.SetShader(AssetManager::GetShader(c.MotionShader.ShaderPath));
+					m_Editor.CommitChange("Set particle motion shader");
+				}
 				UI::EndPropertyGrid();
+			}
+			if (c.Look == ParticleLook::Sprite && c.MotionShader.GetShader())
+			{
+				if (!c.SimulateOnGpu)
+				{
+					ImGui::PushStyleColor(ImGuiCol_Text, Theme::ToVec4(Theme::Error));
+					ImGui::TextWrapped("%s", "A motion shader moves GPU particles only: turn on Simulate on GPU to use it.");
+					ImGui::PopStyleColor();
+				}
+				ImGui::PushID("MotionShader");
+				DrawShaderParameters(c.MotionShader, "every emitter that uses it");
+				ImGui::PopID();
 			}
 			UI::SectionHeader("Rotation");
 			if (c.Look == ParticleLook::Mesh && UI::BeginPropertyGrid("ParticleEmitterTumble"))
@@ -2071,8 +2090,17 @@ namespace Bellows {
 							UI::Property("Random Start Frame", c.FlipbookRandomStart, "Each particle starts on a random frame");
 						}
 					}
+					if (UI::PropertyAsset("Draw Shader", c.DrawShader.ShaderPath, AssetType::Shader, "A particle_draw shader (.bshader with shader_type particle_draw) whose fragment() changes their color, and whose vertex() "
+						"can move their corners; see docs/Shaders.md. Its settings show below. Create one in the Content panel: Create > Shader"))
+					{
+						c.DrawShader.SetShader(AssetManager::GetShader(c.DrawShader.ShaderPath));
+						m_Editor.CommitChange("Set particle draw shader");
+					}
 					UI::EndPropertyGrid();
 				}
+				ImGui::PushID("DrawShader");
+				DrawShaderParameters(c.DrawShader, "every particle effect that uses it");
+				ImGui::PopID();
 			}
 			c.Clamp();
 			// The preview runs in the editor too; Restart replays it from the start.
@@ -2125,9 +2153,16 @@ namespace Bellows {
 					if (c.TextureMode == TrailTextureMode::Tile)
 						UI::Property("Tile Length", c.TileLength, 0.01f, Limits::MinTileLength, Limits::MaxTileLength, "%.2f m", "Meters one copy of the image covers");
 				}
+				if (UI::PropertyAsset("Shader", c.Shader.ShaderPath, AssetType::Shader, "A particle_draw shader (.bshader with shader_type particle_draw) whose fragment() changes its color, and whose vertex() "
+						"can move its edges; see docs/Shaders.md. Its settings show below. Create one in the Content panel: Create > Shader"))
+				{
+					c.Shader.SetShader(AssetManager::GetShader(c.Shader.ShaderPath));
+					m_Editor.CommitChange("Set trail shader");
+				}
 				c.Clamp();
 				UI::EndPropertyGrid();
 			}
+			DrawShaderParameters(c.Shader, "every particle effect that uses it");
 			if (ImGui::Button(ICON_REFRESH_CW "  Clear"))
 				TrailSystem::Clear(c);
 			ImGui::SameLine();
@@ -2483,8 +2518,15 @@ namespace Bellows {
 				UI::Property("Tile Length", c.TileLength, 0.01f, Limits::MinTileLength, Limits::MaxTileLength, "%.2f m", "Meters one copy of the image covers");
 				UI::Property("Scroll Speed", c.ScrollSpeed, 0.05f, -Limits::MaxScrollSpeed, Limits::MaxScrollSpeed, "%.2f / s",
 					"Copies of the image per second it scrolls outward from the entity (below 0, inward)");
+				if (UI::PropertyAsset("Shader", c.Shader.ShaderPath, AssetType::Shader, "A particle_draw shader (.bshader with shader_type particle_draw) whose fragment() changes its color, and whose vertex() "
+						"can move its edges; see docs/Shaders.md. Its settings show below. Create one in the Content panel: Create > Shader"))
+				{
+					c.Shader.SetShader(AssetManager::GetShader(c.Shader.ShaderPath));
+					m_Editor.CommitChange("Set beam shader");
+				}
 				UI::EndPropertyGrid();
 			}
+			DrawShaderParameters(c.Shader, "every particle effect that uses it");
 			UI::SectionHeader("Wobble");
 			if (UI::BeginPropertyGrid("BeamWobble"))
 			{

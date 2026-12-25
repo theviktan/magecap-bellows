@@ -1333,6 +1333,10 @@ namespace Bellows {
 			if (auto it = json.find("ParticleEmitter"); it != json.end())
 			{
 				auto& component = entity.AddOrReplaceComponent<ParticleEmitterComponent>();
+				if (auto shader = it->find("DrawShader"); shader != it->end() && shader->is_object())
+					ShaderParameterFiles::Read(*shader, component.DrawShader, "The Particle Emitter of '" + entity.GetName() + "'");
+				if (auto shader = it->find("MotionShader"); shader != it->end() && shader->is_object())
+					ShaderParameterFiles::Read(*shader, component.MotionShader, "The Particle Emitter of '" + entity.GetName() + "'");
 				JsonRead(*it, "PlayOnStart", component.PlayOnStart);
 				JsonRead(*it, "Looping", component.Looping);
 				JsonRead(*it, "Duration", component.Duration);
@@ -1403,6 +1407,7 @@ namespace Bellows {
 			if (auto it = json.find("Beam"); it != json.end())
 			{
 				auto& component = entity.AddOrReplaceComponent<BeamComponent>();
+				ShaderParameterFiles::Read(*it, component.Shader, "The Beam of '" + entity.GetName() + "'");
 				JsonRead(*it, "Active", component.Active);
 				std::string endMode = BeamEndModeToString(component.EndMode);
 				JsonRead(*it, "EndMode", endMode);
@@ -1536,6 +1541,7 @@ namespace Bellows {
 			if (auto it = json.find("Trail"); it != json.end())
 			{
 				auto& component = entity.AddOrReplaceComponent<TrailComponent>();
+				ShaderParameterFiles::Read(*it, component.Shader, "The Trail of '" + entity.GetName() + "'");
 				JsonRead(*it, "Emitting", component.Emitting);
 				JsonRead(*it, "Lifetime", component.Lifetime);
 				std::string facing = TrailFacingToString(component.Facing);
@@ -2383,6 +2389,10 @@ namespace Bellows {
 		if (const auto* c = entity.TryGetComponent<ParticleEmitterComponent>())
 		{
 			Json& j = json["ParticleEmitter"];
+			if (!c->DrawShader.ShaderPath.empty())
+				ShaderParameterFiles::Write(c->DrawShader, j["DrawShader"]);
+			if (!c->MotionShader.ShaderPath.empty())
+				ShaderParameterFiles::Write(c->MotionShader, j["MotionShader"]);
 			j["PlayOnStart"] = c->PlayOnStart;
 			j["Looping"] = c->Looping;
 			j["Duration"] = c->Duration;
@@ -2446,6 +2456,7 @@ namespace Bellows {
 		if (const auto* c = entity.TryGetComponent<BeamComponent>())
 		{
 			Json& j = json["Beam"];
+			ShaderParameterFiles::Write(c->Shader, j);
 			j["Active"] = c->Active;
 			j["EndMode"] = BeamEndModeToString(c->EndMode);
 			j["EndPoint"] = c->EndPoint;
@@ -2597,6 +2608,7 @@ namespace Bellows {
 		if (const auto* c = entity.TryGetComponent<TrailComponent>())
 		{
 			Json& j = json["Trail"];
+			ShaderParameterFiles::Write(c->Shader, j);
 			j["Emitting"] = c->Emitting;
 			j["Lifetime"] = c->Lifetime;
 			j["Facing"] = TrailFacingToString(c->Facing);

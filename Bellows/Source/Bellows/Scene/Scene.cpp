@@ -46,6 +46,17 @@ namespace Bellows {
 
 	namespace {
 
+		// A trail's or beam's RANDOM for its particle_draw shader: 0 to 1, the same every frame and every run,
+		// from its entity's ID (a splitmix64 step).
+		float ShaderRandom(uint64_t id)
+		{
+			uint64_t z = id + 0x9E3779B97F4A7C15ull;
+			z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ull;
+			z = (z ^ (z >> 27)) * 0x94D049BB133111EBull;
+			z ^= z >> 31;
+			return static_cast<float>(z >> 40) * (1.0f / 16777216.0f);
+		}
+
 		// Gives the entity its own copy of each material it colors (each mesh material in MaterialColors,
 		// or its material override in OverrideColor), made once and kept, so a color that changes every
 		// frame (a tween) only changes the copy's color.
@@ -2063,7 +2074,7 @@ namespace Bellows {
 		const uint32_t capacity = std::max(emitter.MaxParticles, 1u);
 		if (!emitter.RuntimeGpu || emitter.RuntimeGpu->GetCapacity() != capacity)
 			emitter.RuntimeGpu = CreateRef<GpuParticleEmitter>(capacity);
-		emitter.RuntimeGpu->Step(ParticleSystem::GetGpuData(emitter, transform, m_Settings.Gravity), emitter.RuntimeGpuClear);
+		emitter.RuntimeGpu->Step(ParticleSystem::GetGpuData(emitter, transform, m_Settings.Gravity), emitter.RuntimeGpuClear, &emitter.MotionShader);
 		emitter.RuntimeGpuSerial += emitter.RuntimeGpuSend;
 		emitter.RuntimeGpuSend = 0;
 		emitter.RuntimeGpuClear = false;
@@ -4015,7 +4026,7 @@ namespace Bellows {
 			if (emitter.SimulateOnGpu)
 			{
 				const glm::vec3 center(GetWorldTransform(Entity(handle, this))[3]);
-				renderer.SubmitGpuParticles(emitter.RuntimeGpu, emitter.Blend == ParticleBlend::Additive, emitter.RuntimeTexture, center);
+				renderer.SubmitGpuParticles(emitter.RuntimeGpu, emitter.Blend == ParticleBlend::Additive, emitter.RuntimeTexture, center, &emitter.DrawShader);
 				continue;
 			}
 			if (!emitter.RuntimeDust.empty())
@@ -4052,6 +4063,10 @@ namespace Bellows {
 			for (const Particle& particle : emitter.RuntimeParticles)
 			{
 				ParticleQuad quad;
+				quad.Life = particle.Lifetime > 0.0f ? std::clamp(particle.Age / particle.Lifetime, 0.0f, 1.0f) : 1.0f;
+				quad.Age = particle.Age;
+				quad.Random = particle.Random;
+				quad.Index = particle.Serial;
 				quad.Position = emitter.WorldSpace ? particle.Position : glm::vec3(toWorld * glm::vec4(particle.Position, 1.0f));
 				quad.Size = ParticleSystem::GetSize(emitter, particle);
 				quad.Color = ParticleSystem::GetColor(emitter, particle);
@@ -4070,7 +4085,7 @@ namespace Bellows {
 				}
 				quads.push_back(quad);
 			}
-			renderer.SubmitParticles(quads.data(), quads.size(), emitter.Blend == ParticleBlend::Additive, emitter.RuntimeTexture);
+			renderer.SubmitParticles(quads.data(), quads.size(), emitter.Blend == ParticleBlend::Additive, emitter.RuntimeTexture, &emitter.DrawShader);
 		}
 
 		// Effect shapes, each as one surface at its point in its cycle.
@@ -4107,7 +4122,8 @@ namespace Bellows {
 			if (!beam.RuntimeValid || skip(handle))
 				continue;
 			BeamSystem::BuildStrip(beam, strip);
-			renderer.SubmitStrip(strip.data(), strip.size(), beam.Blend == ParticleBlend::Additive, beam.RuntimeTexture, true);
+			renderer.SubmitStrip(strip.data(), strip.size(), beam.Blend == ParticleBlend::Additive, beam.RuntimeTexture, true, &beam.Shader,
+				ShaderRandom(Entity(handle, this).GetUUID()));
 		}
 
 		// Trails, each as one strip from its entity back along where it has been.
@@ -4125,7 +4141,7 @@ namespace Bellows {
 			const glm::mat4 world = GetWorldTransform(Entity(handle, this));
 			TrailSystem::BuildStrip(trail, glm::vec3(world[3]), strip, glm::vec3(world[1]));
 			renderer.SubmitStrip(strip.data(), strip.size(), trail.Blend == ParticleBlend::Additive, trail.RuntimeTexture,
-				trail.TextureMode == TrailTextureMode::Tile);
+				trail.TextureMode == TrailTextureMode::Tile, &trail.Shader, ShaderRandom(Entity(handle, this).GetUUID()));
 		}
 
 		SubmitUI(renderer);

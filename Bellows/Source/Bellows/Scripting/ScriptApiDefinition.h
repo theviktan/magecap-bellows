@@ -3949,6 +3949,39 @@ namespace Bellows::Scripting {
 		particles.Property("texture", [](const ParticleEmitterRef& r) { return r.Get().TexturePath; },
 			[](const ParticleEmitterRef& r, const std::string& v) { r.Get().TexturePath = v; },
 			"The image each particle shows (an asset path); empty for a soft round dot");
+		particles.Property("draw_shader", [](const ParticleEmitterRef& r) { return r.Get().DrawShader.ShaderPath; },
+			[](const ParticleEmitterRef& r, const std::string& path) { Detail::SetShaderPath(r.Get().DrawShader, path); },
+			"The particle_draw shader (.bshader) each particle draws with, or \"\" for the built-in look; see docs/Shaders.md");
+		particles.ReadOnly("draw_shader_parameters", [](const ParticleEmitterRef& r) { return Detail::ShaderParameterNames(r.Get().DrawShader); },
+			"The names of the shader's settings (its uniforms), in the file's order");
+		particles.ReadOnly("draw_shader_errors", [](const ParticleEmitterRef& r) { return r.Get().DrawShader.GetErrors(); },
+			"Why the shader isn't used, as 'file:line: message' (empty when it compiled)");
+		particles.Method("set_draw_shader_parameter", [](const ParticleEmitterRef& r, const std::string& name, const ScriptValue& value)
+			{
+				Detail::SetShaderParameter(r.Get().DrawShader, "A ParticleEmitter's draw shader", name, value);
+			}, "Sets one of the shader's settings: a number, true or false, a vector, Vec4 or Color, or a texture's path",
+			Arg("name"), Arg("value"));
+		particles.Method("get_draw_shader_parameter", [](const ParticleEmitterRef& r, const std::string& name)
+			{
+				return Detail::GetShaderParameter(r.Get().DrawShader, "A ParticleEmitter's draw shader", name);
+			}, "One of the shader's settings, or the shader's default", Arg("name"));
+		particles.Property("motion_shader", [](const ParticleEmitterRef& r) { return r.Get().MotionShader.ShaderPath; },
+			[](const ParticleEmitterRef& r, const std::string& path) { Detail::SetShaderPath(r.Get().MotionShader, path); },
+			"The particles shader (.bshader) whose start() and process() move the particles, or \"\" for none; GPU particles "
+			"only (simulate_on_gpu); see docs/Shaders.md");
+		particles.ReadOnly("motion_shader_parameters", [](const ParticleEmitterRef& r) { return Detail::ShaderParameterNames(r.Get().MotionShader); },
+			"The names of the motion shader's settings (its uniforms), in the file's order");
+		particles.ReadOnly("motion_shader_errors", [](const ParticleEmitterRef& r) { return r.Get().MotionShader.GetErrors(); },
+			"Why the motion shader isn't used, as 'file:line: message' (empty when it compiled)");
+		particles.Method("set_motion_shader_parameter", [](const ParticleEmitterRef& r, const std::string& name, const ScriptValue& value)
+			{
+				Detail::SetShaderParameter(r.Get().MotionShader, "A ParticleEmitter's motion shader", name, value);
+			}, "Sets one of the motion shader's settings: a number, true or false, a vector, Vec4 or Color, or a texture's path",
+			Arg("name"), Arg("value"));
+		particles.Method("get_motion_shader_parameter", [](const ParticleEmitterRef& r, const std::string& name)
+			{
+				return Detail::GetShaderParameter(r.Get().MotionShader, "A ParticleEmitter's motion shader", name);
+			}, "One of the motion shader's settings, or the shader's default", Arg("name"));
 		particles.Property("flipbook_columns", [](const ParticleEmitterRef& r) { return static_cast<int>(r.Get().FlipbookColumns); },
 			[](const ParticleEmitterRef& r, int v) { r.Get().FlipbookColumns = Detail::FlipbookCount("flipbook_columns", v); },
 			"A flipbook texture's columns of frames, from 1 to 16 (frames go left to right, then top to bottom)");
@@ -4122,6 +4155,22 @@ namespace Bellows::Scripting {
 			"'additive' adds light (glows, magic); 'alpha' covers what's behind (smoke, tire marks)");
 		trail.Property("texture", [](const TrailRef& r) { return r.Get().TexturePath; },
 			[](const TrailRef& r, const std::string& v) { r.Get().TexturePath = v; }, "An image along the trail (an asset path); empty is soft toward its edges");
+		trail.Property("shader", [](const TrailRef& r) { return r.Get().Shader.ShaderPath; },
+			[](const TrailRef& r, const std::string& path) { Detail::SetShaderPath(r.Get().Shader, path); },
+			"The particle_draw shader (.bshader) the trail draws with, or \"\" for the built-in look; see docs/Shaders.md");
+		trail.ReadOnly("shader_parameters", [](const TrailRef& r) { return Detail::ShaderParameterNames(r.Get().Shader); },
+			"The names of the shader's settings (its uniforms), in the file's order");
+		trail.ReadOnly("shader_errors", [](const TrailRef& r) { return r.Get().Shader.GetErrors(); },
+			"Why the shader isn't used, as 'file:line: message' (empty when it compiled)");
+		trail.Method("set_shader_parameter", [](const TrailRef& r, const std::string& name, const ScriptValue& value)
+			{
+				Detail::SetShaderParameter(r.Get().Shader, "A Trail's shader", name, value);
+			}, "Sets one of the shader's settings: a number, true or false, a vector, Vec4 or Color, or a texture's path",
+			Arg("name"), Arg("value"));
+		trail.Method("get_shader_parameter", [](const TrailRef& r, const std::string& name)
+			{
+				return Detail::GetShaderParameter(r.Get().Shader, "A Trail's shader", name);
+			}, "One of the shader's settings, or the shader's default", Arg("name"));
 		trail.Property("texture_mode", [](const TrailRef& r) { return std::string(TrailTextureModeToString(r.Get().TextureMode)); },
 			[](const TrailRef& r, const std::string& v)
 			{
@@ -4178,6 +4227,22 @@ namespace Bellows::Scripting {
 			"'additive' adds light; 'alpha' covers what's behind");
 		beam.Property("texture", [](const BeamRef& r) { return r.Get().TexturePath; },
 			[](const BeamRef& r, const std::string& v) { r.Get().TexturePath = v; }, "An image repeated along it (an asset path); empty is soft toward its edges");
+		beam.Property("shader", [](const BeamRef& r) { return r.Get().Shader.ShaderPath; },
+			[](const BeamRef& r, const std::string& path) { Detail::SetShaderPath(r.Get().Shader, path); },
+			"The particle_draw shader (.bshader) the beam draws with, or \"\" for the built-in look; see docs/Shaders.md");
+		beam.ReadOnly("shader_parameters", [](const BeamRef& r) { return Detail::ShaderParameterNames(r.Get().Shader); },
+			"The names of the shader's settings (its uniforms), in the file's order");
+		beam.ReadOnly("shader_errors", [](const BeamRef& r) { return r.Get().Shader.GetErrors(); },
+			"Why the shader isn't used, as 'file:line: message' (empty when it compiled)");
+		beam.Method("set_shader_parameter", [](const BeamRef& r, const std::string& name, const ScriptValue& value)
+			{
+				Detail::SetShaderParameter(r.Get().Shader, "A Beam's shader", name, value);
+			}, "Sets one of the shader's settings: a number, true or false, a vector, Vec4 or Color, or a texture's path",
+			Arg("name"), Arg("value"));
+		beam.Method("get_shader_parameter", [](const BeamRef& r, const std::string& name)
+			{
+				return Detail::GetShaderParameter(r.Get().Shader, "A Beam's shader", name);
+			}, "One of the shader's settings, or the shader's default", Arg("name"));
 		beam.Property("tile_length", [](const BeamRef& r) { return r.Get().TileLength; },
 			[](const BeamRef& r, float v) { r.Get().TileLength = Detail::RangeValue("A Beam's tile_length", v, BeamLimits::MinTileLength, BeamLimits::MaxTileLength, "0.01 to 1000"); },
 			"Meters one copy of the texture covers");

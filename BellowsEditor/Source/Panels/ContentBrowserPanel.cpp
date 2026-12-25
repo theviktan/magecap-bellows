@@ -817,7 +817,8 @@ namespace Bellows {
 			{
 				std::sort(files.begin(), files.end());
 				const char* heading = kind == CustomShaderKind::Surface ? "For materials" : kind == CustomShaderKind::Sprite ? "For sprites"
-					: kind == CustomShaderKind::Screen ? "For screen effects" : "For particles";
+					: kind == CustomShaderKind::Screen ? "For screen effects" : kind == CustomShaderKind::ParticleDraw ? "For particles, trails and beams"
+					: "For moving GPU particles";
 				ImGui::SeparatorText(heading);
 				for (const auto& [file, text] : files)
 				{

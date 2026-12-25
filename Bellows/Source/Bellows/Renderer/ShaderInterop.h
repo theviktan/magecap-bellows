@@ -212,7 +212,7 @@ namespace Bellows::ShaderInterop {
 		glm::vec4 Pull;			// xyz: gravity's pull (m/s², in the particles' space); w: speed kept over the step (drag)
 		glm::vec4 Noise;		// x: strength, y: frequency, z: clock, w: phase
 		glm::uvec4 Counts;		// x: particles to send, y: capacity, z: serial of the first, w: seed
-		glm::vec4 Step;			// x: seconds; yzw unused
+		glm::vec4 Step;			// x: seconds; y: TIME, for a particles shader; zw unused
 		glm::vec4 Shape;		// xyz: shape size; w: shape (0 point, 1 sphere, 2 box, 3 ring, 4 line)
 		glm::vec4 Spawn;		// x: speed, y: speed variation, z: cosine of the spread angle, w: 1 = outward
 		glm::vec4 Life;			// x: lifetime, y: lifetime variation, z: 1 = world space, w: minimum lifetime

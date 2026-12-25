@@ -256,11 +256,133 @@ Its number settings are set per effect in the Inspector, or from a script (`Scre
 `docs/ScriptingAPI.md`). A screen shader on a material, or a surface shader on a screen effect, is
 listed under its Shader field and left out.
 
+## Particles, trails and beams (`shader_type particle_draw`)
+
+A `particle_draw` shader changes how particles look: a Particle Emitter's particles (on the CPU or the
+GPU), a Trail and a Beam all take one. A Particle Emitter whose look is **Mesh** (debris) draws its
+chunks with a material instead, so give that material a surface shader (see the start of this guide).
+
+1. In the **Content** panel, choose **Create > Shader > Twinkle** (for particles) or **Energy Ribbon**
+   (for trails and beams).
+2. Select an entity with a **Particle Emitter**, **Trail** or **Beam**.
+3. In the **Inspector**, drag the shader onto the emitter's **Draw Shader** field, or the trail's or
+   beam's **Shader** field (each is just under its Texture). Its settings appear under the section.
+
+```glsl
+shader_type particle_draw;
+
+uniform float speed = 6.0;
+
+void vertex() {
+	SIZE *= 1.0 + 0.3 * sin(TIME * speed + RANDOM * 6.2832);
+}
+
+void fragment() {
+	COLOR.rgb *= 1.0 + LIFE;
+}
+```
+
+`fragment()` is required and runs for each pixel. `COLOR` starts as exactly what the built-in look
+draws there: the particle's color times its texture, or its soft round dot (a ribbon's soft edges)
+when it has no texture. So an empty `void fragment() {}` looks the same as no shader, and what you
+leave in `COLOR` is what's drawn. The emitter's **Blend** still decides how it lands: Additive adds
+it, Alpha covers what's behind by its alpha.
+
+`vertex()` is optional and runs for each corner, before the corner is placed. A billboard's corners
+are `VERTEX` (-0.5, -0.5) to (0.5, 0.5), times `SIZE`, turned by `ROTATION`. A ribbon's two edges are
+`VERTEX.x` 0.5 and -0.5 (with `VERTEX.y` 0), times the width.
+
+A few things to know:
+- **Hidden particles still reach the shader.** Without a shader, one that's fully transparent or has no
+  size isn't drawn. With one, it is, so what you leave in `COLOR` and `SIZE` decides.
+- **`ROTATION` starts at 0 on stretched particles** (Stretched facing). Turning one skews its long
+  shape, so leave it at 0 there.
+- **On ribbons, leave `ROTATION` at 0.** A ribbon corner has no up direction to turn into, so turning
+  it only narrows the ribbon.
+
+| Name | Type | In `vertex()` | In `fragment()` |
+|------|------|---------------|-----------------|
+| `VERTEX` | `vec2` | The corner, in sizes (read and write) | |
+| `UV` | `vec2` | Where on the texture the corner is (read and write) | Where on the texture the pixel is |
+| `COLOR` | `vec4` | The particle's color and alpha (read and write) | The pixel's color (read and write) |
+| `TEXTURE` | `sampler2D` | The particle's texture (white without one) | The same |
+| `SIZE` | `float` | Meters across (read and write); a ribbon's width | Read only |
+| `ROTATION` | `float` | Radians (read and write); 0 on ribbons | Read only |
+| `LIFE` | `float` | 0 when born, 1 when it dies | Read only |
+| `AGE` | `float` | Seconds since born | Read only |
+| `RANDOM` | `float` | Its own number from 0 to 1, the same all its life | Read only |
+| `INDEX` | `uint` | A particle's own number, the same all its life (on a GPU emitter, its slot, which a new particle reuses after it dies); on ribbons, see below | Read only |
+| `CUSTOM` | `vec4` | What a `particles` shader keeps in it (below); zero otherwise | Read only |
+| `TIME` | `float` | Seconds (read only) | Read only |
+
+On ribbons, the names mean:
+- **Trails:** `LIFE` and `AGE` are those of the point the trail laid there, so they grow toward its
+  tail. `UV.x` runs along it from the head, and `UV.y` across it.
+- **Beams:** `LIFE` is 0 all along, and `AGE` is how long the beam has run.
+- **Both:** `INDEX` is the point's number from the head, and `RANDOM` is the trail's or beam's own,
+  the same every frame.
+
+A Particle Emitter, Trail or Beam keeps its own settings for the shader, set in the Inspector or from a
+script (`draw_shader` and `set_draw_shader_parameter` on a ParticleEmitter, `shader` and
+`set_shader_parameter` on a Trail or Beam; see `docs/ScriptingAPI.md`).
+
+## Moving GPU particles (`shader_type particles`)
+
+A `particles` shader moves a Particle Emitter's particles when it has **Simulate on GPU** on. Drag it
+onto the emitter's **Motion Shader** field, at the end of its Particles section. On a CPU emitter it
+does nothing, and the Inspector says so.
+
+```glsl
+shader_type particles;
+
+uniform float turns = 0.75;
+
+void start() {
+	CUSTOM.x = RANDOM * 6.2832;
+}
+
+void process() {
+	CUSTOM.x += turns * 6.2832 * DELTA;
+	POSITION.xz = vec2(cos(CUSTOM.x), sin(CUSTOM.x));
+}
+```
+
+`start()` runs once on each new particle, after the emitter places it. `process()` runs on each live
+particle every step, after the emitter has moved it (gravity, drag, noise and spin), so it can change
+or replace that motion. A shader needs at least one of the two.
+
+| Name | Type | |
+|------|------|-|
+| `POSITION` | `vec3` | Where it is (read and write), in the particles' space: the world with **World Space** on, else the emitter's own |
+| `VELOCITY` | `vec3` | Meters per second (read and write), in the same space. The emitter moves it by this before `process()` |
+| `COLOR` | `vec4` | A tint on the emitter's color over life (read and write); starts white |
+| `SIZE` | `float` | A scale on the emitter's size over life (read and write); starts at 1 |
+| `ROTATION` | `float` | Radians (read and write) |
+| `CUSTOM` | `vec4` | Yours to keep anything in (read and write); starts at zero. A `particle_draw` shader can read it |
+| `ACTIVE` | `bool` | Set it to `false` and the particle is gone (turned off in `start()`, it's never drawn) |
+| `AGE`, `LIFETIME` | `float` | Seconds since born, and seconds it lives (read only) |
+| `LIFE` | `float` | `AGE` over `LIFETIME`, 0 to 1 (read only) |
+| `DELTA` | `float` | Seconds this step moves them (0 in `start()`; read only) |
+| `INDEX` | `uint` | Its slot among the emitter's particles (read only) |
+| `RANDOM` | `float` | Its own number from 0 to 1, the same all its life (read only) |
+| `EMITTER_TRANSFORM` | `mat4` | The emitter's place in the world (read only) |
+| `TIME` | `float` | Seconds (read only) |
+
+`COLOR`, `SIZE` and `CUSTOM` keep what the shader last wrote, from step to step. When the particle is
+drawn, `COLOR` and `SIZE` multiply the emitter's **Color Over Life** and **Size Over Life**, so the
+curves still shape it: a shader that never touches them draws exactly as the emitter alone would.
+If you remove the shader, or it stops compiling, particles already alive keep their last tint and
+scale until they die. New ones start plain.
+
+The starters **Orbit** and **Wind Gust** show both functions. Settings work as in every other kind, set
+from the Inspector or a script (`motion_shader` and `set_motion_shader_parameter`).
+
 ## Good to know
 
 - **Limits.** A shader has up to 4 texture settings, and its number settings fit in 256 bytes (16
   `vec4`s; a `float`, `int` or `bool` takes 4 bytes, a `vec2` 8, a `vec3` or `vec4` 16). Its textures are
   read with the material's **Texture Filter**, **Wrap U** and **Wrap V**.
+- **Screen and particle shaders' textures** are read smoothly (linear filtering) and repeat past their edges.
 - **Helpers are shared** by `vertex()` and `surface()`, so they can't use what only pixels have:
   `discard`, `dFdx`, `dFdy` and `fwidth`. Use those inside `surface()` itself.
 - **Names.** Settings and helpers can't take the names above, nor names starting with `gl_` or
@@ -292,3 +414,5 @@ Most of a Godot spatial shader carries over. What's different:
 | `varying`, `instance uniform`, `global uniform` | Not yet |
 | `shader_type canvas_item;` on a Sprite2D | `shader_type sprite;` on a Sprite Renderer: `vertex()` and `fragment()`, with `VERTEX`, `UV`, `COLOR`, `TEXTURE` and `TEXTURE_PIXEL_SIZE` as in Godot (`VERTEX` in the sprite's own units, not pixels) |
 | A full-screen `canvas_item` shader on a ColorRect, with `hint_screen_texture` and `hint_depth_texture` | `shader_type screen;` on a camera's Screen Effects: `SCREEN_TEXTURE`, `DEPTH_TEXTURE` and `linear_depth()` are there without uniforms |
+| `shader_type particles;` with `start()` and `process()` | The same, on a GPU emitter's **Motion Shader**. `TRANSFORM` is `POSITION` (and `ROTATION`), and `COLOR` and `SIZE` tint and scale the emitter's own curves |
+| A particle's look from its draw pass's spatial material | `shader_type particle_draw;` on an emitter's **Draw Shader**, or a Trail's or Beam's **Shader** |

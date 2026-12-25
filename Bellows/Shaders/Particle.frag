@@ -17,7 +17,7 @@ layout(push_constant) uniform ParticleBlock
 	vec4 Params4;	// Effect: xy noise cells across U (whole, wrapping) and V, z dissolve edge alpha
 } u_Particle;
 
-#include "Include/EffectNoise.glsl"
+#include "EffectNoise.glsl"
 #include "Common.glsl"
 #include "Fog.glsl"
 
@@ -29,6 +29,12 @@ bool Additive() { return u_Particle.Params.x > 1.5; }
 layout(location = 0) in vec2 v_TexCoord;
 layout(location = 1) in vec4 v_Color;
 layout(location = 2) in vec3 v_Relative;
+
+// With a particle_draw shader, its fragment() changes the color the built-in look gives (COLOR) before
+// the fog.
+#ifdef BELLOWS_CUSTOM
+#include "ParticleCustom.glsl"
+#endif
 
 layout(location = 0) out vec4 o_Color;
 
@@ -91,6 +97,14 @@ void main()
 		}
 		color = v_Color * shape;
 	}
+#ifdef BELLOWS_CUSTOM
+	COLOR = color;
+	UV = v_TexCoord;
+	TIME = u_Frame.CustomShaderParams.w;
+	ReadParticleCustomInputs();
+	BellowsCustomFragment();
+	color = COLOR;
+#endif
 	if (color.a <= 0.0)
 		discard;
 	float fog = FogAmount(v_Relative, u_Frame.FogColor, u_Frame.FogParams, u_Frame.FogParams2);

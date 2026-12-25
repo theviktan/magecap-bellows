@@ -2,6 +2,7 @@
 
 #include "Bellows/Core/Base.h"
 #include "Bellows/Renderer/ShaderInterop.h"
+#include "Bellows/Renderer/ShaderParameters.h"
 
 #include <glm/glm.hpp>
 #include <nvrhi/nvrhi.h>
@@ -30,11 +31,15 @@ namespace Bellows {
 		uint32_t GetCapacity() const { return m_Capacity; }
 		// False until the first Step: before it there is nothing to draw.
 		bool HasStepped() const { return m_Steps > 0; }
+		// How many particles shaders have their pipelines made, shared by every GPU emitter (for tests).
+		static size_t GetMotionShaderCount();
 
 		// One step on the GPU: with 'clear' every particle goes first; then the live ones age and move
 		// by data.Step.x seconds, and data.Counts.x new ones are sent (as many as there's room for).
-		// Recorded and sent to the GPU now, so every later draw sees it.
-		void Step(const ShaderInterop::GpuParticleData& data, bool clear);
+		// A ready particles shader in 'motion' runs its start() on each new one and its process() on each
+		// live one after the emitter's own motion. Recorded and sent to the GPU now, so every later draw
+		// sees it.
+		void Step(const ShaderInterop::GpuParticleData& data, bool clear, const ShaderParameters* motion = nullptr);
 
 		// Puts the live particles in order, farthest from 'camera' (in the particles' space) first, for
 		// an alpha-blended draw recorded after it in the same command list.
@@ -52,6 +57,8 @@ namespace Bellows {
 	private:
 		nvrhi::IBindingSet* GetComputeSet(uint32_t current);
 		void ReadAliveCount();
+		// A particles shader's emit and update pipelines, made when first needed; null if it can't be.
+		bool GetMotionPipelines(const Ref<CustomShader>& shader, nvrhi::IComputePipeline*& emit, nvrhi::IComputePipeline*& update);
 	private:
 		Ref<GpuParticlePipelines> m_Pipelines;
 		bool m_Valid = false;
@@ -90,6 +97,13 @@ namespace Bellows {
 			}
 		};
 		std::unordered_map<DrawSetKey, nvrhi::BindingSetHandle, DrawSetKeyHash> m_DrawSets;
+
+		// A particles shader's settings, as set 1 (its pipelines are shared, in GpuParticlePipelines).
+		ShaderSettingsBuffer m_MotionSettings;
+		nvrhi::BindingSetHandle m_MotionSet;
+		nvrhi::IBuffer* m_MotionBoundBuffer = nullptr;
+		uint64_t m_MotionBindingsVersion = 0;
+		uint64_t m_MotionShaderID = 0;
 	};
 
 }

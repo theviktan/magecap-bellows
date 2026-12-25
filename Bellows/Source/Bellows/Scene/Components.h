@@ -1155,6 +1155,7 @@ namespace Bellows {
 		float Rotation = 0.0f;			// Radians, around the way the quad faces
 		float Spin = 0.0f;				// Radians per second
 		float Random = 0.0f;			// 0-1, its own: picks its flipbook start frame
+		uint32_t Serial = 0;			// Its number in birth order: a particle_draw shader's INDEX
 		// Mesh particles (debris)
 		glm::vec3 PreviousPosition { 0.0f };	// Where it was before the last step: collisions sweep from there
 		glm::quat Orientation { 1.0f, 0.0f, 0.0f, 0.0f };
@@ -1222,6 +1223,10 @@ namespace Bellows {
 		float Intensity = 1.0f;			// Brightness; above 1 glows (blooms)
 		ParticleBlend Blend = ParticleBlend::Additive;
 		std::string TexturePath;		// Empty: a soft round dot
+		// A particle_draw shader that changes how the particles look (docs/Shaders.md); none: the built-in look.
+		ShaderParameters DrawShader { CustomShaderKind::ParticleDraw };
+		// A particles shader that moves them (start() and process(), docs/Shaders.md); GPU particles only.
+		ShaderParameters MotionShader { CustomShaderKind::Particles };
 		// A flipbook: the texture is a grid of frames, left to right then top to bottom.
 		uint32_t FlipbookColumns = 1;
 		uint32_t FlipbookRows = 1;
@@ -1295,6 +1300,7 @@ namespace Bellows {
 		float RuntimeTime = 0.0f;			// Seconds into the current cycle
 		float RuntimeEmitCarry = 0.0f;		// The part of a particle owed by Rate
 		uint32_t RuntimePending = 0;		// Asked for (bursts, emit()) but not yet born
+		uint32_t RuntimeSerial = 0;			// The next particle's Serial
 		uint32_t RuntimeRandom = 0;			// Random state; 0 = not yet seeded
 		uint64_t RuntimeSeed = 0;			// What RuntimeRandom was seeded from (the entity's UUID)
 		float RuntimeClock = 0.0f;			// Where the swirls are in time (NoiseSpeed)
@@ -1363,6 +1369,8 @@ namespace Bellows {
 		float Intensity = 1.0f;			// Brightness; above 1 it glows
 		ParticleBlend Blend = ParticleBlend::Additive;
 		std::string TexturePath;		// Empty: soft toward its edges
+		// A particle_draw shader that changes how it looks (docs/Shaders.md); none: the built-in look.
+		ShaderParameters Shader { CustomShaderKind::ParticleDraw };
 		TrailTextureMode TextureMode = TrailTextureMode::Stretch;
 		float TileLength = 1.0f;		// Tile: meters one copy of the texture covers
 
@@ -1600,6 +1608,8 @@ namespace Bellows {
 		float Intensity = 3.0f;			// Brightness; above 1 it glows
 		ParticleBlend Blend = ParticleBlend::Additive;
 		std::string TexturePath;		// Repeated along it; empty is soft toward its edges
+		// A particle_draw shader that changes how it looks (docs/Shaders.md); none: the built-in look.
+		ShaderParameters Shader { CustomShaderKind::ParticleDraw };
 		float TileLength = 1.0f;		// Meters one copy of the texture covers
 		float ScrollSpeed = 0.0f;		// Texture copies per second it scrolls from the entity outward (below 0, inward)
 
