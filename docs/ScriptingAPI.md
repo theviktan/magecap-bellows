@@ -2263,6 +2263,9 @@ entity.get_component(bellows.MeshRenderer).material = gold
 gold.save("Materials/Gold.bmat")          # Optional: write it into the project
 ```
 
+Every `save(path)` and `create_file(path)` writes inside the project's assets. The path is relative to the
+Assets folder, like `"Materials/Gold.bmat"`. An absolute path, a drive letter or a `..` part raises `ValueError`.
+
 `Material(name="Material", color=None, metallic=0.0, roughness=0.5)` creates a runtime material;
 `Material.load(path)` opens a `.bmat`. Properties: `name`, `path`, `color`, `metallic`,
 `roughness`, `emissive` (`Vec3`), `emissive_intensity`, `alpha_mode` (`"Opaque"`, `"Mask"`,

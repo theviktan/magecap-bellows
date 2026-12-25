@@ -17,6 +17,7 @@
 #include "Bellows/Scene/Entity.h"
 #include "Bellows/Scene/Scene.h"
 #include "Bellows/Scene/SceneSerializer.h"
+#include "Bellows/Scripting/ScriptApiDefinition.h"
 #include "Bellows/Scripting/ScriptEngine.h"
 
 #include <glm/gtc/matrix_transform.hpp>
@@ -175,7 +176,10 @@ TEST_CASE("Python makes, draws on, reads back and saves a texture")
 		"bellows.Texture('Big', 5000, 8)",
 		"bellows.Texture('a/b', 8, 8)",
 		"t.save('Textures/Canvas.jpg')",
-		"t.save('Runtime/Textures/Other.png')" })
+		"t.save('Runtime/Textures/Other.png')",
+		"t.save('../Canvas.png')",
+		"t.save('Textures/../../Canvas.png')",
+		"t.save('/tmp/Canvas.png')" })
 	{
 		CAPTURE(bad);
 		REQUIRE(ScriptEngine::ExecuteSource(std::string("try:\n    ") + bad + "\nexcept ValueError as e:\n    print('REFUSED', e)\n", output));
@@ -381,4 +385,20 @@ TEST_CASE("[gpu] During play a camera draws its view into a texture, which a mat
 	CHECK(texture->GetPixel(32, 32) == pixel);
 	scene->OnRuntimeStop();
 	CHECK(RenderDevice::GetValidationErrorCount() == 0);
+}
+
+TEST_CASE("save() and create_file() take only paths inside the project's assets")
+{
+	using Bellows::Scripting::Detail::RequireProjectPath;
+	for (const char* inside : { "Textures/Canvas.png", "Canvas.png", "Models/Rocks/Big.glb", "Tiles/..Forest.btileset", "Maps/a..b/World.bterrain" })
+	{
+		CAPTURE(inside);
+		CHECK(RequireProjectPath(inside, "A file") == inside);
+	}
+	for (const char* outside : { "", "../Canvas.png", "Textures/../../Canvas.png", "Textures/..", "/tmp/Canvas.png",
+		"\\\\server\\Canvas.png", "C:/Canvas.png", "C:Canvas.png", "Textures\\..\\..\\Canvas.png" })
+	{
+		CAPTURE(outside);
+		CHECK_THROWS_AS(RequireProjectPath(outside, "A file"), Bellows::Scripting::ScriptValueError);
+	}
 }
