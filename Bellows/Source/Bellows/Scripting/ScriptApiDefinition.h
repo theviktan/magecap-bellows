@@ -69,6 +69,22 @@ namespace Bellows::Scripting {
 
 	namespace Detail {
 
+		// save() and create_file() write into the project's assets, so a path that would land anywhere else
+		// (absolute, a drive letter, or a ".." part) raises ValueError, as use() refuses one.
+		inline const std::string& RequireProjectPath(const std::string& path, const char* what)
+		{
+			bool inside = !path.empty() && path.front() != '/' && path.front() != '\\' && path.find(':') == std::string::npos;
+			for (size_t start = 0; inside && start <= path.size();)
+			{
+				const size_t end = std::min(path.find_first_of("/\\", start), path.size());
+				inside = path.compare(start, end - start, "..") != 0;
+				start = end + 1;
+			}
+			if (!inside)
+				throw ScriptValueError(std::string(what) + " is saved inside the project's assets, with a path like \"Folder/Name\", not '" + path + "'");
+			return path;
+		}
+
 		// Script calls that name an input action or gamepad button raise ValueError for unknown names.
 		inline const std::string& RequireAction(const std::string& action)
 		{
@@ -2040,6 +2056,7 @@ namespace Bellows::Scripting {
 			}, "One of the shader's settings as this material has it, or the shader's default", Arg("name"));
 		material.Method("save", [](ScriptMaterial& m, const std::string& path)
 			{
+				Detail::RequireProjectPath(path, "A Material");
 				if (!AssetManager::SaveMaterial(m.Instance, path))
 					throw std::runtime_error("Could not save material to '" + path + "'");
 				m.Path = path;
@@ -2194,6 +2211,7 @@ namespace Bellows::Scripting {
 			}, "An animated tile's frames a second, or 0", Arg("tile"));
 		tileSet.Method("save", [](ScriptTileSet& t, const std::string& path)
 			{
+				Detail::RequireProjectPath(path, "A TileSet");
 				if (AssetManager::GetAssetType(path) != AssetType::TileSet)
 					throw ScriptValueError("A TileSet is saved as a .btileset file, not '" + path + "'");
 				if (!AssetManager::SaveTileSet(t.Instance, path))
@@ -2250,6 +2268,7 @@ namespace Bellows::Scripting {
 			Arg("x"), Arg("y"), Arg("width"), Arg("height"), Arg("color"));
 		texture.Method("save", [](const ScriptTexture& t, const std::string& path)
 			{
+				Detail::RequireProjectPath(path, "A Texture");
 				if (!path.ends_with(".png") || AssetManager::IsBuiltinPath(path) || RuntimeTextures::IsPath(path) || path.starts_with("Runtime/"))
 					throw ScriptValueError("A Texture is saved as a .png file in the project's assets, not '" + path + "'");
 				if (!t.Instance->ToImage().SavePNG(AssetManager::GetAbsolutePath(path)))
@@ -2380,6 +2399,7 @@ namespace Bellows::Scripting {
 			}, "Three point numbers per triangle, as build() was given them");
 		meshClass.Method("save", [](const ScriptMesh& m, const std::string& path)
 			{
+				Detail::RequireProjectPath(path, "A Mesh");
 				if (!path.ends_with(".glb") || AssetManager::IsBuiltinPath(path) || path.starts_with("Runtime/"))
 					throw ScriptValueError("A Mesh is saved as a .glb model in the project's assets, not '" + path + "'");
 				const std::string error = m.Instance->SaveGLB(AssetManager::GetAbsolutePath(path));
@@ -2578,6 +2598,7 @@ namespace Bellows::Scripting {
 				Entity owner = r.GetEntity();
 				if (owner.GetScene()->IsRunning())
 					throw ScriptValueError("A terrain file can't be made while the game runs");
+				Detail::RequireProjectPath(path, "A terrain file");
 				if (AssetManager::GetAssetType(path) != AssetType::Terrain)
 					throw ScriptValueError("A terrain file's name ends in .bterrain, not '" + path + "'");
 				const int clamped = static_cast<int>(Detail::RangeValue("A terrain's resolution", static_cast<float>(resolution),
@@ -2823,6 +2844,7 @@ namespace Bellows::Scripting {
 				Entity owner = r.GetEntity();
 				if (owner.GetScene()->IsRunning())
 					throw ScriptValueError("A voxel terrain file can't be made while the game runs");
+				Detail::RequireProjectPath(path, "A voxel terrain file");
 				if (AssetManager::GetAssetType(path) != AssetType::Voxels)
 					throw ScriptValueError("A voxel terrain file's name ends in .bvoxel, not '" + path + "'");
 				// The voxels it shows now go into the file, so building a terrain from code and keeping it is one step.

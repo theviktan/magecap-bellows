@@ -1246,6 +1246,9 @@ class FeatureTest(bellows.Script):
         self.check(bellows.Texture.find("FeatureTest Python") == texture and bellows.Texture.find(texture.path) == texture
                    and bellows.Texture.find("Nothing") is None, "Texture.find")
         self.check(raises(lambda: texture.save("Textures/Painted.jpg"), ValueError), "a Texture saves as .png only")
+        self.check(all(raises(lambda path=path: texture.save(path), ValueError)
+                       for path in ("../Painted.png", "/tmp/Painted.png", "Textures/../../Painted.png", "C:/Painted.png", "..\\Painted.png")),
+                   "a Texture saves only inside the project's assets")
 
         material = bellows.Material("Texture Test")
         material.albedo_map = texture.path
@@ -1288,6 +1291,9 @@ class FeatureTest(bellows.Script):
         self.check(raises(lambda: setattr(mesh, "points", [(0.0, 0.0, 0.0)]), ValueError), "moving a Mesh's points keeps how many there are")
         self.check(raises(lambda: mesh.build([(0.0, 0.0, 0.0)], [0, 0, 1]), ValueError), "a triangle's points must exist")
         self.check(raises(lambda: mesh.save("Models/Built.fbx"), ValueError), "a Mesh saves as .glb only")
+        self.check(all(raises(lambda path=path: mesh.save(path), ValueError)
+                       for path in ("../Built.glb", "/tmp/Built.glb", "Models/../../Built.glb", "C:/Built.glb")),
+                   "a Mesh saves only inside the project's assets")
         self.check(bellows.Mesh.find("FeatureTest Python") == mesh and bellows.Mesh.find(mesh.path) == mesh
                    and bellows.Mesh.find("Nothing") is None, "Mesh.find")
 
@@ -1540,6 +1546,9 @@ class FeatureTest(bellows.Script):
         # Saving writes into the project, so the file is removed again afterwards.
         asset_directory = pathlib.Path(__file__).resolve().parent.parent
         saved_path = "Materials/_FeatureTestSaved.bmat"
+        self.check(all(raises(lambda path=path: material.save(path), ValueError)
+                       for path in ("../Saved.bmat", "/tmp/Saved.bmat", "Materials/../../Saved.bmat")),
+                   "a Material saves only inside the project's assets")
         material.save(saved_path)
         saved_file = asset_directory / saved_path
         self.check(material.path == saved_path and saved_file.is_file(), "Material.save")
@@ -2119,7 +2128,9 @@ class FeatureTest(bellows.Script):
         self.check(raises(lambda: bellows.TileSet("Audio/Chime.wav"), ValueError) and raises(lambda: setattr(made, "tile_size", Vec3(0.0, 16.0, 0.0)), ValueError)
                    and raises(lambda: setattr(made, "tile_size", Vec3(16.5, 16.0, 0.0)), ValueError) and raises(lambda: made.set_collision(0, "Bouncy"), ValueError)
                    and raises(lambda: made.get_collision(-1), ValueError) and raises(lambda: bellows.TileSet.load("Tiles/Missing.btileset"), ValueError)
-                   and raises(lambda: made.save("Tiles/Wrong.png"), ValueError), "TileSet limits")
+                   and raises(lambda: made.save("Tiles/Wrong.png"), ValueError)
+                   and raises(lambda: made.save("../Outside.btileset"), ValueError)
+                   and raises(lambda: made.save("/tmp/Outside.btileset"), ValueError), "TileSet limits")
         (asset_directory / saved_path).unlink(missing_ok=True)
 
     def test_collisions_and_triggers(self):
