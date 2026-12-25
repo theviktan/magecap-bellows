@@ -1166,6 +1166,10 @@ TEST_CASE("Fuzz: damaged scenes and prefabs are loaded or refused, never crash")
 			{ "Enabled": true, "Shader": "Shaders/Screen Tint.bshader", "ShaderValues": { "tint": [1.0, 0.5, 0.25], "amount": 0.5 },
 				"ShaderTextures": { "overlay": "Textures/GroundTiles.png" } },
 			{ "Enabled": false, "Shader": "Shaders/Missing.bshader" }, {} ] } })"));
+	// A sprite with a custom shader, its settings and a texture, which the sample scene has none of.
+	scene["Entities"].push_back(Json::parse(R"({ "ID": 4343434346, "Name": "Glinting Sprite", "Parent": 0,
+		"SpriteRenderer": { "Texture": "Textures/GroundTiles.png", "Shader": "Shaders/Sprite Glint.bshader",
+			"ShaderValues": { "speed": 2.0, "glint_color": [1.0, 0.0, 0.0, 1.0] }, "ShaderTextures": { "streaks": "Textures/GroundTiles.png" } } })"));
 	const Json prefab = ReadJsonFile(project / "Prefabs" / "Ball.bprefab");
 	// An asset folder of its own, so references in a damaged scene find nothing to load.
 	const std::filesystem::path assets = GetFuzzDirectory("Scenes");
