@@ -97,9 +97,10 @@ void main()
 	WriteParticleCustomOutputs();
 	gl_Position = u_Particle.ViewProjection * vec4(v_Relative, 1.0);
 	// One its particles shader's start() turned off has no lifetime (living ones have at least
-	// MinLifetime). It waits one step for the dead list, and is never drawn, whatever vertex() set.
+	// MinLifetime). It waits one step for the dead list, and is never drawn, whatever vertex() set:
+	// all six corners at one point make triangles with no area.
 	if (particle.VelocityLifetime.w <= 0.0)
-		gl_Position = vec4(0.0, 0.0, 2.0, 1.0);
+		gl_Position = vec4(0.0);
 #else
 	vec3 x;
 	vec3 y;

@@ -320,6 +320,7 @@ namespace Bellows::ParticleSystem {
 		emitter.RuntimeTime = 0.0f;
 		emitter.RuntimeEmitCarry = 0.0f;
 		emitter.RuntimePending = 0;
+		emitter.RuntimeSerial = 0;
 		emitter.RuntimeClock = 0.0f;
 		emitter.RuntimeNextPart = 0;
 		emitter.RuntimeDust.clear();

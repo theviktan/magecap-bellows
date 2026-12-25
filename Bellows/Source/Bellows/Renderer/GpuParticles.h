@@ -31,6 +31,8 @@ namespace Bellows {
 		uint32_t GetCapacity() const { return m_Capacity; }
 		// False until the first Step: before it there is nothing to draw.
 		bool HasStepped() const { return m_Steps > 0; }
+		// How many particles shaders have their pipelines made, shared by every GPU emitter (for tests).
+		static size_t GetMotionShaderCount();
 
 		// One step on the GPU: with 'clear' every particle goes first; then the live ones age and move
 		// by data.Step.x seconds, and data.Counts.x new ones are sent (as many as there's room for).

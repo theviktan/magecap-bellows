@@ -26,9 +26,15 @@ namespace Bellows {
 
 		bool IsValid() const { return Reset && Update && Prepare && Emit && Finish && SortKeys && Sort; }
 
-		static Ref<GpuParticlePipelines> Get()
+		static std::weak_ptr<GpuParticlePipelines>& Shared()
 		{
 			static std::weak_ptr<GpuParticlePipelines> s_Shared;
+			return s_Shared;
+		}
+
+		static Ref<GpuParticlePipelines> Get()
+		{
+			std::weak_ptr<GpuParticlePipelines>& s_Shared = Shared();
 			if (Ref<GpuParticlePipelines> shared = s_Shared.lock())
 				return shared;
 			Ref<GpuParticlePipelines> pipelines = CreateRef<GpuParticlePipelines>();
@@ -161,6 +167,12 @@ namespace Bellows {
 		desc.addItem(nvrhi::BindingSetItem::PushConstants(c_PushConstantSlot, sizeof(PassConstants)));
 		m_ComputeSets[current] = Renderer::GetDevice()->createBindingSet(desc, Renderer::GetGpuParticleComputeLayout());
 		return m_ComputeSets[current];
+	}
+
+	size_t GpuParticleEmitter::GetMotionShaderCount()
+	{
+		const Ref<GpuParticlePipelines> shared = GpuParticlePipelines::Shared().lock();
+		return shared ? shared->Motion.size() : 0;
 	}
 
 	bool GpuParticleEmitter::GetMotionPipelines(const Ref<CustomShader>& shader, nvrhi::IComputePipeline*& emit, nvrhi::IComputePipeline*& update)

@@ -7,6 +7,7 @@
 #include "Bellows/Core/FileSystem.h"
 #include "Bellows/Math/Math.h"
 #include "Bellows/Renderer/CustomShader.h"
+#include "Bellows/Renderer/GpuParticles.h"
 #include "Bellows/Renderer/Image.h"
 #include "Bellows/Renderer/Material.h"
 #include "Bellows/Renderer/RenderDevice.h"
@@ -91,7 +92,7 @@ namespace {
 	}
 
 	// A trail laid across the view from left to right, and a beam above it.
-	void AddRibbons(Scene& scene, const Ref<CustomShader>& shader)
+	void AddRibbons(Scene& scene, const Ref<CustomShader>& shader, float alpha = -1.0f)
 	{
 		Entity comet = scene.CreateEntity("Comet");
 		TrailComponent& trail = comet.AddComponent<TrailComponent>();
@@ -115,6 +116,12 @@ namespace {
 		beam.Intensity = 1.0f;
 		beam.Blend = ParticleBlend::Alpha;
 		beam.Shader.SetShader(shader);
+		// Given an alpha, both draw with it all along.
+		if (alpha >= 0.0f)
+		{
+			trail.StartColor.a = trail.EndColor.a = alpha;
+			beam.StartColor.a = beam.EndColor.a = alpha;
+		}
 		for (int step = 0; step <= 16; step++)
 		{
 			comet.GetTransform().Translation = glm::vec3(-1.2f + 0.15f * static_cast<float>(step), 0.4f, 0.0f);
@@ -613,6 +620,11 @@ TEST_CASE("Particle Emitters, Trails and Beams save and load their shaders and s
 	const std::filesystem::path assets = BellowsTests::GetTestOutputDirectory() / "ParticleShaderFiles";
 	std::filesystem::remove_all(assets);
 	AssetManager::SetAssetDirectory(assets);
+	// The asset folder goes back even if a check below stops the test.
+	struct RestoreAssets
+	{
+		~RestoreAssets() { AssetManager::SetAssetDirectory({}); }
+	} restoreAssets;
 	REQUIRE(FileSystem::WriteTextFile(assets / "Shaders" / "Glow.bshader",
 		"shader_type particle_draw;\nuniform float glow = 1.0;\nvoid fragment() { COLOR.rgb *= glow; }\n"));
 	REQUIRE(FileSystem::WriteTextFile(assets / "Shaders" / "Push.bshader",
@@ -684,7 +696,6 @@ TEST_CASE("Particle Emitters, Trails and Beams save and load their shaders and s
 	CHECK(old.FindEntityByName("Comet").GetComponent<TrailComponent>().Shader.ShaderPath.empty());
 	CHECK(old.FindEntityByName("Laser").GetComponent<BeamComponent>().Shader.ShaderPath.empty());
 
-	AssetManager::SetAssetDirectory({});
 	std::filesystem::remove_all(assets);
 }
 
@@ -707,6 +718,13 @@ TEST_CASE("CPU particles keep their INDEX all their life, while older ones die")
 	CHECK(found != emitter.RuntimeParticles.end());
 	for (size_t i = 1; i < emitter.RuntimeParticles.size(); i++)
 		CHECK(emitter.RuntimeParticles[i].Serial > emitter.RuntimeParticles[i - 1].Serial);
+
+	// A restart (as Play's copy gets) numbers from 0 again, however long the emitter ran before.
+	ParticleSystem::Reset(emitter, 1);
+	for (int frame = 0; frame < 5; frame++)
+		scene.OnUpdateEditor(Timestep(1.0f / 30.0f));
+	REQUIRE_FALSE(emitter.RuntimeParticles.empty());
+	CHECK(emitter.RuntimeParticles.front().Serial == 0);
 }
 
 TEST_CASE("[gpu] particle_draw shaders draw hidden particles, follow a reloaded shader, and fall back to the built-in look when broken")
@@ -735,6 +753,29 @@ TEST_CASE("[gpu] particle_draw shaders draw hidden particles, follow a reloaded 
 		};
 		CHECK(hidden(nullptr, "_Hidden") == 0);
 		CHECK(hidden(DrawShader("Shown", "void fragment() { COLOR.a = 1.0; }\n"), "_Shown") > 200);
+		if (!gpu)
+		{
+			// No size, on CPU particles: a shader that gives it back draws them.
+			Scene scene("Sizeless");
+			PlainLook(scene);
+			ParticleEmitterComponent& emitter = AddFountain(scene, false, ParticleBlend::Alpha, ParticleFacing::Camera, true);
+			emitter.StartSize = 0.0f;
+			emitter.DrawShader.SetShader(DrawShader("Sized", "void vertex() { SIZE = 0.3; }\nvoid fragment() {}\n"));
+			for (int frame = 0; frame < 45; frame++)
+				scene.OnUpdateEditor(Timestep(1.0f / 30.0f));
+			CHECK(CountLit(Draw(scene, "Cpu_Sized"), background) > 200);
+
+			// A fully transparent trail and beam, shown by their shader.
+			const auto ribbons = [&](const Ref<CustomShader>& shader, const char* name)
+			{
+				Scene ribbonScene("HiddenRibbons");
+				PlainLook(ribbonScene);
+				AddRibbons(ribbonScene, shader, 0.0f);
+				return CountLit(Draw(ribbonScene, name), background);
+			};
+			CHECK(ribbons(nullptr, "Ribbons_Hidden") == 0);
+			CHECK(ribbons(DrawShader("RibbonsShown", "void fragment() { COLOR.a = 1.0; }\n"), "Ribbons_Shown") > 200);
+		}
 
 		// One scene, its shader reloaded twice: red, then green, then broken (the built-in look).
 		Scene scene("Reloaded");
@@ -792,6 +833,8 @@ TEST_CASE("[gpu] Two GPU emitters share one particles shader, and a broken reloa
 	for (int frame = 0; frame < 45; frame++)
 		scene.OnUpdateEditor(Timestep(1.0f / 30.0f));
 	CHECK(LitCenterX(Draw(scene, "Shared_Pushed"), background) > builtInX + 8.0f);
+	// One set of pipelines for the shader, not one per emitter.
+	CHECK(GpuParticleEmitter::GetMotionShaderCount() == 1);
 
 	// The file breaks: once the pushed ones have died (they live 2 seconds), the fountains rise straight again.
 	const Ref<CustomShader> broken = CustomShader::FromSource("Shared.bshader", "shader_type particles;\nvoid process() { POSITION = nope; }\n");

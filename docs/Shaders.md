@@ -260,7 +260,7 @@ A few things to know:
 | `LIFE` | `float` | 0 when born, 1 when it dies | Read only |
 | `AGE` | `float` | Seconds since born | Read only |
 | `RANDOM` | `float` | Its own number from 0 to 1, the same all its life | Read only |
-| `INDEX` | `uint` | Its own number, the same all its life (on a GPU emitter, its slot, which a new particle reuses after it dies) | Read only |
+| `INDEX` | `uint` | A particle's own number, the same all its life (on a GPU emitter, its slot, which a new particle reuses after it dies); on ribbons, see below | Read only |
 | `CUSTOM` | `vec4` | What a `particles` shader keeps in it (below); zero otherwise | Read only |
 | `TIME` | `float` | Seconds (read only) | Read only |
 
