@@ -210,6 +210,8 @@ TEST_CASE("A .bshader's mistakes are named at their lines")
 	CHECK(HasErrorAt(CustomShaders::Parse("shader_type surface;\nuniform vec3 a = vec3(1, 2);\nvoid surface() {}\n"), 2, "vec3(3 numbers)"));
 	CHECK(HasErrorAt(CustomShaders::Parse("shader_type surface;\nuniform sampler2D a = 1;\nvoid surface() {}\n"), 2, "no '= default'"));
 	CHECK(HasErrorAt(CustomShaders::Parse("shader_type surface;\n#version 450\nvoid surface() {}\n"), 2, "adds #version itself"));
+	CHECK(HasErrorAt(CustomShaders::Parse("shader_type surface;\n#extension GL_EXT_debug_printf : enable\nvoid surface() {}\n"), 2, "adds #extension itself"));
+	CHECK(HasErrorAt(CustomShaders::Parse("shader_type surface;\n#include \"common.glsl\"\nvoid surface() {}\n"), 2, "adds #include itself"));
 	CHECK(HasErrorAt(CustomShaders::Parse("shader_type surface;\nin vec3 x;\nvoid surface() {}\n"), 2, "inputs and outputs"));
 	CHECK(HasErrorAt(CustomShaders::Parse("shader_type surface;\nvec3 surface(float x) { return vec3(x); }\n"), 2, "'void surface()'"));
 	CHECK(HasErrorAt(CustomShaders::Parse("shader_type surface;\nvoid surface() {\n\tALBEDO = vec3(1.0);\n"), 2, "never closed"));
@@ -252,6 +254,20 @@ TEST_CASE("The include a .bshader makes holds its settings, names and code under
 
 	// A name that would end the #line mark's string is made safe.
 	CHECK(CustomShaders::MakeInclude(description, CustomShaderStage::Surface, "Bad\"Name.bshader").find("#line 9 \"Bad_Name.bshader\"") != std::string::npos);
+}
+
+TEST_CASE("A .bshader's own #define and #if lines work in its helpers and functions")
+{
+	// docs/Shaders.md says these pass through with the helpers; Bellows adds only #version, #extension and #include.
+	REQUIRE(CustomShaders::HasCompiler());
+	const Ref<CustomShader> surface = CustomShader::FromSource("Shaders/Defines.bshader",
+		"shader_type surface;\n#define WAVE_SPEED 3.0\n#define USE_GLOW 1\n"
+		"float pulse() { return 0.5 + 0.5 * sin(TIME * WAVE_SPEED); }\n"
+		"void surface() {\n#if USE_GLOW\n\tEMISSION += vec3(pulse());\n#else\n\tALBEDO = vec3(0.0);\n#endif\n}\n");
+	CHECK_MESSAGE(surface->IsReady(), (surface->GetErrors().empty() ? std::string() : surface->GetErrors().front()));
+	const Ref<CustomShader> sprite = CustomShader::FromSource("Shaders/SpriteDefines.bshader",
+		"shader_type sprite;\n#define TINT vec4(1.0, 0.5, 0.5, 1.0)\nvoid fragment() {\n#ifdef TINT\n\tCOLOR *= TINT;\n#endif\n}\n");
+	CHECK_MESSAGE(sprite->IsReady(), (sprite->GetErrors().empty() ? std::string() : sprite->GetErrors().front()));
 }
 
 TEST_CASE("A custom shader compiles into every stage, and its compile errors name its own lines")
