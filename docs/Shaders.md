@@ -387,6 +387,10 @@ from the Inspector or a script (`motion_shader` and `set_motion_shader_parameter
   `discard`, `dFdx`, `dFdy` and `fwidth`. Use those inside `surface()` itself.
 - **Names.** Settings and helpers can't take the names above, nor names starting with `gl_` or
   `Bellows`. Use lowercase names (`wave_speed`) and they won't meet the engine's own.
+- **`#` lines.** Bellows writes `#version` and `#extension` itself and puts your code into its own
+  shaders, so a `.bshader` can't have `#version`, `#extension` or `#include` lines: each is an error
+  ("Bellows adds #version itself: take this line out"). `#define`, `#if`, `#ifdef` and the like work as in
+  any GLSL, in your helpers and functions.
 - **TIME** goes back to 0 every hour, so it keeps its precision in long sessions. Something that scrolls
   with `TIME` jumps back once an hour; one that waves with `sin(TIME)` hardly shows it.
 - **Shadows** have no camera: there `VIEW_DIR` and `LIGHT_DIRECTION` are the surface's normal and
