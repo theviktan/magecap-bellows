@@ -980,8 +980,8 @@
 		{
 			"name": "free_unused_assets",
 			"params": [],
-			"returns": "int",
-			"doc": "Frees the models, materials, textures and skies nothing uses any more (load_scene does this itself) and returns how many; for a game that changes models within a scene. What's still shown, or kept in a variable, stays"
+			"returns": "None",
+			"doc": "Frees the models, materials, textures and skies nothing uses any more, at the end of the next frame (by when a model just replaced has been let go); load_scene does this itself. For a game that changes models within a scene. What's still shown, or kept in a variable, stays"
 		},
 		{
 			"name": "save_screenshot",

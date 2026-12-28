@@ -1305,9 +1305,8 @@ class FeatureTest(bellows.Script):
         mesh.remove()
         self.check(bellows.Mesh.find("FeatureTest Python") is None, "Mesh remove")
 
-        # Freeing what nothing uses: a count, and nothing more to free right after.
-        freed = bellows.free_unused_assets()
-        self.check(isinstance(freed, int) and freed >= 0 and bellows.free_unused_assets() == 0, f"free_unused_assets ({freed})")
+        # Freeing what nothing uses happens at the end of the next frame; asking twice is fine.
+        self.check(bellows.free_unused_assets() is None and bellows.free_unused_assets() is None, "free_unused_assets")
 
     def test_materials(self):
         material = bellows.Material("Test Gold", Vec4(1.0, 0.8, 0.3, 1.0), 1.0, 0.25)

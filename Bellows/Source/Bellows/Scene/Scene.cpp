@@ -43,6 +43,7 @@
 namespace Bellows {
 
 	Scene* Scene::s_ActiveScene = nullptr;
+	int Scene::s_FreeAssetsCountdown = 0;
 
 	namespace {
 
@@ -253,6 +254,19 @@ namespace Bellows {
 			}
 		}
 		return AssetManager::ReleaseUnused(keep);
+	}
+
+	void Scene::RequestFreeUnusedAssets()
+	{
+		// This frame's end, then the next frame's: the free runs after that frame's update and drawing.
+		s_FreeAssetsCountdown = 2;
+	}
+
+	void Scene::OnEndOfFrame()
+	{
+		if (s_FreeAssetsCountdown > 0 && --s_FreeAssetsCountdown == 0)
+			FreeUnusedAssets();
+		AssetManager::AdvanceFrame();
 	}
 
 	Ref<Scene> Scene::Copy(const Ref<Scene>& source)
@@ -1091,7 +1105,7 @@ namespace Bellows {
 			Scripting::EmitSceneLoaded(m_Name, path);
 		// The old scene's models, materials and textures that the new one (and its scene loaded
 		// handlers) didn't take up again; a game that keeps changing scenes would otherwise keep them all.
-		FreeUnusedAssets();
+		RequestFreeUnusedAssets();
 		Log::Flush();
 		return true;
 	}
@@ -1659,7 +1673,7 @@ namespace Bellows {
 			const Mesh* source = pathMesh.Mode == PathMeshMode::Bend ? pathMesh.RuntimeSourceMesh.get() : nullptr;
 			const PathMeshSettings& settings = pathMesh;
 			if (pathMesh.RuntimeBuilt && pathMesh.RuntimeBuiltSettings == settings && pathMesh.RuntimeBuiltClosed == path.Closed
-				&& pathMesh.RuntimeBuiltSource == source && pathMesh.RuntimeBuiltPoints == path.Points)
+				&& pathMesh.RuntimeBuiltSource == (source ? source->GetID() : 0) && pathMesh.RuntimeBuiltPoints == path.Points)
 				continue;
 
 			PathMeshData data = PathMeshBuilder::Build(PathSystem::GetCurve(path), settings, source);
@@ -1682,7 +1696,7 @@ namespace Bellows {
 			pathMesh.RuntimeBuiltSettings = settings;
 			pathMesh.RuntimeBuiltPoints = path.Points;
 			pathMesh.RuntimeBuiltClosed = path.Closed;
-			pathMesh.RuntimeBuiltSource = source;
+			pathMesh.RuntimeBuiltSource = source ? source->GetID() : 0;
 			pathMesh.RuntimeBuilt = true;
 			pathMesh.RuntimeVersion++;
 		}

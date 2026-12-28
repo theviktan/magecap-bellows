@@ -21,7 +21,7 @@ namespace Bellows::AnimatorSystem {
 		std::vector<Ref<Mesh>> sources;
 		for (const std::string& path : animator.ClipSources)
 			sources.push_back(path.empty() ? nullptr : AssetManager::GetMesh(path));
-		if (animator.RuntimeClipsSkin == &skin && animator.RuntimeClipSourcesUsed == animator.ClipSources
+		if (animator.RuntimeClipsSkin == skin.ID && animator.RuntimeClipSourcesUsed == animator.ClipSources
 			&& animator.RuntimeBoneMapUsed == animator.BoneMap && animator.RuntimeSourceMeshes == sources)
 			return animator.RuntimeClips;
 
@@ -48,7 +48,7 @@ namespace Bellows::AnimatorSystem {
 					animator.RuntimeClips.push_back(std::move(retargeted));
 			}
 		}
-		animator.RuntimeClipsSkin = &skin;
+		animator.RuntimeClipsSkin = skin.ID;
 		animator.RuntimeClipSourcesUsed = animator.ClipSources;
 		animator.RuntimeBoneMapUsed = animator.BoneMap;
 		animator.RuntimeSourceMeshes = std::move(sources);

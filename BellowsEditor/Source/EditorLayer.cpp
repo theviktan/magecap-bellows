@@ -1250,7 +1250,7 @@ namespace Bellows {
 		Input::ResetState();
 		ScriptEngine::SetContextScene(m_EditorScene.get());
 		// What only the game used (scenes it loaded, models its scripts chose), so each play starts as lean.
-		Scene::FreeUnusedAssets();
+		Scene::RequestFreeUnusedAssets();
 
 		std::erase_if(m_Selection, [this](UUID uuid) { return !m_EditorScene->TryGetEntityByUUID(uuid); });
 		BW_INFO("Play mode stopped");

@@ -5,12 +5,17 @@
 #include "Bellows/Asset/AssetManager.h"
 #include "Bellows/Core/Application.h"
 #include "Bellows/Core/FileSystem.h"
+#include "Bellows/Math/Math.h"
+#include "Bellows/Renderer/Material.h"
 #include "Bellows/Renderer/RenderDevice.h"
+#include "Bellows/Renderer/SceneRenderer.h"
 #include "Bellows/Scene/Components.h"
 #include "Bellows/Scene/Entity.h"
 #include "Bellows/Scene/Scene.h"
 #include "Bellows/Scene/SceneSerializer.h"
 #include "Bellows/Scene/SpriteFrames.h"
+
+#include <glm/gtc/matrix_transform.hpp>
 
 #include <filesystem>
 #include <memory>
@@ -40,6 +45,14 @@ namespace {
 	std::string PetPath(int pet)
 	{
 		return "Models/Pet" + std::to_string(pet) + ".glb";
+	}
+
+	// What the asset cache counts as two frames later: what was asked for this frame or the last is kept.
+	size_t FreeNow()
+	{
+		AssetManager::AdvanceFrame();
+		AssetManager::AdvanceFrame();
+		return Scene::FreeUnusedAssets();
 	}
 
 	// Restores the asset folder even if a check stops the test.
@@ -84,7 +97,7 @@ TEST_CASE("[gpu] free_unused_assets frees the models, materials and textures not
 	REQUIRE(held);
 
 	// The five pets no longer shown go, with the material and its texture; the shown pet and the held texture stay.
-	CHECK(Scene::FreeUnusedAssets() >= 7);
+	CHECK(FreeNow() >= 7);
 	for (size_t index = 0; index + 1 < shown.size(); index++)
 	{
 		CAPTURE(index);
@@ -97,7 +110,7 @@ TEST_CASE("[gpu] free_unused_assets frees the models, materials and textures not
 	CHECK(AssetManager::GetTexture("Textures/Hero.png", TextureColorSpace::Linear) == held);
 
 	// Nothing left to free, and a freed pet shown again is loaded from its file again.
-	CHECK(Scene::FreeUnusedAssets() == 0);
+	CHECK(FreeNow() == 0);
 	renderer.MeshPath = PetPath(1);
 	scene.OnUpdateEditor(Timestep(1.0f / 60.0f));
 	REQUIRE(renderer.RuntimeMesh);
@@ -129,13 +142,13 @@ TEST_CASE("[gpu] Freeing keeps the images a sprite animation shows by name, not 
 	std::weak_ptr<Texture2D> secondFrame = AssetManager::GetTexture("Textures/Crate.png", TextureColorSpace::Linear);
 	std::weak_ptr<Texture2D> unrelated = AssetManager::GetTexture("Textures/Tiles.png", TextureColorSpace::Linear);
 	REQUIRE_FALSE(secondFrame.expired());
-	Scene::FreeUnusedAssets();
+	FreeNow();
 	CHECK_FALSE(secondFrame.expired());
 	CHECK(unrelated.expired());
 
 	// Once the animation is gone, so is its image.
 	animator.RuntimeFrames = nullptr;
-	Scene::FreeUnusedAssets();
+	FreeNow();
 	CHECK(secondFrame.expired());
 }
 
@@ -156,12 +169,23 @@ TEST_CASE("[gpu] load_scene frees what the old scene used and the new one doesn'
 	for (int pet : { 1, 2 })
 		play->CreateEntity("Pet " + std::to_string(pet)).AddComponent<MeshRendererComponent>().MeshPath = PetPath(pet);
 	play->OnRuntimeStart();
-	play->OnUpdateRuntime(Timestep(1.0f / 60.0f));
-	std::weak_ptr<Mesh> first = AssetManager::GetMesh(PetPath(1));
-	std::weak_ptr<Mesh> second = AssetManager::GetMesh(PetPath(2));
+	for (int frame = 0; frame < 3; frame++)
+	{
+		play->OnUpdateRuntime(Timestep(1.0f / 60.0f));
+		Scene::OnEndOfFrame();
+	}
+	// Taken from the entities, not asked for (asking counts as using it this frame).
+	std::weak_ptr<Mesh> first = play->FindEntityByName("Pet 1").GetComponent<MeshRendererComponent>().RuntimeMesh;
+	std::weak_ptr<Mesh> second = play->FindEntityByName("Pet 2").GetComponent<MeshRendererComponent>().RuntimeMesh;
 	REQUIRE_FALSE(first.expired());
 
 	REQUIRE(play->ChangeScene(trainingJson, "Scenes/Training.bscene"));
+	// Freed at the end of the next frame, after it has drawn: the new scene's preloads are taken up by then.
+	CHECK_FALSE(first.expired());
+	Scene::OnEndOfFrame();
+	CHECK_FALSE(first.expired());
+	play->OnUpdateRuntime(Timestep(1.0f / 60.0f));
+	Scene::OnEndOfFrame();
 	// Pet 1 only the nursery showed: gone. Pet 2 both show: the same model, not loaded again.
 	CHECK(first.expired());
 	CHECK_FALSE(second.expired());
@@ -169,5 +193,57 @@ TEST_CASE("[gpu] load_scene frees what the old scene used and the new one doesn'
 	REQUIRE(third);
 	CHECK(third.GetComponent<MeshRendererComponent>().RuntimeMesh);
 	play->OnRuntimeStop();
+	CHECK(RenderDevice::GetValidationErrorCount() == 0);
+}
+
+TEST_CASE("[gpu] Freeing keeps what was asked for this frame or the last, and a script's materials, and frees drawn sprite images")
+{
+	Application& application = BellowsTests::GetTestApplication();
+	REQUIRE(application.IsValid());
+	RenderDevice::ResetValidationErrorCount();
+	AssetFolder folder(MakePetAssets());
+
+	// Asked for by path each frame and not held (as the editor's thumbnails are): kept while it's asked for.
+	std::weak_ptr<Texture2D> thumbnail = AssetManager::GetTexture("Textures/Tiles.png", TextureColorSpace::Linear);
+	REQUIRE_FALSE(thumbnail.expired());
+	AssetManager::AdvanceFrame();
+	CHECK(Scene::FreeUnusedAssets() == 0);
+	CHECK_FALSE(thumbnail.expired());
+	AssetManager::GetTexture("Textures/Tiles.png", TextureColorSpace::Linear);
+	AssetManager::AdvanceFrame();
+	Scene::FreeUnusedAssets();
+	CHECK_FALSE(thumbnail.expired());
+	FreeNow();
+	CHECK(thumbnail.expired());
+
+	// A script's material has no file to load again: the cache keeps it.
+	const std::string scriptMaterial = "Runtime/Material_FreeTest";
+	{
+		Ref<Material> gold = CreateRef<Material>("Gold");
+		AssetManager::RegisterMaterial(scriptMaterial, gold);
+	}
+	FreeNow();
+	CHECK(AssetManager::GetMaterial(scriptMaterial));
+
+	// A sprite drawn by a renderer that's still around: once the sprite shows another image, the first goes.
+	Scene scene("Sprites");
+	SpriteRendererComponent& sprite = scene.CreateEntity("Hero").AddComponent<SpriteRendererComponent>();
+	sprite.TexturePath = "Textures/Hero.png";
+	SceneRenderer renderer;
+	renderer.SetViewportSize(64, 64);
+	RenderCamera view;
+	view.Position = glm::vec3(0.0f, 0.0f, 5.0f);
+	view.View = glm::lookAt(view.Position, glm::vec3(0.0f), glm::vec3(0.0f, 1.0f, 0.0f));
+	view.Projection = Math::PerspectiveProjection(glm::radians(50.0f), 1.0f, 0.1f, 100.0f);
+	scene.OnUpdateEditor(Timestep(1.0f / 60.0f));
+	scene.OnRender(renderer, view);
+	std::weak_ptr<Texture2D> hero = AssetManager::GetTexture("Textures/Hero.png", TextureColorSpace::Linear);
+	REQUIRE_FALSE(hero.expired());
+	sprite.TexturePath = "Textures/Crate.png";
+	scene.OnUpdateEditor(Timestep(1.0f / 60.0f));
+	scene.OnRender(renderer, view);
+	FreeNow();
+	scene.OnRender(renderer, view);
+	CHECK(hero.expired());
 	CHECK(RenderDevice::GetValidationErrorCount() == 0);
 }

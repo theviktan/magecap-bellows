@@ -7,21 +7,26 @@
 #include <glm/gtc/constants.hpp>
 
 #include <algorithm>
+#include <atomic>
 #include <cstring>
 
 namespace Bellows {
 
-	namespace {
+	uint64_t NextMeshObjectID()
+	{
+		static std::atomic<uint64_t> s_Next { 1 };
+		return s_Next.fetch_add(1, std::memory_order_relaxed);
+	}
 
-		// The GPU couldn't make one of a mesh's buffers, most often because its memory is full. The mesh is
-		// left without it and isn't drawn (or isn't skinned), rather than written into a buffer that isn't there.
-		void ReportBufferFailure(const std::string& mesh, const char* what, uint64_t bytes)
-		{
-			BW_CORE_ERROR("Couldn't make the {} buffer of the model '{}' ({:.1f} MB), so it isn't drawn. The graphics card may be out of memory: "
-				"free models the game no longer shows (bellows.free_unused_assets) or use fewer at once",
-				what, mesh, static_cast<double>(bytes) / (1024.0 * 1024.0));
-		}
-
+	void Mesh::ReportBufferFailure(const char* what, uint64_t bytes, const char* result)
+	{
+		// Once a mesh: a script mesh changed every frame would otherwise say it every frame.
+		if (m_BufferFailureReported)
+			return;
+		m_BufferFailureReported = true;
+		BW_CORE_ERROR("Couldn't make the {} buffer of the model '{}' ({:.1f} MB), so it's {}. The graphics card may be out of memory: "
+			"free models the game no longer shows (bellows.free_unused_assets) or use fewer at once",
+			what, m_Name, static_cast<double>(bytes) / (1024.0 * 1024.0), result);
 	}
 
 	Ref<AnimationClip> MeshSkin::FindClip(std::string_view name) const
@@ -89,7 +94,7 @@ namespace Bellows {
 		m_SkinVertexBuffer = Renderer::GetDevice()->createBuffer(desc);
 		if (!m_SkinVertexBuffer)
 		{
-			ReportBufferFailure(m_Name, "skin", desc.byteSize);
+			ReportBufferFailure("skin", desc.byteSize, "drawn in its rest pose");
 			return;
 		}
 		Renderer::ExecuteImmediate([this](nvrhi::ICommandList* commandList)
@@ -176,7 +181,7 @@ namespace Bellows {
 			m_UVMapsSet = nullptr;
 			if (!m_UVMapsBuffer)
 			{
-				ReportBufferFailure(m_Name, "UV map", bytes + bytes / 2);
+				ReportBufferFailure("UV map", bytes + bytes / 2, "drawn with its first UV map only and no point colors");
 				return;
 			}
 		}
@@ -256,7 +261,7 @@ namespace Bellows {
 		m_IndexBuffer = device->createBuffer(indexDesc);
 		if (!m_VertexBuffer || !m_IndexBuffer)
 		{
-			ReportBufferFailure(m_Name, m_VertexBuffer ? "index" : "vertex", m_VertexBuffer ? indexDesc.byteSize : vertexDesc.byteSize);
+			ReportBufferFailure(m_VertexBuffer ? "index" : "vertex", m_VertexBuffer ? indexDesc.byteSize : vertexDesc.byteSize, "not drawn");
 			m_VertexBuffer = nullptr;
 			m_IndexBuffer = nullptr;
 			return;
@@ -328,7 +333,7 @@ namespace Bellows {
 		}
 		if (!m_VertexBuffer || !m_IndexBuffer)
 		{
-			ReportBufferFailure(m_Name, m_VertexBuffer ? "index" : "vertex", m_VertexBuffer ? indexBytes : vertexBytes);
+			ReportBufferFailure(m_VertexBuffer ? "index" : "vertex", (m_VertexBuffer ? indexBytes : vertexBytes) * 3 / 2, "not drawn");
 			m_VertexBuffer = nullptr;
 			m_IndexBuffer = nullptr;
 			return;

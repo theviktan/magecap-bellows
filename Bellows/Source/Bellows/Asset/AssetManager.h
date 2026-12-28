@@ -179,10 +179,13 @@ namespace Bellows {
 		static void ClearCache();
 
 		// Frees the cached meshes, materials, textures and skies that nothing else holds, so the cache is
-		// their only owner, except those whose path is in 'keep' (used by path, without holding them, such as
-		// a sprite animation's frames). A mesh goes before the materials it holds, and a material before its
-		// textures. Returns how many were freed. Scene::FreeUnusedAssets fills 'keep' from the live scenes.
+		// their only owner. Kept anyway: one asked for this frame or the last (AdvanceFrame counts them),
+		// whose path is in 'keep' (used by path without being held, such as a sprite animation's frames),
+		// or a material registered with no file. A mesh goes before the materials it holds, and a material
+		// before its textures. Returns how many were freed. Scene::FreeUnusedAssets fills 'keep'.
 		static size_t ReleaseUnused(const std::unordered_set<std::string>& keep = {});
+		// The end of a frame, for ReleaseUnused's count (the Application calls it).
+		static void AdvanceFrame();
 	};
 
 }

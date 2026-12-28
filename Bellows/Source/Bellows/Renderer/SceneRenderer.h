@@ -1101,10 +1101,12 @@ namespace Bellows {
 		std::vector<nvrhi::BindingSetHandle> m_BloomDownsampleSets, m_BloomUpsampleSets;
 		nvrhi::BindingSetHandle m_TonemapSet, m_FXAASet;
 		nvrhi::BindingSetHandle m_GridSet, m_OutlineSet;
-		// One per texture (font atlases and UI images).
+		// One per texture (font atlases and UI images). The set holds the GPU texture, so no other texture
+		// can take its address while the entry is here; the owner is only watched, so the renderer never
+		// keeps an image alive that the game and the asset cache let go.
 		struct TextureBinding
 		{
-			std::shared_ptr<const void> Owner;
+			std::weak_ptr<const void> Owner;
 			nvrhi::BindingSetHandle Set;
 		};
 		std::unordered_map<nvrhi::ITexture*, TextureBinding> m_TextureSets;

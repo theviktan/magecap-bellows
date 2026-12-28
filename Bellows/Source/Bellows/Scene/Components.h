@@ -445,7 +445,7 @@ namespace Bellows {
 		// The clips it can play: the mesh's own, then those retargeted from ClipSources, and what they
 		// were made from (AnimatorSystem::GetClips keeps them up to date).
 		std::vector<Ref<AnimationClip>> RuntimeClips;
-		const MeshSkin* RuntimeClipsSkin = nullptr;
+		uint64_t RuntimeClipsSkin = 0;				// The skin's MeshSkin::ID, 0 for none
 		std::vector<std::string> RuntimeClipSourcesUsed;
 		std::vector<BoneMapping> RuntimeBoneMapUsed;
 		std::vector<Ref<Mesh>> RuntimeSourceMeshes;
@@ -1474,7 +1474,7 @@ namespace Bellows {
 		PathMeshSettings RuntimeBuiltSettings;	// What RuntimeMesh was built from
 		std::vector<PathPoint> RuntimeBuiltPoints;
 		bool RuntimeBuiltClosed = false;
-		const Mesh* RuntimeBuiltSource = nullptr;
+		uint64_t RuntimeBuiltSource = 0;		// The bent mesh's Mesh::GetID, 0 for none
 		bool RuntimeBuilt = false;
 		uint64_t RuntimeVersion = 0;			// Counts the builds, so physics knows when to rebuild the collider
 		std::string RuntimeError;				// Why the last build made nothing, for the Inspector

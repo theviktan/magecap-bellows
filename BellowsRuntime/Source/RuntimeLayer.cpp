@@ -118,7 +118,7 @@ namespace Bellows {
 		m_Scene->OnViewportResize(device.GetBackBufferWidth(), device.GetBackBufferHeight());
 		m_Scene->OnRuntimeStart();
 		// What a scene played before left behind (a restart or another scene).
-		Scene::FreeUnusedAssets();
+		Scene::RequestFreeUnusedAssets();
 		BW_CORE_INFO("Runtime: playing '{}'", displayName);
 		Log::Flush();
 		return true;

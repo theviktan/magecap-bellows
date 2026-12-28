@@ -38,7 +38,18 @@ namespace Bellows {
 			// Mesh paths and texture keys Preload couldn't load: Get reports them without trying again.
 			std::unordered_set<std::string> FailedPreloads;
 			ModelFront DefaultModelFront = ModelFront::NegativeZ;
+			// When each mesh, material, texture and sky was last asked for (Frame's count), so ReleaseUnused
+			// keeps what's looked up by path each frame without being held (the editor's thumbnails).
+			std::unordered_map<std::string, uint64_t> LastUsed;
+			uint64_t Frame = 0;
+			// Materials handed to the cache with no file to load them from (a script's): never freed.
+			std::unordered_set<std::string> Registered;
 		};
+
+		void Touch(AssetCache& cache, const std::string& key)
+		{
+			cache.LastUsed[key] = cache.Frame;
+		}
 
 		AssetCache& GetCache()
 		{
@@ -204,7 +215,10 @@ namespace Bellows {
 		}
 		auto it = cache.Meshes.find(assetPath);
 		if (it != cache.Meshes.end())
+		{
+			Touch(cache, assetPath);
 			return it->second;
+		}
 
 		Ref<Mesh> mesh;
 		// A file Preload couldn't load was tried already, and the log says why.
@@ -230,6 +244,7 @@ namespace Bellows {
 			return nullptr;
 		}
 		cache.Meshes[assetPath] = mesh;
+		Touch(cache, assetPath);
 		return mesh;
 	}
 
@@ -390,7 +405,11 @@ namespace Bellows {
 				else if (!job.IsMesh && job.Image && job.Image->GetHandle())
 					cache.Textures[job.Key] = std::move(job.Image);
 				else
+				{
 					cache.FailedPreloads.insert(job.Key);
+					continue;
+				}
+				Touch(cache, job.Key);
 			}
 		}
 	}
@@ -427,7 +446,10 @@ namespace Bellows {
 		AssetCache& cache = GetCache();
 		auto it = cache.Materials.find(assetPath);
 		if (it != cache.Materials.end())
+		{
+			Touch(cache, assetPath);
 			return it->second;
+		}
 
 		Ref<Material> material;
 		if (assetPath == "Builtin/DefaultMaterial")
@@ -441,6 +463,7 @@ namespace Bellows {
 			return nullptr;
 		}
 		cache.Materials[assetPath] = material;
+		Touch(cache, assetPath);
 		return material;
 	}
 
@@ -511,7 +534,10 @@ namespace Bellows {
 		const std::string key = TextureKey(assetPath, colorSpace);
 		auto it = cache.Textures.find(key);
 		if (it != cache.Textures.end())
+		{
+			Touch(cache, key);
 			return it->second;
+		}
 
 		Ref<Texture2D> texture = cache.FailedPreloads.erase(key) ? nullptr : Texture2D::LoadFromFile(GetAbsolutePath(assetPath), colorSpace);
 		if (!texture)
@@ -520,6 +546,7 @@ namespace Bellows {
 			return nullptr;
 		}
 		cache.Textures[key] = texture;
+		Touch(cache, key);
 		return texture;
 	}
 
@@ -533,7 +560,10 @@ namespace Bellows {
 		AssetCache& cache = GetCache();
 		const std::string key = MaterialTextureKey(assetPath, use);
 		if (auto it = cache.Textures.find(key); it != cache.Textures.end())
+		{
+			Touch(cache, key);
 			return it->second;
+		}
 		Ref<Texture2D> texture = cache.FailedPreloads.erase(key) ? nullptr : TextureImport::LoadMaterialTexture(GetAbsolutePath(assetPath), use);
 		if (!texture)
 		{
@@ -541,6 +571,7 @@ namespace Bellows {
 			return nullptr;
 		}
 		cache.Textures[key] = texture;
+		Touch(cache, key);
 		return texture;
 	}
 
@@ -552,7 +583,10 @@ namespace Bellows {
 		AssetCache& cache = GetCache();
 		auto it = cache.Environments.find(assetPath);
 		if (it != cache.Environments.end())
+		{
+			Touch(cache, assetPath);
 			return it->second;
+		}
 
 		Ref<Environment> environment = Environment::LoadFromFile(GetAbsolutePath(assetPath));
 		if (!environment)
@@ -561,12 +595,15 @@ namespace Bellows {
 			return nullptr;
 		}
 		cache.Environments[assetPath] = environment;
+		Touch(cache, assetPath);
 		return environment;
 	}
 
 	void AssetManager::RegisterMaterial(const std::string& assetPath, const Ref<Material>& material)
 	{
-		GetCache().Materials[assetPath] = material;
+		AssetCache& cache = GetCache();
+		cache.Materials[assetPath] = material;
+		cache.Registered.insert(assetPath);
 	}
 
 	bool AssetManager::HasMaterial(const std::string& assetPath)
@@ -1169,23 +1206,37 @@ namespace Bellows {
 	size_t AssetManager::ReleaseUnused(const std::unordered_set<std::string>& keep)
 	{
 		AssetCache& cache = GetCache();
-		// A key is its asset's path, or a texture's path and how it's used ("Rock.png|srgb").
-		const auto unused = [&keep](const auto& entry)
+		// A key is its asset's path, or a texture's path and how it's used ("Rock.png|srgb"). Kept: what
+		// something else holds, what was asked for this frame or the one before (looked up by path every
+		// frame without being held), what 'keep' names, and a material with no file to load again.
+		const auto unused = [&cache, &keep](const auto& entry)
 		{
 			if (entry.second.use_count() > 1)
 				return false;
 			const std::string& key = entry.first;
-			return !keep.contains(key.substr(0, key.find('|')));
+			if (const auto used = cache.LastUsed.find(key); used != cache.LastUsed.end() && used->second + 1 >= cache.Frame)
+				return false;
+			return !keep.contains(key.substr(0, key.find('|'))) && !cache.Registered.contains(key);
 		};
 		// In this order, each one freed lets go of what it held before the next kind is looked at.
 		const size_t meshes = std::erase_if(cache.Meshes, unused);
 		const size_t materials = std::erase_if(cache.Materials, unused);
 		const size_t textures = std::erase_if(cache.Textures, unused);
 		const size_t skies = std::erase_if(cache.Environments, unused);
+		std::erase_if(cache.LastUsed, [&cache](const auto& entry)
+		{
+			const std::string& key = entry.first;
+			return !cache.Meshes.contains(key) && !cache.Materials.contains(key) && !cache.Textures.contains(key) && !cache.Environments.contains(key);
+		});
 		const size_t freed = meshes + materials + textures + skies;
 		if (freed > 0)
 			BW_CORE_INFO("Freed {} model(s), {} material(s), {} texture(s) and {} sky environment(s) that nothing used", meshes, materials, textures, skies);
 		return freed;
+	}
+
+	void AssetManager::AdvanceFrame()
+	{
+		GetCache().Frame++;
 	}
 
 	void AssetManager::ClearCache()
@@ -1205,6 +1256,8 @@ namespace Bellows {
 		cache.Shaders.clear();
 		cache.ReportedMissing.clear();
 		cache.FailedPreloads.clear();
+		cache.LastUsed.clear();
+		cache.Registered.clear();
 		RuntimeTextures::Clear();
 		RuntimeMeshes::Clear();
 	}
