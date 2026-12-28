@@ -1425,7 +1425,7 @@ namespace Bellows::Scripting {
 				for (size_t frame = 0; frame < clip->Frames.size(); frame++)
 				{
 					if (!clip->Frames[frame].Event.empty())
-						events.push_back(ScriptValueList { static_cast<double>(frame), clip->Frames[frame].Event });
+						events.push_back(ScriptValueList { PositionToNumber(static_cast<int>(frame), GetScriptPositionBase()), clip->Frames[frame].Event });
 				}
 			}
 			return ScriptValue(std::move(events));
@@ -4925,7 +4925,7 @@ namespace Bellows::Scripting {
 			"The clip's length in seconds at speed 1 (0 for none)");
 		spriteAnimator.ReadOnly("clips", [](const SpriteAnimatorRef& r) { return Detail::SpriteAnimatorClips(r); }, "The set's clip names, in its order");
 		spriteAnimator.Method("events", [](const SpriteAnimatorRef& r, const std::string& clip) { return Detail::SpriteAnimatorEvents(r, clip); },
-			"A clip's frame events as [frame, name] pairs, frames counted from 0 (\"\" for the clip on show). Each is sent to scripts "
+			"A clip's frame events as [frame, name] pairs, frames counted from {first} (\"\" for the clip on show). Each is sent to scripts "
 			"as an event of its name, with the entity and the clip, when its frame starts to show; they are set in the Sprite Frames editor",
 			Arg("clip", std::string()));
 		spriteAnimator.Method("play", [](const SpriteAnimatorRef& r, const std::string& clip) { Detail::SpriteAnimatorPlay(r, clip); },

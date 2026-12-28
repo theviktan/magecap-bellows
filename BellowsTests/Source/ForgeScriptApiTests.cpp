@@ -9,6 +9,7 @@
 #include "Bellows/Scene/SpriteFrames.h"
 #include "Bellows/Scripting/ForgeScriptBindings.h"
 #include "Bellows/Scripting/ScriptApi.h"
+#include "Bellows/Scripting/ScriptApiDefinition.h"
 
 #include "ForgeScript/Compiler/Phrase.h"
 
@@ -850,6 +851,63 @@ TEST_CASE("The animation phrases drive a 2D sprite's SpriteAnimator, and 'drop .
 		"false\n"
 		"'drop through platforms' needs an entity with a RigidBody2D, and 'Rock' has none.\n"
 		"'drop through platforms' needs an entity, like: drop hero through platforms. This is a number.\n"));
+}
+
+TEST_CASE("A SpriteAnimator's events() gives frames from 1 in ForgeScript and from 0 to the engine and Python")
+{
+	// ForgeScript 2.0.0 missed events() when the engine's numbered things moved to 1 (Ron, Dec 28: fixed in 2.0.1).
+	const std::filesystem::path previousAssets = AssetManager::GetAssetDirectory();
+	const std::filesystem::path assets = BellowsTests::GetTestOutputDirectory() / "SpriteEventFrames" / "Assets";
+	std::filesystem::remove_all(assets);
+	REQUIRE(FileSystem::CreateDirectories(assets));
+	AssetManager::SetAssetDirectory(assets);
+	Ref<SpriteFrames> frames = CreateRef<SpriteFrames>();
+	SpriteClip walk;
+	walk.Name = "Walk";
+	walk.Texture = "Hero.png";
+	walk.Grid.CellSize = { 16, 16 };
+	walk.Fps = 10.0f;
+	for (int cell = 0; cell < 4; cell++)
+		walk.Frames.push_back({ "", cell, 1.0f });
+	walk.Frames[0].Event = "step";
+	walk.Frames[2].Event = "land";
+	REQUIRE(frames->AddClip(walk));
+	REQUIRE(AssetManager::SaveSpriteFrames(frames, "Hero.bspriteframes"));
+
+	Ref<Scene> scene = CreateRef<Scene>("Sprite event frames");
+	Entity hero = scene->CreateEntity("Hero");
+	hero.AddComponent<SpriteRendererComponent>();
+	hero.AddComponent<SpriteAnimatorComponent>().FramesPath = "Hero.bspriteframes";
+
+	// Python's binder counts from 0, as the engine does.
+	{
+		const Scripting::ScriptValue events = Scripting::Detail::SpriteAnimatorEvents(Scripting::SpriteAnimatorRef { Scripting::ScriptEntity(hero) }, "Walk");
+		const Scripting::ScriptValueList* list = std::get_if<Scripting::ScriptValueList>(&events.Data);
+		REQUIRE(list);
+		REQUIRE_EQ(list->size(), static_cast<size_t>(2));
+		const Scripting::ScriptValueList* first = std::get_if<Scripting::ScriptValueList>(&(*list)[0].Data);
+		const Scripting::ScriptValueList* second = std::get_if<Scripting::ScriptValueList>(&(*list)[1].Data);
+		REQUIRE(first);
+		REQUIRE(second);
+		CHECK_EQ(std::get<double>((*first)[0].Data), 0.0);
+		CHECK_EQ(std::get<std::string>((*first)[1].Data), std::string("step"));
+		CHECK_EQ(std::get<double>((*second)[0].Data), 2.0);
+		CHECK_EQ(std::get<std::string>((*second)[1].Data), std::string("land"));
+	}
+
+	ForgeScriptHarness h(*scene);
+	h.Machine.SetSharedGlobal("hero", Scripting::MakeForgeScriptEntity(h.Machine, Scripting::ScriptEntity(hero)));
+	h.Machine.Load(
+		"set sprite to hero.get_component(\"SpriteAnimator\")\n"
+		"for each pair in sprite.events(\"Walk\") do\n"
+		"\tprint(pair[2], pair[1])\n"
+		"end\n",
+		"SpriteEvents.forge");
+	AssetManager::SetAssetDirectory(previousAssets);
+
+	INFO(h.AllErrors());
+	CHECK(h.Errors.empty());
+	CHECK_EQ(h.Output, std::string("step 1\nland 3\n"));
 }
 
 // MageCap Forge's Chisel reads hover help from ScriptingAPI.md's tables (the Contracts' "ScriptingAPI.md

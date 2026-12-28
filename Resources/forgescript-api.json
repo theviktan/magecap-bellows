@@ -7619,7 +7619,7 @@
 						}
 					],
 					"returns": "Value",
-					"doc": "A clip's frame events as [frame, name] pairs, frames counted from 0 (\"\" for the clip on show). Each is sent to scripts as an event of its name, with the entity and the clip, when its frame starts to show; they are set in the Sprite Frames editor"
+					"doc": "A clip's frame events as [frame, name] pairs, frames counted from 1 (\"\" for the clip on show). Each is sent to scripts as an event of its name, with the entity and the clip, when its frame starts to show; they are set in the Sprite Frames editor"
 				},
 				{
 					"name": "play",

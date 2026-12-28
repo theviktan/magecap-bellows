@@ -7,6 +7,12 @@ with new language or tool features, the patch number with fixes.
 
 Built by MageCap Games. AI tools assist with development; every change is directed, reviewed and tested by a human developer before release.
 
+## 2.0.1 (not released yet)
+
+- **SpriteAnimator `events()` gives frames from 1** (Ron, Dec 28), like `frame`, `start_frame` and the
+  Sprite Frames editor. 2.0.0 missed it and gave them from 0. A script that added 1 to those frame
+  numbers itself needs that taken out. Python keeps counting from 0.
+
 ## 2.0.0 (2026-12-25)
 
 - **The engine's numbered things count from 1** (Ron, Dec 21 and 22): bus effects, MeshInstances'
