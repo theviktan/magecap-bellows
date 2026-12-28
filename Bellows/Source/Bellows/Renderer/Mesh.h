@@ -34,12 +34,12 @@ namespace Bellows {
 	};
 	static_assert(sizeof(SkinVertex) == 20, "SkinVertex layout must match the skinned vertex shaders");
 
-	// What makes a mesh animatable: its skeleton, a SkinVertex for every vertex of the mesh (those of
-	// submeshes that aren't skinned are never read), and the clips that came with it.
 	// A number no other mesh or skin made while the program runs has, so code that remembers which one it
 	// built something from compares numbers, not addresses (a freed mesh's address can come back).
 	uint64_t NextMeshObjectID();
 
+	// What makes a mesh animatable: its skeleton, a SkinVertex for every vertex of the mesh (those of
+	// submeshes that aren't skinned are never read), and the clips that came with it.
 	struct MeshSkin
 	{
 		uint64_t ID = NextMeshObjectID();
@@ -161,8 +161,8 @@ namespace Bellows {
 
 		uint64_t m_ID = NextMeshObjectID();
 		uint64_t m_Version = 0;
-		bool m_GeometryChanged = false;
-		bool m_BufferFailureReported = false;	// The log said once that the GPU couldn't make a buffer		// SetGeometry ran since the GPU last got the geometry
+		bool m_GeometryChanged = false;		// SetGeometry ran since the GPU last got the geometry
+		bool m_BufferFailureReported = false;	// The log said once that the GPU couldn't make a buffer
 
 		uint32_t m_UVMapCount = 1;
 		std::vector<glm::vec2> m_ExtraUVMaps;

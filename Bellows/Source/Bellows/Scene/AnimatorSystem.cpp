@@ -53,7 +53,7 @@ namespace Bellows::AnimatorSystem {
 		animator.RuntimeBoneMapUsed = animator.BoneMap;
 		animator.RuntimeSourceMeshes = std::move(sources);
 		// Blend spaces hold clips: they're found again from the new ones.
-		animator.RuntimeBlendSpacesSkin = nullptr;
+		animator.RuntimeBlendSpacesSkin = 0;
 		return animator.RuntimeClips;
 	}
 
@@ -86,13 +86,13 @@ namespace Bellows::AnimatorSystem {
 		// The spaces are found again when the skin changes (or its clips: GetClips forgets them), or one
 		// is edited, added or removed.
 		const std::vector<Ref<AnimationClip>>& clips = GetClips(animator, skin);
-		if (animator.RuntimeBlendSpacesSkin != &skin || animator.RuntimeBlendSpaceDefinitions != animator.BlendSpaces)
+		if (animator.RuntimeBlendSpacesSkin != skin.ID || animator.RuntimeBlendSpaceDefinitions != animator.BlendSpaces)
 		{
 			animator.RuntimeBlendSpaces.clear();
 			for (const BlendSpace& space : animator.BlendSpaces)
 				animator.RuntimeBlendSpaces.push_back(BlendSpaceMotion::Create(space, clips));
 			animator.RuntimeBlendSpaceDefinitions = animator.BlendSpaces;
-			animator.RuntimeBlendSpacesSkin = &skin;
+			animator.RuntimeBlendSpacesSkin = skin.ID;
 		}
 		for (size_t i = 0; i < animator.BlendSpaces.size(); i++)
 		{

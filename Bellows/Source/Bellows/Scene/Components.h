@@ -453,7 +453,7 @@ namespace Bellows {
 		int RuntimeState = -1;						// The state the machine is in, or -1 (none: a script played a clip)
 		std::vector<Ref<const BlendSpaceMotion>> RuntimeBlendSpaces;	// BlendSpaces with their clips found (null: none)
 		std::vector<BlendSpace> RuntimeBlendSpaceDefinitions;		// The BlendSpaces they were made from
-		const MeshSkin* RuntimeBlendSpacesSkin = nullptr;			// The skin they were found in
+		uint64_t RuntimeBlendSpacesSkin = 0;						// The MeshSkin::ID they were found in, 0 for none
 
 		// The parameter's place in Parameters, or -1.
 		int FindParameter(std::string_view name) const

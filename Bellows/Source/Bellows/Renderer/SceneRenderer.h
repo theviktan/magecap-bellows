@@ -1102,8 +1102,8 @@ namespace Bellows {
 		nvrhi::BindingSetHandle m_TonemapSet, m_FXAASet;
 		nvrhi::BindingSetHandle m_GridSet, m_OutlineSet;
 		// One per texture (font atlases and UI images). The set holds the GPU texture, so no other texture
-		// can take its address while the entry is here; the owner is only watched, so the renderer never
-		// keeps an image alive that the game and the asset cache let go.
+		// can take its address while the entry is here. The owner is only watched: once the game and the
+		// asset cache let an image go, the entry (and its GPU texture) goes at this renderer's next BeginScene.
 		struct TextureBinding
 		{
 			std::weak_ptr<const void> Owner;

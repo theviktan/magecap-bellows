@@ -247,3 +247,76 @@ TEST_CASE("[gpu] Freeing keeps what was asked for this frame or the last, and a 
 	CHECK(hero.expired());
 	CHECK(RenderDevice::GetValidationErrorCount() == 0);
 }
+
+TEST_CASE("[gpu] free_unused_assets asked for in the frame a model is replaced frees it, even when asked for every frame")
+{
+	Application& application = BellowsTests::GetTestApplication();
+	REQUIRE(application.IsValid());
+	RenderDevice::ResetValidationErrorCount();
+	AssetFolder folder(MakePetAssets());
+
+	Ref<Scene> play = CreateRef<Scene>("Picker");
+	MeshRendererComponent& renderer = play->CreateEntity("Pet").AddComponent<MeshRendererComponent>();
+	renderer.MeshPath = PetPath(1);
+	play->OnRuntimeStart();
+	const auto frame = [&]
+	{
+		play->OnUpdateRuntime(Timestep(1.0f / 60.0f));
+		Scene::OnEndOfFrame();
+	};
+	for (int count = 0; count < 3; count++)
+		frame();
+	std::weak_ptr<Mesh> first = renderer.RuntimeMesh;
+	REQUIRE_FALSE(first.expired());
+
+	// A script's handler: the model is replaced and the free asked for in the same frame. The Mesh
+	// Renderer takes up its new model in the next frame's update, and the free runs after that frame.
+	renderer.MeshPath = PetPath(2);
+	Scene::RequestFreeUnusedAssets();
+	Scene::OnEndOfFrame();
+	CHECK_FALSE(first.expired());
+	frame();
+	CHECK(first.expired());
+	std::weak_ptr<Mesh> second = renderer.RuntimeMesh;
+	REQUIRE_FALSE(second.expired());
+
+	// A picker that swaps and asks every frame still frees: a request doesn't put off the one waiting.
+	std::vector<std::weak_ptr<Mesh>> shown;
+	for (int pet = 3; pet <= 6; pet++)
+	{
+		renderer.MeshPath = PetPath(pet);
+		Scene::RequestFreeUnusedAssets();
+		frame();
+		shown.push_back(renderer.RuntimeMesh);
+	}
+	for (int count = 0; count < 4; count++)
+		frame();
+	CHECK(second.expired());
+	for (size_t index = 0; index + 1 < shown.size(); index++)
+	{
+		CAPTURE(index);
+		CHECK(shown[index].expired());
+	}
+	CHECK_FALSE(shown.back().expired());
+	play->OnRuntimeStop();
+	CHECK(RenderDevice::GetValidationErrorCount() == 0);
+}
+
+TEST_CASE("[gpu] Freeing keeps an image a hidden UI image names, though it isn't shown yet")
+{
+	Application& application = BellowsTests::GetTestApplication();
+	REQUIRE(application.IsValid());
+	AssetFolder folder(MakePetAssets());
+
+	Scene scene("Menu");
+	UIImageComponent& image = scene.CreateEntity("Pause Menu").AddComponent<UIImageComponent>();
+	image.TexturePath = "Textures/Crate.png";
+	image.Visible = false;
+	std::weak_ptr<Texture2D> preloaded = AssetManager::GetTexture("Textures/Crate.png", TextureColorSpace::Linear);
+	REQUIRE_FALSE(preloaded.expired());
+	FreeNow();
+	CHECK_FALSE(preloaded.expired());
+	image.TexturePath.clear();
+	FreeNow();
+	CHECK(preloaded.expired());
+}

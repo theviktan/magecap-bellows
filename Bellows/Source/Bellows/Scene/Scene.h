@@ -677,6 +677,7 @@ namespace Bellows {
 
 		static Scene* s_ActiveScene;
 		static int s_FreeAssetsCountdown;	// Frame ends left until the requested free, or 0
+		static bool s_FreeAssetsAgain;		// Asked for again while one waited: another follows it
 		// The theme set by SetGameUITheme (empty Set: the project's), and its fade from the one before.
 		struct GameUITheme
 		{

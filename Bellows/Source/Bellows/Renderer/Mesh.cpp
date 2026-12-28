@@ -24,8 +24,8 @@ namespace Bellows {
 		if (m_BufferFailureReported)
 			return;
 		m_BufferFailureReported = true;
-		BW_CORE_ERROR("Couldn't make the {} buffer of the model '{}' ({:.1f} MB), so it's {}. The graphics card may be out of memory: "
-			"free models the game no longer shows (bellows.free_unused_assets) or use fewer at once",
+		BW_CORE_ERROR("Couldn't make the {} buffer of the model '{}' ({:.1f} MB), so it's {} until it's loaded again. The graphics card may be out of "
+			"memory: free models the game no longer shows (bellows.free_unused_assets), then set this one again, or use fewer at once",
 			what, m_Name, static_cast<double>(bytes) / (1024.0 * 1024.0), result);
 	}
 

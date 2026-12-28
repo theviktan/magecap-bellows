@@ -7,6 +7,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <span>
 #include <string>
 #include <string_view>
@@ -19,7 +20,7 @@ namespace Bellows {
 	{
 		uint64_t CellsVersion = 0;
 		uint64_t TileSetVersion = 0;
-		const Texture2D* Texture = nullptr;
+		std::weak_ptr<const Texture2D> Texture;	// Watched, not compared by address: a freed texture's can come back
 		glm::mat4 World { 0.0f };
 		glm::vec2 CellSize { 0.0f };
 		glm::vec4 Color { 0.0f };
