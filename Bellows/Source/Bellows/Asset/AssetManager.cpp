@@ -1166,6 +1166,28 @@ namespace Bellows {
 		cache.ReportedMissing.erase(assetPath);
 	}
 
+	size_t AssetManager::ReleaseUnused(const std::unordered_set<std::string>& keep)
+	{
+		AssetCache& cache = GetCache();
+		// A key is its asset's path, or a texture's path and how it's used ("Rock.png|srgb").
+		const auto unused = [&keep](const auto& entry)
+		{
+			if (entry.second.use_count() > 1)
+				return false;
+			const std::string& key = entry.first;
+			return !keep.contains(key.substr(0, key.find('|')));
+		};
+		// In this order, each one freed lets go of what it held before the next kind is looked at.
+		const size_t meshes = std::erase_if(cache.Meshes, unused);
+		const size_t materials = std::erase_if(cache.Materials, unused);
+		const size_t textures = std::erase_if(cache.Textures, unused);
+		const size_t skies = std::erase_if(cache.Environments, unused);
+		const size_t freed = meshes + materials + textures + skies;
+		if (freed > 0)
+			BW_CORE_INFO("Freed {} model(s), {} material(s), {} texture(s) and {} sky environment(s) that nothing used", meshes, materials, textures, skies);
+		return freed;
+	}
+
 	void AssetManager::ClearCache()
 	{
 		AssetCache& cache = GetCache();

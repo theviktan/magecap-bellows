@@ -441,6 +441,9 @@ namespace Bellows {
 		// Unique for the lifetime of the process; lets external handles (Python) detect deleted scenes.
 		uint64_t GetID() const { return m_SceneID; }
 		static Scene* GetSceneByID(uint64_t id);
+		// Frees the models, materials, textures and skies no live scene uses (AssetManager::ReleaseUnused),
+		// keeping the images the scenes' sprite animations show by path. Returns how many were freed.
+		static size_t FreeUnusedAssets();
 
 		// The scene currently running scripts (play mode). Null when nothing is playing.
 		static Scene* GetActiveScene() { return s_ActiveScene; }

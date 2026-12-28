@@ -117,7 +117,10 @@ namespace Bellows {
 		RenderDevice& device = Application::Get().GetRenderDevice();
 		m_Scene->OnViewportResize(device.GetBackBufferWidth(), device.GetBackBufferHeight());
 		m_Scene->OnRuntimeStart();
+		// What a scene played before left behind (a restart or another scene).
+		Scene::FreeUnusedAssets();
 		BW_CORE_INFO("Runtime: playing '{}'", displayName);
+		Log::Flush();
 		return true;
 	}
 
@@ -133,7 +136,10 @@ namespace Bellows {
 			m_PendingScene.reset();
 			const std::optional<Json> json = SceneSerializer::ReadSceneFile(AssetManager::GetAbsolutePath(next));
 			if (json && m_Scene->ChangeScene(*json, next))
+			{
 				BW_CORE_INFO("Runtime: playing '{}'", next);
+				Log::Flush();
+			}
 			else
 				BW_CORE_ERROR("Runtime: could not load scene '{}'", next);
 		}

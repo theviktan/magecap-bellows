@@ -6058,6 +6058,9 @@ namespace Bellows::Scripting {
 		api.Function("scene_name", []() { return RequireContextScene().GetName(); }, "");
 		api.Function("is_playing", []() { Scene* scene = GetContextScene(); return scene && scene->IsRunning(); }, "");
 		api.Function("load_scene", [](const std::string& path) { return RequestLoadScene(path); }, "Switches to another scene at the end of the frame", Arg("path"));
+		api.Function("free_unused_assets", []() { return static_cast<int>(Scene::FreeUnusedAssets()); },
+			"Frees the models, materials, textures and skies nothing uses any more (load_scene does this itself) and returns how many; "
+			"for a game that changes models within a scene. What's still shown, or kept in a variable, stays");
 		api.Function("save_screenshot", [](const std::string& path, int maxWidth) { return SaveScreenshot(path, maxWidth); },
 			"Saves what the player sees as a PNG (or JPEG for .jpg) and returns its full path; \"\" names it Screenshots/<scene>-<date>-<time>.png and relative paths are inside user_folder()",
 			Arg("path", std::string()), Arg("max_width", 1920));

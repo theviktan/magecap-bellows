@@ -228,6 +228,33 @@ namespace Bellows {
 		return it != GetSceneRegistry().end() ? it->second : nullptr;
 	}
 
+	size_t Scene::FreeUnusedAssets()
+	{
+		// A sprite animation holds only the frame it shows; its other frames' images are named by path.
+		std::unordered_set<std::string> keep;
+		for (const auto& [id, scene] : GetSceneRegistry())
+		{
+			auto animators = scene->m_Registry.view<SpriteAnimatorComponent>();
+			for (entt::entity entity : animators)
+			{
+				const SpriteAnimatorComponent& animator = animators.get<SpriteAnimatorComponent>(entity);
+				if (!animator.RuntimeFrames)
+					continue;
+				for (const SpriteClip& clip : animator.RuntimeFrames->GetClips())
+				{
+					if (!clip.Texture.empty())
+						keep.insert(clip.Texture);
+					for (const SpriteFrame& frame : clip.Frames)
+					{
+						if (!frame.Texture.empty())
+							keep.insert(frame.Texture);
+					}
+				}
+			}
+		}
+		return AssetManager::ReleaseUnused(keep);
+	}
+
 	Ref<Scene> Scene::Copy(const Ref<Scene>& source)
 	{
 		Ref<Scene> scene = CreateRef<Scene>(source->m_Name);
@@ -980,6 +1007,9 @@ namespace Bellows {
 		if (!m_IsRunning || !json.is_object() || !json.contains("Entities") || !json["Entities"].is_array())
 			return false;
 
+		// On disk now, so a crash while it loads still leaves the lines before it.
+		BW_CORE_INFO("Loading scene '{}'", path);
+		Log::Flush();
 		FlushPendingDestroys();
 
 		// The kept entities: those marked, with everything under them. A marked entity under one that
@@ -1059,6 +1089,10 @@ namespace Bellows {
 			m_Audio->OnEntitiesLoaded(loaded);
 		if (ScriptEngine::IsInitialized())
 			Scripting::EmitSceneLoaded(m_Name, path);
+		// The old scene's models, materials and textures that the new one (and its scene loaded
+		// handlers) didn't take up again; a game that keeps changing scenes would otherwise keep them all.
+		FreeUnusedAssets();
+		Log::Flush();
 		return true;
 	}
 

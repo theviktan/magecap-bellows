@@ -11,6 +11,19 @@
 
 namespace Bellows {
 
+	namespace {
+
+		// The GPU couldn't make one of a mesh's buffers, most often because its memory is full. The mesh is
+		// left without it and isn't drawn (or isn't skinned), rather than written into a buffer that isn't there.
+		void ReportBufferFailure(const std::string& mesh, const char* what, uint64_t bytes)
+		{
+			BW_CORE_ERROR("Couldn't make the {} buffer of the model '{}' ({:.1f} MB), so it isn't drawn. The graphics card may be out of memory: "
+				"free models the game no longer shows (bellows.free_unused_assets) or use fewer at once",
+				what, mesh, static_cast<double>(bytes) / (1024.0 * 1024.0));
+		}
+
+	}
+
 	Ref<AnimationClip> MeshSkin::FindClip(std::string_view name) const
 	{
 		for (const Ref<AnimationClip>& clip : Clips)
@@ -74,6 +87,11 @@ namespace Bellows {
 		desc.initialState = nvrhi::ResourceStates::VertexBuffer;
 		desc.keepInitialState = true;
 		m_SkinVertexBuffer = Renderer::GetDevice()->createBuffer(desc);
+		if (!m_SkinVertexBuffer)
+		{
+			ReportBufferFailure(m_Name, "skin", desc.byteSize);
+			return;
+		}
 		Renderer::ExecuteImmediate([this](nvrhi::ICommandList* commandList)
 		{
 			commandList->writeBuffer(m_SkinVertexBuffer, m_Skin->Vertices.data(), m_Skin->Vertices.size() * sizeof(SkinVertex));
@@ -156,6 +174,11 @@ namespace Bellows {
 			m_UVMapsBuffer = device->createBuffer(nvrhi::BufferDesc().setByteSize(bytes + bytes / 2).setStructStride(sizeof(glm::vec2))
 				.setInitialState(nvrhi::ResourceStates::ShaderResource).setKeepInitialState(true).setDebugName(m_Name + "_UVMaps"));
 			m_UVMapsSet = nullptr;
+			if (!m_UVMapsBuffer)
+			{
+				ReportBufferFailure(m_Name, "UV map", bytes + bytes / 2);
+				return;
+			}
 		}
 		Renderer::ExecuteImmediate([&](nvrhi::ICommandList* commandList)
 		{
@@ -231,6 +254,13 @@ namespace Bellows {
 		indexDesc.initialState = nvrhi::ResourceStates::IndexBuffer;
 		indexDesc.keepInitialState = true;
 		m_IndexBuffer = device->createBuffer(indexDesc);
+		if (!m_VertexBuffer || !m_IndexBuffer)
+		{
+			ReportBufferFailure(m_Name, m_VertexBuffer ? "index" : "vertex", m_VertexBuffer ? indexDesc.byteSize : vertexDesc.byteSize);
+			m_VertexBuffer = nullptr;
+			m_IndexBuffer = nullptr;
+			return;
+		}
 
 		Renderer::ExecuteImmediate([this](nvrhi::ICommandList* commandList)
 		{
@@ -295,6 +325,13 @@ namespace Bellows {
 			desc.initialState = nvrhi::ResourceStates::IndexBuffer;
 			desc.keepInitialState = true;
 			m_IndexBuffer = device->createBuffer(desc);
+		}
+		if (!m_VertexBuffer || !m_IndexBuffer)
+		{
+			ReportBufferFailure(m_Name, m_VertexBuffer ? "index" : "vertex", m_VertexBuffer ? indexBytes : vertexBytes);
+			m_VertexBuffer = nullptr;
+			m_IndexBuffer = nullptr;
+			return;
 		}
 		// A later submission on the same queue: its barriers wait for the frames that read the old geometry.
 		Renderer::ExecuteImmediate([&](nvrhi::ICommandList* commandList)

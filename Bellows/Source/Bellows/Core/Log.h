@@ -54,6 +54,8 @@ namespace Bellows {
 		static void Init(const Specification& specification);
 		static void Init();
 		static void Shutdown();
+		// Writes what's logged so far to the log file now (warnings and errors are written at once anyway).
+		static void Flush();
 		// Starts writing to a log file after Init, for programs that only know where it goes once they
 		// have started (a game's log is in its user folder, named after the project). An existing file
 		// at 'path' is first renamed to 'previousPath' (replacing it), so the last run's log survives; if

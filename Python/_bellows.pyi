@@ -4296,6 +4296,9 @@ def find_tagged(tag: str) -> list[Entity]:
 def frame() -> int:
     """Frames since play started"""
 
+def free_unused_assets() -> int:
+    """Frees the models, materials, textures and skies nothing uses any more (load_scene does this itself) and returns how many; for a game that changes models within a scene. What's still shown, or kept in a variable, stays"""
+
 def gamepad_connected() -> bool:
     """True while a gamepad is connected"""
 
