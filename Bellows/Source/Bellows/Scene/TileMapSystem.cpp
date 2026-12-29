@@ -142,14 +142,14 @@ namespace Bellows::TileMapSystem {
 			for (const auto& [tile, animation] : tileSet->GetAnimations())
 				frames.push_back(tileSet->GetShownTile(tile, seconds));
 		}
-		if (cache.CellsVersion == map.Cells.GetVersion() && cache.TileSetVersion == tileSetVersion && cache.Texture == texture
+		if (cache.CellsVersion == map.Cells.GetVersion() && cache.TileSetVersion == tileSetVersion && cache.Texture.lock().get() == texture
 			&& cache.World == world && cache.CellSize == cellSize && cache.Color == color && cache.EntityID == entityID
 			&& (!cache.Animated || frames == cache.AnimationFrames))
 			return cache.Vertices;
 
 		cache.CellsVersion = map.Cells.GetVersion();
 		cache.TileSetVersion = tileSetVersion;
-		cache.Texture = texture;
+		cache.Texture = tileSet ? map.RuntimeTexture : nullptr;
 		cache.World = world;
 		cache.CellSize = cellSize;
 		cache.Color = color;

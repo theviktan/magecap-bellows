@@ -12,6 +12,15 @@ namespace Bellows {
 
 	namespace {
 
+		// The GPU couldn't make a texture, most often because its memory is full; the texture is left
+		// without an image (drawn as missing) rather than written into one that isn't there.
+		void ReportTextureFailure(const std::string& name, const nvrhi::TextureDesc& desc)
+		{
+			BW_CORE_ERROR("Couldn't make the texture '{}' ({} x {}, {} mip level(s)), so it isn't shown. The graphics card may be out of memory: "
+				"free what the game no longer shows (bellows.free_unused_assets) or use smaller textures",
+				name, desc.width, desc.height, desc.mipLevels);
+		}
+
 		constexpr size_t c_MaxImageFileSize = size_t(512) * 1024 * 1024;
 		// The same limit as STBI_MAX_DIMENSIONS (VendorImplementations.cpp), for OpenEXR too.
 		constexpr int c_MaxImageDimension = 16384;
@@ -272,7 +281,7 @@ namespace Bellows {
 			nvrhi::TextureHandle handle = Renderer::GetDevice()->createTexture(desc);
 			if (!handle)
 			{
-				BW_CORE_ERROR("Failed to create texture '{}'", texture->m_DebugName);
+				ReportTextureFailure(texture->m_DebugName, desc);
 				return false;
 			}
 			Renderer::ExecuteImmediate([&](nvrhi::ICommandList* commandList)
@@ -344,7 +353,7 @@ namespace Bellows {
 			nvrhi::TextureHandle handle = Renderer::GetDevice()->createTexture(desc);
 			if (!handle)
 			{
-				BW_CORE_ERROR("Failed to create texture '{}'", texture->m_DebugName);
+				ReportTextureFailure(texture->m_DebugName, desc);
 				return false;
 			}
 			Renderer::ExecuteImmediate([&](nvrhi::ICommandList* commandList)
@@ -405,7 +414,7 @@ namespace Bellows {
 		nvrhi::TextureHandle handle = Renderer::GetDevice()->createTexture(desc);
 		if (!handle)
 		{
-			BW_CORE_ERROR("Failed to create HDR texture '{}'", debugName);
+			ReportTextureFailure(debugName, desc);
 			return nullptr;
 		}
 

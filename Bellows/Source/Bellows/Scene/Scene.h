@@ -441,6 +441,15 @@ namespace Bellows {
 		// Unique for the lifetime of the process; lets external handles (Python) detect deleted scenes.
 		uint64_t GetID() const { return m_SceneID; }
 		static Scene* GetSceneByID(uint64_t id);
+		// Frees the models, materials, textures and skies no live scene uses (AssetManager::ReleaseUnused),
+		// keeping the images the scenes' sprite animations show by path. Returns how many were freed.
+		static size_t FreeUnusedAssets();
+		// Frees them at the end of the next frame, by when a model a script or a new scene replaced this
+		// frame has been let go (a Mesh Renderer takes up its new model in the next frame's update) and
+		// what was preloaded has been taken up. load_scene, the editor's Stop and scripts use this.
+		static void RequestFreeUnusedAssets();
+		// The end of a frame: counts it for the asset cache and frees what was requested (the Application calls it).
+		static void OnEndOfFrame();
 
 		// The scene currently running scripts (play mode). Null when nothing is playing.
 		static Scene* GetActiveScene() { return s_ActiveScene; }
@@ -667,6 +676,8 @@ namespace Bellows {
 		Ref<TextComponent> m_SubtitleText;	// How the subtitles are laid out and drawn (rich text, the bold speakers); made when first shown
 
 		static Scene* s_ActiveScene;
+		static int s_FreeAssetsCountdown;	// Frame ends left until the requested free, or 0
+		static bool s_FreeAssetsAgain;		// Asked for again while one waited: another follows it
 		// The theme set by SetGameUITheme (empty Set: the project's), and its fade from the one before.
 		struct GameUITheme
 		{

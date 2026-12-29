@@ -1024,10 +1024,10 @@ namespace Bellows {
 		m_SceneBounds = AABB();
 		m_Statistics = {};
 
-		// Forget textures nothing but this renderer holds any more (a font or image no longer used).
-		std::erase_if(m_TextureSets, [](const auto& entry) { return entry.second.Owner.use_count() <= 1; });
-		std::erase_if(m_RepeatTextureSets, [](const auto& entry) { return entry.second.Owner.use_count() <= 1; });
-		std::erase_if(m_PointTextureSets, [](const auto& entry) { return entry.second.Owner.use_count() <= 1; });
+		// Forget the textures whose owners are gone (a font or image no longer used).
+		std::erase_if(m_TextureSets, [](const auto& entry) { return entry.second.Owner.expired(); });
+		std::erase_if(m_RepeatTextureSets, [](const auto& entry) { return entry.second.Owner.expired(); });
+		std::erase_if(m_PointTextureSets, [](const auto& entry) { return entry.second.Owner.expired(); });
 	}
 
 	void SceneRenderer::SetEnvironment(const EnvironmentSettings& environment)

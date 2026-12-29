@@ -445,7 +445,7 @@ namespace Bellows {
 		// The clips it can play: the mesh's own, then those retargeted from ClipSources, and what they
 		// were made from (AnimatorSystem::GetClips keeps them up to date).
 		std::vector<Ref<AnimationClip>> RuntimeClips;
-		const MeshSkin* RuntimeClipsSkin = nullptr;
+		uint64_t RuntimeClipsSkin = 0;				// The skin's MeshSkin::ID, 0 for none
 		std::vector<std::string> RuntimeClipSourcesUsed;
 		std::vector<BoneMapping> RuntimeBoneMapUsed;
 		std::vector<Ref<Mesh>> RuntimeSourceMeshes;
@@ -453,7 +453,7 @@ namespace Bellows {
 		int RuntimeState = -1;						// The state the machine is in, or -1 (none: a script played a clip)
 		std::vector<Ref<const BlendSpaceMotion>> RuntimeBlendSpaces;	// BlendSpaces with their clips found (null: none)
 		std::vector<BlendSpace> RuntimeBlendSpaceDefinitions;		// The BlendSpaces they were made from
-		const MeshSkin* RuntimeBlendSpacesSkin = nullptr;			// The skin they were found in
+		uint64_t RuntimeBlendSpacesSkin = 0;						// The MeshSkin::ID they were found in, 0 for none
 
 		// The parameter's place in Parameters, or -1.
 		int FindParameter(std::string_view name) const
@@ -1474,7 +1474,7 @@ namespace Bellows {
 		PathMeshSettings RuntimeBuiltSettings;	// What RuntimeMesh was built from
 		std::vector<PathPoint> RuntimeBuiltPoints;
 		bool RuntimeBuiltClosed = false;
-		const Mesh* RuntimeBuiltSource = nullptr;
+		uint64_t RuntimeBuiltSource = 0;		// The bent mesh's Mesh::GetID, 0 for none
 		bool RuntimeBuilt = false;
 		uint64_t RuntimeVersion = 0;			// Counts the builds, so physics knows when to rebuild the collider
 		std::string RuntimeError;				// Why the last build made nothing, for the Inspector

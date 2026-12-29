@@ -43,6 +43,8 @@
 namespace Bellows {
 
 	Scene* Scene::s_ActiveScene = nullptr;
+	int Scene::s_FreeAssetsCountdown = 0;
+	bool Scene::s_FreeAssetsAgain = false;
 
 	namespace {
 
@@ -226,6 +228,99 @@ namespace Bellows {
 	{
 		auto it = GetSceneRegistry().find(id);
 		return it != GetSceneRegistry().end() ? it->second : nullptr;
+	}
+
+	namespace {
+
+		template<typename T>
+		void KeepTexturePaths(const entt::registry& registry, std::unordered_set<std::string>& keep)
+		{
+			auto view = registry.view<T>();
+			for (entt::entity entity : view)
+			{
+				if (const std::string& path = view.template get<T>(entity).TexturePath; !path.empty())
+					keep.insert(path);
+			}
+		}
+
+		template<typename T>
+		void KeepMeshPaths(const entt::registry& registry, std::unordered_set<std::string>& keep)
+		{
+			auto view = registry.view<T>();
+			for (entt::entity entity : view)
+			{
+				const T& component = view.template get<T>(entity);
+				if (!component.MeshPath.empty())
+					keep.insert(component.MeshPath);
+				if (!component.MaterialPath.empty())
+					keep.insert(component.MaterialPath);
+			}
+		}
+
+	}
+
+	size_t Scene::FreeUnusedAssets()
+	{
+		// What a live scene names, loaded or about to be, stays: a hidden UI image is preloaded but only
+		// taken up when it shows, and a sprite animation holds only the frame it shows now.
+		std::unordered_set<std::string> keep;
+		for (const auto& [id, scene] : GetSceneRegistry())
+		{
+			const entt::registry& registry = scene->m_Registry;
+			KeepMeshPaths<MeshRendererComponent>(registry, keep);
+			KeepMeshPaths<MeshInstancesComponent>(registry, keep);
+			KeepMeshPaths<PathSpawnerComponent>(registry, keep);
+			KeepTexturePaths<SpriteRendererComponent>(registry, keep);
+			KeepTexturePaths<UIImageComponent>(registry, keep);
+			KeepTexturePaths<ParticleEmitterComponent>(registry, keep);
+			KeepTexturePaths<TrailComponent>(registry, keep);
+			KeepTexturePaths<BeamComponent>(registry, keep);
+			KeepTexturePaths<EffectShapeComponent>(registry, keep);
+			KeepTexturePaths<DecalComponent>(registry, keep);
+			auto animators = registry.view<SpriteAnimatorComponent>();
+			for (entt::entity entity : animators)
+			{
+				const SpriteAnimatorComponent& animator = animators.get<SpriteAnimatorComponent>(entity);
+				if (!animator.RuntimeFrames)
+					continue;
+				for (const SpriteClip& clip : animator.RuntimeFrames->GetClips())
+				{
+					if (!clip.Texture.empty())
+						keep.insert(clip.Texture);
+					for (const SpriteFrame& frame : clip.Frames)
+					{
+						if (!frame.Texture.empty())
+							keep.insert(frame.Texture);
+					}
+				}
+			}
+		}
+		return AssetManager::ReleaseUnused(keep);
+	}
+
+	void Scene::RequestFreeUnusedAssets()
+	{
+		// This frame's end, then the next frame's: the free runs after that frame's update and drawing.
+		// A request while one waits doesn't put it off (a script asking every frame would put it off for
+		// ever); it asks for one more after it, for what this frame's changes let go.
+		if (s_FreeAssetsCountdown == 0)
+			s_FreeAssetsCountdown = 2;
+		else
+			s_FreeAssetsAgain = true;
+	}
+
+	void Scene::OnEndOfFrame()
+	{
+		if (s_FreeAssetsCountdown > 0 && --s_FreeAssetsCountdown == 0)
+		{
+			FreeUnusedAssets();
+			if (s_FreeAssetsAgain)
+			{
+				s_FreeAssetsAgain = false;
+				s_FreeAssetsCountdown = 2;
+			}
+		}
+		AssetManager::AdvanceFrame();
 	}
 
 	Ref<Scene> Scene::Copy(const Ref<Scene>& source)
@@ -980,6 +1075,9 @@ namespace Bellows {
 		if (!m_IsRunning || !json.is_object() || !json.contains("Entities") || !json["Entities"].is_array())
 			return false;
 
+		// On disk now, so a crash while it loads still leaves the lines before it.
+		BW_CORE_INFO("Loading scene '{}'", path);
+		Log::Flush();
 		FlushPendingDestroys();
 
 		// The kept entities: those marked, with everything under them. A marked entity under one that
@@ -1059,6 +1157,10 @@ namespace Bellows {
 			m_Audio->OnEntitiesLoaded(loaded);
 		if (ScriptEngine::IsInitialized())
 			Scripting::EmitSceneLoaded(m_Name, path);
+		// The old scene's models, materials and textures that the new one (and its scene loaded
+		// handlers) didn't take up again; a game that keeps changing scenes would otherwise keep them all.
+		RequestFreeUnusedAssets();
+		Log::Flush();
 		return true;
 	}
 
@@ -1625,7 +1727,7 @@ namespace Bellows {
 			const Mesh* source = pathMesh.Mode == PathMeshMode::Bend ? pathMesh.RuntimeSourceMesh.get() : nullptr;
 			const PathMeshSettings& settings = pathMesh;
 			if (pathMesh.RuntimeBuilt && pathMesh.RuntimeBuiltSettings == settings && pathMesh.RuntimeBuiltClosed == path.Closed
-				&& pathMesh.RuntimeBuiltSource == source && pathMesh.RuntimeBuiltPoints == path.Points)
+				&& pathMesh.RuntimeBuiltSource == (source ? source->GetID() : 0) && pathMesh.RuntimeBuiltPoints == path.Points)
 				continue;
 
 			PathMeshData data = PathMeshBuilder::Build(PathSystem::GetCurve(path), settings, source);
@@ -1648,7 +1750,7 @@ namespace Bellows {
 			pathMesh.RuntimeBuiltSettings = settings;
 			pathMesh.RuntimeBuiltPoints = path.Points;
 			pathMesh.RuntimeBuiltClosed = path.Closed;
-			pathMesh.RuntimeBuiltSource = source;
+			pathMesh.RuntimeBuiltSource = source ? source->GetID() : 0;
 			pathMesh.RuntimeBuilt = true;
 			pathMesh.RuntimeVersion++;
 		}

@@ -34,10 +34,15 @@ namespace Bellows {
 	};
 	static_assert(sizeof(SkinVertex) == 20, "SkinVertex layout must match the skinned vertex shaders");
 
+	// A number no other mesh or skin made while the program runs has, so code that remembers which one it
+	// built something from compares numbers, not addresses (a freed mesh's address can come back).
+	uint64_t NextMeshObjectID();
+
 	// What makes a mesh animatable: its skeleton, a SkinVertex for every vertex of the mesh (those of
 	// submeshes that aren't skinned are never read), and the clips that came with it.
 	struct MeshSkin
 	{
+		uint64_t ID = NextMeshObjectID();
 		Ref<Skeleton> Rig;
 		std::vector<SkinVertex> Vertices;
 		std::vector<Ref<AnimationClip>> Clips;
@@ -127,6 +132,8 @@ namespace Bellows {
 		void UploadChanges();
 		// Counts the SetGeometry calls, so a collider built from the mesh knows when it's out of date.
 		uint64_t GetVersion() const { return m_Version; }
+		// Its own number (NextMeshObjectID), never another mesh's.
+		uint64_t GetID() const { return m_ID; }
 
 		nvrhi::IBuffer* GetVertexBuffer() const { return m_VertexBuffer; }
 		nvrhi::IBuffer* GetIndexBuffer() const { return m_IndexBuffer; }
@@ -137,6 +144,8 @@ namespace Bellows {
 		void Upload();
 		void UploadSkin();
 		void UploadUVMaps();
+		// The GPU couldn't make one of its buffers (most often its memory is full); 'result' says how it's drawn now.
+		void ReportBufferFailure(const char* what, uint64_t bytes, const char* result);
 	private:
 		std::string m_Name;
 		std::vector<Vertex> m_Vertices;
@@ -150,8 +159,10 @@ namespace Bellows {
 		nvrhi::BufferHandle m_SkinVertexBuffer;
 		nvrhi::BufferHandle m_IndexBuffer;
 
+		uint64_t m_ID = NextMeshObjectID();
 		uint64_t m_Version = 0;
 		bool m_GeometryChanged = false;		// SetGeometry ran since the GPU last got the geometry
+		bool m_BufferFailureReported = false;	// The log said once that the GPU couldn't make a buffer
 
 		uint32_t m_UVMapCount = 1;
 		std::vector<glm::vec2> m_ExtraUVMaps;

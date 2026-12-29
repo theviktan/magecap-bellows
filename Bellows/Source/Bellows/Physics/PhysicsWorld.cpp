@@ -545,7 +545,7 @@ namespace Bellows {
 		// changes (RuntimeMeshes.h), or a Mesh Renderer given another mesh, gets its shape built again.
 		struct MeshColliderSource
 		{
-			const Mesh* Source = nullptr;
+			uint64_t SourceID = 0;	// Mesh::GetID, 0 for none
 			uint64_t Version = 0;
 		};
 		std::unordered_map<UUID, MeshColliderSource> MeshColliderSources;
@@ -789,7 +789,7 @@ namespace Bellows {
 			Entity entity = m_Scene.TryGetEntityByUUID(owner);
 			const auto* meshRenderer = entity ? entity.TryGetComponent<MeshRendererComponent>() : nullptr;
 			const Mesh* mesh = meshRenderer ? meshRenderer->RuntimeMesh.get() : nullptr;
-			if (mesh == source.Source && (!mesh || mesh->GetVersion() == source.Version))
+			if ((mesh ? mesh->GetID() : 0) == source.SourceID && (!mesh || mesh->GetVersion() == source.Version))
 				continue;
 			const auto body = m_Jolt->Bodies.find(owner);
 			if (body == m_Jolt->Bodies.end())
@@ -803,7 +803,7 @@ namespace Bellows {
 			// Mesh colliders are for static bodies only, which CreateBody already said.
 			if (rigidBody.Type != RigidBodyType::Static)
 			{
-				source = { mesh, mesh ? mesh->GetVersion() : 0 };
+				source = { mesh ? mesh->GetID() : 0, mesh ? mesh->GetVersion() : 0 };
 				continue;
 			}
 			const Mesh* built = nullptr;
@@ -819,7 +819,7 @@ namespace Bellows {
 			around.Encapsulate(before);
 			around.ExpandBy(JPH::Vec3::sReplicate(0.1f));
 			bodies.ActivateBodiesInAABox(around, {}, {});
-			source = { built, built ? built->GetVersion() : 0 };
+			source = { built ? built->GetID() : 0, built ? built->GetVersion() : 0 };
 		}
 	}
 
@@ -1256,7 +1256,7 @@ namespace Bellows {
 		rigidBody.RuntimeBodyID = bodyID.GetIndexAndSequenceNumber();
 		m_Jolt->Bodies[entity.GetUUID()] = bodyID;
 		if (entity.HasComponent<MeshColliderComponent>())
-			m_Jolt->MeshColliderSources[entity.GetUUID()] = { collisionMesh, collisionMesh ? collisionMesh->GetVersion() : 0 };
+			m_Jolt->MeshColliderSources[entity.GetUUID()] = { collisionMesh ? collisionMesh->GetID() : 0, collisionMesh ? collisionMesh->GetVersion() : 0 };
 		// A joint that waited for this body (a script added the RigidBody during play) is tried again.
 		std::erase_if(m_Jolt->FailedJoints, [&](UUID owner)
 		{

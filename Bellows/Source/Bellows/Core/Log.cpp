@@ -134,6 +134,14 @@ namespace Bellows {
 #endif
 	}
 
+	void Log::Flush()
+	{
+		if (s_CoreLogger)
+			s_CoreLogger->flush();
+		if (s_ClientLogger)
+			s_ClientLogger->flush();
+	}
+
 	void Log::Shutdown()
 	{
 		if (s_CoreLogger)

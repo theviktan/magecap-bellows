@@ -11,6 +11,7 @@
 #include "Bellows/Renderer/CustomShader.h"
 #include "Bellows/Renderer/RenderDevice.h"
 #include "Bellows/Renderer/Renderer.h"
+#include "Bellows/Scene/Scene.h"
 #include "Bellows/Scripting/ScriptEngine.h"
 
 namespace Bellows {
@@ -256,6 +257,7 @@ namespace Bellows {
 		}
 
 		Profiler::EndFrame();
+		Scene::OnEndOfFrame();
 		m_FrameCount++;
 		if (m_Specification.MaxFrames > 0 && m_FrameCount >= m_Specification.MaxFrames)
 			m_Running = false;
