@@ -45,7 +45,7 @@ namespace Bellows {
 		float RuntimeFadeRate = 0.0f;		// Per second; 0 = there already
 		std::vector<float> RuntimeMask;		// Per joint: 1 in the mask, 0 out
 		std::vector<std::string> RuntimeMaskNames;	// The Mask RuntimeMask was built from
-		const Skeleton* RuntimeMaskRig = nullptr;
+		uint64_t RuntimeMaskRig = 0;	// The Skeleton::GetID the mask was built for, 0 for none
 		std::vector<JointPose> RuntimeReference;	// Additive: the clip's first frame
 
 		bool operator==(const AnimationLayer& other) const

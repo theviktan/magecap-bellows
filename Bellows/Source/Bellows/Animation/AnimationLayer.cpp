@@ -124,11 +124,11 @@ namespace Bellows {
 			if (!layer.RuntimePlayer.HasMotion() || weight <= 0.0f || pose.size() != skeleton.GetJointCount())
 				return;
 
-			if (layer.RuntimeMaskRig != &skeleton || layer.RuntimeMaskNames != layer.Mask || layer.RuntimeMask.size() != pose.size())
+			if (layer.RuntimeMaskRig != skeleton.GetID() || layer.RuntimeMaskNames != layer.Mask || layer.RuntimeMask.size() != pose.size())
 			{
 				BuildMask(skeleton, layer.Mask, layer.RuntimeMask);
 				layer.RuntimeMaskNames = layer.Mask;
-				layer.RuntimeMaskRig = &skeleton;
+				layer.RuntimeMaskRig = skeleton.GetID();
 			}
 
 			layer.RuntimePlayer.ComputePose(skeleton);

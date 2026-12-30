@@ -3,6 +3,8 @@
 
 #include <glm/gtc/matrix_transform.hpp>
 
+#include <atomic>
+
 namespace Bellows {
 
 	glm::mat4 JointPose::ToMatrix() const
@@ -21,8 +23,18 @@ namespace Bellows {
 		return result;
 	}
 
+	namespace {
+
+		uint64_t NextSkeletonID()
+		{
+			static std::atomic<uint64_t> s_Next { 1 };
+			return s_Next.fetch_add(1, std::memory_order_relaxed);
+		}
+
+	}
+
 	Skeleton::Skeleton(std::vector<Joint> joints)
-		: m_Joints(std::move(joints))
+		: m_Joints(std::move(joints)), m_ID(NextSkeletonID())
 	{
 		BW_CORE_ASSERT(m_Joints.size() <= MaxJoints, "A skeleton has at most 256 joints");
 		for (size_t i = 0; i < m_Joints.size(); i++)
