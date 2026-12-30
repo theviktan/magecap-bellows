@@ -7,7 +7,7 @@ with new language or tool features, the patch number with fixes.
 
 Built by MageCap Games. AI tools assist with development; every change is directed, reviewed and tested by a human developer before release.
 
-## 2.0.1 (not released yet)
+## 2.0.1 (2026-12-30)
 
 - **SpriteAnimator `events()` gives frames from 1** (Ron, Dec 28), like `frame`, `start_frame` and the
   Sprite Frames editor. 2.0.0 missed it and gave them from 0. A script that added 1 to those frame
