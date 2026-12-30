@@ -44,6 +44,9 @@ namespace Bellows {
 
 		const std::vector<Joint>& GetJoints() const { return m_Joints; }
 		size_t GetJointCount() const { return m_Joints.size(); }
+		// A number no other skeleton made while the program runs has, so code that remembers which one it
+		// built something from compares numbers, not addresses (a freed skeleton's address can come back).
+		uint64_t GetID() const { return m_ID; }
 		// The joint's index, or -1.
 		int32_t FindJoint(std::string_view name) const;
 		std::vector<JointPose> GetRestPose() const;
@@ -54,6 +57,7 @@ namespace Bellows {
 		void ComputeSkinMatrices(const std::vector<glm::mat4>& model, std::vector<glm::mat4>& outSkin) const;
 	private:
 		std::vector<Joint> m_Joints;
+		uint64_t m_ID = 0;
 	};
 
 }

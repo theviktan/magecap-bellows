@@ -18,6 +18,7 @@
 #include <cmath>
 #include <filesystem>
 #include <limits>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -644,6 +645,27 @@ TEST_CASE("Animation layers: a mask picks bones with everything under them, and 
 		pose[static_cast<size_t>(base)].Rotation.z, pose[static_cast<size_t>(base)].Rotation.w), glm::vec4(waveOnly[static_cast<size_t>(base)].Rotation.x,
 		waveOnly[static_cast<size_t>(base)].Rotation.y, waveOnly[static_cast<size_t>(base)].Rotation.z, waveOnly[static_cast<size_t>(base)].Rotation.w), 1e-5f)));
 	CHECK(TurnDegrees(pose[static_cast<size_t>(top)].Rotation, glm::vec3(0.0f, 0.0f, 1.0f)) == doctest::Approx(45.0f).epsilon(0.001));
+
+	SUBCASE("A skeleton made where a freed one was gets a mask of its own")
+	{
+		// The same storage for both, so the second skeleton has the first one's address for certain.
+		std::optional<Skeleton> storage;
+		storage.emplace(rig.GetJoints());
+		std::vector<JointPose> restPose = storage->GetRestPose();
+		AnimationLayers::Apply(*storage, upper, restPose);
+		CHECK(upper.RuntimeMask[static_cast<size_t>(base)] == 0.0f);
+		CHECK(upper.RuntimeMask[static_cast<size_t>(top)] == 1.0f);
+
+		// Its root is named Top now: the mask "Top" takes both joints.
+		std::vector<Joint> renamed = rig.GetJoints();
+		std::swap(renamed[static_cast<size_t>(base)].Name, renamed[static_cast<size_t>(top)].Name);
+		const Skeleton* before = &*storage;
+		storage.emplace(std::move(renamed));
+		REQUIRE(&*storage == before);
+		restPose = storage->GetRestPose();
+		AnimationLayers::Apply(*storage, upper, restPose);
+		CHECK(upper.RuntimeMask == std::vector<float> { 1.0f, 1.0f });
+	}
 
 	SUBCASE("Weight blends between the pose under the layer and its clip")
 	{
