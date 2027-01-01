@@ -31,6 +31,16 @@ Built by MageCap Games. AI tools assist with development; every change is direct
 - Run over every script in the repository (98 files and 217 doc examples), the warnings gave 18, all
   right: 16 in ForgeScript's own test scripts, which set values on purpose, one in a guide example
   (which now uses its variable) and the recipe.
+- **New docs for writing ForgeScript** (Ron, Jan 1, from his AI starter bundle):
+  `docs/ForgeScript/EngineAPI.md` has every MageCap Bellows function, phrase, event and type in
+  ForgeScript's words and counting, without the Python examples. `Tools/MakeForgeScriptApiDoc.py` makes it from
+  `forgescript-api.json` and the Scripting API's ForgeScript parts, and the `ForgeScriptEngineApiDoc`
+  test fails when it's out of date. `docs/ForgeScript/ForAI.md` is the one page to give an AI assistant:
+  a prompt to paste, the traps, and how it checks its scripts with `forgescript --check --json`. The
+  README's options table now lists `--strict`.
+- **The Bellows Script Editor colors a value's name as a name,** even a ForgeScript word (`parent:` in
+  `create_entity("Sword", parent: self)`): a word right after `(`, `{` or `,` and before `:`. (VS Code,
+  since 2.0.2, colors any word before `:` as a name, since its grammar can't see brackets.)
 
 ## 2.0.2 (not released yet)
 

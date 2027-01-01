@@ -67,6 +67,12 @@ if(BELLOWS_BUILD_TESTS)
 				-DOUT=${CMAKE_CURRENT_BINARY_DIR}/DocExamples "-DDOCS=${FORGESCRIPT_DOC_LIST}"
 				-P ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Docs/DocExamples.cmake)
 
+		# docs/ForgeScript/EngineAPI.md, the API for ForgeScript only, is made from the API description and
+		# ScriptingAPI.md by Tools/MakeForgeScriptApiDoc.py; it must be made again when either changes.
+		add_test(NAME ForgeScriptEngineApiDoc
+			COMMAND "${Python_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/Tools/MakeForgeScriptApiDoc.py" --check)
+		set_tests_properties(ForgeScriptEngineApiDoc PROPERTIES PASS_REGULAR_EXPRESSION "ENGINE API DOC UP TO DATE")
+
 		# Every script in the repository, against the same engine API: none may use a built-in or engine
 		# name for its own (so a new engine name shows up in the change that adds it).
 		file(GLOB_RECURSE FORGESCRIPT_REPO_SCRIPTS CONFIGURE_DEPENDS

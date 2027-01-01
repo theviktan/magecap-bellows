@@ -59,6 +59,35 @@ namespace Bellows {
 				language.isPunctuation = TextEditorC::isPunctuation;
 				language.getIdentifier = TextEditorC::getIdentifier;
 				language.getNumber = TextEditorC::getNumber;
+				// A value's name in a call, even a ForgeScript word ('parent:'), is colored as a name. The
+				// highlighter calls this at each token of a line, left to right, so a token that isn't past
+				// the last one (or a new line's end) starts a line afresh. A name that starts a line inside a
+				// multi-line call or map keeps its word's color.
+				language.customTokenizer = [](TextEditor::Iterator start, TextEditor::Iterator end, TextEditor::Color& color)
+				{
+					static TextEditor::Iterator s_LineEnd(nullptr);
+					static TextEditor::Iterator s_LastStart(nullptr);
+					static bool s_AfterOpen = false;
+					if (end != s_LineEnd || !(s_LastStart < start))
+						s_AfterOpen = false;
+					s_LineEnd = end;
+					s_LastStart = start;
+					const ImWchar first = *start;
+					if (!s_AfterOpen && first != '(' && first != '{' && first != ',')
+						return start;
+					char rest[64];
+					size_t size = 0;
+					for (TextEditor::Iterator i = start; i != end && size < sizeof(rest); ++i)
+						rest[size++] = *i < 128 ? static_cast<char>(*i) : '?';
+					const size_t length = ForgeScriptValueNameAt(std::string_view(rest, size), s_AfterOpen);
+					if (length == 0)
+						return start;
+					color = TextEditor::Color::identifier;
+					TextEditor::Iterator tokenEnd = start;
+					for (size_t n = 0; n < length; n++)
+						++tokenEnd;
+					return tokenEnd;
+				};
 				initialized = true;
 			}
 			return &language;

@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <cctype>
 #include <memory>
+#include <utility>
 
 namespace py = pybind11;
 
@@ -411,6 +412,29 @@ class {Class}(bellows.Script):
 	{
 		static const ScriptHighlightWords s_Words { c_ForgeKeywords, c_ForgeDeclarations, c_ForgeIdentifiers };
 		return s_Words;
+	}
+
+	size_t ForgeScriptValueNameAt(std::string_view rest, bool& afterOpen)
+	{
+		if (rest.empty())
+			return 0;
+		const char first = rest[0];
+		if (first == '(' || first == '{' || first == ',')
+		{
+			afterOpen = true;
+			return 0;
+		}
+		const bool wasAfterOpen = std::exchange(afterOpen, false);
+		auto isWordStart = [](char c) { return std::isalpha(static_cast<unsigned char>(c)) || c == '_'; };
+		if (!wasAfterOpen || !isWordStart(first))
+			return 0;
+		size_t length = 1;
+		while (length < rest.size() && (isWordStart(rest[length]) || std::isdigit(static_cast<unsigned char>(rest[length]))))
+			length++;
+		size_t after = length;
+		while (after < rest.size() && (rest[after] == ' ' || rest[after] == '\t'))
+			after++;
+		return after < rest.size() && rest[after] == ':' ? length : 0;
 	}
 
 	std::vector<ScriptOutlineItem> ParseScriptOutline(ScriptLanguage language, std::string_view source)

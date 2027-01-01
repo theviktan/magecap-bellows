@@ -74,6 +74,14 @@ namespace Bellows {
 	};
 	const ScriptHighlightWords& GetForgeScriptHighlightWords();
 
+	// A value's name in a call or a map's key, such as 'parent' in create_entity("Sword", parent: self), is a
+	// name even when it's a ForgeScript word (ForgeScript 2.0.2), so the Script Editor colors it as one. The
+	// editor's highlighter looks at one token at a time, left to right, skipping spaces, text and comments:
+	// give this each token's start, the rest of its line from there (only ASCII matters), and 'afterOpen'
+	// (false at each line's start, kept between calls). It gives the length of a value's name starting there,
+	// or 0: a word right after '(', '{' or ',' and before ':'.
+	size_t ForgeScriptValueNameAt(std::string_view rest, bool& afterOpen);
+
 	// How Enter indents in the Script Editor, like Godot's editor. 'textBeforeCursor' is the script up to
 	// the cursor, so its last line is the one Enter ends.
 	struct ScriptNewLineIndent

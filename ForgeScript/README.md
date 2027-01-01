@@ -24,6 +24,8 @@ ForgeScript runs on its own virtual machine, the way GDScript runs inside Godot.
 | [Cookbook](../docs/ForgeScript/Cookbook.md) | Thirty-two tested recipes for common game tasks: movement, combat, inventories, saving, timers, menus. |
 | [Specification](../docs/ForgeScript/Specification.md) | The exact rules of the language, for precise answers and for tools. |
 | [Coming from Python or GDScript](../docs/ForgeScript/ComingFromPythonAndGDScript.md) | The same code side by side in Python, GDScript and ForgeScript, and the differences that catch people out. |
+| [Engine API for ForgeScript](../docs/ForgeScript/EngineAPI.md) | Every MageCap Bellows function, phrase, event and type, in ForgeScript's words and counting, without the Python examples. Made from the engine's API description. |
+| [For AI assistants](../docs/ForgeScript/ForAI.md) | The one page to give an AI assistant that writes ForgeScript: a prompt, the traps, and how it checks its own scripts. |
 | [C++ API](../docs/ForgeScript/Embedding.md) | How C++ code hosts the language: types, functions, phrases, events. |
 | [AGENTS.md](AGENTS.md) | Working on the language itself: layout, rules, tests. |
 
@@ -69,6 +71,7 @@ After a mistake it skips the rest of that statement (or the block the statement 
 | Option | |
 |---|---|
 | `--json` | Print `{"file": ..., "diagnostics": [{"line", "column", "endColumn", "severity", "message"}]}` on standard output instead (the same shape as `BellowsEditor --check-script --json`). `endColumn` is one past the end of the mistake's line; `severity` is `"error"`, or `"warning"` for a warning (after the mistakes). A mistake the editor can fix in one click also has `"fix": {"title", "line", "column", "endLine", "endColumn", "newText"}`: replace from `line`:`column` up to `endLine`:`endColumn` (1-based bytes, the end not included) with `newText`. |
+| `--strict` | Count warnings too: the output is the same, and the exit code is `1` when there is a warning (`65` when there is a mistake), so a build or CI can stop on it. |
 | `--stdin` | Read the script from standard input, for text an editor has not saved yet. |
 | `--api <file>` | The engine API description (`forgescript-api.json`), as for `--lsp`; by default the one installed next to `forgescript`, if there is one. With it, engine phrases and functions are known, so `--check` reports exactly what the editor shows. A file given with `--api` that can't be read exits with `66`. |
 | `--name <path>` | The script's path, used in messages and to find `use` scripts (from its project's asset folder, or next to it). Needed with `--stdin` so `use` and phrases from other scripts work. |
