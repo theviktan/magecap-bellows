@@ -579,9 +579,9 @@ namespace Bellows {
 			if (type == AssetType::Texture)
 			{
 				const bool compressed = TextureImport::IsCompressionAllowed(item.Path);
-				if (ImGui::MenuItem(ICON_PACKAGE "  Compress in Materials", nullptr, compressed))
+				if (ImGui::MenuItem(ICON_PACKAGE "  Compress for the GPU", nullptr, compressed))
 					m_Editor.SetTextureCompression(item.AssetPath, !compressed);
-				UI::Tooltip("Compressed for the GPU where materials use it: a quarter of the memory, and faster to load.\n"
+				UI::Tooltip("Compressed for the GPU where materials and effects use it: a quarter of the memory, and faster to load.\n"
 					"Turn it off for a texture that must stay exactly as drawn.");
 			}
 			if (type == AssetType::Texture && ImGui::MenuItem(ICON_BRICK_WALL "  Create TileSet"))

@@ -60,8 +60,8 @@ namespace Bellows {
 			}
 		}
 
-		// An effect's picture: its see-through edges are what shows, so alpha is weighted as heavily as
-		// brightness. A block that lets see-through pixels show is tried again with alpha weighted more
+		// An effect's picture: its see-through edges are what shows, so alpha is weighted more heavily
+		// than brightness. A block that lets see-through pixels show is tried again with alpha weighted more
 		// still, then with alpha above all in mode 5 (alpha apart, 8-bit ends with no shared bit), mode 7
 		// and mode 6 (a mode whose ends share a low bit with the color can't always reach 0), and last
 		// with a block made here.
@@ -80,8 +80,10 @@ namespace Bellows {
 			{
 				std::array<bc7enc_compress_block_params, 4> retries { c_Effect, c_Effect, c_Effect, c_Effect };
 				retries[0].m_weights[3] = 2048;
+				// The most alpha can weigh: bc7enc multiplies a perceptual weight by 4 and an alpha error
+				// (up to 255 squared) by that in 32 bits, which 8192 keeps below 2^32.
 				for (size_t i = 1; i < retries.size(); i++)
-					retries[i].m_weights[3] = 32768;
+					retries[i].m_weights[3] = 8192;
 				retries[1].m_mode_mask = 1u << 5;
 				retries[2].m_mode_mask = 1u << 7;
 				retries[3].m_mode_mask = 1u << 6;
@@ -207,15 +209,20 @@ namespace Bellows {
 		void WriteSeeThroughBlock(const uint8_t* rgba, uint8_t* block)
 		{
 			constexpr int c_Weights[4] = { 0, 21, 43, 64 };	// BC7's 2-bit interpolation weights, out of 64
+			// The color box spans the pixels that show: effects draw color times alpha, so a fully see-through
+			// pixel's color is never seen and would only pull the rest off (all 16 when none shows).
 			uint8_t low[3] = { 255, 255, 255 }, high[3] = { 0, 0, 0 }, alphaHigh = 0;
 			for (int i = 0; i < 16; i++)
+				alphaHigh = std::max(alphaHigh, rgba[i * 4 + 3]);
+			for (int i = 0; i < 16; i++)
 			{
+				if (alphaHigh != 0 && rgba[i * 4 + 3] == 0)
+					continue;
 				for (int c = 0; c < 3; c++)
 				{
 					low[c] = std::min(low[c], rgba[i * 4 + c]);
 					high[c] = std::max(high[c], rgba[i * 4 + c]);
 				}
-				alphaHigh = std::max(alphaHigh, rgba[i * 4 + 3]);
 			}
 			// Color ends are 7 bits, read back as (v << 1) | (v >> 6).
 			uint32_t colorEnds[2][3];

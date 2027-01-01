@@ -90,9 +90,10 @@ namespace Bellows {
 		Mesh(const Mesh&) = delete;
 		Mesh& operator=(const Mesh&) = delete;
 
-		// Meshes whose buffers the GPU couldn't make (ReportBufferFailure) are tried again once something
-		// was freed since they failed: AssetManager::ReleaseUnused calls NoteMemoryFreed, and the scene calls
-		// RetryFailedUploads at the start of drawing. Main thread only.
+		// Meshes whose buffers the GPU couldn't make (ReportBufferFailure) are tried again for a few frames
+		// after something is freed: AssetManager::ReleaseUnused calls NoteMemoryFreed, and the scene calls
+		// RetryFailedUploads at the start of drawing. Main thread only (buffer failures happen there: loading
+		// jobs defer their GPU work to it).
 		static void NoteMemoryFreed();
 		static void RetryFailedUploads();
 		// Tests: buffers bigger than 'bytes' are refused as if the GPU had no room for them (0, the default:
@@ -177,6 +178,7 @@ namespace Bellows {
 		uint64_t m_Version = 0;
 		bool m_GeometryChanged = false;		// SetGeometry ran since the GPU last got the geometry
 		bool m_BufferFailureReported = false;	// The log said once that the GPU couldn't make a buffer
+		bool m_AwaitingRetry = false;			// In the list RetryFailedUploads tries again
 
 		uint32_t m_UVMapCount = 1;
 		std::vector<glm::vec2> m_ExtraUVMaps;

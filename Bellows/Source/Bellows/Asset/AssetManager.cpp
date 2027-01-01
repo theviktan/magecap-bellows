@@ -1246,9 +1246,10 @@ namespace Bellows {
 		});
 		const size_t freed = meshes + materials + textures + skies;
 		if (freed > 0)
+		{
 			Mesh::NoteMemoryFreed();
-		if (freed > 0)
 			BW_CORE_INFO("Freed {} model(s), {} material(s), {} texture(s) and {} sky environment(s) that nothing used", meshes, materials, textures, skies);
+		}
 		return freed;
 	}
 

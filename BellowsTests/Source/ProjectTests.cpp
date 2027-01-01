@@ -477,6 +477,13 @@ class Checker(bellows.Script):
 	std::filesystem::create_directories(assets / "Effects");
 	REQUIRE(FileSystem::WriteTextFile(assets / "Effects" / "Hit.beffect",
 		R"({ "Effect": 1, "Length": 1.0, "Entities": [ { "ID": 7, "Name": "Scorch", "Parent": 0, "Decal": { "Texture": "Textures/Scorch.png" } } ] })"));
+	// And a placed prefab's overrides in another scene: a changed emitter picture and an added decal.
+	REQUIRE(crate.SavePNG(assets / "Textures" / "Override.png"));
+	REQUIRE(crate.SavePNG(assets / "Textures" / "Added.png"));
+	REQUIRE(FileSystem::WriteTextFile(assets / "Scenes" / "Overrides.bscene", R"({ "Scene": "Overrides", "Entities": [ { "ID": 9, "Name": "Placed",
+		"Instance": { "Prefab": "Prefabs/Sparks.bprefab", "Overrides": [
+			{ "Target": "", "Component": "ParticleEmitter", "Key": "Texture", "Value": "Textures/Override.png" },
+			{ "Target": "", "AddComponent": "Decal", "Value": { "Texture": "Textures/Added.png" } } ] } } ] })"));
 	REQUIRE(SceneSerializer::Serialize(*scene, scenePath));
 	// Custom shaders: one that compiles is packed compiled; one with a mistake is packed as text only, with a warning.
 	REQUIRE(FileSystem::WriteTextFile(assets / "Shaders" / "Glow.bshader", "shader_type surface;\nuniform vec3 glow : color;\nvoid surface() { EMISSION += glow; }\n"));
@@ -505,8 +512,8 @@ class Checker(bellows.Script):
 			MeshImporter::GetCacheDetails(AssetManager::GetMeshImportSettings("Models/House.glb")), ".bmodel")));
 		CHECK(pack->Find(ImportCache::GetPackedPath("Textures/Crate.png", "texture", TextureImport::c_Version,
 			TextureImport::GetCacheDetails(std::nullopt, MaterialTextureUse::Color), ".btex")));
-		// The effects' pictures are packed compressed too, from the scene and from the effect file.
-		for (const char* effectPicture : { "Textures/Spark.png", "Textures/Scorch.png" })
+		// The effects' pictures are packed compressed too, from the scene, the effect file and a placed prefab's overrides.
+		for (const char* effectPicture : { "Textures/Spark.png", "Textures/Scorch.png", "Textures/Override.png", "Textures/Added.png" })
 		{
 			CAPTURE(effectPicture);
 			CHECK(pack->Find(ImportCache::GetPackedPath(effectPicture, "texture", TextureImport::c_Version,

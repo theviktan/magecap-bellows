@@ -28,9 +28,15 @@ namespace Bellows {
 
 	namespace {
 
-		// The pictures effects draw with, anywhere in a scene's, prefab's or effect's JSON (entities, prefab
-		// overrides, effect layers): particles, trails, beams, effect shapes and decals import theirs
-		// (TextureImport's Effect use), so their imports go in the pack.
+		bool IsEffectComponent(const std::string& name)
+		{
+			return name == "ParticleEmitter" || name == "Trail" || name == "Beam" || name == "EffectShape" || name == "Decal";
+		}
+
+		// The pictures effects draw with, anywhere in a scene's, prefab's or effect's JSON: entities, effect
+		// layers and a placed prefab's overrides (a changed Texture, or an added component). Particles, trails,
+		// beams, effect shapes and decals import theirs (TextureImport's Effect use), so their imports go in
+		// the pack.
 		void AddEffectTextures(const Json& json, std::vector<std::string>& textures)
 		{
 			if (json.is_array())
@@ -41,12 +47,34 @@ namespace Bellows {
 			}
 			if (!json.is_object())
 				return;
+			const auto addTexture = [&textures](const Json& texture)
+			{
+				if (texture.is_string() && !texture.get<std::string>().empty())
+					textures.push_back(texture.get<std::string>());
+			};
+			// Overrides: { "Component": "Decal", "Key": "Texture", "Value": "..." } and { "AddComponent": "Decal", "Value": {...} }.
+			if (auto component = json.find("Component"); component != json.end() && component->is_string() && IsEffectComponent(component->get<std::string>()))
+			{
+				if (auto key = json.find("Key"); key != json.end() && *key == "Texture")
+				{
+					if (auto value = json.find("Value"); value != json.end())
+						addTexture(*value);
+				}
+			}
+			if (auto component = json.find("AddComponent"); component != json.end() && component->is_string() && IsEffectComponent(component->get<std::string>()))
+			{
+				if (auto value = json.find("Value"); value != json.end() && value->is_object())
+				{
+					if (auto texture = value->find("Texture"); texture != value->end())
+						addTexture(*texture);
+				}
+			}
 			for (const auto& [key, value] : json.items())
 			{
-				if ((key == "ParticleEmitter" || key == "Trail" || key == "Beam" || key == "EffectShape" || key == "Decal") && value.is_object())
+				if (IsEffectComponent(key) && value.is_object())
 				{
-					if (auto texture = value.find("Texture"); texture != value.end() && texture->is_string() && !texture->get<std::string>().empty())
-						textures.push_back(texture->get<std::string>());
+					if (auto texture = value.find("Texture"); texture != value.end())
+						addTexture(*texture);
 				}
 				AddEffectTextures(value, textures);
 			}

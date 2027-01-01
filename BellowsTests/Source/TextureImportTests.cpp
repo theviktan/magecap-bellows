@@ -451,12 +451,13 @@ TEST_CASE("An effect's soft, see-through picture keeps its edges when compressed
 	const Image picture = MakeSoftPicture(64);
 	const CompressedImage compressed = TextureImport::Compress(picture.Pixels.data(), 64, 64, MaterialTextureUse::Effect);
 	CHECK(compressed.Format == CompressedFormat::BC7SRGB);
-	// A material's color texture weights alpha less; it would move the glow's edge.
+	// A material's color texture weights alpha less: it lets see-through pixels show around the glow.
 	const std::vector<uint8_t> asMaterial = DecodeLevel0(TextureImport::Compress(picture.Pixels.data(), 64, 64, MaterialTextureUse::Color));
 	size_t materialMoved = 0;
 	for (size_t i = 3; i < asMaterial.size(); i += 4)
 		materialMoved += picture.Pixels[i] == 0 && asMaterial[i] != 0 ? 1 : 0;
 	MESSAGE("See-through pixels a material's import would let show: ", materialMoved);
+	CHECK(materialMoved > 0);
 	const std::vector<uint8_t> decoded = DecodeLevel0(compressed);
 	std::vector<uint8_t> alphaOnly(decoded.size()), pictureAlpha(decoded.size());
 	for (size_t i = 0; i < decoded.size(); i += 4)
@@ -481,8 +482,9 @@ TEST_CASE("An effect's soft, see-through picture keeps its edges when compressed
 	MESSAGE("Color that shows: average ", shownAverage, ", largest ", shownLargest);
 	CHECK(shownAverage < 0.75);
 	CHECK(shownLargest <= 14);
-	// Every fully see-through pixel stays fully see-through, on every mip, and none that was more than
-	// faintly visible (alpha above 8 of 255) vanishes; the middle stays solid.
+	// Every fully see-through pixel stays fully see-through, on every mip of 4 by 4 or more (the smaller
+	// ones are padded blocks), and none that was more than faintly visible (alpha above 8 of 255)
+	// vanishes; the middle stays solid.
 	CHECK(decoded[(32 * 64 + 32) * 4 + 3] > 200);
 	uint32_t levelSize = 64;
 	std::vector<std::vector<uint8_t>> mips = Texture2D::BuildMipLevels(64, 64, picture.Pixels.data(), Texture2D::CalculateMipCount(64, 64), true);
@@ -638,12 +640,17 @@ TEST_CASE("The see-through block keeps fully see-through pixels exact and stays 
 				CHECK(decoded[i].m_comps[3] == 0);
 			// Alpha has four steps from 0 to the block's most: each pixel is within half a step of its own.
 			CHECK(std::abs(decoded[i].m_comps[3] - rgba[i * 4 + 3]) <= alphaHigh * 22 / 128 + 1);
-			// Color lies inside the block's box.
+			// A pixel that shows keeps its color inside the box of the pixels that show (a see-through pixel's
+			// color, never seen, doesn't widen it).
+			if (rgba[i * 4 + 3] == 0 && alphaHigh != 0)
+				continue;
 			for (int c = 0; c < 3; c++)
 			{
 				uint8_t low = 255, high = 0;
 				for (int j = 0; j < 16; j++)
 				{
+					if (rgba[j * 4 + 3] == 0 && alphaHigh != 0)
+						continue;
 					low = std::min(low, rgba[j * 4 + c]);
 					high = std::max(high, rgba[j * 4 + c]);
 				}

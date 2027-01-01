@@ -38,7 +38,7 @@ namespace Bellows {
 		// Compresses RGBA8 pixels and the mips made from them (Texture2D::BuildMipLevels), on the job system.
 		CompressedImage Compress(const uint8_t* pixels, uint32_t width, uint32_t height, MaterialTextureUse use);
 		// One BC7 block (mode 5) for 4 by 4 RGBA8 pixels whose fully see-through pixels stay exactly so: alpha
-		// runs from exactly 0 to the block's most, color along the block's box. Plainer than the encoder's;
+		// runs from exactly 0 to the block's most, color along the box of the pixels that show. Plainer than the encoder's;
 		// an effect's picture uses it for the rare block the encoder can't keep see-through (faint mip edges).
 		void WriteSeeThroughBlock(const uint8_t* rgba, uint8_t* block);
 

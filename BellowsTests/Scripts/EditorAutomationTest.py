@@ -414,7 +414,13 @@ check(raises(lambda: editor.create_effect("../Outside.beffect"), ValueError)
 check(raises(lambda: editor.import_asset(str(assets_root / moved_moss), "../Outside"), ValueError), "import_asset keeps to the assets")
 check(raises(lambda: editor.set_model_front("../Model.glb", "+Z"), ValueError)
       and raises(lambda: editor.set_texture_compression("/tmp/Texture.png", False), ValueError), "import settings keep to the assets")
+check(raises(lambda: editor.open_scene("/tmp/Outside.bscene"), ValueError)
+      and raises(lambda: editor.open_prefab("../Outside.bprefab"), ValueError), "scenes and prefabs a save writes back open only from the assets")
 check(not (assets_root.parent / "Outside.bscene").exists() and not (assets_root.parent / "Outside").exists(), "nothing was written outside")
+# A full path inside the Assets folder is its asset path.
+open_scene_path = editor.scene_path()
+check(editor.save_scene(str(assets_root / open_scene_path)) and editor.scene_path() == open_scene_path,
+      f"save_scene takes a full path inside the assets as its asset path ({editor.scene_path()})")
 
 # Moved outside the editor (a file manager or Git), with its .bimport: found by its ID when the scene opens.
 check(editor.save_scene(), "save the scene naming the moved material")

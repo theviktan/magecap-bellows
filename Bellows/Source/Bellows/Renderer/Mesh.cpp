@@ -21,14 +21,19 @@ namespace Bellows {
 
 	namespace {
 
-		// Meshes to try again, and whether anything was freed since the last try.
+		// Meshes to try again. Never destroyed: meshes the asset cache still holds at exit are destroyed
+		// after statics made later than it, and each takes itself out of this.
 		std::unordered_set<Mesh*>& FailedMeshes()
 		{
-			static std::unordered_set<Mesh*> s_Failed;
-			return s_Failed;
+			static auto* s_Failed = new std::unordered_set<Mesh*>();
+			return *s_Failed;
 		}
 
-		bool s_MemoryFreed = false;
+		// Frames left to try the failed meshes again. A freed buffer goes only once the GPU has finished the
+		// frames that drew with it (RenderDevice keeps up to 3 in flight, collected at each Present), so the
+		// tries go on for a few frames after something is freed.
+		constexpr uint32_t c_RetryFrames = 4;
+		uint32_t s_RetryFramesLeft = 0;
 		uint64_t s_MaxBufferBytes = 0;
 
 		// Every buffer a mesh makes: one bigger than the test limit (SetMaxBufferBytes) is refused as the GPU
@@ -44,7 +49,9 @@ namespace Bellows {
 
 	Mesh::~Mesh()
 	{
-		FailedMeshes().erase(this);
+		// Only a mesh that failed is in the list; others (made and dropped on loading jobs too) never touch it.
+		if (m_AwaitingRetry)
+			FailedMeshes().erase(this);
 	}
 
 	void Mesh::SetMaxBufferBytes(uint64_t bytes)
@@ -54,14 +61,19 @@ namespace Bellows {
 
 	void Mesh::NoteMemoryFreed()
 	{
-		s_MemoryFreed = true;
+		s_RetryFramesLeft = c_RetryFrames;
 	}
 
 	void Mesh::RetryFailedUploads()
 	{
-		if (!s_MemoryFreed || FailedMeshes().empty())
+		if (FailedMeshes().empty())
+		{
+			s_RetryFramesLeft = 0;
 			return;
-		s_MemoryFreed = false;
+		}
+		if (s_RetryFramesLeft == 0)
+			return;
+		s_RetryFramesLeft--;
 		// A mesh that fails again puts itself back in the list.
 		const std::vector<Mesh*> meshes(FailedMeshes().begin(), FailedMeshes().end());
 		FailedMeshes().clear();
@@ -71,6 +83,7 @@ namespace Bellows {
 
 	void Mesh::RetryUpload()
 	{
+		m_AwaitingRetry = false;
 		// The skin and the UV maps need the vertex buffer, so a failed vertex buffer left them out too.
 		if (!m_VertexBuffer)
 			Upload();
@@ -81,13 +94,14 @@ namespace Bellows {
 			if (!m_UVMapsBuffer)
 				UploadUVMaps();
 		}
-		if (m_VertexBuffer && !FailedMeshes().contains(this))
-			BW_CORE_INFO("The model '{}' has its GPU buffers now and is drawn again", m_Name);
+		if (!m_AwaitingRetry)
+			BW_CORE_INFO("The model '{}' has all its GPU buffers now", m_Name);
 	}
 
 	void Mesh::ReportBufferFailure(const char* what, uint64_t bytes, const char* result)
 	{
 		FailedMeshes().insert(this);
+		m_AwaitingRetry = true;
 		// Once a mesh: a script mesh changed every frame would otherwise say it every frame.
 		if (m_BufferFailureReported)
 			return;

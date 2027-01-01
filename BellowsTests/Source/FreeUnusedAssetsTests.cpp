@@ -335,6 +335,9 @@ TEST_CASE("[gpu] A model the GPU had no room for is made again once something is
 		~BufferLimit() { Mesh::SetMaxBufferBytes(0); }
 	} limit;
 
+	// No tries left over from an earlier test's freeing: with nothing waiting, the count is dropped.
+	Mesh::RetryFailedUploads();
+
 	Scene scene("Nursery");
 	SceneRenderer renderer;
 	renderer.SetViewportSize(64, 64);
@@ -367,9 +370,16 @@ TEST_CASE("[gpu] A model the GPU had no room for is made again once something is
 	scene.OnRender(renderer, camera);
 	CHECK_FALSE(petRenderer.RuntimeMesh->GetVertexBuffer());
 
-	// Once something is freed (the second pet), the next frame makes the first pet's buffers, skin too.
+	// Something is freed (the second pet) while there's still no room: the next frame's try fails.
+	Mesh::SetMaxBufferBytes(64);
 	CHECK(FreeNow() >= 1);
 	CHECK(otherMesh.expired());
+	scene.OnRender(renderer, camera);
+	CHECK_FALSE(petRenderer.RuntimeMesh->GetVertexBuffer());
+
+	// The tries go on for a few frames after a free (the GPU lets go of freed buffers a few frames
+	// late): once there's room, the next frame makes the first pet's buffers, skin too.
+	Mesh::SetMaxBufferBytes(0);
 	scene.OnRender(renderer, camera);
 	CHECK(petRenderer.RuntimeMesh->GetVertexBuffer());
 	CHECK(petRenderer.RuntimeMesh->GetSkinVertexBuffer());
