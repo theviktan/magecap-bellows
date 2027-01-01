@@ -1,6 +1,6 @@
 # MageCap ForgeScript Language Specification
 
-This is the exact description of ForgeScript **1.6.0**: what a script may contain and what it means. Use it when you need a precise answer, when you build a tool that reads ForgeScript, or when you change the language.
+This is the exact description of ForgeScript **2.0.2**: what a script may contain and what it means. Use it when you need a precise answer, when you build a tool that reads ForgeScript, or when you change the language.
 
 - To **learn** ForgeScript, read the [Language Guide](LanguageGuide.md), which explains everything with examples.
 - To **look something up** quickly, use the one-page [Quick Reference](Reference.md).
@@ -72,7 +72,7 @@ A **name** starts with a letter (`a` to `z`, `A` to `Z`) or `_`, followed by let
 
 ### 2.4 Words
 
-**Reserved words** cannot be used as names of variables or functions. They can be property names (`map.end`) and map keys (`{if: 1}`):
+**Reserved words** cannot be used as names of variables or functions. They can be property names (`map.end`), map keys (`{if: 1}`) and (2.0.2) the names of values in a call (`create_entity("Sword", parent: self)`):
 
 `add` `and` `by` `catch` `constant` `contains` `divide` `do` `each` `else` `end` `extends` `fail` `false` `for` `from` `function` `if` `in` `is` `kind` `multiply` `my` `new` `no` `not` `nothing` `of` `or` `otherwise` `parent` `phrase` `repeat` `return` `self` `set` `skip` `start` `stop` `take` `then` `to` `trigger` `true` `try` `until` `use` `wait` `when` `while` `with` `yes`
 
@@ -81,7 +81,9 @@ A **name** starts with a letter (`a` to `z`, `A` to `Z`) or `_`, followed by let
 | Word | Its spot |
 |---|---|
 | `times`, `forever` | `repeat 3 times`, `repeat forever` |
-| `seconds`, `second`, `ms`, `milliseconds`, `minute`, `minutes`, `frames`, `frame` | after the amount in `wait` |
+| `seconds`, `second`, `ms`, `milliseconds`, `minute`, `minutes`, `frames`, `frame` | after the amount in `wait`; `frames` and `frame` also in `over ... frames` |
+| `over` | `for each x in list over 15 frames` (1.10.0) |
+| `worker`, `tell`, `reply`, `says` | `start worker "Planner.forge"`, `tell planner new day`, `reply plans ready`, `when planner says plans ready` (1.10.0, [10.3](#103-workers)) |
 | `above`, `below`, `greater`, `less`, `than`, `least`, `most`, `equal`, `between`, `empty` | after `is` (comparisons, [4.4](#44-comparisons)) |
 | `a`, `an` | type tests: `x is a number` |
 | `even`, `odd`, `whole` | number tests after `is`: `x is even`, `x is a whole number` |
@@ -367,7 +369,7 @@ end
 repeat expression times  block  end
 repeat forever  block  end
 for name from expression to expression [by expression] [do]  block  end
-for each name [, name] in expression [do]  block  end
+for each name [, name] in expression [over expression (frames | frame)] [do]  block  end
 while expression [do]  block  end
 until expression [do]  block  end
 ```
@@ -375,6 +377,7 @@ until expression [do]  block  end
 - `for ... from ... to ...` counts both ends included. Without `by`, it counts up by 1, or down by 1 when the end is smaller than the start.
 - `for each` goes through a list (the second name, if given, is the position), a map (key and value), text (each character), an object made from a kind (each field's name as text, and its value, in the order the fields were first set: a parent kind's first; methods aren't fields), a queue (front to back, taking nothing out; the second name is the position) or a set (in the order added; the second name is the position). Anything else is an error, a grid and a priority queue included.
 - `stop` leaves the innermost loop; `skip` goes on with its next round.
+- (1.10.0) `for each` ... `over` *n* `frames` shares the items out over frames. After the collection, `over` starts this form when a number follows it, or when `frames` or `frame` comes later on the line just before `do` or the line's end; otherwise `over` is an ordinary name. *n* is worked out once, before the first item, and must be a number of at least 1, or it is an error; a part of a frame counts as nothing (2.5 is 2). Each frame's share is the number of items divided by *n*, rounded up, and at least 1. The first share runs at once; the task waits one frame, as `wait` does, before each later share, and once more when the loop ends by its last item, by having nothing to go through, or by `stop` (a `return` or an error leaves at once). So it works only where `wait` does ([10.2](#102-tasks)): in code that must finish right away it is an error, and so it is in a worker's script ([10.3](#103-workers)).
 
 ### 5.6 Match
 
@@ -422,6 +425,10 @@ wait for "Entity Name" is event-name [ (with | by) name { (, | and) name } ]
 every expression unit [do]  block  end
 after expression unit [do]  block  end
 start call
+start worker text
+tell name event-name [ with expression { , expression } ]
+reply event-name [ with expression { , expression } ]
+when name says event-name [ (with | by) name { (, | and) name } ] [do]  block  end
 ```
 
 See [10](#10-events-and-tasks).
@@ -496,12 +503,13 @@ The built-in functions (`print`, `max`, `random`, `time`, ...) and the host's fu
 function name ( [ parameter { , parameter } ] [ , name ... ] ) [ as type ]  block  end
 parameter:  name [ as type ] [ is expression ]
 type:       number | text | boolean | list [ of type ] | map [ of type ] | function | vector | object | kind | name
+          | set [ of type ] | queue [ of type ] | (priority queue | priority_queue) [ of type ] | grid
 ```
 
 - A call must give each parameter without a default exactly once. Too few or too many values is an error that says how many the function needs.
 - **Defaults** (`damage is 10`) come after the parameters without one. A default is worked out at each call that leaves its value out, and may use the parameters before it.
-- **Named values:** `attack(goblin, crit: 5)` gives values by name, after the values given in order. (1.9.0) A host function, method or constructor whose host gave its values' names takes them too, by the same rules and with the same errors (a name it doesn't have, a value given twice, more values in order than it has, a required value left out); a value skipped before a named one is left out, as at the end. MageCap Bellows gives the names of every engine function, method and constructor (its Scripting API's). Checkers warn about a name an engine function or constructor doesn't have where the call names it directly and no name in the script, its kinds or the scripts it uses is spelled the same. ForgeScript's own built-in functions take values in order only: naming one is an error.
-- **Types:** `as` *type* after a parameter's name is for checkers only and never changes what runs. A checker warns ([13](#13-mistakes-and-warnings)) for each value of a call to one of the script's own top-level functions, by name, that is written out plainly (a number, `-` and a number, text without `{ }`, `true`/`false`/`yes`/`no`, `nothing`, a list or a map) and isn't of the parameter's type; values given by name are matched to their parameters. In 1.7.0 a value that is one of the calling function's own variables is checked too, against a parameter of type `number`, `text`, `boolean`, `list`, `map` or `vector`, when the variable's type is certain: every `set` of it in the function (inner functions included) gives a plain value of one type other than `nothing`, and nothing else gives it a value (`for`, `with`, `catch`, `set a, b to`); or it is a parameter with one of those types that the function never sets. A lowercase type that is one edit from a type word is a mistake. A `name...` parameter can't have a type. `function` and `kind` after `as` open no block. In 1.8.0 `list of` *type* and `map of` *type* also say what the items (a map's values) are; the type after `of` can't be `function` or `kind` (a mistake that says to write `as list`). The checks compare only the `list` or `map` part, and the items where they are written out plainly inside `[ ]` or `{ }`.
+- **Named values:** `attack(goblin, crit: 5)` gives values by name, after the values given in order. (1.9.0) A host function, method or constructor whose host gave its values' names takes them too, by the same rules and with the same errors (a name it doesn't have, a value given twice, more values in order than it has, a required value left out); a value skipped before a named one is left out, as at the end. MageCap Bellows gives the names of every engine function, method and constructor (its Scripting API's). Checkers warn about a name an engine function or constructor doesn't have where the call names it directly and no name in the script, its kinds or the scripts it uses is spelled the same. ForgeScript's own built-in functions take values in order only: naming one is an error. (2.0.2) The name before the `:` is a name (section 2.3) or a keyword: among a call's values, a keyword followed by `:` names a value, since engine values are named `parent`, `to`, `start`, `end` and so on.
+- **Types:** `as` *type* after a parameter's name is for checkers only and never changes what runs. A checker warns ([13](#13-mistakes-and-warnings)) for each value of a call to one of the script's own top-level functions, by name, that is written out plainly (a number, `-` and a number, text without `{ }`, `true`/`false`/`yes`/`no`, `nothing`, a list or a map) and isn't of the parameter's type; values given by name are matched to their parameters. In 1.7.0 a value that is one of the calling function's own variables is checked too, against a parameter of type `number`, `text`, `boolean`, `list`, `map` or `vector`, when the variable's type is certain: every `set` of it in the function (inner functions included) gives a plain value of one type other than `nothing`, and nothing else gives it a value (`for`, `with`, `catch`, `set a, b to`); or it is a parameter with one of those types that the function never sets. A lowercase type that is one edit from a type word is a mistake. A `name...` parameter can't have a type. `function` and `kind` after `as` open no block. In 1.8.0 `list of` *type* and `map of` *type* also say what the items (a map's values) are; the type after `of` can't be `function` or `kind` (a mistake that says to write `as list`). The checks compare only the `list` or `map` part, and the items where they are written out plainly inside `[ ]` or `{ }`. (1.10.0) `set`, `queue`, `priority queue` (also written `priority_queue`) and `grid` are types too, and the first three take `of` *type*; after `as`, `set` is the type, not the statement word. The checker compares a set's items where they are written out in `set_of([...])` (unless the script makes its own `set_of`), and items added later aren't checked. A word one edit from one of these four (`as qeue`) is a warning with the fix, not a mistake, since it passed in 1.9.0.
 - **What it gives back** (1.7.0): `as` *type* right after the `)`, on the same line, is for checkers only, like a parameter's type, for a script's functions and kinds' functions. A checker warns for a `return` whose value is written out plainly (as above) and isn't of that type; `return nothing` and a bare `return` are never warned about. It also warns, at the type, when the function has no `return` with a value and no `fail`. A lone `as` after the `)` with no type after it is read as before.
 - **The rest:** a last parameter written `name...` gets the values given in order after the other parameters, as a new list (`[]` when there are none). The parameters before it work as above; a call needs at least as many values as they have without defaults, and too few is an error that says "at least". The `...` parameter can't have a default or be named.
 - `return` *expression* gives back a value and leaves the function. A function that ends without `return`, or with a bare `return`, gives back `nothing`.
@@ -605,6 +613,18 @@ end
 
   `task.cancel()` stops the task: a waiting task (for time, a frame, `wait until` or an event) at once, so it never runs again; a running one (it cancelled itself, or it is inside a built-in function whose callback cancelled it) before its next instruction. Cancelling a task that has ended does nothing. Its own `try` blocks don't catch a cancel, and tasks it started keep running. Another field name is an error that names the closest one. `is` is true only for the same task, and a task's text is `<task NAME>`, with the started function's name.
 
+### 10.3 Workers
+
+(1.10.0) A **worker** runs a script on a VM of its own, on another thread when the host gives it one.
+
+- `start worker "path"` starts the script at the path (found as `use` finds a script, [12](#12-using-other-scripts); the path is written as text) and gives back the worker. The worker's script runs its top level once, right away, on the starting script's thread, before `start worker` gives back the worker; after that the worker waits for messages. A script that can't be found, or has a mistake, is an error on the `start worker` line, and checkers report it there as a mistake. A worker's script can't start a worker.
+- `tell` *name* *event-name* [ `with` *values* ] (a line that starts with `tell`, a name and an event's first word; a phrase of the script's own that starts with `tell` is tried first) sends a message to the worker in the variable *name* (anything else there is an error). The worker runs its `when` *event-name* blocks for it, receiving the values as for any event. Telling a worker that was stopped is an error.
+- `reply` *event-name* [ `with` *values* ], in a worker's script, sends a message back; anywhere else it is an error. The starting script gets it on a later frame, in its `when` *name* `says` *event-name* blocks, where *name* is the variable the script starts the worker into: a line `set` *name* `to start worker "..."` somewhere in the script. Without such a line, `when bob says hi` is an event named `bob says hi`, as before 1.10.0. When a reply arrives, the block runs only if the script variable *name* holds that worker at that moment, so the worker should be kept in a script variable (set at the top level, or set in a function after the script gives it a value at the top).
+- A message carries copies of its values, made when the line runs: `nothing`, true and false, numbers, text, vectors, lists, maps, grids, queues, priority queues, sets, and objects made from kinds. Values are copied as trees: a value that appears twice in a message (`[a, a]`) arrives as two separate copies. An object arrives as an object of the kind with the same name in the receiving script or a script it uses, with the fields it carried, set without their rules or handlers; `setup` doesn't run. No such kind there drops the message, with an error that names the kind. Any other value (a function, a task, a worker, a kind, a host's object), a value that holds itself, and values nested more than 256 deep are an error on the sending line.
+- A worker handles its messages one at a time, in the order they were sent, each straight through, so it can't wait: `wait`, `wait for`, `over ... frames` and timers in its script are an error when they are reached, and so are MageCap Bellows' engine functions and `self`. Checkers look into the worker's script and report any of them as a mistake on the `start worker` line. A worker has no limit on instructions without a wait ([14](#14-limits)).
+- *worker*`.stop()` ends the worker at its next instruction; messages it hasn't handled and replies not yet delivered are dropped. Stopping a stopped worker does nothing. A worker also ends when the script that started it ends. Its errors and `say` lines reach the host like the starting script's. A worker's text is `<worker FILE>`, with its script's file.
+- A host gives workers threads with `VM::SetWorkerHost`; each worker runs on one thread at a time. Without a worker host (the `forgescript` tool, tests), workers run on the calling thread during `Update`, with the same results.
+
 ---
 
 ## 11. Errors
@@ -671,4 +691,6 @@ A mistake or warning whose message says exactly what to write instead also carri
 | Names taken apart at once | 255 | a mistake |
 | Spots in one grid | 10,000 a side, 1,000,000 in all | an error that says the size it would be |
 | Steps of one text-pattern call (1.9.0) | 10,000,000 | an error: "The pattern ... takes too long on this text" |
-| Instructions without a `wait` | set by the host (MageCap Bellows: 50,000,000 per frame; the `forgescript` tool: none) | an error that stops the task |
+| Instructions without a `wait` | set by the host (MageCap Bellows: 50,000,000 per frame; the `forgescript` tool: none); none in a worker | an error that stops the task |
+| Values in one `tell` or `reply` (1.10.0) | 255 | a mistake |
+| Nesting of the values one message carries (1.10.0) | 256 levels | an error on the line that sends it |

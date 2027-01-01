@@ -176,6 +176,36 @@ namespace ForgeScript {
 			}
 		}
 
+
+		// What comes right before a value's name or a map's key: the bracket or a comma (the lexer keeps no
+		// newlines inside brackets). Only there is a keyword before ':' a name, so a Python-style 'else:'
+		// in a function value written inside a call keeps its keyword and its hint.
+		bool IsNameStart(TokenType type)
+		{
+			return type == TokenType::LeftParen || type == TokenType::LeftBrace || type == TokenType::Comma;
+		}
+
+		// Inside '( )' and '{ }', a keyword right before ':' is a name: a value's name in a call
+		// (create_entity("Sword", parent: self), find_path(start: a, end: b), 2.0.2) or a map's key
+		// ({end: 1}). It becomes a plain word here, so it names nothing else and, as with event names
+		// above, everything that counts blocks from the tokens leaves an 'end:' alone: the compiler, the
+		// formatter, the language server's outline and the settings reader. Nothing else in brackets is
+		// a word followed by ':'.
+		void MarkNamesBeforeColons(std::vector<Token>& tokens)
+		{
+			std::vector<TokenType> open;
+			for (size_t i = 0; i + 1 < tokens.size(); i++)
+			{
+				const TokenType type = tokens[i].Type;
+				if (type == TokenType::LeftParen || type == TokenType::LeftBrace || type == TokenType::LeftBracket)
+					open.push_back(type);
+				else if ((type == TokenType::RightParen || type == TokenType::RightBrace || type == TokenType::RightBracket) && !open.empty())
+					open.pop_back();
+				else if (!open.empty() && open.back() != TokenType::LeftBracket && type != TokenType::Identifier && tokens[i].IsWord() &&
+					tokens[i + 1].Type == TokenType::Colon && i > 0 && IsNameStart(tokens[i - 1].Type))
+					tokens[i].Type = TokenType::Identifier;
+			}
+		}
 	}
 
 	std::vector<Token> Lexer::Tokenize()
@@ -207,6 +237,7 @@ namespace ForgeScript {
 				break;
 		}
 		MarkEventNameWords(tokens);
+		MarkNamesBeforeColons(tokens);
 		return std::move(m_Tokens);
 	}
 

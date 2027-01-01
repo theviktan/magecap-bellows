@@ -2208,6 +2208,21 @@ namespace ForgeScript {
 		bool member = false;
 		const std::string receiver = ReceiverBefore(line, wordStart, member);
 
+		// A keyword right before ':' after '(', '{' or ',' is a value's name or a map's key (2.0.2:
+		// create_entity("Sword", parent: self)), not the keyword, so its help would mislead.
+		if (FindKeywordHelp(word))
+		{
+			size_t after = wordEnd;
+			while (after < line.size() && (line[after] == ' ' || line[after] == '\t'))
+				after++;
+			size_t before = wordStart;
+			while (before > 0 && (line[before - 1] == ' ' || line[before - 1] == '\t'))
+				before--;
+			if (after < line.size() && line[after] == ':' && before > 0 &&
+				(line[before - 1] == '(' || line[before - 1] == '{' || line[before - 1] == ','))
+				return Json();
+		}
+
 		// The event's name in a 'when' or 'wait for': what sends it, and the values it carries.
 		size_t eventStart = 0;
 		size_t eventEnd = 0;

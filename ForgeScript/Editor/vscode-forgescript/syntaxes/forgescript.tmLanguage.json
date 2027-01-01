@@ -7,12 +7,18 @@
 		{ "include": "#strings" },
 		{ "include": "#numbers" },
 		{ "include": "#definitions" },
+		{ "include": "#names" },
 		{ "include": "#keywords" },
 		{ "include": "#constants" },
 		{ "include": "#calls" },
 		{ "include": "#operators" }
 	],
 	"repository": {
+		"names": {
+			"comment": "A word right before ':' is a value's name in a call or a map's key, even a keyword (2.0.2): parent: self, end: b, {if: 1}.",
+			"match": "\\b[A-Za-z_][A-Za-z0-9_]*(?=\\s*:)",
+			"name": "variable.parameter.forge"
+		},
 		"comments": {
 			"patterns": [
 				{ "name": "comment.block.forge", "begin": "#\\[", "end": "\\]#" },

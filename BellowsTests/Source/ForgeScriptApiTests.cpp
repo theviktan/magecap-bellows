@@ -127,7 +127,12 @@ TEST_CASE("ForgeScript creates entities, uses materials and colors")
 		"say renderer.color\n"
 		"say get_entities(\"MeshRenderer\").length\n"
 		"say is_key_down(\"W\")\n"
-		"say is_mouse_down()\n",
+		"say is_mouse_down()\n"
+		// 'parent' is a keyword, and a value's name too (2.0.2).
+		"set named to create_entity(\"Named\", parent: holder)\n"
+		"say named.parent is holder\n"
+		"function make(h)\n\treturn create_entity(\"Inner\", parent: h)\nend\n"
+		"say make(holder).parent is holder\n",
 		"scene.forge");
 
 	INFO(h.AllErrors());
@@ -143,7 +148,9 @@ TEST_CASE("ForgeScript creates entities, uses materials and colors")
 		"[0, 0, 1, 1]\n"
 		"1\n"
 		"false\n"
-		"false\n"));
+		"false\n"
+		"true\n"
+		"true\n"));
 	CHECK(scene->FindEntityByName("Child"));
 }
 

@@ -248,3 +248,20 @@ TEST_CASE("FormatterReadsEndInAnEventNameAsAWord")
 		"\twait for round end\n"
 		"end\n"));
 }
+
+// 2.0.2 (Jan 1 2027): a value named 'end' or a map key 'end' closes nothing.
+TEST_CASE("FormatterReadsEndBeforeAColonAsAName")
+{
+	CHECK_EQ(Formatted(
+		"function go(a, b)\n"
+		"set route to find_path(start: a, end: b)\n"
+		"set marks to {end: 1}\n"
+		"return route\n"
+		"end\n"),
+		std::string(
+		"function go(a, b)\n"
+		"\tset route to find_path(start: a, end: b)\n"
+		"\tset marks to {end: 1}\n"
+		"\treturn route\n"
+		"end\n"));
+}

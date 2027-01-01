@@ -1053,6 +1053,7 @@ attack(target: goblin, damage: 25)   # any order once they're named
 - The names are the function's own parameter names. A misspelled one gets a "Did you mean" hint.
 - It works for your functions, functions in kinds (and `new`), function values and `start`.
 - (1.9.0) It works for MageCap Bellows' functions too, with the names in the Scripting API: `raycast(my position, vector(0, -1, 0), ignore: self)` passes through the player and keeps the distance's default. Their methods and the type names that make things take names as well: `Material("Gold", roughness: 0.2)`. The Script Editor warns about a name an engine function or constructor doesn't have before the game runs.
+- (2.0.2) A name can be a ForgeScript word, as some engine values' names are: `create_entity("Sword", parent: self)`, `find_path(start: here, end: there)`. In a call's brackets, a word followed by `:` is always a name.
 - ForgeScript's own built-in functions, such as `max`, `round` and `random`, take their values in order: many have more than one form, like `random(n)` and `random(a, b)`.
 
 ### Any number of values

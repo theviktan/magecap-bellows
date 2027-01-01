@@ -179,3 +179,22 @@ TEST_CASE("LexerEventNamesHoldPlainWords")
 	CHECK(Types("when my health changes\n")[1] == T::My);
 	CHECK(Types("say reply end\n") == std::vector<T>{ T::Identifier, T::Identifier, T::End, T::Newline, T::Eof });
 }
+
+// 2.0.2 (Jan 1 2027): inside '( )' and '{ }' a keyword right before ':' is a name (a value's name in a
+// call, or a map's key), so an 'end:' closes no block in any tool that counts blocks from the tokens.
+TEST_CASE("LexerKeywordsBeforeAColonInBracketsAreNames")
+{
+	using T = TokenType;
+	CHECK(Types("f(start: 1, end: 2)\n") == std::vector<T>{ T::Identifier, T::LeftParen, T::Identifier, T::Colon, T::Number, T::Comma,
+		T::Identifier, T::Colon, T::Number, T::RightParen, T::Newline, T::Eof });
+	CHECK(Types("set m to {if: 1}\n") == std::vector<T>{ T::Set, T::Identifier, T::To, T::LeftBrace, T::Identifier, T::Colon, T::Number,
+		T::RightBrace, T::Newline, T::Eof });
+	CHECK(Types("g([{to: 1}])\n")[4] == T::Identifier);
+	// Without a ':' after them, or outside brackets, the words keep their meaning.
+	CHECK(Types("f(not done, nothing)\n") == std::vector<T>{ T::Identifier, T::LeftParen, T::Not, T::Identifier, T::Comma, T::Nothing,
+		T::RightParen, T::Newline, T::Eof });
+	CHECK(Types("say [not done]\n")[2] == T::Not);
+	// Only right after '(', '{' or ',': a Python-style 'else:' in a function value written in a call keeps its keyword.
+	const std::vector<T> inCall = Types("f(function(x) if x then say 1 else: say 2 end)\n");
+	CHECK(std::find(inCall.begin(), inCall.end(), T::Else) != inCall.end());
+}
