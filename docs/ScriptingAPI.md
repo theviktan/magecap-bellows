@@ -471,7 +471,7 @@ if bellows.is_action_pressed("jump") and self.on_ground:
 | `get_gravity()` / `set_gravity(Vec3)` | Scene gravity (default `(0, -9.81, 0)`). |
 | `get_render_scale()` / `set_render_scale(scale)` | How much of the view's width and height the scene is drawn at, then brought up to full size, for speed (1 = full size, 0.5 = half; kept from 0.5 to 1). For a game's graphics menu: Quality is about 0.67, Balanced 0.58, Performance 0.5. With TAA on, the detail is rebuilt over the frames. Sprites, text and game UI are drawn at full size. |
 | `get_sharpness()` / `set_sharpness(amount)` | How much the picture is sharpened (0 to 1, default 0.25), when TAA is on or the render scale is below 1. |
-| `raycast(origin, direction, max_distance=1000, ignore=None)` | First physics collider hit, as a `RaycastHit` (`entity`, `point`, `normal`, `distance`) or `None`. Play mode only. `ignore` is an entity the ray passes through, usually the caster: a ray that starts inside a collider hits it at distance 0, so a ground check from a player's middle passes its own entity: `ignore=self.entity` in a Python script (where `self` is the script), `raycast(my position, vector(0, -1, 0), 1.1, ignore: self)` in ForgeScript (1.9.0 and later; in order, `self` is the fourth value). From ForgeScript, every function, method and constructor here takes its values by these names too. |
+| `raycast(origin, direction, max_distance=1000, ignore=None)` | First physics collider hit, as a `RaycastHit` (`entity`, `point`, `normal`, `distance`) or `None`. Play mode only. `ignore` is an entity the ray passes through, usually the caster: a ray that starts inside a collider hits it at distance 0, so a ground check from a player's middle passes its own entity: `ignore=self.entity` in a Python script (where `self` is the script), `raycast(my position, vector(0, -1, 0), 1.1, ignore: self)` in ForgeScript (1.9.0 and later; in order, `self` is the fourth value). From ForgeScript, every function, method and constructor here takes its values by these names too, including names that are ForgeScript words, like `parent:`, `to:`, `start:` and `end:` (2.0.2 and later). |
 | `sphere_cast(origin, radius, direction, max_distance=1000, ignore=None, triggers=False)` | Sweeps a ball along `direction` and returns the first physics collider it meets, as a `RaycastHit` or `None`: a ray with a thickness, for a thrown ball's path, a wide bullet or "is there room to move here". Its `point` is where the ball touched, its `normal` faces back toward the sweep, and its `distance` is how far the ball went (0 when it starts touching something). Play mode only. `ignore` is an entity it passes through, usually the caster. Triggers don't stop it unless `triggers=True`. |
 | `box_cast(origin, half_extents, direction, max_distance=1000, rotation=(0, 0, 0), ignore=None, triggers=False)` | The same, sweeping a box (half its size each way, turned by `rotation` in degrees, like an entity's). |
 | `capsule_cast(origin, radius, height, direction, max_distance=1000, ignore=None, triggers=False)` | The same, sweeping an upright capsule: `height` is the whole capsule's (at least twice `radius`) and `origin` its middle, so it can ask where a character would stop before it moves. |
@@ -1295,7 +1295,7 @@ ForgeScript:
 
 ```forge
 # Made under the character, its own place starts at zero: right on the bone.
-set sword to create_entity("Sword", self)
+set sword to create_entity("Sword", parent: self)
 set sword.add_component("MeshRenderer").mesh to "Models/Sword.glb"
 set sword.add_component("BoneAttachment").bone to "RightHand"
 ```
@@ -1464,19 +1464,21 @@ with **Preview** on, in the editor); a paused game, or an inactive entity, holds
 `SpriteRenderer` when the entity has none.
 * `frames` (a `.bspriteframes` asset path; changing it starts its start clip again), `start_clip` (the
   clip played or shown when the game starts; empty plays the set's first), `start_frame` (the frame it
-  starts on, from 0; also the one the editor shows), `play_on_start` (off: it shows the start frame,
-  still, until a script plays a clip), `speed` (-10 to 10, times as fast; negative plays backward).
+  starts on, from 0 in Python and from 1 in ForgeScript; also the one the editor shows),
+  `play_on_start` (off: it shows the start frame, still, until a script plays a clip), `speed` (-10 to
+  10, times as fast; negative plays backward).
 * `clip` (the clip shown, or `""` for none: the sprite then shows its own `texture`), `frame` (the frame
-  shown, from 0; set it to jump to one while the game is playing), `frame_count`, `playing`, `looping`
-  (the clip's own setting), `length` (seconds at speed 1), `clips` (the set's clip names).
+  shown, from 0 in Python and from 1 in ForgeScript; set it to jump to one while the game is playing),
+  `frame_count`, `playing`, `looping` (the clip's own setting), `length` (seconds at speed 1), `clips`
+  (the set's clip names).
 * `play(clip)` plays a clip from its first frame (its last when `speed` is negative). Asking for the
   clip that's already playing changes nothing, and resumes it if paused, so it's safe every frame; one
   that ended or was stopped starts over. An unknown clip raises `ValueError` listing the clips. Only
   while the game is playing.
 * `stop()` holds the frame (playing the clip again starts it over), `pause()` holds it (`resume()` or
   `play` with the same clip goes on).
-* `events(clip="")` lists a clip's frame events as `[frame, name]` pairs, frames from 0 (`""` for the
-  clip shown); an unknown clip raises `ValueError`.
+* `events(clip="")` lists a clip's frame events as `[frame, name]` pairs, frames from 0 in Python and
+  from 1 in ForgeScript (`""` for the clip shown); an unknown clip raises `ValueError`.
 
 A clip that doesn't loop holds its last frame at its end and sends **`animation finished`** with the
 entity and the clip's name, like a 3D `Animator`. A frame with an **Event** (set in the Sprite Frames
@@ -1524,7 +1526,8 @@ level (background, ground, decoration) is its own TileMap; they can share a tile
 * `tileset` (a `.btileset` asset path), `cell_size` (`Vec3`, x and y used, 0.001 to 10000; world units
   before the entity's scale), `color` (`Vec4`, multiplies every tile), `sorting_layer`,
   `order_in_layer`, `visible`, `collision`.
-* `set_cell(x, y, tile)` (a tile from 0, or -1 to empty the cell), `get_cell(x, y)` (-1 when empty),
+* `set_cell(x, y, tile)` (a tile from 0 in Python or from 1 in ForgeScript; -1 in Python, 0 in
+  ForgeScript, empties the cell), `get_cell(x, y)` (-1 in Python and 0 in ForgeScript when empty),
   `erase_cell(x, y)`, `fill(x1, y1, x2, y2, tile)` (every cell of the rectangle between two corner
   cells; at most 1,000,000 cells; returns how many changed), `clear()`.
 * `cell_count`, `used_cells` (vectors `(x, y, 0)`, row by row from the bottom), `is_solid(x, y)`,
@@ -1817,7 +1820,7 @@ set sparks.gravity_scale to 1.0
 sparks.play()   # A burst of sparks every time it's called
 
 # A shockwave: a flat ring that bursts outward, flashing white then fading to blue
-set ring to create_entity("Shockwave", self)
+set ring to create_entity("Shockwave", parent: self)
 set wave to ring.add_component("ParticleEmitter")
 set wave.shape to "ring"
 set wave.outward to true
@@ -2836,7 +2839,7 @@ effects). Unknown bus names raise `ValueError`.
 | `set_bus_volume(bus, volume)` / `get_bus_volume(bus)` | A bus's volume (1 = normal, 0 = silent, up to 4). |
 | `set_bus_muted(bus, muted=True)` / `is_bus_muted(bus)` | Mutes or unmutes a bus; its volume is kept for unmuting. |
 | `bus_effects(bus)` | The effects a bus's sound runs through, in order (`["low_pass", "reverb"]`). |
-| `add_bus_effect(bus, effect)` | Adds an effect at the end of the chain, with its default settings; returns its number (the first is 0). A bus holds up to 8. |
+| `add_bus_effect(bus, effect)` | Adds an effect at the end of the chain, with its default settings; returns its number (the first is 0 in Python and 1 in ForgeScript). A bus holds up to 8. |
 | `remove_bus_effect(bus, index)` | Removes one; the ones after it move up. |
 | `set_bus_effect(bus, index, setting, value)` / `get_bus_effect(bus, index, setting)` | One setting of an effect, kept in its range. A reverb or delay keeps ringing through the change. |
 | `set_bus_effect_enabled(bus, index, enabled=True)` / `is_bus_effect_enabled(bus, index)` | Turns an effect off and on, keeping it and its settings. |
@@ -3152,10 +3155,10 @@ wave.points = [(p.x, 0.3 * math.sin(p.x + bellows.time() * 2.0), p.z) for p in w
 `Mesh(name)` makes a mesh a script builds from points and triangles, empty until `build` builds it. Its
 `path`, `"Runtime/Meshes/<name>.glb"`, goes wherever a mesh path goes: a MeshRenderer's `mesh`, Mesh
 Instances, a Path Spawner. Points are in the entity's own space, like a model's. `build(points, triangles,
-normals=[], uvs=[], colors=[])` builds it anew: `triangles` lists three point numbers (counted from 0) per triangle,
-counter-clockwise seen from its front. Without `normals` they're worked out from the triangles, smooth
-where triangles share a point (give a corner its own points to keep it sharp), and worked out again
-whenever the points move. Without `uvs`, every point's is 0. UVs are `Vec3`s whose `z` is ignored.
+normals=[], uvs=[], colors=[])` builds it anew: `triangles` lists three point numbers (counted from 0
+in Python and from 1 in ForgeScript) per triangle, counter-clockwise seen from its front. Without
+`normals` they're worked out from the triangles, smooth where triangles share a point (give a corner
+its own points to keep it sharp), and worked out again whenever the points move. Without `uvs`, every point's is 0. UVs are `Vec3`s whose `z` is ignored.
 `colors`, one per point, multiply the material's color (and its alpha), as a glTF model's point colors do;
 left out, the mesh has none and shows the material's color.
 
@@ -3186,9 +3189,9 @@ model.
 
 ## Tilesets
 
-A tileset (`.btileset`) is one image cut into a grid of tiles, numbered from 0 left to right, then top
-to bottom, and which of them are solid or one-way platforms. TileMaps name it by its path, so every map using it changes
-when it does. The editor makes them (Content panel: **+ > TileSet**, or right-click an image >
+A tileset (`.btileset`) is one image cut into a grid of tiles, numbered left to right, then top to
+bottom (from 0 in Python, from 1 in ForgeScript), and which of them are solid or one-way platforms.
+TileMaps name it by its path, so every map using it changes when it does. The editor makes them (Content panel: **+ > TileSet**, or right-click an image >
 **Create TileSet**); scripts can too:
 
 ForgeScript:
@@ -3286,7 +3289,7 @@ The file is JSON. Each tile with anything set has one entry (old files with only
 A sprite frames set (`.bspriteframes`) holds a character's or object's animation clips: each clip has a
 name, a rate (`Fps`, 0.1 to 1000), whether it loops, and its frames in order. A frame is a cell of the
 clip's sheet (an image cut into a grid of equal cells, numbered from 0 left to right, then top to
-bottom, past its margin and spacing, like a tileset's tiles) or an image of its own, shown whole; each
+bottom, past its margin and spacing, as the file's `Cell` gives them) or an image of its own, shown whole; each
 frame can show longer than the others (`Duration` 2 holds it twice as long), and can send an animation
 event as it starts to show (`Event`, up to 64 characters; see [Animation events](#animation-events)).
 Clip names are unique in a set. SpriteAnimators name a set by its path, so editing it in the editor changes every sprite playing it.

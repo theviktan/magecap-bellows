@@ -2927,7 +2927,7 @@ namespace ForgeScript {
 				{
 					CallValue value;
 					size_t first = start;
-					if (m_Tokens[first].Type == TokenType::Identifier && first + 1 < i && m_Tokens[first + 1].Type == TokenType::Colon)
+					if (m_Tokens[first].IsWord() && first + 1 < i && m_Tokens[first + 1].Type == TokenType::Colon)
 					{
 						value.Name = std::string(m_Tokens[first].Lexeme);
 						first += 2;
@@ -6080,7 +6080,9 @@ namespace ForgeScript {
 		}
 
 		// The values of a call. Values can be named, after the others: attack(goblin, damage: 25). Names
-		// are matched to the function's parameters when it runs (NamedArgs, just before the call).
+		// are matched to the function's parameters when it runs (NamedArgs, just before the call). A name
+		// can be a keyword, since engine settings are named 'parent', 'to', 'start' and so on:
+		// create_entity("Sword", parent: self). Nothing else in a call's values is a word followed by ':'.
 		uint8_t ArgumentList(std::vector<Token>* outNameTokens = nullptr)
 		{
 			PushStopWords(nullptr);
@@ -6090,7 +6092,7 @@ namespace ForgeScript {
 			{
 				do
 				{
-					if (Check(TokenType::Identifier) && Peek(1).Type == TokenType::Colon)
+					if (Current().IsWord() && Peek(1).Type == TokenType::Colon)
 					{
 						const Token nameToken = Current();
 						std::string name(nameToken.Lexeme);

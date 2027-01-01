@@ -51,3 +51,6 @@ say problem_of(function() attack(damage: 1) end)        # expect: 'attack' needs
 say problem_of(function() attack("a", target: "b") end) # expect: 'attack' was given 'target' twice.
 say problem_of(function() max(1, b: 2) end)             # expect: 'max' is built in, so its values can't be named. Give them in order.
 say problem_of(function() attack("a", tagret: 1) end)   # expect: 'attack' has no value called 'tagret'. Did you mean 'target'?
+
+# (2.0.2) A keyword can be a name, as engine values like 'parent' and 'to' are; a script function has no such value.
+say problem_of(function() attack("a", to: 1) end)       # expect: 'attack' has no value called 'to'.

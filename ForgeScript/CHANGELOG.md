@@ -7,6 +7,18 @@ with new language or tool features, the patch number with fixes.
 
 Built by MageCap Games. AI tools assist with development; every change is directed, reviewed and tested by a human developer before release.
 
+## 2.0.2 (not released yet)
+
+- **A value's name in a call can be a keyword** (Ron, Jan 1): `create_entity("Sword", parent: self)`,
+  `instantiate(path, parent: holder)`, `tween(e, "position", to: v)`, ScreenEffects' `move_effect(1, to: 2)`
+  and `find_path(start: a, end: b)` stopped with a mistake at the keyword, so these engine values could
+  only be given in order. Among a call's values, a keyword followed by `:` is now a name, as map keys
+  already were. The checkers warn about one the function doesn't have, as for other names.
+- **Docs:** the Specification describes 2.0.2. It said 1.6.0 and had no rules for 1.10.0's loops spread
+  over frames and worker scripts (section 5.5 and a new 10.3). The Scripting API's prose says where a
+  number counts from 0 in Python and from 1 in ForgeScript (SpriteAnimator frames, tiles, bus effects,
+  a Mesh's triangle points), so a section read on its own isn't misleading.
+
 ## 2.0.1 (2026-12-30)
 
 - **SpriteAnimator `events()` gives frames from 1** (Ron, Dec 28), like `frame`, `start_frame` and the

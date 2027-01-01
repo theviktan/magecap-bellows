@@ -707,8 +707,6 @@ TEST_CASE("APhraseIsUsableBesideALocalWithItsFirstWord")
 		"\tsay move[1]\n"            // the local
 		"end\n"
 		"run()\n", "t.forge");
-	for (const std::string& error : h.Errors)
-		MESSAGE(error);
 	CHECK(h.Errors.empty());
 	CHECK_EQ(moved, std::string("box to 5;"));
 	CHECK_EQ(h.Output, std::string("3\n4\nr\nr\nr\n7\n"));
@@ -1173,6 +1171,72 @@ TEST_CASE("HostFunctionsWithValueNamesTakeNamedValues")
 		"'hit' has no value called 'tims'. Did you mean 'times'?\n"));
 }
 
+TEST_CASE("HostValueNamesThatAreKeywordsCanBeNamed")
+{
+	// Engine values are named 'parent', 'to', 'start', 'end' and so on (2.0.2). In a call's brackets a
+	// keyword followed by ':' is a named value, as a plain name is.
+	Harness h;
+	h.Machine.RegisterFunction("place", AnyArity, [](CallContext& c)
+	{
+		std::string given;
+		for (size_t i = 0; i < 3; i++)
+			given += c.IsGiven(i) ? c.GetVM().ToText(c.Arg(i)) : "-";
+		return c.GetVM().MakeText(given);
+	}, { "name", "parent", "to" });
+	h.Machine.RegisterFunction("route", 2, [](CallContext& c)
+	{
+		return c.GetVM().MakeText(c.GetVM().ToText(c.Arg(0)) + ">" + c.GetVM().ToText(c.Arg(1)));
+	}, { "start", "end" });
+	NativeType entityType = MakeEntityType();
+	entityType.Methods["move_effect"] = { AnyArity, [](CallContext& c)
+	{
+		return Value::FromNumber(c.Number(0) * 10 + c.Number(1));
+	}, { "from", "to" } };
+	FakeEntity enemy{ "Enemy" };
+	h.Machine.SetSharedGlobal("enemy", h.Machine.MakeNative(entityType, &enemy));
+
+	h.Machine.Load(
+		"say place(\"a\", parent: 1)\n"
+		"say place(\"b\", to: 2)\n"
+		"say place(to: 3, parent: 4, name: \"c\")\n"
+		"say route(start: 1, end: 2)\n"
+		"say route(end: 2, start: 1)\n"
+		"say enemy.move_effect(1, to: 2)\n"
+		// Without a ':' after them, the words in a call's values mean what they did before.
+		"say place(\"d\", 5 if true otherwise 6, not false)\n"
+		"if place(\"e\", parent: 1) is \"e1-\" then\n\tsay \"then still works\"\nend\n"
+		"function problem_of(f)\n\ttry\n\t\tf()\n\tcatch p\n\t\treturn p\n\tend\nend\n"
+		"say problem_of(function() place(\"x\", start: 1) end)\n",
+		"t.forge");
+	for (const std::string& error : h.Errors)
+		MESSAGE(error);
+	CHECK(h.Errors.empty());
+	CHECK_EQ(h.Output, std::string(
+		"a1-\n"
+		"b-2\n"
+		"c43\n"
+		"1>2\n"
+		"1>2\n"
+		"12\n"
+		"d5true\n"
+		"then still works\n"
+		"'place' has no value called 'start'.\n"));
+
+	// The rules for named values hold for these names too, before the script runs.
+	const auto errorsOf = [](const std::string& source)
+	{
+		Harness other;
+		other.Machine.RegisterFunction("place", AnyArity, [](CallContext&) { return Value(); }, { "name", "parent", "to" });
+		other.Machine.Load(source, "t.forge");
+		std::string all;
+		for (const std::string& error : other.Errors)
+			all += error + "\n";
+		return all;
+	};
+	CHECK_CONTAINS(errorsOf("say place(\"x\", parent: 1, parent: 2)\n"), "'parent' is named twice in this call.");
+	CHECK_CONTAINS(errorsOf("say place(to: 1, \"x\")\n"), "Put the named values after the others");
+}
+
 TEST_CASE("CheckersWarnAboutValueNamesAHostFunctionDoesntHave")
 {
 	// From an API description, as the language server and forgescript --check give it...
@@ -1184,6 +1248,15 @@ TEST_CASE("CheckersWarnAboutValueNamesAHostFunctionDoesntHave")
 	REQUIRE(warnings.size() == 1);
 	CHECK_EQ(warnings[0].Message, std::string("'raycast' has no value called 'ignor'. Did you mean 'ignore'?"));
 	CHECK_EQ(warnings[0].Line, 1);
+
+	// A keyword as the name (2.0.2): checked the same way.
+	const std::unordered_map<std::string, std::vector<std::string>> entityParams = { { "create_entity", { "name", "parent" } } };
+	warnings = described.FindWarnings(
+		"set sword to create_entity(\"Sword\", parent: nothing)\n"
+		"set shield to create_entity(\"Shield\", to: nothing)\n", "t.forge", { "create_entity" }, entityParams);
+	REQUIRE(warnings.size() == 1);
+	CHECK_EQ(warnings[0].Message, std::string("'create_entity' has no value called 'to'."));
+	CHECK_EQ(warnings[0].Line, 2);
 
 	// ...or from the native the host registered, as the Bellows Script Editor's checker has it.
 	VM registered;
