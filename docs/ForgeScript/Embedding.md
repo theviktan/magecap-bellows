@@ -189,7 +189,7 @@ m_VM.RegisterFunction("spawn", ForgeScript::AnyArity, [this](ForgeScript::CallCo
 // Script:  spawn("Bullet", at: my position)
 ```
 
-A function registered without names takes its values in order, and naming one is an error. Values the host wants every script to see go in shared globals: `m_VM.SetSharedGlobal("gravity", ForgeScript::Value::FromNumber(9.81));`.
+A name can be a ForgeScript keyword, like `to` or `parent` (2.0.2): scripts write `move(crate, to: dock)`. A function registered without names takes its values in order, and naming one is an error. Values the host wants every script to see go in shared globals: `m_VM.SetSharedGlobal("gravity", ForgeScript::Value::FromNumber(9.81));`.
 
 **CallContext helpers:** `Arg(i)`, `Count()`, `IsGiven(i)`, `Number(i)`, `Integer(i)`, `Bool(i)`, `Text(i)`, `ListArg(i)`, `MapArg(i)`, `VectorArg(i)`, `FunctionArg(i)`, `NativeArg<T>(i, type)`, `Self()`, `SelfAs<T>(type)`, `Error(message)`, `GetVM()`.
 
