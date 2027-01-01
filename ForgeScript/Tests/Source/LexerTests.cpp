@@ -194,4 +194,7 @@ TEST_CASE("LexerKeywordsBeforeAColonInBracketsAreNames")
 	CHECK(Types("f(not done, nothing)\n") == std::vector<T>{ T::Identifier, T::LeftParen, T::Not, T::Identifier, T::Comma, T::Nothing,
 		T::RightParen, T::Newline, T::Eof });
 	CHECK(Types("say [not done]\n")[2] == T::Not);
+	// Only right after '(', '{' or ',': a Python-style 'else:' in a function value written in a call keeps its keyword.
+	const std::vector<T> inCall = Types("f(function(x) if x then say 1 else: say 2 end)\n");
+	CHECK(std::find(inCall.begin(), inCall.end(), T::Else) != inCall.end());
 }

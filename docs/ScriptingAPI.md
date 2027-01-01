@@ -2315,8 +2315,8 @@ entity's `Text` as its label. The editor's **Create > UI** menu makes each one r
   read-only `selected_text`. A click or `ui_accept` opens a list of the options, one
   row each, under it (or above it when there is no room below). The open list takes every input:
   pointing highlights, a click or `ui_accept` picks, `ui_up`/`ui_down` move, and `ui_cancel` or a click
-  outside closes it. Picking another option raises `changed (index, entity)`. The entity's `Text`
-  always shows the selected option.
+  outside closes it. Picking another option raises `changed (index, entity)`, with the option's
+  number counted as `selected` is. The entity's `Text` always shows the selected option.
 * `UITextInput`: a field the player types into. Its text is the entity's `Text` (whose font, size and
   color it uses), so `entity.text` reads it. `placeholder` (shown dimmed while it's empty),
   `multi_line` (Enter starts a new line, Ctrl+Enter submits, and long lines wrap at the field's

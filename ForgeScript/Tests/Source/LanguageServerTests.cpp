@@ -1933,3 +1933,14 @@ TEST_CASE("OutlineReadsEndBeforeAColonAsAName")
 	CHECK_EQ(outline[0].EndLine, 3);
 	CHECK_EQ(outline[1].StartLine, 4);
 }
+
+// 2.0.2 (Jan 1 2027): hover on a keyword used as a value's name ('parent:') doesn't explain the keyword.
+TEST_CASE("HoverLeavesAKeywordNameAlone")
+{
+	Session session;
+	const std::string uri = "file:///tmp/keyword-names.forge";
+	session.Open(uri, "set sword to create_entity(\"Sword\", parent: self)\nif true then\n\tsay 1\nend\n");
+	CHECK(HoverText(session.At("textDocument/hover", uri, 0, 38)).empty());
+	// Elsewhere the keyword keeps its help.
+	CHECK_FALSE(HoverText(session.At("textDocument/hover", uri, 1, 1)).empty());
+}
