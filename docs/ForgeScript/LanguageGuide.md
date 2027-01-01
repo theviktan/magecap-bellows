@@ -2,7 +2,7 @@
 
 ForgeScript is a scripting language for games. It reads like plain English, it is short to type, and it was built to drive a game engine: moving entities, reacting to events, waiting for time to pass, and organizing game objects.
 
-This guide teaches the whole language step by step. Every example is real ForgeScript code you can run. When you know the basics, the [Cookbook](Cookbook.md) has thirty ready-made recipes for common game tasks.
+This guide teaches the whole language step by step. Every example is real ForgeScript code you can run. When you know the basics, the [Cookbook](Cookbook.md) has thirty-two ready-made recipes for common game tasks.
 
 **How to try the examples:** open a terminal in the folder that holds `forgescript.exe` (Windows) or `forgescript` (Linux) and either:
 
@@ -34,7 +34,7 @@ This guide teaches the whole language step by step. Every example is real ForgeS
 19. [Rules worth remembering](#19-rules-worth-remembering)
 20. [Menus and HUDs](#20-menus-and-huds)
 
-For a one-page list of everything, see [Reference.md](Reference.md). The exact rules, for when you need a precise answer, are in [Specification.md](Specification.md). Already know Python or GDScript? [ComingFromPythonAndGDScript.md](ComingFromPythonAndGDScript.md) shows the same code in all three.
+For a one-page list of everything, see [Reference.md](Reference.md). The exact rules, for when you need a precise answer, are in [Specification.md](Specification.md). Already know Python or GDScript? [ComingFromPythonAndGDScript.md](ComingFromPythonAndGDScript.md) shows the same code in all three. Everything the engine gives scripts is in [EngineAPI.md](EngineAPI.md), and [ForAI.md](ForAI.md) is the page to give an AI assistant.
 
 ---
 

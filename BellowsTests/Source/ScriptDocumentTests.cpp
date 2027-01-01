@@ -13,6 +13,7 @@
 #include <ForgeScript/VM/VM.h>
 
 #include <algorithm>
+#include <cctype>
 #include <set>
 #include <string>
 
@@ -498,3 +499,85 @@ TEST_CASE("The Script Editor colors every ForgeScript keyword, each in one color
 			CHECK(seen.insert(word).second);
 		}
 }
+
+namespace {
+
+	// The value names of one line, found the way the Script Editor's highlighter walks it: a token at a
+	// time, skipping spaces, text and comments, giving ForgeScriptValueNameAt each token's start.
+	std::vector<std::pair<size_t, size_t>> ValueNamesOf(std::string_view line)
+	{
+		std::vector<std::pair<size_t, size_t>> names;
+		bool afterOpen = false;
+		size_t i = 0;
+		while (i < line.size())
+		{
+			const char c = line[i];
+			if (c == ' ' || c == '\t')
+			{
+				i++;
+			}
+			else if (line.substr(i, 2) == "#[")
+			{
+				const size_t close = line.find("]#", i + 2);
+				i = close == std::string_view::npos ? line.size() : close + 2;
+			}
+			else if (c == '#')
+			{
+				break;
+			}
+			else if (c == '"')
+			{
+				for (i++; i < line.size() && line[i] != '"'; i++)
+				{
+					if (line[i] == '\\')
+						i++;
+				}
+				i++;
+			}
+			else if (const size_t length = ForgeScriptValueNameAt(line.substr(i), afterOpen); length > 0)
+			{
+				names.emplace_back(i, length);
+				i += length;
+			}
+			else
+			{
+				// The highlighter takes a whole word, or one character.
+				size_t next = i + 1;
+				if (std::isalpha(static_cast<unsigned char>(c)) || c == '_')
+				{
+					while (next < line.size() && (std::isalnum(static_cast<unsigned char>(line[next])) || line[next] == '_'))
+						next++;
+				}
+				i = next;
+			}
+		}
+		return names;
+	}
+
+}
+
+TEST_CASE("The Script Editor colors a value's name in a call as a name, even a ForgeScript word")
+{
+	// ForgeScript 2.0.2: 'parent', 'to', 'start' and 'end' name values (create_entity("Sword", parent: self)).
+	using Names = std::vector<std::pair<size_t, size_t>>;
+	CHECK(ValueNamesOf("set sword to create_entity(\"Sword\", parent: self)") == Names { { 36, 6 } });
+	CHECK(ValueNamesOf("set r to find_path(start: a, end: b)") == Names { { 19, 5 }, { 29, 3 } });
+	CHECK(ValueNamesOf("set m to {if: 1, to : 2}") == Names { { 10, 2 }, { 17, 2 } });
+	CHECK(ValueNamesOf("attack(goblin, crit: 5)") == Names { { 15, 4 } });
+	// Elsewhere the words keep their color: not after '(', '{' or ',', in text, in a comment, or without ':'.
+	CHECK(ValueNamesOf("set x to 1 if ready otherwise 2").empty());
+	CHECK(ValueNamesOf("say \"(to: x)\"").empty());
+	CHECK(ValueNamesOf("say 1  # f(to: x)").empty());
+	CHECK(ValueNamesOf("f(#[ a note ]# to: x)") == Names { { 15, 2 } });
+	CHECK(ValueNamesOf("f(to, end)").empty());
+	CHECK(ValueNamesOf("f(function(x) if x then say 1 else: say 2 end)").empty());
+
+	// The token-by-token form the highlighter calls.
+	bool afterOpen = false;
+	CHECK(ForgeScriptValueNameAt("(", afterOpen) == 0);
+	CHECK(afterOpen);
+	CHECK(ForgeScriptValueNameAt("end: b)", afterOpen) == 3);
+	CHECK_FALSE(afterOpen);
+	CHECK(ForgeScriptValueNameAt("end: b)", afterOpen) == 0);
+}
+
