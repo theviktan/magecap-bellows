@@ -81,7 +81,8 @@ namespace Bellows {
 				std::array<bc7enc_compress_block_params, 4> retries { c_Effect, c_Effect, c_Effect, c_Effect };
 				retries[0].m_weights[3] = 2048;
 				// The most alpha can weigh: bc7enc multiplies a perceptual weight by 4 and an alpha error
-				// (up to 255 squared) by that in 32 bits, which 8192 keeps below 2^32.
+				// (up to 255 squared) by that in 32 bits, which 8192 keeps below 2^31 (its mode 7 partition
+				// estimate adds a pixel's errors in a signed int; its rough selectors keep that below 2^31 too).
 				for (size_t i = 1; i < retries.size(); i++)
 					retries[i].m_weights[3] = 8192;
 				retries[1].m_mode_mask = 1u << 5;

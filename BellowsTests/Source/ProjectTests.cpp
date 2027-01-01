@@ -482,8 +482,8 @@ class Checker(bellows.Script):
 	REQUIRE(crate.SavePNG(assets / "Textures" / "Added.png"));
 	REQUIRE(FileSystem::WriteTextFile(assets / "Scenes" / "Overrides.bscene", R"({ "Scene": "Overrides", "Entities": [ { "ID": 9, "Name": "Placed",
 		"Instance": { "Prefab": "Prefabs/Sparks.bprefab", "Overrides": [
-			{ "Target": "", "Component": "ParticleEmitter", "Key": "Texture", "Value": "Textures/Override.png" },
-			{ "Target": "", "AddComponent": "Decal", "Value": { "Texture": "Textures/Added.png" } } ] } } ] })"));
+			{ "Target": [], "Component": "ParticleEmitter", "Key": "Texture", "Value": "Textures/Override.png" },
+			{ "Target": [], "AddComponent": "Decal", "Value": { "Texture": "Textures/Added.png" } } ] } } ] })"));
 	REQUIRE(SceneSerializer::Serialize(*scene, scenePath));
 	// Custom shaders: one that compiles is packed compiled; one with a mistake is packed as text only, with a warning.
 	REQUIRE(FileSystem::WriteTextFile(assets / "Shaders" / "Glow.bshader", "shader_type surface;\nuniform vec3 glow : color;\nvoid surface() { EMISSION += glow; }\n"));

@@ -335,8 +335,9 @@ TEST_CASE("[gpu] A model the GPU had no room for is made again once something is
 		~BufferLimit() { Mesh::SetMaxBufferBytes(0); }
 	} limit;
 
-	// No tries left over from an earlier test's freeing: with nothing waiting, the count is dropped.
-	Mesh::RetryFailedUploads();
+	// No tries left over from an earlier test's freeing: they last a few frames, and these use them up.
+	for (int frame = 0; frame < 8; frame++)
+		Mesh::RetryFailedUploads();
 
 	Scene scene("Nursery");
 	SceneRenderer renderer;
@@ -384,5 +385,20 @@ TEST_CASE("[gpu] A model the GPU had no room for is made again once something is
 	CHECK(petRenderer.RuntimeMesh->GetVertexBuffer());
 	CHECK(petRenderer.RuntimeMesh->GetSkinVertexBuffer());
 	CHECK(petRenderer.RuntimeMesh == AssetManager::GetMesh(PetPath(1)));
+
+	// After a scene change the new scene's models can fail a frame after the free, while the GPU still
+	// holds the old ones: they're tried in the frames left too.
+	Mesh::NoteMemoryFreed();
+	scene.OnRender(renderer, camera);
+	Mesh::SetMaxBufferBytes(64);
+	Entity late = scene.CreateEntity("Late");
+	MeshRendererComponent& lateRenderer = late.AddComponent<MeshRendererComponent>();
+	lateRenderer.MeshPath = PetPath(3);
+	scene.OnUpdateEditor(Timestep(1.0f / 60.0f));
+	REQUIRE(lateRenderer.RuntimeMesh);
+	CHECK_FALSE(lateRenderer.RuntimeMesh->GetVertexBuffer());
+	Mesh::SetMaxBufferBytes(0);
+	scene.OnRender(renderer, camera);
+	CHECK(lateRenderer.RuntimeMesh->GetVertexBuffer());
 	CHECK(RenderDevice::GetValidationErrorCount() == 0);
 }

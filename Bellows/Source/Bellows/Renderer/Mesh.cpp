@@ -66,14 +66,13 @@ namespace Bellows {
 
 	void Mesh::RetryFailedUploads()
 	{
-		if (FailedMeshes().empty())
-		{
-			s_RetryFramesLeft = 0;
-			return;
-		}
+		// The frames count down whether or not a mesh waits yet: after a scene change, the new scene's models
+		// can fail a frame or two after the free, while the GPU still holds the old ones.
 		if (s_RetryFramesLeft == 0)
 			return;
 		s_RetryFramesLeft--;
+		if (FailedMeshes().empty())
+			return;
 		// A mesh that fails again puts itself back in the list.
 		const std::vector<Mesh*> meshes(FailedMeshes().begin(), FailedMeshes().end());
 		FailedMeshes().clear();

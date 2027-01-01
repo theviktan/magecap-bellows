@@ -47,6 +47,11 @@ namespace Bellows {
 			const std::filesystem::path candidate(reinterpret_cast<const char8_t*>(path.c_str()));
 			if (candidate.is_absolute())
 				assetPath = AssetManager::GetAssetPath(candidate);
+			// The Assets folder itself is the top folder, and no file.
+			if (assetPath == ".")
+				assetPath.clear();
+			if (folder && assetPath.empty())
+				return assetPath;
 			if (assetPath.empty() || !AssetManager::IsInsideAssets(assetPath))
 				throw py::value_error(std::string(what) + " must be inside the project's assets, at a path from the Assets folder, not '" + path + "'");
 			return assetPath;

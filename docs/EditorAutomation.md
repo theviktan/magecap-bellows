@@ -113,7 +113,8 @@ into the project, and those that open a scene or prefab a later save writes back
 `open_prefab`, `save_prefab`, `create_prefab_variant`, `create_effect`, `create_ui_theme`, `import_asset`'s
 folder, `rename_asset`, `move_asset`, `set_texture_compression`, `set_model_front`, `set_clip_events`), raise
 `ValueError` for a path outside the assets: a drive letter or leading slash that isn't inside the Assets
-folder, or a `..` part. A full path inside the Assets folder is taken as its asset path.
+folder, or a relative path with a `..` part. A full path inside the Assets folder is taken as its asset
+path (the Assets folder itself, as a folder, is its top).
 Functions that take a place on the computer on purpose (`new_project`, `open_project`, `screenshot`,
 `capture_window`, `export_game`, `import_asset`'s source file) take full paths.
 
