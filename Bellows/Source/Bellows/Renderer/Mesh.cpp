@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cstring>
+#include <unordered_set>
 
 namespace Bellows {
 
@@ -18,14 +19,81 @@ namespace Bellows {
 		return s_Next.fetch_add(1, std::memory_order_relaxed);
 	}
 
+	namespace {
+
+		// Meshes to try again, and whether anything was freed since the last try.
+		std::unordered_set<Mesh*>& FailedMeshes()
+		{
+			static std::unordered_set<Mesh*> s_Failed;
+			return s_Failed;
+		}
+
+		bool s_MemoryFreed = false;
+		uint64_t s_MaxBufferBytes = 0;
+
+		// Every buffer a mesh makes: one bigger than the test limit (SetMaxBufferBytes) is refused as the GPU
+		// refuses one it has no room for.
+		nvrhi::BufferHandle CreateMeshBuffer(nvrhi::IDevice* device, const nvrhi::BufferDesc& desc)
+		{
+			if (s_MaxBufferBytes != 0 && desc.byteSize > s_MaxBufferBytes)
+				return nullptr;
+			return device->createBuffer(desc);
+		}
+
+	}
+
+	Mesh::~Mesh()
+	{
+		FailedMeshes().erase(this);
+	}
+
+	void Mesh::SetMaxBufferBytes(uint64_t bytes)
+	{
+		s_MaxBufferBytes = bytes;
+	}
+
+	void Mesh::NoteMemoryFreed()
+	{
+		s_MemoryFreed = true;
+	}
+
+	void Mesh::RetryFailedUploads()
+	{
+		if (!s_MemoryFreed || FailedMeshes().empty())
+			return;
+		s_MemoryFreed = false;
+		// A mesh that fails again puts itself back in the list.
+		const std::vector<Mesh*> meshes(FailedMeshes().begin(), FailedMeshes().end());
+		FailedMeshes().clear();
+		for (Mesh* mesh : meshes)
+			mesh->RetryUpload();
+	}
+
+	void Mesh::RetryUpload()
+	{
+		// The skin and the UV maps need the vertex buffer, so a failed vertex buffer left them out too.
+		if (!m_VertexBuffer)
+			Upload();
+		if (m_VertexBuffer)
+		{
+			if (m_Skin && !m_SkinVertexBuffer)
+				UploadSkin();
+			if (!m_UVMapsBuffer)
+				UploadUVMaps();
+		}
+		if (m_VertexBuffer && !FailedMeshes().contains(this))
+			BW_CORE_INFO("The model '{}' has its GPU buffers now and is drawn again", m_Name);
+	}
+
 	void Mesh::ReportBufferFailure(const char* what, uint64_t bytes, const char* result)
 	{
+		FailedMeshes().insert(this);
 		// Once a mesh: a script mesh changed every frame would otherwise say it every frame.
 		if (m_BufferFailureReported)
 			return;
 		m_BufferFailureReported = true;
-		BW_CORE_ERROR("Couldn't make the {} buffer of the model '{}' ({:.1f} MB), so it's {} until it's loaded again. The graphics card may be out of "
-			"memory: free models the game no longer shows (bellows.free_unused_assets), then set this one again, or use fewer at once",
+		BW_CORE_ERROR("Couldn't make the {} buffer of the model '{}' ({:.1f} MB), so it's {} until there's room. The graphics card may be out of "
+			"memory: free models the game no longer shows (bellows.free_unused_assets), and it's tried again, or use fewer at once",
 			what, m_Name, static_cast<double>(bytes) / (1024.0 * 1024.0), result);
 	}
 
@@ -91,7 +159,7 @@ namespace Bellows {
 		desc.debugName = m_Name + "_SkinVertices";
 		desc.initialState = nvrhi::ResourceStates::VertexBuffer;
 		desc.keepInitialState = true;
-		m_SkinVertexBuffer = Renderer::GetDevice()->createBuffer(desc);
+		m_SkinVertexBuffer = CreateMeshBuffer(Renderer::GetDevice(), desc);
 		if (!m_SkinVertexBuffer)
 		{
 			ReportBufferFailure("skin", desc.byteSize, "drawn in its rest pose");
@@ -176,7 +244,7 @@ namespace Bellows {
 		if (!m_UVMapsBuffer || m_UVMapsBuffer->getDesc().byteSize < bytes)
 		{
 			nvrhi::IDevice* device = Renderer::GetDevice();
-			m_UVMapsBuffer = device->createBuffer(nvrhi::BufferDesc().setByteSize(bytes + bytes / 2).setStructStride(sizeof(glm::vec2))
+			m_UVMapsBuffer = CreateMeshBuffer(device, nvrhi::BufferDesc().setByteSize(bytes + bytes / 2).setStructStride(sizeof(glm::vec2))
 				.setInitialState(nvrhi::ResourceStates::ShaderResource).setKeepInitialState(true).setDebugName(m_Name + "_UVMaps"));
 			m_UVMapsSet = nullptr;
 			if (!m_UVMapsBuffer)
@@ -250,7 +318,7 @@ namespace Bellows {
 		vertexDesc.debugName = m_Name + "_Vertices";
 		vertexDesc.initialState = nvrhi::ResourceStates::VertexBuffer;
 		vertexDesc.keepInitialState = true;
-		m_VertexBuffer = device->createBuffer(vertexDesc);
+		m_VertexBuffer = CreateMeshBuffer(device, vertexDesc);
 
 		nvrhi::BufferDesc indexDesc;
 		indexDesc.byteSize = m_Indices.size() * sizeof(uint32_t);
@@ -258,7 +326,7 @@ namespace Bellows {
 		indexDesc.debugName = m_Name + "_Indices";
 		indexDesc.initialState = nvrhi::ResourceStates::IndexBuffer;
 		indexDesc.keepInitialState = true;
-		m_IndexBuffer = device->createBuffer(indexDesc);
+		m_IndexBuffer = CreateMeshBuffer(device, indexDesc);
 		if (!m_VertexBuffer || !m_IndexBuffer)
 		{
 			ReportBufferFailure(m_VertexBuffer ? "index" : "vertex", m_VertexBuffer ? indexDesc.byteSize : vertexDesc.byteSize, "not drawn");
@@ -319,7 +387,7 @@ namespace Bellows {
 			desc.debugName = m_Name + "_Vertices";
 			desc.initialState = nvrhi::ResourceStates::VertexBuffer;
 			desc.keepInitialState = true;
-			m_VertexBuffer = device->createBuffer(desc);
+			m_VertexBuffer = CreateMeshBuffer(device, desc);
 		}
 		if (!m_IndexBuffer || m_IndexBuffer->getDesc().byteSize < indexBytes)
 		{
@@ -329,7 +397,7 @@ namespace Bellows {
 			desc.debugName = m_Name + "_Indices";
 			desc.initialState = nvrhi::ResourceStates::IndexBuffer;
 			desc.keepInitialState = true;
-			m_IndexBuffer = device->createBuffer(desc);
+			m_IndexBuffer = CreateMeshBuffer(device, desc);
 		}
 		if (!m_VertexBuffer || !m_IndexBuffer)
 		{

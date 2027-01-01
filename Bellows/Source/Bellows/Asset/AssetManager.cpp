@@ -262,6 +262,7 @@ namespace Bellows {
 			{
 				case MaterialTextureUse::Color:		return assetPath + "|material color";
 				case MaterialTextureUse::Normal:	return assetPath + "|material normal";
+				case MaterialTextureUse::Effect:	return assetPath + "|effect";
 				default:							return assetPath + "|material data";
 			}
 		}
@@ -329,7 +330,7 @@ namespace Bellows {
 			job.Settings = GetMeshImportSettings(path);
 		}
 		const std::vector<std::pair<std::string, TextureColorSpace>>& textures = assets.Textures;
-		std::vector<std::pair<std::string, MaterialTextureUse>> materialTextures;
+		std::vector<std::pair<std::string, MaterialTextureUse>> materialTextures = assets.MaterialTextures;
 		for (const std::string& path : assets.Materials)
 		{
 			if (!path.empty() && !IsBuiltinPath(path) && path != "Builtin/DefaultMaterial" && !cache.Materials.contains(path))
@@ -1198,9 +1199,24 @@ namespace Bellows {
 		cache.Environments.erase(assetPath);
 		cache.Textures.erase(assetPath + "|srgb");
 		cache.Textures.erase(assetPath + "|linear");
-		for (MaterialTextureUse use : { MaterialTextureUse::Color, MaterialTextureUse::Data, MaterialTextureUse::Normal })
+		for (MaterialTextureUse use : { MaterialTextureUse::Color, MaterialTextureUse::Data, MaterialTextureUse::Normal, MaterialTextureUse::Effect })
 			cache.Textures.erase(MaterialTextureKey(assetPath, use));
 		cache.ReportedMissing.erase(assetPath);
+	}
+
+	bool AssetManager::IsInsideAssets(std::string_view assetPath)
+	{
+		if (assetPath.empty() || assetPath.front() == '/' || assetPath.front() == '\\' || assetPath.find(':') != std::string_view::npos)
+			return false;
+		for (size_t start = 0; start <= assetPath.size();)
+		{
+			const size_t end = std::min(assetPath.find_first_of("/\\", start), assetPath.size());
+			const std::string_view part = assetPath.substr(start, end - start);
+			if (part != "." && !part.empty() && part.find_first_not_of(". ") == std::string_view::npos)
+				return false;
+			start = end + 1;
+		}
+		return true;
 	}
 
 	size_t AssetManager::ReleaseUnused(const std::unordered_set<std::string>& keep)
@@ -1230,6 +1246,8 @@ namespace Bellows {
 		});
 		const size_t freed = meshes + materials + textures + skies;
 		if (freed > 0)
+			Mesh::NoteMemoryFreed();
+		if (freed > 0)
 			BW_CORE_INFO("Freed {} model(s), {} material(s), {} texture(s) and {} sky environment(s) that nothing used", meshes, materials, textures, skies);
 		return freed;
 	}
@@ -1250,6 +1268,7 @@ namespace Bellows {
 		cache.Themes.clear();
 		cache.TileSets.clear();
 		cache.Terrains.clear();
+		cache.Voxels.clear();
 		cache.SpriteFrameSets.clear();
 		cache.Timelines.clear();
 		cache.Effects.clear();

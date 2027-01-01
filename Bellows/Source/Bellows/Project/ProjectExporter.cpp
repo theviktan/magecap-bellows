@@ -28,6 +28,30 @@ namespace Bellows {
 
 	namespace {
 
+		// The pictures effects draw with, anywhere in a scene's, prefab's or effect's JSON (entities, prefab
+		// overrides, effect layers): particles, trails, beams, effect shapes and decals import theirs
+		// (TextureImport's Effect use), so their imports go in the pack.
+		void AddEffectTextures(const Json& json, std::vector<std::string>& textures)
+		{
+			if (json.is_array())
+			{
+				for (const Json& item : json)
+					AddEffectTextures(item, textures);
+				return;
+			}
+			if (!json.is_object())
+				return;
+			for (const auto& [key, value] : json.items())
+			{
+				if ((key == "ParticleEmitter" || key == "Trail" || key == "Beam" || key == "EffectShape" || key == "Decal") && value.is_object())
+				{
+					if (auto texture = value.find("Texture"); texture != value.end() && texture->is_string() && !texture->get<std::string>().empty())
+						textures.push_back(texture->get<std::string>());
+				}
+				AddEffectTextures(value, textures);
+			}
+		}
+
 		// Plain letters for the accented Latin letters U+00C0 to U+017F ("é" is "e", "ß" is "ss"), so a
 		// name keeps its words in a file name every system and tool can handle. "" for × and ÷.
 		constexpr const char* c_PlainLatin[] = {
@@ -243,6 +267,10 @@ namespace Bellows {
 						ShaderParameterFiles::AddNestedFileTextures(json, assets, textures);
 						for (auto& [texture, use] : textures)
 							materialTextures.emplace(AssetPathOf(FromAssetPath(texture)), use);
+						std::vector<std::string> effectTextures;
+						AddEffectTextures(json, effectTextures);
+						for (const std::string& texture : effectTextures)
+							materialTextures.emplace(AssetPathOf(FromAssetPath(texture)), MaterialTextureUse::Effect);
 						continue;
 					}
 					if (extension != ".glb" && extension != ".gltf")

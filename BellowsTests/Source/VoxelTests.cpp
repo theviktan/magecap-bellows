@@ -27,6 +27,7 @@
 #include <map>
 #include <string>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 using namespace Bellows;
@@ -793,4 +794,27 @@ TEST_CASE("Voxels dug in play make debris from an emitter per material, in the m
 	}
 	CHECK(resting > 0);
 	scene->OnRuntimeStop();
+}
+
+TEST_CASE("A voxel terrain from another project isn't kept when the asset folder changes")
+{
+	// Two projects with a voxel file at the same path: ground 2 deep in one, 6 deep in the other.
+	const std::filesystem::path root = BellowsTests::GetTestOutputDirectory() / "VoxelProjectSwitch";
+	std::filesystem::remove_all(root);
+	for (const auto& [name, depth] : { std::pair { "First", 2.0f }, std::pair { "Second", 6.0f } })
+	{
+		std::filesystem::create_directories(root / name / "Voxels");
+		AssetManager::SetAssetDirectory(root / name);
+		Ref<VoxelData> ground = CreateRef<VoxelData>(glm::ivec3(8, 8, 8));
+		ground->SetBox({ 0.0f, 0.0f, 0.0f }, { 8.0f, depth, 8.0f }, 1, false);
+		REQUIRE(AssetManager::SaveVoxels(ground, "Voxels/Ground.bvoxel"));
+	}
+
+	AssetManager::SetAssetDirectory(root / "First");
+	REQUIRE(AssetManager::GetVoxels("Voxels/Ground.bvoxel"));
+	CHECK_FALSE(AssetManager::GetVoxels("Voxels/Ground.bvoxel")->Get({ 4, 4, 4 }).IsSolid());
+	AssetManager::SetAssetDirectory(root / "Second");
+	REQUIRE(AssetManager::GetVoxels("Voxels/Ground.bvoxel"));
+	CHECK(AssetManager::GetVoxels("Voxels/Ground.bvoxel")->Get({ 4, 4, 4 }).IsSolid());
+	AssetManager::SetAssetDirectory({});
 }

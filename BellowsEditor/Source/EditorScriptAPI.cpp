@@ -35,6 +35,17 @@ namespace Bellows {
 
 	namespace {
 
+		// Commands that write a file into the project take paths inside its assets, as scripts' saves do
+		// (audit 51): an absolute path or a ".." part would put it anywhere on the computer. A folder may be
+		// '' for the top of the assets.
+		void RequireAssetPath(const std::string& path, const char* what, bool folder = false)
+		{
+			if (folder && path.empty())
+				return;
+			if (!AssetManager::IsInsideAssets(path))
+				throw py::value_error(std::string(what) + " must be inside the project's assets, at a path from the Assets folder, not '" + path + "'");
+		}
+
 		using Scripting::ScriptEntity;
 
 		EditorLayer& Editor()
@@ -168,7 +179,10 @@ namespace Bellows {
 			{
 				EditorLayer& editor = Editor();
 				if (path)
+				{
+					RequireAssetPath(*path, "A scene");
 					return editor.SaveSceneAs(*path);
+				}
 				if (editor.GetScenePath().empty())
 					return editor.SaveSceneAs("Scenes/" + editor.GetEditorScene()->GetName() + ".bscene");
 				return editor.SaveScene();
@@ -462,7 +476,11 @@ namespace Bellows {
 				"The voxel terrain files the editor changed since they were saved; saving the scene saves them");
 
 			// Prefabs and assets ----------------------------------------------------------------
-			m.def("save_prefab", [](const ScriptEntity& entity, const std::string& path) { return Editor().SavePrefab(entity.Resolve(), path); },
+			m.def("save_prefab", [](const ScriptEntity& entity, const std::string& path)
+			{
+				RequireAssetPath(path, "A prefab");
+				return Editor().SavePrefab(entity.Resolve(), path);
+			},
 				py::arg("entity"), py::arg("path"), "Saves an entity and its children as a .bprefab asset, and links the entity to it");
 			m.def("prefab_copy", [](const ScriptEntity& handle) -> std::optional<py::dict>
 			{
@@ -560,6 +578,8 @@ namespace Bellows {
 				"what differs becomes overrides. Returns the copy's root");
 			m.def("create_prefab_variant", [](const std::string& base, const std::string& path)
 			{
+				RequireAssetPath(base, "The base prefab");
+				RequireAssetPath(path, "A prefab variant", true);
 				std::string error;
 				std::optional<std::string> made = Editor().CreatePrefabVariant(base, path, error);
 				if (!made)
@@ -598,6 +618,7 @@ namespace Bellows {
 				"Leaves prefab mode, back to the scene as it was, its copies updated; saves the prefab first unless save=False");
 			m.def("create_effect", [](const std::string& path, const std::string& starter)
 			{
+				RequireAssetPath(path, "An effect");
 				std::string error;
 				if (!EffectLayers::CreateEffect(Platform::GetExecutableDirectory() / "Resources" / "Effects", starter, path, error))
 					throw std::runtime_error(error);
@@ -606,6 +627,7 @@ namespace Bellows {
 				"'Campfire'...), with the models it uses copied to Effects/Models");
 			m.def("create_ui_theme", [](const std::string& path, const std::string& startFrom)
 			{
+				RequireAssetPath(path, "A UI theme");
 				std::string error;
 				if (!UIThemeEditing::CreateTheme(path, startFrom, error))
 					throw std::runtime_error(error);
@@ -672,6 +694,7 @@ namespace Bellows {
 			}, "Seconds into the open effect's preview, or None when it isn't playing");
 			m.def("import_asset", [](const std::string& source, const std::string& folder)
 			{
+				RequireAssetPath(folder, "The folder to import into", true);
 				const std::filesystem::path sourcePath(source);
 				const std::filesystem::path directory = AssetManager::GetAssetDirectory() / folder;
 				FileSystem::CreateDirectories(directory);
@@ -688,6 +711,7 @@ namespace Bellows {
 				"Drops a cached asset so it is loaded again from disk");
 			m.def("rename_asset", [](const std::string& path, const std::string& newName)
 			{
+				RequireAssetPath(path, "The asset to rename");
 				const std::filesystem::path source = AssetManager::GetAbsolutePath(path);
 				std::string typedName;
 				if (const std::optional<std::string> problem = AssetFiles::MakeNewName(source, newName, typedName))
@@ -704,6 +728,8 @@ namespace Bellows {
 				"and every project file that names it is changed to the new name. Returns its new asset path");
 			m.def("move_asset", [](const std::string& path, const std::string& folder)
 			{
+				RequireAssetPath(path, "The asset to move");
+				RequireAssetPath(folder, "The folder to move it into", true);
 				const std::filesystem::path source = AssetManager::GetAbsolutePath(path);
 				const std::filesystem::path target = folder.empty() ? AssetManager::GetAssetDirectory() : AssetManager::GetAbsolutePath(folder);
 				std::string error;
@@ -726,14 +752,15 @@ namespace Bellows {
 				"What names an asset (or anything in a folder): {'files': data files such as scenes, prefabs and materials, "
 				"'scripts': scripts whose text names it}");
 			m.def("texture_compression", [](const std::string& path) { return TextureImport::IsCompressionAllowed(AssetManager::GetAbsolutePath(path)); },
-				py::arg("path"), "Whether a texture is compressed where a material uses it (it is unless turned off)");
+				py::arg("path"), "Whether a texture is compressed where a material or an effect uses it (it is unless turned off)");
 			m.def("set_texture_compression", [](const std::string& path, bool compressed)
 			{
+				RequireAssetPath(path, "The texture");
 				if (!Editor().SetTextureCompression(path, compressed))
 					throw std::runtime_error("Could not change the compression of '" + path + "': it must be a texture in the project");
 			}, py::arg("path"), py::arg("compressed"),
-				"Turns compression on or off for a texture where materials use it (saved in its .bimport); the materials and "
-				"models that use it in the open scenes load it again");
+				"Turns compression on or off for a texture where materials and effects use it (saved in its .bimport); the "
+				"materials, models and effects that use it in the open scenes load it again");
 			m.def("asset_id", [](const std::string& path) -> std::optional<std::string>
 			{
 				const std::optional<UUID> id = AssetDatabase::ReadID(AssetManager::GetAbsolutePath(path));
@@ -749,6 +776,7 @@ namespace Bellows {
 			}, py::arg("path"), "Which way the model's front faces in its file: \"-Z\" (as made) or \"+Z\" (turned to face forward)");
 			m.def("set_model_front", [](const std::string& path, const std::string& front)
 			{
+				RequireAssetPath(path, "The model");
 				const std::optional<ModelFront> parsed = ModelFrontFromString(front);
 				if (!parsed)
 					throw py::value_error("front must be \"-Z\" or \"+Z\", not \"" + front + "\"");
@@ -771,6 +799,7 @@ namespace Bellows {
 			}, py::arg("path"), py::arg("clip"), "A clip's events as saved for the model: a list of (time, name) tuples in time order");
 			m.def("set_clip_events", [](const std::string& path, const std::string& clip, const py::iterable& events)
 			{
+				RequireAssetPath(path, "The model");
 				std::vector<AnimationEvent> parsed;
 				for (const py::handle item : events)
 				{

@@ -470,6 +470,13 @@ class Checker(bellows.Script):
 	MeshRendererComponent& crateRenderer = crateBox.AddComponent<MeshRendererComponent>();
 	crateRenderer.MeshPath = "Builtin/Cube";
 	crateRenderer.MaterialPath = "Materials/Crate.bmat";
+	// Effects: a particle emitter in the scene and a decal in an effect file, each with its own picture.
+	REQUIRE(crate.SavePNG(assets / "Textures" / "Spark.png"));
+	REQUIRE(crate.SavePNG(assets / "Textures" / "Scorch.png"));
+	scene->CreateEntity("Sparks").AddComponent<ParticleEmitterComponent>().TexturePath = "Textures/Spark.png";
+	std::filesystem::create_directories(assets / "Effects");
+	REQUIRE(FileSystem::WriteTextFile(assets / "Effects" / "Hit.beffect",
+		R"({ "Effect": 1, "Length": 1.0, "Entities": [ { "ID": 7, "Name": "Scorch", "Parent": 0, "Decal": { "Texture": "Textures/Scorch.png" } } ] })"));
 	REQUIRE(SceneSerializer::Serialize(*scene, scenePath));
 	// Custom shaders: one that compiles is packed compiled; one with a mistake is packed as text only, with a warning.
 	REQUIRE(FileSystem::WriteTextFile(assets / "Shaders" / "Glow.bshader", "shader_type surface;\nuniform vec3 glow : color;\nvoid surface() { EMISSION += glow; }\n"));
@@ -498,6 +505,13 @@ class Checker(bellows.Script):
 			MeshImporter::GetCacheDetails(AssetManager::GetMeshImportSettings("Models/House.glb")), ".bmodel")));
 		CHECK(pack->Find(ImportCache::GetPackedPath("Textures/Crate.png", "texture", TextureImport::c_Version,
 			TextureImport::GetCacheDetails(std::nullopt, MaterialTextureUse::Color), ".btex")));
+		// The effects' pictures are packed compressed too, from the scene and from the effect file.
+		for (const char* effectPicture : { "Textures/Spark.png", "Textures/Scorch.png" })
+		{
+			CAPTURE(effectPicture);
+			CHECK(pack->Find(ImportCache::GetPackedPath(effectPicture, "texture", TextureImport::c_Version,
+				TextureImport::GetCacheDetails(std::nullopt, MaterialTextureUse::Effect), ".btex")));
+		}
 		CHECK(pack->Find("Shaders/Glow.bshader"));
 		CHECK(pack->Find(ImportCache::GetPackedPath("Shaders/Glow.bshader", "shader", CustomShaders::c_ImportVersion, CustomShader::GetCacheDetails(), ".bshaderc")));
 		CHECK_FALSE(pack->Find(ImportCache::GetPackedPath("Shaders/Broken.bshader", "shader", CustomShaders::c_ImportVersion, CustomShader::GetCacheDetails(), ".bshaderc")));
