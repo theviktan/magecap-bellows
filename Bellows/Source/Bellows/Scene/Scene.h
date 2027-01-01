@@ -450,6 +450,10 @@ namespace Bellows {
 		static void RequestFreeUnusedAssets();
 		// The end of a frame: counts it for the asset cache and frees what was requested (the Application calls it).
 		static void OnEndOfFrame();
+		// Has the effects that draw with a picture (particles, trails, beams, effect shapes, decals) load it
+		// again at the next render: after its import settings change (AssetManager::Invalidate forgets the
+		// cached copy, these let go of theirs).
+		void ReloadEffectTexture(const std::string& texturePath);
 
 		// The scene currently running scripts (play mode). Null when nothing is playing.
 		static Scene* GetActiveScene() { return s_ActiveScene; }

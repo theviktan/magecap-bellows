@@ -6,10 +6,12 @@
 #include "Bellows/Core/FileSystem.h"
 #include "Bellows/Core/JobSystem.h"
 
+#include <bc7decomp.h>
 #include <bc7enc.h>
 #include <rgbcx.h>
 
 #include <algorithm>
+#include <array>
 #include <cstring>
 #include <mutex>
 
@@ -33,11 +35,82 @@ namespace Bellows {
 		};
 		static_assert(sizeof(FileHeader) == 24, "FileHeader is written as it is in memory, so it has no padding");
 
-		void EncodeBlock(const uint8_t* rgba, CompressedFormat format, uint8_t* out)
+		// Whether a compressed block keeps every fully see-through pixel fully see-through: otherwise
+		// additive, bright particles show a faint square around the picture. (A nearly see-through pixel
+		// that becomes fully so changes nothing that shows.)
+		bool KeepsSeeThroughEdges(const uint8_t* rgba, const uint8_t* block)
+		{
+			bc7decomp::color_rgba decoded[16];
+			if (!bc7decomp::unpack_bc7(block, decoded))
+				return false;
+			for (int i = 0; i < 16; i++)
+			{
+				if (rgba[i * 4 + 3] == 0 && decoded[i].m_comps[3] != 0)
+					return false;
+			}
+			return true;
+		}
+
+		void WriteBits(uint8_t* block, uint32_t& position, uint32_t count, uint32_t value)
+		{
+			for (uint32_t i = 0; i < count; i++, position++)
+			{
+				const uint8_t bit = static_cast<uint8_t>(1u << (position & 7));
+				block[position >> 3] = static_cast<uint8_t>(((value >> i) & 1u) ? block[position >> 3] | bit : block[position >> 3] & ~bit);
+			}
+		}
+
+		// An effect's picture: its see-through edges are what shows, so alpha is weighted more heavily
+		// than brightness. A block that lets see-through pixels show is tried again with alpha weighted more
+		// still, then with alpha above all in mode 5 (alpha apart, 8-bit ends with no shared bit), mode 7
+		// and mode 6 (a mode whose ends share a low bit with the color can't always reach 0), and last
+		// with a block made here.
+		void EncodeEffectBlock(const uint8_t* rgba, uint8_t* out)
+		{
+			static const bc7enc_compress_block_params c_Effect = []
+			{
+				bc7enc_compress_block_params params;
+				bc7enc_compress_block_params_init(&params);
+				bc7enc_compress_block_params_init_perceptual_weights(&params);
+				params.m_weights[3] = 256;
+				params.m_max_partitions = 16;
+				return params;
+			}();
+			static const std::array<bc7enc_compress_block_params, 4> c_Retries = []
+			{
+				std::array<bc7enc_compress_block_params, 4> retries { c_Effect, c_Effect, c_Effect, c_Effect };
+				retries[0].m_weights[3] = 2048;
+				// The most alpha can weigh: bc7enc multiplies a perceptual weight by 4 and an alpha error
+				// (up to 255 squared) by that in 32 bits, which 8192 keeps below 2^31 (its mode 7 partition
+				// estimate adds a pixel's errors in a signed int; its rough selectors keep that below 2^31 too).
+				for (size_t i = 1; i < retries.size(); i++)
+					retries[i].m_weights[3] = 8192;
+				retries[1].m_mode_mask = 1u << 5;
+				retries[2].m_mode_mask = 1u << 7;
+				retries[3].m_mode_mask = 1u << 6;
+				return retries;
+			}();
+			bc7enc_compress_block(out, rgba, &c_Effect);
+			for (const bc7enc_compress_block_params& retry : c_Retries)
+			{
+				if (KeepsSeeThroughEdges(rgba, out))
+					return;
+				bc7enc_compress_block(out, rgba, &retry);
+			}
+			if (!KeepsSeeThroughEdges(rgba, out))
+				TextureImport::WriteSeeThroughBlock(rgba, out);
+		}
+
+		void EncodeBlock(const uint8_t* rgba, CompressedFormat format, bool effect, uint8_t* out)
 		{
 			if (format == CompressedFormat::BC5)
 			{
 				rgbcx::encode_bc5(out, rgba, 0, 1, 4);
+				return;
+			}
+			if (effect)
+			{
+				EncodeEffectBlock(rgba, out);
 				return;
 			}
 			// Perceptual weights for color, even ones for data; a middle setting that keeps importing quick.
@@ -62,7 +135,7 @@ namespace Bellows {
 
 		// One level's blocks, block rows shared out on the job system. Pixels past the edge of a level
 		// smaller than a block repeat the last ones.
-		std::vector<uint8_t> CompressLevel(const std::vector<uint8_t>& pixels, uint32_t width, uint32_t height, CompressedFormat format)
+		std::vector<uint8_t> CompressLevel(const std::vector<uint8_t>& pixels, uint32_t width, uint32_t height, CompressedFormat format, bool effect)
 		{
 			const uint32_t blocksWide = (width + 3) / 4, blocksHigh = (height + 3) / 4;
 			std::vector<uint8_t> out(CompressedImage::GetLevelSize(width, height));
@@ -82,7 +155,7 @@ namespace Bellows {
 								std::memcpy(&block[(y * 4 + x) * 4], &pixels[(static_cast<size_t>(sy) * width + sx) * 4], 4);
 							}
 						}
-						EncodeBlock(block, format, &out[(by * blocksWide + bx) * CompressedImage::c_BlockBytes]);
+						EncodeBlock(block, format, effect, &out[(by * blocksWide + bx) * CompressedImage::c_BlockBytes]);
 					}
 				}
 			});
@@ -115,7 +188,7 @@ namespace Bellows {
 
 		TextureColorSpace GetColorSpace(MaterialTextureUse use)
 		{
-			return use == MaterialTextureUse::Color ? TextureColorSpace::SRGB : TextureColorSpace::Linear;
+			return use == MaterialTextureUse::Color || use == MaterialTextureUse::Effect ? TextureColorSpace::SRGB : TextureColorSpace::Linear;
 		}
 
 		CompressedFormat GetFormat(MaterialTextureUse use)
@@ -123,6 +196,7 @@ namespace Bellows {
 			switch (use)
 			{
 				case MaterialTextureUse::Color:		return CompressedFormat::BC7SRGB;
+				case MaterialTextureUse::Effect:	return CompressedFormat::BC7SRGB;
 				case MaterialTextureUse::Normal:	return CompressedFormat::BC5;
 				default:							return CompressedFormat::BC7;
 			}
@@ -131,6 +205,95 @@ namespace Bellows {
 		bool CanCompress(uint32_t width, uint32_t height)
 		{
 			return width >= 4 && height >= 4 && width % 4 == 0 && height % 4 == 0 && width <= c_MaxSize && height <= c_MaxSize;
+		}
+
+		void WriteSeeThroughBlock(const uint8_t* rgba, uint8_t* block)
+		{
+			constexpr int c_Weights[4] = { 0, 21, 43, 64 };	// BC7's 2-bit interpolation weights, out of 64
+			// The color box spans the pixels that show: effects draw color times alpha, so a fully see-through
+			// pixel's color is never seen and would only pull the rest off (all 16 when none shows).
+			uint8_t low[3] = { 255, 255, 255 }, high[3] = { 0, 0, 0 }, alphaHigh = 0;
+			for (int i = 0; i < 16; i++)
+				alphaHigh = std::max(alphaHigh, rgba[i * 4 + 3]);
+			for (int i = 0; i < 16; i++)
+			{
+				if (alphaHigh != 0 && rgba[i * 4 + 3] == 0)
+					continue;
+				for (int c = 0; c < 3; c++)
+				{
+					low[c] = std::min(low[c], rgba[i * 4 + c]);
+					high[c] = std::max(high[c], rgba[i * 4 + c]);
+				}
+			}
+			// Color ends are 7 bits, read back as (v << 1) | (v >> 6).
+			uint32_t colorEnds[2][3];
+			int decodedEnds[2][3];
+			for (int c = 0; c < 3; c++)
+			{
+				colorEnds[0][c] = low[c] >> 1;
+				colorEnds[1][c] = high[c] >> 1;
+				for (int e = 0; e < 2; e++)
+					decodedEnds[e][c] = static_cast<int>((colorEnds[e][c] << 1) | (colorEnds[e][c] >> 6));
+			}
+			int colorIndex[16], alphaIndex[16];
+			for (int i = 0; i < 16; i++)
+			{
+				int bestColor = 0, bestColorError = INT32_MAX, bestAlpha = 0, bestAlphaError = INT32_MAX;
+				for (int k = 0; k < 4; k++)
+				{
+					int colorError = 0;
+					for (int c = 0; c < 3; c++)
+					{
+						const int value = (decodedEnds[0][c] * (64 - c_Weights[k]) + decodedEnds[1][c] * c_Weights[k] + 32) >> 6;
+						colorError += (value - rgba[i * 4 + c]) * (value - rgba[i * 4 + c]);
+					}
+					if (colorError < bestColorError)
+					{
+						bestColorError = colorError;
+						bestColor = k;
+					}
+					const int alpha = (alphaHigh * c_Weights[k] + 32) >> 6;
+					// A see-through pixel takes only index 0, which is exactly 0.
+					const int alphaError = rgba[i * 4 + 3] == 0 && alpha != 0 ? INT32_MAX : std::abs(alpha - rgba[i * 4 + 3]);
+					if (alphaError < bestAlphaError)
+					{
+						bestAlphaError = alphaError;
+						bestAlpha = k;
+					}
+				}
+				colorIndex[i] = bestColor;
+				alphaIndex[i] = bestAlpha;
+			}
+			// The first pixel's indices have only one bit (the anchor): swap ends so it's 0 or 1. An alpha
+			// swap keeps see-through pixels exact, as index 3 is then exactly 0.
+			uint32_t alphaEnds[2] = { 0, alphaHigh };
+			if (colorIndex[0] >= 2)
+			{
+				std::swap(colorEnds[0], colorEnds[1]);
+				for (int& index : colorIndex)
+					index = 3 - index;
+			}
+			if (alphaIndex[0] >= 2)
+			{
+				std::swap(alphaEnds[0], alphaEnds[1]);
+				for (int& index : alphaIndex)
+					index = 3 - index;
+			}
+			std::memset(block, 0, CompressedImage::c_BlockBytes);
+			uint32_t position = 0;
+			WriteBits(block, position, 6, 1u << 5);	// Mode 5
+			WriteBits(block, position, 2, 0);			// No channel rotation
+			for (int c = 0; c < 3; c++)
+			{
+				WriteBits(block, position, 7, colorEnds[0][c]);
+				WriteBits(block, position, 7, colorEnds[1][c]);
+			}
+			WriteBits(block, position, 8, alphaEnds[0]);
+			WriteBits(block, position, 8, alphaEnds[1]);
+			for (int i = 0; i < 16; i++)
+				WriteBits(block, position, i == 0 ? 1 : 2, static_cast<uint32_t>(colorIndex[i]));
+			for (int i = 0; i < 16; i++)
+				WriteBits(block, position, i == 0 ? 1 : 2, static_cast<uint32_t>(alphaIndex[i]));
 		}
 
 		CompressedImage Compress(const uint8_t* pixels, uint32_t width, uint32_t height, MaterialTextureUse use)
@@ -143,11 +306,11 @@ namespace Bellows {
 			image.Width = width;
 			image.Height = height;
 			const std::vector<std::vector<uint8_t>> levels = Texture2D::BuildMipLevels(width, height, pixels,
-				Texture2D::CalculateMipCount(width, height), use == MaterialTextureUse::Color);
+				Texture2D::CalculateMipCount(width, height), GetColorSpace(use) == TextureColorSpace::SRGB);
 			uint32_t levelWidth = width, levelHeight = height;
 			for (const std::vector<uint8_t>& level : levels)
 			{
-				image.Levels.push_back(CompressLevel(level, levelWidth, levelHeight, image.Format));
+				image.Levels.push_back(CompressLevel(level, levelWidth, levelHeight, image.Format, use == MaterialTextureUse::Effect));
 				levelWidth = std::max(levelWidth / 2, 1u);
 				levelHeight = std::max(levelHeight / 2, 1u);
 			}

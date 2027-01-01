@@ -71,20 +71,10 @@ namespace Bellows::Scripting {
 	namespace Detail {
 
 		// save() and create_file() write into the project's assets, so a path that would land anywhere else
-		// (absolute, a drive letter, or a ".." part) raises ValueError, as use() refuses one. Windows drops
-		// trailing dots and spaces from a part, so a part of only dots and spaces (".. ", "...") is refused
-		// too; a lone "." is harmless.
+		// (AssetManager::IsInsideAssets) raises ValueError, as use() refuses one.
 		inline const std::string& RequireProjectPath(const std::string& path, const char* what)
 		{
-			bool inside = !path.empty() && path.front() != '/' && path.front() != '\\' && path.find(':') == std::string::npos;
-			for (size_t start = 0; inside && start <= path.size();)
-			{
-				const size_t end = std::min(path.find_first_of("/\\", start), path.size());
-				const std::string_view part(path.data() + start, end - start);
-				inside = part == "." || part.empty() || part.find_first_not_of(". ") != std::string_view::npos;
-				start = end + 1;
-			}
-			if (!inside)
+			if (!AssetManager::IsInsideAssets(path))
 				throw ScriptValueError(std::string(what) + " goes inside the project's assets, at a path from the Assets folder, not '" + path + "'");
 			return path;
 		}

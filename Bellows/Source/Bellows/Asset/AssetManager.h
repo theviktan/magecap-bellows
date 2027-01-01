@@ -56,6 +56,8 @@ namespace Bellows {
 		std::vector<std::string> Meshes;
 		std::vector<std::string> Materials;
 		std::vector<std::pair<std::string, TextureColorSpace>> Textures;
+		// Pictures loaded through GetMaterialTexture (effects' too): imported, compressed, with mips.
+		std::vector<std::pair<std::string, MaterialTextureUse>> MaterialTextures;
 	};
 
 	class AssetManager
@@ -74,6 +76,10 @@ namespace Bellows {
 		static bool CanUseAs(const std::filesystem::path& path, AssetType type);
 
 		static bool IsBuiltinPath(std::string_view assetPath);
+		// Whether a path names a place inside the assets: not empty, not absolute, no drive letter or
+		// network path, and no part of only dots and spaces ("..", and ".. " or "..." that Windows reads
+		// as ".."). What writes a file a script or an editor command names checks it first.
+		static bool IsInsideAssets(std::string_view assetPath);
 		static const std::vector<std::string>& GetBuiltinMeshPaths();
 
 		// A path "Runtime/Meshes/<name>.glb" is a mesh a script built (RuntimeMeshes.h), never cached here: the
