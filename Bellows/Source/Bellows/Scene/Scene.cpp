@@ -3425,6 +3425,19 @@ namespace Bellows {
 			}
 		}
 
+		// The same, for effects' pictures: imported (compressed, with mips; TextureImport.h's Effect use).
+		template<typename T>
+		void AddEffectTexturesToPreload(entt::registry& registry, AssetPreloadList& assets)
+		{
+			auto view = registry.view<T>();
+			for (entt::entity entity : view)
+			{
+				const T& component = view.template get<T>(entity);
+				if (component.LoadedTexturePath != component.TexturePath)
+					assets.MaterialTextures.emplace_back(component.TexturePath, MaterialTextureUse::Effect);
+			}
+		}
+
 	}
 
 	void Scene::PreloadAssets()
@@ -3456,15 +3469,34 @@ namespace Bellows {
 			if (animator.RuntimeClipSourcesUsed != animator.ClipSources)
 				assets.Meshes.insert(assets.Meshes.end(), animator.ClipSources.begin(), animator.ClipSources.end());
 		}
-		// Sprites and UI images are used raw; effects and decals are sRGB color.
+		// Sprites and UI images are used raw; effects' pictures are imported, as material textures are.
 		AddTexturesToPreload<SpriteRendererComponent>(m_Registry, TextureColorSpace::Linear, assets);
 		AddTexturesToPreload<UIImageComponent>(m_Registry, TextureColorSpace::Linear, assets);
-		AddTexturesToPreload<ParticleEmitterComponent>(m_Registry, TextureColorSpace::SRGB, assets);
-		AddTexturesToPreload<TrailComponent>(m_Registry, TextureColorSpace::SRGB, assets);
-		AddTexturesToPreload<BeamComponent>(m_Registry, TextureColorSpace::SRGB, assets);
-		AddTexturesToPreload<EffectShapeComponent>(m_Registry, TextureColorSpace::SRGB, assets);
-		AddTexturesToPreload<DecalComponent>(m_Registry, TextureColorSpace::SRGB, assets);
+		AddEffectTexturesToPreload<ParticleEmitterComponent>(m_Registry, assets);
+		AddEffectTexturesToPreload<TrailComponent>(m_Registry, assets);
+		AddEffectTexturesToPreload<BeamComponent>(m_Registry, assets);
+		AddEffectTexturesToPreload<EffectShapeComponent>(m_Registry, assets);
+		AddEffectTexturesToPreload<DecalComponent>(m_Registry, assets);
 		AssetManager::Preload(assets);
+	}
+
+	void Scene::ReloadEffectTexture(const std::string& texturePath)
+	{
+		const auto forget = [&]<typename T>()
+		{
+			auto view = m_Registry.view<T>();
+			for (entt::entity entity : view)
+			{
+				T& component = view.template get<T>(entity);
+				if (component.TexturePath == texturePath)
+					component.LoadedTexturePath.clear();
+			}
+		};
+		forget.template operator()<ParticleEmitterComponent>();
+		forget.template operator()<TrailComponent>();
+		forget.template operator()<BeamComponent>();
+		forget.template operator()<EffectShapeComponent>();
+		forget.template operator()<DecalComponent>();
 	}
 
 	void Scene::UpdateRuntimeCaches()
@@ -3728,6 +3760,7 @@ namespace Bellows {
 		// cameras that draw into textures draw before the view that may show them.
 		RuntimeTextures::UploadChanged();
 		RuntimeMeshes::UploadChanged();
+		Mesh::RetryFailedUploads();
 		if (m_IsRunning && !editorView && !m_RenderingCameraTextures)
 			RenderCameraTextures(renderer.GetSettings());
 		// The player's color-blind filter, over the game's view only: the editor's scene view stays true, and
@@ -4018,7 +4051,7 @@ namespace Bellows {
 			DecalComponent& decal = decals.get<DecalComponent>(handle);
 			if (decal.LoadedTexturePath != decal.TexturePath)
 			{
-				decal.RuntimeTexture = decal.TexturePath.empty() ? nullptr : AssetManager::GetTexture(decal.TexturePath, TextureColorSpace::SRGB);
+				decal.RuntimeTexture = decal.TexturePath.empty() ? nullptr : AssetManager::GetMaterialTexture(decal.TexturePath, MaterialTextureUse::Effect);
 				decal.LoadedTexturePath = decal.TexturePath;
 			}
 			if (skip(handle))
@@ -4120,7 +4153,7 @@ namespace Bellows {
 			ParticleEmitterComponent& emitter = emitters.get<ParticleEmitterComponent>(handle);
 			if (emitter.LoadedTexturePath != emitter.TexturePath)
 			{
-				emitter.RuntimeTexture = emitter.TexturePath.empty() ? nullptr : AssetManager::GetTexture(emitter.TexturePath, TextureColorSpace::SRGB);
+				emitter.RuntimeTexture = emitter.TexturePath.empty() ? nullptr : AssetManager::GetMaterialTexture(emitter.TexturePath, MaterialTextureUse::Effect);
 				emitter.LoadedTexturePath = emitter.TexturePath;
 			}
 			if (skip(handle))
@@ -4198,7 +4231,7 @@ namespace Bellows {
 			EffectShapeComponent& shape = effectShapes.get<EffectShapeComponent>(handle);
 			if (shape.LoadedTexturePath != shape.TexturePath)
 			{
-				shape.RuntimeTexture = shape.TexturePath.empty() ? nullptr : AssetManager::GetTexture(shape.TexturePath, TextureColorSpace::SRGB);
+				shape.RuntimeTexture = shape.TexturePath.empty() ? nullptr : AssetManager::GetMaterialTexture(shape.TexturePath, MaterialTextureUse::Effect);
 				shape.LoadedTexturePath = shape.TexturePath;
 			}
 			if (shape.RuntimeFinished || skip(handle))
@@ -4218,7 +4251,7 @@ namespace Bellows {
 			BeamComponent& beam = beams.get<BeamComponent>(handle);
 			if (beam.LoadedTexturePath != beam.TexturePath)
 			{
-				beam.RuntimeTexture = beam.TexturePath.empty() ? nullptr : AssetManager::GetTexture(beam.TexturePath, TextureColorSpace::SRGB);
+				beam.RuntimeTexture = beam.TexturePath.empty() ? nullptr : AssetManager::GetMaterialTexture(beam.TexturePath, MaterialTextureUse::Effect);
 				beam.LoadedTexturePath = beam.TexturePath;
 			}
 			if (!beam.RuntimeValid || skip(handle))
@@ -4235,7 +4268,7 @@ namespace Bellows {
 			TrailComponent& trail = trails.get<TrailComponent>(handle);
 			if (trail.LoadedTexturePath != trail.TexturePath)
 			{
-				trail.RuntimeTexture = trail.TexturePath.empty() ? nullptr : AssetManager::GetTexture(trail.TexturePath, TextureColorSpace::SRGB);
+				trail.RuntimeTexture = trail.TexturePath.empty() ? nullptr : AssetManager::GetMaterialTexture(trail.TexturePath, MaterialTextureUse::Effect);
 				trail.LoadedTexturePath = trail.TexturePath;
 			}
 			if (trail.RuntimePoints.empty() || skip(handle))

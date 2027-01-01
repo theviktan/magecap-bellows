@@ -1529,8 +1529,8 @@ namespace Bellows {
 			return false;
 		}
 		AssetManager::Invalidate(texturePath);
-		// Materials hold the texture they loaded: each one that names it is loaded again, and so is every
-		// placed copy that draws with one.
+		// Materials and effects hold the texture they loaded: each material that names it is loaded again,
+		// and so is every placed copy that draws with one, and every effect that draws with the picture.
 		std::vector<std::string> materials;
 		for (const std::string& user : AssetDatabase::FindUsers(texturePath))
 		{
@@ -1544,6 +1544,7 @@ namespace Bellows {
 		{
 			if (!scene)
 				continue;
+			scene->ReloadEffectTexture(texturePath);
 			for (entt::entity handle : scene->GetAllEntitiesWith<MeshRendererComponent>())
 			{
 				MeshRendererComponent& renderer = Entity(handle, scene.get()).GetComponent<MeshRendererComponent>();

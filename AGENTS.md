@@ -296,8 +296,10 @@ namespace Bellows {
   `ImportWarn`/`ImportInfo`, so cached loads say it too, and a change to what it makes bumps
   `ModelCache::c_Version`.
   Code that loads a texture for a material goes through `AssetManager::GetMaterialTexture` (or
-  `TextureImport::LoadMaterialTexture`) with its `MaterialTextureUse`; sprites, UI and terrain layers
-  load pictures as they are. Shaders read only a normal map's x and y and work out z. Bump
+  `TextureImport::LoadMaterialTexture`) with its `MaterialTextureUse`, and so do the effects' pictures
+  (particles, trails, beams, effect shapes, decals: `MaterialTextureUse::Effect`, sRGB BC7 that weights alpha
+  heavily and keeps where a picture turns fully see-through exactly); sprites, UI and
+  terrain layers load pictures as they are. Shaders read only a normal map's x and y and work out z. Bump
   `TextureImport::c_Version` when what an import makes changes. Binary files are written and read with
   `Serialization/BinaryStream.h`, whose reader checks every length against the data and a limit.
 * Exported games keep their assets in one pack, `Assets.bpak` (`Asset/AssetPack.h`), which
@@ -306,8 +308,8 @@ namespace Bellows {
   for a path the pack lacks (a file the game saved there later). So code that
   reads an asset goes through `FileSystem` (never `std::ifstream`, `fopen` or `std::filesystem` on an
   asset path), or through a reader built on it: miniaudio's (`Audio/AudioFiles.h`), cgltf's file
-  callbacks, Python's finder (`Python/bellows/_packed_assets.py`). The exporter adds each model's and
-  material texture's import under `ImportCache::c_PackFolder`, named by `ImportCache::GetPackedPath`; in
+  callbacks, Python's finder (`Python/bellows/_packed_assets.py`). The exporter adds each model's, material
+  texture's and effect picture's import under `ImportCache::c_PackFolder`, named by `ImportCache::GetPackedPath`; in
   a packed game the import cache is read-only. A lookup that misses the exact path finds it in other case.
 * Paths (`Scene/PathCurve.h`, `Scene/PathSystem.h`): a Path's points are in its entity's own space and its
   curve is pure math (`PathCurve`, cubic Bezier segments measured into an arc-length table), built again

@@ -86,6 +86,19 @@ namespace Bellows {
 	public:
 		Mesh(std::string name, std::vector<Vertex> vertices, std::vector<uint32_t> indices,
 			std::vector<Submesh> submeshes, std::vector<Ref<Material>> materials);
+		~Mesh();
+		Mesh(const Mesh&) = delete;
+		Mesh& operator=(const Mesh&) = delete;
+
+		// Meshes whose buffers the GPU couldn't make (ReportBufferFailure) are tried again for a few frames
+		// after something is freed: AssetManager::ReleaseUnused calls NoteMemoryFreed, and the scene calls
+		// RetryFailedUploads at the start of drawing. Main thread only (buffer failures happen there: loading
+		// jobs defer their GPU work to it).
+		static void NoteMemoryFreed();
+		static void RetryFailedUploads();
+		// Tests: buffers bigger than 'bytes' are refused as if the GPU had no room for them (0, the default:
+		// no limit), so the failure and retry paths can be checked without filling a real graphics card.
+		static void SetMaxBufferBytes(uint64_t bytes);
 
 		const std::string& GetName() const { return m_Name; }
 		// A submesh's piece name, as an entity hides it (MeshRendererComponent::HiddenParts): its node's name,
@@ -146,6 +159,8 @@ namespace Bellows {
 		void UploadUVMaps();
 		// The GPU couldn't make one of its buffers (most often its memory is full); 'result' says how it's drawn now.
 		void ReportBufferFailure(const char* what, uint64_t bytes, const char* result);
+		// Makes the buffers a failure left out.
+		void RetryUpload();
 	private:
 		std::string m_Name;
 		std::vector<Vertex> m_Vertices;
@@ -163,6 +178,7 @@ namespace Bellows {
 		uint64_t m_Version = 0;
 		bool m_GeometryChanged = false;		// SetGeometry ran since the GPU last got the geometry
 		bool m_BufferFailureReported = false;	// The log said once that the GPU couldn't make a buffer
+		bool m_AwaitingRetry = false;			// In the list RetryFailedUploads tries again
 
 		uint32_t m_UVMapCount = 1;
 		std::vector<glm::vec2> m_ExtraUVMaps;

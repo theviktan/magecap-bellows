@@ -7,6 +7,7 @@
 #include "Bellows/Core/FileSystem.h"
 #include "Bellows/Math/Math.h"
 #include "Bellows/Renderer/Material.h"
+#include "Bellows/Renderer/Mesh.h"
 #include "Bellows/Renderer/RenderDevice.h"
 #include "Bellows/Renderer/SceneRenderer.h"
 #include "Bellows/Scene/Components.h"
@@ -319,4 +320,85 @@ TEST_CASE("[gpu] Freeing keeps an image a hidden UI image names, though it isn't
 	image.TexturePath.clear();
 	FreeNow();
 	CHECK(preloaded.expired());
+}
+
+TEST_CASE("[gpu] A model the GPU had no room for is made again once something is freed")
+{
+	Application& application = BellowsTests::GetTestApplication();
+	REQUIRE(application.IsValid());
+	RenderDevice::ResetValidationErrorCount();
+	AssetFolder folder(MakePetAssets());
+	// Lifts the buffer limit even if a check stops the test.
+	struct BufferLimit
+	{
+		BufferLimit() { Mesh::SetMaxBufferBytes(64); }
+		~BufferLimit() { Mesh::SetMaxBufferBytes(0); }
+	} limit;
+
+	// No tries left over from an earlier test's freeing: they last a few frames, and these use them up.
+	for (int frame = 0; frame < 8; frame++)
+		Mesh::RetryFailedUploads();
+
+	Scene scene("Nursery");
+	SceneRenderer renderer;
+	renderer.SetViewportSize(64, 64);
+	RenderCamera camera;
+	camera.Position = glm::vec3(0.0f, 1.0f, 6.0f);
+	camera.View = glm::lookAt(camera.Position, glm::vec3(0.0f, 1.0f, 0.0f), glm::vec3(0.0f, 1.0f, 0.0f));
+	camera.Projection = Math::PerspectiveProjection(glm::radians(50.0f), 1.0f, 0.1f, 100.0f);
+
+	// With no room, the pet loads but has no buffers, and isn't drawn; nothing crashes.
+	Entity pet = scene.CreateEntity("Pet");
+	MeshRendererComponent& petRenderer = pet.AddComponent<MeshRendererComponent>();
+	petRenderer.MeshPath = PetPath(1);
+	scene.OnUpdateEditor(Timestep(1.0f / 60.0f));
+	scene.OnRender(renderer, camera);
+	REQUIRE(petRenderer.RuntimeMesh);
+	CHECK_FALSE(petRenderer.RuntimeMesh->GetVertexBuffer());
+
+	// A second pet fails too; it's let go and freed while it waits to be tried again.
+	Entity other = scene.CreateEntity("Other");
+	MeshRendererComponent& otherRenderer = other.AddComponent<MeshRendererComponent>();
+	otherRenderer.MeshPath = PetPath(2);
+	scene.OnUpdateEditor(Timestep(1.0f / 60.0f));
+	REQUIRE(otherRenderer.RuntimeMesh);
+	std::weak_ptr<Mesh> otherMesh = otherRenderer.RuntimeMesh;
+	scene.DestroyEntity(other);
+	scene.OnUpdateEditor(Timestep(1.0f / 60.0f));
+
+	// Room again, but nothing was freed yet: the pet isn't tried again every frame.
+	Mesh::SetMaxBufferBytes(0);
+	scene.OnRender(renderer, camera);
+	CHECK_FALSE(petRenderer.RuntimeMesh->GetVertexBuffer());
+
+	// Something is freed (the second pet) while there's still no room: the next frame's try fails.
+	Mesh::SetMaxBufferBytes(64);
+	CHECK(FreeNow() >= 1);
+	CHECK(otherMesh.expired());
+	scene.OnRender(renderer, camera);
+	CHECK_FALSE(petRenderer.RuntimeMesh->GetVertexBuffer());
+
+	// The tries go on for a few frames after a free (the GPU lets go of freed buffers a few frames
+	// late): once there's room, the next frame makes the first pet's buffers, skin too.
+	Mesh::SetMaxBufferBytes(0);
+	scene.OnRender(renderer, camera);
+	CHECK(petRenderer.RuntimeMesh->GetVertexBuffer());
+	CHECK(petRenderer.RuntimeMesh->GetSkinVertexBuffer());
+	CHECK(petRenderer.RuntimeMesh == AssetManager::GetMesh(PetPath(1)));
+
+	// After a scene change the new scene's models can fail a frame after the free, while the GPU still
+	// holds the old ones: they're tried in the frames left too.
+	Mesh::NoteMemoryFreed();
+	scene.OnRender(renderer, camera);
+	Mesh::SetMaxBufferBytes(64);
+	Entity late = scene.CreateEntity("Late");
+	MeshRendererComponent& lateRenderer = late.AddComponent<MeshRendererComponent>();
+	lateRenderer.MeshPath = PetPath(3);
+	scene.OnUpdateEditor(Timestep(1.0f / 60.0f));
+	REQUIRE(lateRenderer.RuntimeMesh);
+	CHECK_FALSE(lateRenderer.RuntimeMesh->GetVertexBuffer());
+	Mesh::SetMaxBufferBytes(0);
+	scene.OnRender(renderer, camera);
+	CHECK(lateRenderer.RuntimeMesh->GetVertexBuffer());
+	CHECK(RenderDevice::GetValidationErrorCount() == 0);
 }

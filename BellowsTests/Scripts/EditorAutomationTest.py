@@ -403,6 +403,25 @@ check(moved_moss == "Surfaces/Lichen.bmat" and editor.asset_id(moved_moss) == mo
 check(bellows.find_entity("Mossy Box").get_component(bellows.MeshRenderer).material == "Surfaces/Lichen.bmat",
       "the open scene names the moved material")
 
+# Commands that write into the project keep to its assets: nothing lands beside or above the project.
+outside_paths = ["../Outside.bscene", "/tmp/Outside.bscene", "Scenes/../../Outside.bscene", "C:/Outside.bscene", "Scenes/.../Outside.bscene"]
+check(all(raises(lambda p=p: editor.save_scene(p), ValueError) for p in outside_paths), "save_scene refuses paths outside the assets")
+check(raises(lambda: editor.move_asset(moved_moss, "../Outside"), ValueError)
+      and raises(lambda: editor.move_asset("../Lichen.bmat", "Surfaces"), ValueError), "move_asset keeps to the assets")
+check(raises(lambda: editor.rename_asset("../Lichen.bmat", "Moss"), ValueError), "rename_asset keeps to the assets")
+check(raises(lambda: editor.create_effect("../Outside.beffect"), ValueError)
+      and raises(lambda: editor.create_ui_theme("/tmp/Outside.btheme"), ValueError), "new effects and themes keep to the assets")
+check(raises(lambda: editor.import_asset(str(assets_root / moved_moss), "../Outside"), ValueError), "import_asset keeps to the assets")
+check(raises(lambda: editor.set_model_front("../Model.glb", "+Z"), ValueError)
+      and raises(lambda: editor.set_texture_compression("/tmp/Texture.png", False), ValueError), "import settings keep to the assets")
+check(raises(lambda: editor.open_scene("/tmp/Outside.bscene"), ValueError)
+      and raises(lambda: editor.open_prefab("../Outside.bprefab"), ValueError), "scenes and prefabs a save writes back open only from the assets")
+check(not (assets_root.parent / "Outside.bscene").exists() and not (assets_root.parent / "Outside").exists(), "nothing was written outside")
+# A full path inside the Assets folder is its asset path.
+open_scene_path = editor.scene_path()
+check(editor.save_scene(str(assets_root / open_scene_path)) and editor.scene_path() == open_scene_path,
+      f"save_scene takes a full path inside the assets as its asset path ({editor.scene_path()})")
+
 # Moved outside the editor (a file manager or Git), with its .bimport: found by its ID when the scene opens.
 check(editor.save_scene(), "save the scene naming the moved material")
 shutil.move(str(assets_root / "Surfaces" / "Lichen.bmat"), str(assets_root / "Materials" / "Lichen.bmat"))
