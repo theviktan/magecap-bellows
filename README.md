@@ -3,8 +3,8 @@
 # MageCap Bellows
 
 **A simple, modern 3D game engine for Windows and Linux** by MageCap Games. Physically based
-rendering, real physics, Python scripting, one-click game export - and an editor that AI agents
-can drive end to end.
+rendering, real physics, ForgeScript and Python scripting, one-click game export - and an editor
+that AI agents can drive end to end.
 
 ![The MageCap Bellows editor](docs/Images/Editor.png)
 

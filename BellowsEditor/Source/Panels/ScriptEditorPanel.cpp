@@ -1704,7 +1704,7 @@ namespace Bellows {
 		const Guide guides[] = {
 			{ ICON_BOOK_OPEN "  ForgeScript Language Guide", "ForgeScript/LanguageGuide.md" },
 			{ ICON_SCROLL_TEXT "  ForgeScript Reference", "ForgeScript/Reference.md" },
-			{ ICON_BOOK_OPEN "  Python Scripting API", "ScriptingAPI.md" },
+			{ ICON_BOOK_OPEN "  Scripting API (ForgeScript and Python)", "ScriptingAPI.md" },
 			{ ICON_BOT "  Editor Automation API", "EditorAutomation.md" },
 		};
 		for (const Guide& guide : guides)

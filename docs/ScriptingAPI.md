@@ -2,10 +2,27 @@
 
 Game logic in MageCap Bellows is written in **ForgeScript** (Bellows' own English-like language,
 `.forge` files) or **Python 3** (CPython 3.13 embedded in the engine, `.py` files). Both use the
-same engine API with the same names, and a game can mix them freely. This page describes the API
-in Python terms; [Using the API from ForgeScript](#using-the-api-from-forgescript) shows how the
-same calls look in ForgeScript. In Python everything lives in the `bellows` package; exported
-games bundle their own Python runtime, so players do not need Python installed.
+same engine API with the same names, and a game can mix them freely. Every example with a Python
+version shows the ForgeScript version first. The descriptions name things the Python way
+(`bellows.find_entity`, `Vec3`, `None`); [Using the API from ForgeScript](#using-the-api-from-forgescript),
+just below, shows how those look in ForgeScript, and that numbered things count from 1 there. In
+Python everything lives in the `bellows` package; exported games bundle their own Python runtime, so
+players do not need Python installed.
+
+ForgeScript:
+
+```forge
+set speed to 5.0                             # Shown and editable in the Inspector
+
+when update with delta
+	set direction to vector()
+	if is_key_down("W") then set direction to direction + my forward end
+	if is_key_down("S") then set direction to direction - my forward end
+	self.translate(direction * speed * delta)
+end
+```
+
+Python:
 
 ```python
 import bellows
@@ -42,6 +59,181 @@ own animation events; `BellowsEditor --write-forgescript-api <file>` writes it.
 The complete API is exercised by `Projects/FeatureTest/Assets/Scripts/FeatureTest.py`, and from
 ForgeScript by `FeatureTest.forge` next to it; when in doubt, those files show working usage of
 every function below.
+
+## Using the API from ForgeScript
+
+Every function, class and property on this page that is not marked Python-only is also available
+to [ForgeScript](ForgeScript/LanguageGuide.md), with the same names:
+`find_entity("Player").position`, `self.add_component("RigidBody")`, `body.add_force(vector(0, 5, 0))`,
+`Material("Gold", [1, 0.8, 0])`, `Material.load("Materials/Gold.bmat")`.
+
+**Numbered things count from 1 in ForgeScript** (ForgeScript 2.0.0 and later), as its own lists do,
+where Python counts them from 0: a bus's effects, a MeshInstances' copies, a Terrain's layers, a
+Path's points, a camera's screen effects, a SpriteAnimator's `frame` and `start_frame` (and the
+frames its `events()` gives, from ForgeScript 2.0.1), a tileset's tiles (`set_cell`, `get_cell`,
+`fill`, the TileSet methods, `solid_tiles`, `platform_tiles`), a Mesh's `triangles`, and a
+dropdown's option (`selected`, its `value`, and the number its `changed` event gives). Where Python
+writes `-1` for none (an empty cell, no option chosen, `add_point` at the end), ForgeScript writes
+`0`, and `-1` works too. Hover help, the Script Editor and error messages count the same way
+("the points are 1 to 3"). Coordinates are not counted this way: pixels, grid cells and a Terrain's
+grid points start at 0 in both languages, as do a material's UV maps. The editor shows tiles, copies,
+layers and frames from 1 as well; saved files are unchanged, so scenes and tilesets open as before.
+
+### ForgeScript entity scripts
+
+A `.forge` file attached with a Script component is one script for that entity (there is no class
+to choose). Each entity gets its own copy of the script, with `self` set to the entity; `my name`
+is short for `self.name`. The script's top level runs when the entity's script starts, then the
+engine sends these events, which the script handles with `when`:
+
+| Python callback | ForgeScript event | When |
+|-----------------|-------------------|------|
+| `on_create(self)` | `when created` | Once, after every script in the scene has started. |
+| `on_update(self, dt)` | `when update with delta` | Every frame; `delta` is in seconds. |
+| `on_fixed_update(self, dt)` | `when physics update with delta` | Every physics step. |
+| `on_destroy(self)` | `when destroyed` | When the entity is destroyed or play stops. |
+| `on_collision_enter(self, other)` / `on_collision_exit` | `when collided with other` / `when collision ends with other` | Started/stopped touching `other`. |
+| `on_trigger_enter(self, other)` / `on_trigger_exit` | `when entered by other` / `when exited by other` | `other` entered/left this trigger, or this entity entered/left a trigger. |
+| `on_reload(self)` | `when reloaded` | After the script's file was saved during play and its new code took over (`when created` does not run again). |
+
+- **Inspector fields.** Top-level lines that set a name to a plain value appear in the Inspector:
+  numbers, text, `true`/`false`/`yes`/`no`, `vector(x, y)`, `vector(x, y, z)` and colors
+  (`[r, g, b]` or `[r, g, b, a]`). Names starting with `_` stay hidden. Values edited in the
+  Inspector replace the script's own values after the top level has run and before `when created`.
+- **Fields that tell when they change.** After `when created`, an Inspector field that gets a
+  different value, from this script or another, sends `field changed` to every script:
+  `when field changed with who, field, now, before`, or only one entity's with
+  `when "Player" is field changed with who, field, now, before`.
+  A list or map field counts as
+  changed only when it's set to another list or map, not when what's in it changes.
+- **Decimal or whole number?** How you write the starting value decides the Inspector field:
+  `set speed to 4.0` makes a decimal field (you can type 4.5), while `set lives to 4` makes a
+  whole-number field (4, 5, 6...). Write `.0` when a setting should take decimals, or give the line
+  a type: `set speed as number to 4` makes a decimal field too.
+- **Waiting.** `wait` and `start` work in every handler (`wait 2 seconds`, `wait until ready`);
+  waiting tasks continue each frame.
+- **Talking to other scripts.** `trigger door opened with self` reaches the matching `when` handlers
+  of every running script, including the sender's, right away. It also goes to the engine's script
+  event hub (`EmitScriptEvent` in `Scripting/ScriptApi.h`), so Python scripts receive it in
+  `on_event(self, name, *values)`, and `bellows.emit(name, *values)` from Python reaches ForgeScript's
+  `when` handlers. Values cross
+  languages as nothing, true/false, numbers, text, vectors, entities, lists and maps with text keys;
+  anything else (a function, a kind's object) arrives as nothing in the other language, with one
+  Console warning per event name. Events that keep answering each other stop with an error after
+  64 levels, or after 10,000 events caused by one event.
+- **Other files.** `use "Scripts/Helpers"` loads `Assets/Scripts/Helpers.forge`.
+- **Errors** appear in the Console as `Scripts/Player.forge line 12: <message>`; a script with a
+  mistake is not started, and one that fails 10 times is switched off, as in Python. A frame that
+  runs a loop without any `wait` for too long is stopped with an error instead of freezing the game.
+- **Hot reload.** Saving any `.forge` file during play reloads every ForgeScript script (helpers
+  loaded with `use` are shared). Each script's top level runs again in the new version, so a line
+  there that spawns entities spawns them again. Script variables keep their current values, except
+  constants and variables whose kind of value changed (`2` became `"fast"`). Inspector values fill
+  only settings the new version adds. Waiting tasks of the old version stop, so restart them in
+  `when reloaded`. A version with mistakes is not used: the mistakes go to the Console and the old
+  code keeps running. Scripts are also read again every time play starts.
+- **Engine phrases.** Some engine calls also read as English, in ForgeScript only:
+
+  | Phrase | Same as |
+  |--------|---------|
+  | `save screenshot` | `save_screenshot()` |
+  | `save screenshot to (path)` | `save_screenshot(path)` |
+  | `user folder` | `user_folder()` |
+  | `show (widget)` | `widget.visible = True` |
+  | `hide (widget)` | `widget.visible = False` |
+  | `enable (widget)` | `widget.interactable = True` |
+  | `disable (widget)` | `widget.interactable = False` |
+  | `focus (widget)` | `widget.focus()`, giving back true or false |
+  | `pause the game` | `set_paused(True)` |
+  | `resume the game` | `set_paused(False)` |
+  | `the game is paused` | `is_paused()` |
+  | `the render scale` | `get_render_scale()` |
+  | `change the render scale to (scale)` | `set_render_scale(scale)` |
+  | `the sharpness` | `get_sharpness()` |
+  | `change the sharpness to (amount)` | `set_sharpness(amount)` |
+  | `the screen can show HDR` | `is_hdr_supported()` |
+  | `HDR is on` | `is_hdr()` |
+  | `turn HDR on` | `set_hdr(True)`, giving back true or false |
+  | `turn HDR off` | `set_hdr(False)`, giving back true or false |
+  | `the HDR peak brightness` | `get_hdr_peak_brightness()` |
+  | `change the HDR peak brightness to (nits)` | `set_hdr_peak_brightness(nits)`, giving back true or false |
+  | `the HDR UI brightness` | `get_hdr_ui_brightness()` |
+  | `change the HDR UI brightness to (nits)` | `set_hdr_ui_brightness(nits)`, giving back true or false |
+  | `keep (entity) across scenes` | `entity.keep_across_scenes = True` |
+  | `move (entity) to (position) over (seconds) seconds` | `tween(entity, "position", position, seconds)` |
+  | `move (entity) by (offset) over (seconds) seconds` | `tween_by(entity, "position", offset, seconds)` |
+  | `turn (entity) to (angles) over (seconds) seconds` | `tween(entity, "rotation", angles, seconds)`, in degrees |
+  | `turn (entity) by (angles) over (seconds) seconds` | `tween_by(entity, "rotation", angles, seconds)` |
+  | `scale (entity) to (size) over (seconds) seconds` | `tween(entity, "scale", size, seconds)`; a number scales all three axes |
+  | `fade (entity) to (opacity) over (seconds) seconds` | `tween` of `"UIImage.color"` (or `"Text.color"`) to the same color with that alpha, 0 to 1 |
+  | `push (entity) by (impulse)` | `entity.rigid_body.add_impulse(impulse)` |
+  | `tag (entity) as (tag)` | `entity.add_tag(tag)` |
+  | `untag (entity) as (tag)` | `entity.remove_tag(tag)` |
+  | `everything tagged (tag)` | `find_tagged(tag)`, so `for each enemy in everything tagged "enemy"` works |
+  | `everything in group (name)` | `group(name).entities()`, so `for each bay in everything in group "Docking"` works |
+  | `everything under group (name)` | `group(name).all_entities()`: the members and everything under them |
+  | `group (name) has (entity)` | `group(name).has_entity(entity)`, so `if group "Docking" has bay then` works |
+  | `put (entity) in group (name)` | `group(name).add_entity(entity)` |
+  | `remove (entity) from group (name)` | `group(name).remove_entity(entity)` |
+  | `the data in (path)` | `load_json(path)`, so `set items to the data in "Data/items.json"` works |
+  | `shake the camera by (strength) over (seconds) seconds` | `shake_camera(strength, seconds)`; `second` works too |
+  | `play animation (clip) on (entity)` | `entity.get_component("Animator").play(clip)`; on a 2D entity with a `SpriteAnimator` and no `Animator` (ForgeScript 1.9.0), `entity.get_component("SpriteAnimator").play(clip)` |
+  | `pause animation on (entity)` | `entity.get_component("Animator").pause()`, or the `SpriteAnimator`'s `pause()` on a 2D entity with no `Animator` |
+  | `resume animation on (entity)` | `entity.get_component("Animator").resume()`, or the `SpriteAnimator`'s `resume()` on a 2D entity with no `Animator` |
+  | `drop (entity) through platforms` | `entity.get_component("RigidBody2D").drop_through()`: through one-way platforms for 0.25 seconds (ForgeScript 1.9.0); for another time, call `drop_through(seconds)` |
+  | `play particles on (entity)` | `entity.get_component("ParticleEmitter").play()`: a new cycle, with its burst |
+  | `pause particles on (entity)` | `entity.get_component("ParticleEmitter").stop()`: no new particles; the ones in the air finish |
+  | `clear particles on (entity)` | `entity.get_component("ParticleEmitter").stop(True)`: the live ones go too |
+  | `emit (count) particles from (entity)` | `entity.get_component("ParticleEmitter").emit(count)`, a whole number from 1 to 10000 |
+  | `the particles on (entity) are playing` | `entity.get_component("ParticleEmitter").is_playing`, so `wait until not (the particles on smoke are playing)` works |
+  | `paint (image) at (place)` | a new entity, named after the image, with a `Decal` of it, given back; the place is a position, or a `raycast` hit, where the decal sits on the surface and faces it |
+  | `paint (image) at (place) sized (size)` | the same, with the decal's size: a number of meters across (half as deep), or a vector |
+  | `walk (entity) to (position)` | `entity.get_component("NavAgent").set_destination(position)`, giving back true or false |
+  | `halt (entity)` | `entity.get_component("NavAgent").stop()` |
+  | `the path from (start) to (end)` | `find_path(start, end)`, so `for each corner in the path from a to b` works |
+
+  Every tween phrase also takes `second` (`over 1 second`) and ends with an optional
+  `with (style)` for the easing, which is `"in out"` otherwise: `move door to p over 2 seconds with
+  "bounce out"`. They give back the `Tween`, so a script can wait for it (example below). A
+  script's own `move` function or `fade` variable still works beside them: with a local `move`, `move box
+  to p over 1 second` at the start of a line is still the phrase, while `move(1)` and `say move` use the
+  variable.
+
+  Phrases give back the same values, so `set shot to save screenshot to "bug.png"` works. The widget
+  phrases are written without brackets (`show pause_menu`): `show (pause_menu)` with brackets is still
+  ForgeScript's `show` function, which prints the value. A non-entity gets "'hide' needs a UI entity,
+  like: hide find_entity("Pause Menu")". The animation phrases need an entity with an Animator, and
+say so when it has none; the particle phrases need a ParticleEmitter in the same way. `emit`
+particles are born at the emitter's next update, so `particle_count` counts them a frame later.
+`paint` checks that the image is in the Assets folder (`""` paints a plain rectangle), and a missed
+`raycast` (nothing) is an error that says so; remove a mark with `destroy(mark)`. `stop` is a
+ForgeScript word, so the particle phrase that stops new ones is `pause particles on`.
+
+```forge
+when clicked
+	set slide to move self to vector(0, 2, 0) over 0.5 seconds with "back out"
+	wait until slide.finished
+	fade self to 0 over 1 second
+end
+```
+
+How values look in ForgeScript:
+
+| Python | ForgeScript |
+|--------|-------------|
+| `Vec3` | `vector(x, y, z)` (a list of 3 numbers is accepted too) |
+| `Vec2` | a vector with `z = 0` (a list of 2 numbers is accepted too) |
+| colors (`Vec4`) | a list `[r, g, b, a]`; `[r, g, b]` or a vector means opaque |
+| `Quat` | a list `[w, x, y, z]` |
+| `bellows.Key.W`, `MouseButton.Left` | names: `"W"`, `"space"`, `"left"` |
+| entity ids (`Entity.id`) | text, because a number cannot hold every 64-bit id exactly |
+| `None` | `nothing` |
+| `RigidBody`, `"RigidBody"` (component arguments) | `"RigidBody"` |
+
+Python-only: `Vec2`/`Vec3`/`Vec4`/`Quat` classes and their operators (ForgeScript has its own
+`vector`), the `Key` and `MouseButton` enums, `lerp`, `clamp` and `log*` (ForgeScript has built-in
+`lerp`, `clamp`, `say` and `print`), `Entity.script`, and `ScriptComponent.fields`, `set_field` and
+`instance`. Engine errors become ForgeScript errors with the same message, so `try ... catch` works.
 
 ## Conventions
 
@@ -91,6 +283,16 @@ in both languages (Python's `on_event`, ForgeScript's `when <name> with ...`):
 | `debris landed` | `entity`, `position`, `speed` | A chunk of a [`ParticleEmitter`](#particleemitter) with `look` `"mesh"` and a collision hit something at least `min_impact_speed` hard for the first time: the emitter, where it hit (`Vec3`) and how fast it came in (m/s). Each chunk sends it once. |
 | `effect finished` | `entity` | An [`Effect`](#effect) that doesn't loop reached its end and its last particle died. One made by `play_effect` removes itself right after. |
 | `game quitting` | none | Once, just before a normal quit: the window closing, `quit()`, the end of a `--frames` run, and the editor's Stop. Never when `load_scene` changes the scene (`on_destroy` runs then too for what isn't kept, so it can't tell the two apart; `scene loaded` follows the change). Everything waits for the handlers to finish, so they can still save or use the network. A crash, or stopping a game window from the editor (which ends its program at once), sends nothing. |
+
+ForgeScript:
+
+```forge
+when script error with message, file, line, stack, language, error_name
+	say "{error_name or "Error"} at {file}:{line}: {message}"
+end
+```
+
+Python:
 
 ```python
 class CrashReporter(bellows.Script):
@@ -215,6 +417,22 @@ has the actions the game UI navigates with, added when it is opened if they are 
 D-pad), `ui_next` (Tab, right bumper; Shift+Tab goes back) and `ui_previous` (left bumper). The project file
 stores them under `"Input": { "Actions": { "jump": ["Key:Space", "Gamepad:A"] } }`.
 
+ForgeScript:
+
+```forge
+function on_ground()
+	return raycast(my position, vector(0, -1, 0), 1.1, ignore: self) is not nothing
+end
+
+when update with delta
+	if is_action_pressed("jump") and on_ground() then
+		my get_component("RigidBody").add_impulse(vector(0, 5, 0))
+	end
+end
+```
+
+Python:
+
 ```python
 if bellows.is_action_pressed("jump") and self.on_ground:
     self.body.add_impulse(Vec3(0, 5, 0))
@@ -311,6 +529,16 @@ in the new scene is the same group).
 | `add_entity(entity)`, `remove_entity(entity)` | Move a top-level entity into the group (from any other) or out of it, into none. `add_entity` returns `False` when it was already in it, `remove_entity` when it wasn't; a child raises `ValueError`. |
 | `delete()` | Removes the group; its entities stay where they are, in no group. |
 
+ForgeScript:
+
+```forge
+for each bay in group("Docking").entities() do
+	bay.add_tag("open")
+end
+```
+
+Python:
+
 ```python
 for bay in bellows.group("Docking").entities():
     bay.add_tag("open")
@@ -355,6 +583,15 @@ still multiplied by its texture, so a white or gray base texture takes it best. 
 own materials, so it isn't used while `material` is set. A name the mesh doesn't have raises `ValueError`
 listing the ones it has.
 
+ForgeScript:
+
+```forge
+set skin to [0.45, 0.7, 0.35, 1.0]
+my get_component("MeshRenderer").set_material_color("Skin", skin)
+```
+
+Python:
+
 ```python
 skin = bellows.Vec4(0.45, 0.7, 0.35, 1.0)
 self.entity.get_component(bellows.MeshRenderer).set_material_color("Skin", skin)
@@ -368,6 +605,15 @@ the hidden pieces are saved with the scene, and the Inspector edits the same lis
 pieces has a **Pieces** list with a switch for each. A hidden piece isn't drawn, casts no shadow and
 can't be picked; its colliders, if any, stay. A name the mesh doesn't have raises `ValueError` listing
 the ones it has.
+
+ForgeScript:
+
+```forge
+set sheath to my get_component("MeshRenderer")
+sheath.hide_part("Sword")
+```
+
+Python:
 
 ```python
 sheath = self.entity.get_component(bellows.MeshRenderer)
@@ -392,6 +638,19 @@ again; `instance_position(index)`, `instance_rotation(index)` (degrees) and `ins
 all. An index past the end raises `ValueError` saying how many copies there are. One entity holds up to a
 million copies; they're saved with the scene. The Inspector lists the first 50 to place by hand, with
 **Add Copy** and right-click **Remove Copy**.
+
+ForgeScript:
+
+```forge
+set trees to my get_component("MeshInstances")
+for x from 0 to 99 do
+	for z from 0 to 99 do
+		trees.add_instance(vector(x * 4.0, 0.0, z * 4.0), vector(0.0, (x * 37 + z * 11) % 360, 0.0))
+	end
+end
+```
+
+Python:
 
 ```python
 trees = self.entity.get_component(bellows.MeshInstances)
@@ -429,12 +688,25 @@ Changes a script makes while the game runs go to the running game's own copy, ne
 edited scene comes back as it was. Bad values (a layer or grid point that isn't there, a size out of range,
 a path that isn't a `.bterrain`) raise `ValueError` saying what's allowed.
 
+ForgeScript:
+
+```forge
+set house to find_entity("House")
+set ground to my get_component("Terrain")
+set rock to ground.add_layer("Textures/Rock.png", [1, 1, 1], 6)
+ground.sculpt(vector(40, 0, 25), 30, 12)
+ground.paint(rock, vector(40, 0, 25), 12)
+set house.position to vector(10, ground.height_at(vector(10, 0, 5)), 5)
+```
+
+Python:
+
 ```python
 ground = self.entity.get_component(bellows.Terrain)
 rock = ground.add_layer("Textures/Rock.png", (1, 1, 1), 6)
 ground.sculpt(bellows.Vec3(40, 0, 25), 30, 12)
 ground.paint(rock, bellows.Vec3(40, 0, 25), 12)
-house.transform.translation = bellows.Vec3(10, ground.height_at(bellows.Vec3(10, 0, 5)), 5)
+house.position = bellows.Vec3(10, ground.height_at(bellows.Vec3(10, 0, 5)), 5)
 ```
 
 ### `VoxelTerrain`
@@ -488,11 +760,27 @@ Changes a script makes while the game runs go to the running game's own copy, ne
 material number that isn't there, a radius of 0, a style other than the two) raise `ValueError` saying
 what's allowed.
 
+ForgeScript:
+
+```forge
+set ground to my get_component("VoxelTerrain")
+set gold to ground.add_material("Gold", [1, 0.8, 0.2], top: "Textures/GoldOre.png", hits: 4)
+set hit to ground.raycast(my position, my forward, 6)
+if hit is not nothing then
+	if ground.damage(hit.point - hit.normal * 0.5) then
+		say "Broke it"
+	end
+	# Build on the face that was hit.
+	ground.set_voxel(hit.point + hit.normal * 0.5, gold)
+end
+```
+
+Python:
+
 ```python
 ground = self.entity.get_component(bellows.VoxelTerrain)
 gold = ground.add_material("Gold", (1, 0.8, 0.2), top="Textures/GoldOre.png", hits=4)
-eye = self.entity.transform
-hit = ground.raycast(eye.position, eye.forward, 6)
+hit = ground.raycast(self.entity.position, self.entity.forward, 6)
 if hit is not None:
     if ground.damage(hit.point - hit.normal * 0.5):
         print("Broke it")
@@ -588,7 +876,7 @@ how far its clip has played.
 * `play(state)` from a script goes to a state; playing a clip or blend space by name leaves the machine
   (`state` is then `""`) until a script plays a state again.
 
-```forgescript
+```forge
 set _animator to nothing
 
 when created
@@ -597,7 +885,7 @@ end
 
 when update with delta
 	_animator.set_parameter("speed", my get_component("RigidBody").velocity.length())
-	if is_key_pressed("Space") then _animator.trigger("jump")
+	if is_key_pressed("Space") then _animator.trigger("jump") end
 end
 ```
 
@@ -666,6 +954,21 @@ it left:
 * The Preview shows IK with its targets in the editor; foot placement needs the physics of a running
   game.
 
+ForgeScript:
+
+```forge
+when update with delta
+	set animator to my get_component("Animator")
+	set door to find_entity("Door Handle")
+	animator.set_ik_target("Right Hand", door)
+	set near to (door.position - my position).length() < 1.5
+	set weight to animator.ik_weight("Right Hand")
+	animator.set_ik_weight("Right Hand", min(1.0, weight + delta * 4) if near otherwise max(0.0, weight - delta * 4))
+end
+```
+
+Python:
+
 ```python
 class Reach(bellows.Script):
     def on_update(self, dt: float) -> None:
@@ -697,6 +1000,19 @@ round's length goes from the walk's to the run's as the blend moves. A space sen
 [events](#animation-events) of the clip that shows most, under that clip's name; `animation finished`
 names the space.
 
+ForgeScript:
+
+```forge
+when update with delta
+	set body to my get_component("RigidBody")
+	set animator to my get_component("Animator")
+	animator.set_parameter("speed", body.velocity.length())
+	animator.play("Locomotion")
+end
+```
+
+Python:
+
 ```python
 class Hero(bellows.Script):
     def on_update(self, dt):
@@ -723,21 +1039,23 @@ Layers apply in order, each over the pose the ones before it made; the arrows mo
 later. Each layer's clip sends its own [events](#animation-events) and `animation finished`. The editor's
 Preview plays the layers' start clips too, and `bone_position` and `bone_rotation` include them.
 
-```forgescript
-set _animator to nothing
+ForgeScript:
 
-when created
-	set _animator to my get_component("Animator")
-end
-
+```forge
 when update with delta
-	if is_key_pressed("F") then _animator.play("Shoot", 0.1, layer: "Upper Body")
+	if is_key_pressed("F") then
+		my get_component("Animator").play("Shoot", fade: 0.1, layer: "Upper Body")
+	end
 end
 
 when animation finished with who, clip
-	if who is self and clip is "Shoot" then _animator.stop_layer("Upper Body")
+	if who is self and clip is "Shoot" then
+		my get_component("Animator").stop_layer("Upper Body")
+	end
 end
 ```
+
+Python:
 
 ```python
 class Soldier(bellows.Script):
@@ -773,11 +1091,22 @@ scripts listening for them would get an animation's values instead.
 * However long a frame is, each event is sent at most once in it, in the order the clip meets them.
 * The editor's Preview sends nothing; neither does a paused or stopped clip, or `speed` 0.
 
-```forgescript
+```forge
 when footstep with who, clip
-	if who is self then play_sound("Audio/Step.wav")
+	if who is self then play_sound("Audio/Step.wav") end
 end
 ```
+
+ForgeScript:
+
+```forge
+when update with delta
+	set animator to my get_component("Animator")
+	animator.play("Run" if is_action_down("move") otherwise "Idle")
+end
+```
+
+Python:
 
 ```python
 class Hero(bellows.Script):
@@ -804,11 +1133,21 @@ runs; a paused game, or an inactive entity, holds it.
   the timeline's path: `when lift arrived with who, timeline`, or Python's `on_event(self, name, who,
   timeline)`. A timeline that doesn't loop sends `timeline finished` (same values) at its end.
 
-```forgescript
+```forge
 when lift arrived with who, timeline
 	play_sound("Audio/Ding.wav")
 end
 ```
+
+ForgeScript:
+
+```forge
+function pull()
+	my parent.get_component("Timeline").play()
+end
+```
+
+Python:
 
 ```python
 class Lever(bellows.Script):
@@ -868,6 +1207,28 @@ path leads to, say) and it stopped as close as it could. Python: `on_event(self,
 reached)`; ForgeScript: `when destination reached with who, reached` (and `wait for destination
 reached`). ForgeScript also has `walk hero to target` and `halt hero` (see [ForgeScript entity scripts](#forgescript-entity-scripts)).
 
+ForgeScript:
+
+```forge
+set agent to nothing
+set posts to []
+
+when created
+	set agent to my get_component("NavAgent")
+	set posts to [find_entity("Gate").position, find_entity("Tower").position]
+	agent.set_destination(posts[1])
+end
+
+when destination reached with who, reached
+	if who is self then
+		reverse posts
+		agent.set_destination(posts[1])
+	end
+end
+```
+
+Python:
+
 ```python
 class Guard(bellows.Script):
     def on_create(self):
@@ -880,6 +1241,8 @@ class Guard(bellows.Script):
             self.posts.reverse()
             self.agent.set_destination(self.posts[0])
 ```
+
+Or with the phrases:
 
 ```forge
 when created
@@ -928,6 +1291,17 @@ doesn't have, the entity sits under its parent as usual.
 | `bone_names` | The bones of the parent's skinned model (empty when the parent draws none). |
 | `attached` | Whether it's on its bone now: the parent draws a skinned model with that bone. |
 
+ForgeScript:
+
+```forge
+# Made under the character, its own place starts at zero: right on the bone.
+set sword to create_entity("Sword", self)
+set sword.add_component("MeshRenderer").mesh to "Models/Sword.glb"
+set sword.add_component("BoneAttachment").bone to "RightHand"
+```
+
+Python:
+
 ```python
 # Made under the character, its own place starts at zero: right on the bone.
 sword = bellows.create_entity("Sword", parent=self.entity)
@@ -945,6 +1319,17 @@ so it's never the primary camera. What it draws has the scene's look (sky, light
 not the game's UI. A texture a camera draws into is read back from the GPU only when a script asks for
 its pixels (`get_pixel`, `save`), so reading it every frame slows the game. In the Inspector it's
 **Draws Into**.
+
+ForgeScript:
+
+```forge
+set minimap to Texture("Minimap", 256, 256)
+set overhead to find_entity("Minimap Camera").get_component("Camera")
+set overhead.target_texture to minimap.path
+set find_entity("Minimap").get_component("UIImage").texture to minimap.path
+```
+
+Python:
 
 ```python
 minimap = bellows.Texture("Minimap", 256, 256)
@@ -992,6 +1377,17 @@ ForgeScript).
   `Color`, or a texture's path); reading one never set gives the shader's default.
 * `effect_errors(index)`: why the effect's shader isn't used, as `'file:line: message'` (empty when it is).
 
+ForgeScript:
+
+```forge
+set camera to find_entity("Camera").add_component("ScreenEffects")
+set hurt to camera.add_effect("Shaders/Vignette.bshader")
+camera.set_effect_parameter(hurt, "tint", vector(0.6, 0.0, 0.0))
+camera.set_effect_parameter(hurt, "strength", 0.8)
+```
+
+Python:
+
 ```python
 camera = bellows.find_entity("Camera").add_component(bellows.ScreenEffects)
 hurt = camera.add_effect("Shaders/Vignette.bshader")
@@ -1026,6 +1422,24 @@ then depth (far to near), then the order they were made in. A sprite's size is i
   `Material`.
 
 Values out of range, unknown names or NaN raise `ValueError`.
+
+ForgeScript:
+
+```forge
+set hero to create_entity("Hero")
+set sprite to hero.add_component("SpriteRenderer")
+set sprite.texture to "Sprites/Hero.png"
+set sprite.region to [0, 0, 16, 16]          # The first 16 x 16 cell of the sheet
+set sprite.pixels_per_unit to 16
+set sprite.filter to "Nearest"
+
+set view to create_entity("Camera 2D")
+view.add_component("Camera2D")
+set view.get_component("Camera2D").follow to hero
+set view.get_component("Camera").primary to true
+```
+
+Python:
 
 ```python
 hero = bellows.create_entity("Hero")
@@ -1070,6 +1484,23 @@ editor: select the frame, type the name) sends that event, with the entity and t
 time it starts to show, the first frame too as a clip starts (see
 [Animation events](#animation-events)); a frame's events come before `animation finished`.
 
+ForgeScript:
+
+```forge
+when update with delta
+	set animator to my get_component("SpriteAnimator")
+	set body to my get_component("RigidBody2D")
+	if abs(body.velocity.x) > 0.1 then
+		animator.play("Run")
+	else
+		animator.play("Idle")
+	end
+	set my get_component("SpriteRenderer").flip_x to body.velocity.x < 0
+end
+```
+
+Python:
+
 ```python
 class Hero(bellows.Script):
     def on_update(self, dt):
@@ -1080,17 +1511,6 @@ class Hero(bellows.Script):
         else:
             animator.play("Idle")
         self.entity.get_component("SpriteRenderer").flip_x = body.velocity.x < 0
-```
-
-```forge
-when update
-	set animator to my get_component("SpriteAnimator")
-	if abs(my get_component("RigidBody2D").velocity.x) > 0.1 then
-		animator.play("Run")
-	else
-		animator.play("Idle")
-	end
-end
 ```
 
 ### `TileMap`
@@ -1122,6 +1542,23 @@ Cells run from -1,000,000 to 1,000,000 on each axis. Animated tiles (see [Tilese
 on their own, on a clock that runs in the editor too and stops while the game is paused. Painting a map during play changes its collision
 at the next physics step; bodies resting on tiles that go away wake up and fall.
 
+ForgeScript:
+
+```forge
+set player to find_entity("Player")
+set level to create_entity("Level")
+set tiles to level.add_component("TileMap")
+set tiles.tileset to "Tiles/Forest.btileset"
+tiles.fill(0, 0, 19, 0, 2)           # A floor of the tileset's second tile (tiles count from 1)
+tiles.set_cell(5, 1, 4)
+set cell to tiles.world_to_cell(player.position)
+if tiles.is_solid(truncate(cell.x), truncate(cell.y) - 1) then
+	say "standing on something"
+end
+```
+
+Python:
+
 ```python
 level = bellows.create_entity("Level")
 tiles = level.add_component("TileMap")
@@ -1133,13 +1570,10 @@ if tiles.is_solid(int(cell.x), int(cell.y) - 1):
     print("standing on something")
 ```
 
+Painting with a terrain picks the tiles so each cell joins up with its neighbors:
+
 ```forge
 set tiles to find_entity("Level").get_component("TileMap")
-tiles.fill(0, 0, 19, 0, 1)
-set cell to tiles.world_to_cell(find_entity("Player").position)
-if tiles.is_solid(cell.x, cell.y - 1) then
-	say "standing on something"
-end
 tiles.fill_terrain(0, 2, 9, 4, "Ground")	# A hill whose edges join up
 ```
 
@@ -1233,6 +1667,31 @@ the pointer like a button. `link clicked` goes to the text's scripts and its par
 link that `visible_characters` hasn't reached yet, or that text cut off at its box hides, can't be
 clicked.
 
+ForgeScript:
+
+```forge
+# On a Text: types a line out, then opens the shop when its link is clicked.
+when created
+	set line to my get_component("Text")
+	set line.rich to true
+	set line.text to "[b]Old Dan:[/b] The [color=gold]seeds[/color] are [wave]ready[/wave]. [url=shop]Open the shop[/url]"
+	set line.visible_characters to 0
+	set line.typing_speed to 40
+end
+
+when link clicked with target, text
+	if target is "shop" then
+		set find_entity("Shop").get_component("UICanvas").visible to true
+	end
+end
+
+when typed with text
+	set find_entity("Continue").get_component("Text").visible to true
+end
+```
+
+Python:
+
 ```python
 class Dialog(bellows.Script):
     """On a Text: types a line out, then opens the shop when its link is clicked."""
@@ -1254,6 +1713,17 @@ class Dialog(bellows.Script):
 The text is centered on the entity and faces its forward axis (-Z) unless `face_camera` is set; the
 entity's scale and rotation apply. Unknown alignment or overflow names raise `ValueError`. A font
 that can't be loaded logs an error and falls back to the built-in font.
+
+ForgeScript:
+
+```forge
+set label to self.add_component("Text")
+set label.text to "Score: 0"
+set label.size to 0.4
+set label.outline_width to 0.04
+```
+
+Python:
 
 ```python
 label = entity.add_component("Text")
@@ -1331,6 +1801,38 @@ while you edit; play starts each one afresh.
 Values out of range, NaN, an unknown shape, blend, facing, look or collision, or a malformed curve
 key raise `ValueError`.
 
+ForgeScript:
+
+```forge
+set sparks to self.add_component("ParticleEmitter")
+set sparks.play_on_start to false
+set sparks.rate to 0.0
+set sparks.burst to 40
+set sparks.speed to 6.0
+set sparks.spread_angle to 180.0
+set sparks.start_color to [1.0, 0.7, 0.2, 1.0]
+set sparks.end_color to [1.0, 0.2, 0.0, 0.0]
+set sparks.intensity to 4.0
+set sparks.gravity_scale to 1.0
+sparks.play()   # A burst of sparks every time it's called
+
+# A shockwave: a flat ring that bursts outward, flashing white then fading to blue
+set ring to create_entity("Shockwave", self)
+set wave to ring.add_component("ParticleEmitter")
+set wave.shape to "ring"
+set wave.outward to true
+set wave.spread_angle to 90.0
+set wave.facing to "flat"
+set wave.burst to 24
+set wave.rate to 0.0
+set wave.speed to 4.0
+set wave.start_size to 0.6
+set wave.size_curve to [[0.0, 0.3], [0.2, 1.0], [1.0, 1.6]]
+set wave.color_gradient to [[0.0, 1.0, 1.0, 1.0, 1.0], [0.3, 0.4, 0.6, 1.0, 0.8], [1.0, 0.2, 0.3, 1.0, 0.0]]
+```
+
+Python:
+
 ```python
 sparks = entity.add_component("ParticleEmitter")
 sparks.play_on_start, sparks.rate = False, 0.0
@@ -1340,17 +1842,38 @@ sparks.intensity, sparks.gravity_scale = 4.0, 1.0
 sparks.play()   # A burst of sparks every time it's called
 
 # A shockwave: a flat ring that bursts outward, flashing white then fading to blue
-wave = entity.add_component("ParticleEmitter")
+ring = bellows.create_entity("Shockwave", parent=entity)
+wave = ring.add_component("ParticleEmitter")
 wave.shape, wave.outward, wave.spread_angle, wave.facing = "ring", True, 90.0, "flat"
 wave.burst, wave.rate, wave.speed, wave.start_size = 24, 0.0, 4.0, 0.6
 wave.size_curve = [[0.0, 0.3], [0.2, 1.0], [1.0, 1.6]]
 wave.color_gradient = [[0.0, 1.0, 1.0, 1.0, 1.0], [0.3, 0.4, 0.6, 1.0, 0.8], [1.0, 0.2, 0.3, 1.0, 0.0]]
 ```
 
+ForgeScript:
+
 ```forge
-set wave.size_curve to [[0, 0.3], [0.2, 1], [1, 1.6]]
-set wave.facing to "flat"
+# A boulder shatters into rock chunks that bounce, settle and puff dust
+set boulder to find_entity("Boulder")
+set rocks to boulder.add_component("ParticleEmitter")
+set rocks.play_on_start to false
+set rocks.looping to false
+set rocks.rate to 0.0
+set rocks.burst to 30
+set rocks.look to "mesh"
+set rocks.meshes to ["Models/RockChunkA.glb", "Models/RockChunkB.glb"]
+set rocks.speed to 5.0
+set rocks.spread_angle to 70.0
+set rocks.spin_speed to 360.0
+set rocks.lifetime to 8.0
+set rocks.gravity_scale to 1.0   # Emitters start with none (fire and smoke rise)
+set rocks.collision to "light"
+set rocks.dust to true
+set rocks.landing_sound to "Audio/RockHit.wav"
+rocks.play()
 ```
+
+Python:
 
 ```python
 # A boulder shatters into rock chunks that bounce, settle and puff dust
@@ -1398,6 +1921,20 @@ comet tails, spell streaks, tire marks. It is drawn with the particles. It recor
 
 Values out of range, NaN, an unknown blend, texture mode or facing, or a malformed curve key raise `ValueError`.
 
+ForgeScript:
+
+```forge
+set sword_tip to find_entity("Sword Tip")
+set slash to sword_tip.add_component("Trail")
+set slash.lifetime to 0.25
+set slash.start_width to 0.6
+set slash.intensity to 3.0
+set slash.width_curve to [[0.0, 0.2], [0.15, 1.0], [1.0, 0.0]]
+set slash.color_gradient to [[0.0, 1.0, 1.0, 1.0, 1.0], [0.3, 0.5, 0.8, 1.0, 0.8], [1.0, 0.3, 0.4, 1.0, 0.0]]
+```
+
+Python:
+
 ```python
 slash = sword_tip.add_component("Trail")
 slash.lifetime, slash.start_width, slash.intensity = 0.25, 0.6, 3.0
@@ -1427,6 +1964,23 @@ editor too.
 
 Values out of range, NaN, an unknown end mode or blend, or a target from another scene raise
 `ValueError`.
+
+ForgeScript:
+
+```forge
+set turret to find_entity("Turret")
+set laser to turret.add_component("Beam")
+set laser.end_mode to "raycast"
+set laser.length to 50.0
+set laser.start_width to 0.05
+set laser.start_color to [1.0, 0.2, 0.1, 1.0]
+set laser.end_color to [1.0, 0.2, 0.1, 1.0]
+if laser.is_hitting and laser.hit_entity is not nothing then
+	say laser.hit_entity.name  # what the laser is burning
+end
+```
+
+Python:
 
 ```python
 laser = turret.add_component("Beam")
@@ -1563,6 +2117,21 @@ particles. It plays a cycle that changes its size, color and dissolve, in the ed
 
 Values out of range, NaN, an unknown shape or blend, or a malformed key raise `ValueError`.
 
+ForgeScript:
+
+```forge
+set blast to create_entity("Shockwave")
+set wave to blast.add_component("EffectShape")
+set wave.radius to 4.0
+set wave.inner_radius to 3.5
+set wave.duration to 0.6
+set wave.loop to false
+set wave.size_curve to [[0.0, 0.05], [0.4, 0.8], [1.0, 1.0]]
+set wave.color_gradient to [[0.0, 1.0, 1.0, 1.0, 1.0], [1.0, 1.0, 1.0, 1.0, 0.0]]
+```
+
+Python:
+
 ```python
 blast = bellows.create_entity("Shockwave")
 wave = blast.add_component("EffectShape")
@@ -1609,6 +2178,18 @@ One layer of an effect, on the entity that is the layer.
 
 Out-of-range values and NaN raise `ValueError`.
 
+ForgeScript:
+
+```forge
+# An explosion where the rocket hit, and a burning effect that follows the player
+set rocket to find_entity("Rocket")
+set player to find_entity("Player")
+play_effect("Effects/Explosion.beffect", rocket.position)
+play_effect_on(player, "Effects/OnFire.beffect")
+```
+
+Python:
+
 ```python
 # An explosion where the rocket hit, and a burning effect that follows the player
 bellows.play_effect("Effects/Explosion.beffect", rocket.position)
@@ -1637,6 +2218,19 @@ down its -Y, with the image's top toward its -Z; the entity's rotation and scale
 Up to 64 decals are drawn at once (the highest sort orders when there are more), with up to 16
 different images. Transparent surfaces don't take decals. Values out of range or NaN raise
 `ValueError`.
+
+ForgeScript:
+
+```forge
+set hit_point to vector(2, 0, 3)
+set scorch to create_entity("Scorch")
+set scorch.position to hit_point
+set decal to scorch.add_component("Decal")
+set decal.texture to "Textures/Scorch.png"
+set decal.size to vector(1.2, 0.5, 1.2)
+```
+
+Python:
 
 ```python
 scorch = bellows.create_entity("Scorch")
@@ -1851,7 +2445,19 @@ UI events are sent to the scripts on the UI entity, then on each of its parents 
 entities that are not UI too), with the entity as the last value: `clicked (entity)`, `focused
 (entity)`, `unfocused (entity)`, `cancelled (entity)`, and from widgets `changed (value, entity)` and
 `submitted (text, entity)`.
-Python receives them in `on_event`:
+Scripts receive them as events (ForgeScript's `when clicked with widget`, Python's `on_event`):
+
+ForgeScript:
+
+```forge
+when clicked with widget
+	if widget.name is "Play" then
+		load_scene("Scenes/Level1.bscene")
+	end
+end
+```
+
+Python:
 
 ```python
 class Menu(bellows.Script):
@@ -1859,6 +2465,26 @@ class Menu(bellows.Script):
         if name == "clicked" and values[-1].name == "Play":
             bellows.load_scene("Scenes/Level1.bscene")
 ```
+
+ForgeScript:
+
+```forge
+set hud to create_entity("HUD")
+hud.add_component("UICanvas")
+set score to create_entity("Score", hud)
+set rect to score.add_component("UIRect")
+set rect.anchor_min to vector(1.0, 0.0, 0.0)   # the top-right corner
+set rect.anchor_max to vector(1.0, 0.0, 0.0)
+set rect.pivot to vector(1.0, 0.0, 0.0)
+set rect.position to vector(-24.0, 24.0, 0.0)
+set rect.size to vector(300.0, 60.0, 0.0)
+set label to score.add_component("Text")
+set label.text to "Score: 0"
+set label.size to 32.0
+set label.alignment to "right"
+```
+
+Python:
 
 ```python
 hud = bellows.create_entity("HUD")
@@ -1891,6 +2517,21 @@ each play starts from that file too; outside play the editor shows the project's
 | `clear_subtitles()` | Takes every subtitle off the screen. |
 
 Values out of range, unknown modes and empty subtitles raise `ValueError`.
+
+ForgeScript:
+
+```forge
+when changed with value, widget
+	if widget.name is "Big Text" then
+		set_text_scale(1.5 if value otherwise 1.0)
+	else if widget.name is "Color Filter" then
+		# A dropdown's first option is 1 in ForgeScript, like the list's first item.
+		set_color_blind_mode(["none", "protanopia", "deuteranopia", "tritanopia"][value])
+	end
+end
+```
+
+Python:
 
 ```python
 class Settings(bellows.Script):
@@ -1982,6 +2623,23 @@ mode isn't read; test with **Play in a game window**, or an exported game.
     and the limits, which change in place: a door's motor sent to a new angle keeps counting from
     where the door started.
 
+ForgeScript:
+
+```forge
+set hinge to nothing
+
+when created
+	set hinge to my get_component("Joint")
+end
+
+function open()
+	set hinge.motor to "Position"
+	set hinge.motor_target to 90.0
+end
+```
+
+Python:
+
 ```python
 class Door(bellows.Script):
     def on_create(self):
@@ -2012,6 +2670,18 @@ class Door(bellows.Script):
   * Its parts send no collision events, and a raycast that hits one reports the entity.
   * `Animator.bone_position` and `bone_rotation` follow the ragdoll while it's on.
 
+ForgeScript:
+
+```forge
+function hit(push)
+	set ragdoll to my get_component("Ragdoll")
+	set ragdoll.active to true
+	ragdoll.add_impulse(push, "Spine")
+end
+```
+
+Python:
+
 ```python
 class Enemy(bellows.Script):
     def hit(self, push):
@@ -2041,10 +2711,33 @@ class Enemy(bellows.Script):
     `step_height` (meters), `gravity_scale`, `mass` (kilograms: how hard it presses on what it stands
     on) and `push_strength` (newtons it pushes dynamic bodies with; 0 pushes nothing). They're sized
     by the entity's scale, and a change during play takes effect at the next physics step.
-  * It sends `on_collision_enter` and `on_collision_exit` (`when ... collides with`) once when it
+  * It sends `on_collision_enter` and `on_collision_exit` (`when collided with other`, `when collision ends with other`) once when it
     starts and stops touching something: a wall, the ground it lands on, a crate.
   * Setting the entity's position puts it there at once. With root motion on its Animator, the
     clip's movement sets `velocity`, so walls and steps still stop it.
+
+ForgeScript:
+
+```forge
+set speed to 4.0
+set controller to nothing
+
+when created
+	set controller to my get_component("CharacterController")
+end
+
+when update with delta
+	set across to (1 if is_action_down("move_right") otherwise 0) - (1 if is_action_down("move_left") otherwise 0)
+	set ahead to (1 if is_action_down("move_back") otherwise 0) - (1 if is_action_down("move_forward") otherwise 0)
+	set falling to controller.velocity.y
+	set controller.velocity to vector(across * speed, falling, ahead * speed)
+	if is_action_pressed("jump") then
+		controller.jump(5.0)
+	end
+end
+```
+
+Python:
 
 ```python
 class Player(bellows.Script):
@@ -2062,26 +2755,11 @@ class Player(bellows.Script):
             self.controller.jump(5.0)
 ```
 
-```forge
-set speed to 4
-
-when update with delta
-	set controller to self.get_component("CharacterController")
-	set across to 0
-	if is_action_down("move_left") then take speed from across end
-	if is_action_down("move_right") then add speed to across end
-	set controller.velocity to vector(across, controller.velocity.y, 0)
-	if is_action_pressed("jump") then
-		controller.jump(5)
-	end
-end
-```
-
 ### 2D physics
 2D bodies (Box2D) live in their own world, in the X-Y plane: they move along X and Y and turn
 around Z, and they only touch other 2D bodies. A 2D body keeps its Z, its tilt and its scale, so a
 sprite stays at its depth. Collisions and triggers between 2D bodies send the same events as 3D
-ones (`on_collision_enter`, `on_trigger_enter` and the rest; `when ... collides with` in
+ones (`on_collision_enter`, `on_trigger_enter` and the rest; `when collided with other` in
 ForgeScript), once per pair of entities however many shapes touch.
 * `RigidBody2D`: `type` (`"Static"`, `"Dynamic"`, `"Kinematic"`), `mass` (0.001 to 1000000),
   `friction` (0 to 10), `restitution` (bounce, 0 to 10), `linear_damping`, `angular_damping`
@@ -2109,6 +2787,18 @@ ForgeScript), once per pair of entities however many shapes touch.
 | Function | Description |
 |----------|-------------|
 | `raycast_2d(origin, direction, max_distance=1000, ignore=None)` | First 2D collider hit along X and Y, as a `RaycastHit` (its `point` keeps the origin's Z) or `None`. Play mode only. `ignore` is an entity the ray passes through, usually the caster; triggers never stop a ray. |
+
+ForgeScript:
+
+```forge
+set ball to create_entity("Ball")
+set ball.add_component("SpriteRenderer").texture to "Sprites/Ball.png"
+set body to ball.add_component("RigidBody2D")
+set ball.add_component("CircleCollider2D").radius to 0.25
+body.add_impulse(vector(3.0, 5.0, 0.0))
+```
+
+Python:
 
 ```python
 ball = bellows.create_entity("Ball")
@@ -2172,6 +2862,19 @@ set_bus_effect("Effects", muffle, "cutoff", 600)
 
 A tween moves a property smoothly over time: a door swinging open, a menu sliding in, a sound
 fading out. Tweens run while the game plays.
+
+ForgeScript:
+
+```forge
+set door to find_entity("Door")
+set menu to find_entity("Menu")
+set music to find_entity("Music")
+set door_tween to tween_by(door, "rotation", vector(0, 90, 0), 1.0, "out")
+tween(menu, "UIRect.position", vector(0, 0, 0), 0.4, "back out")
+tween(music, "AudioSource.volume", 0.0, 2.0, "linear", delay: 3.0)
+```
+
+Python:
 
 ```python
 door_tween = bellows.tween_by(door, "rotation", (0, 90, 0), 1.0, "out")
@@ -2250,6 +2953,18 @@ raise `ValueError` saying how to bake one.
 | `bake_navigation(area_min=None, area_max=None)` | Bakes the navmesh again, for worlds built while the game runs. With no area it bakes the whole scene now (a big world takes a moment) and raises `ValueError` with the reason when there's nothing to walk on. With an area (two opposite corners; only the sides count) it bakes just the navmesh's 32 m squares the area touches, on the job system's worker threads while the game goes on; the new navmesh takes over a frame or more later, and agents walk on, finding new paths. Areas asked for while one bakes are baked together after it. Ground beyond what the navmesh covers needs a whole bake. |
 | `is_navigation_baking()` | True while an area `bake_navigation` is baking or waiting to. |
 
+ForgeScript:
+
+```forge
+set route to []
+
+when created
+	set route to find_path(my position, find_entity("Gate").position)
+end
+```
+
+Python:
+
 ```python
 class Guard(bellows.Script):
     def on_create(self):
@@ -2257,6 +2972,16 @@ class Guard(bellows.Script):
 ```
 
 ## Materials
+
+ForgeScript:
+
+```forge
+set gold to Material("Gold", color: [1.0, 0.77, 0.34, 1.0], metallic: 1.0, roughness: 0.2)
+set my get_component("MeshRenderer").material to gold
+gold.save("Materials/Gold.bmat")          # Optional: write it into the project
+```
+
+Python:
 
 ```python
 gold = bellows.Material("Gold", color=(1.0, 0.77, 0.34, 1.0), metallic=1.0, roughness=0.2)
@@ -2288,6 +3013,18 @@ a `.bmat`.
 
 A material can draw with a custom shader (a `.bshader`, see [Shaders.md](Shaders.md)):
 
+ForgeScript:
+
+```forge
+set glass to Material.load("Materials/Glass.bmat")
+set glass.shader to "Shaders/Dissolve.bshader"            # "" for none
+glass.set_shader_parameter("amount", 0.4)
+glass.set_shader_parameter("edge_color", [1.0, 0.5, 0.0, 1.0])
+say glass.shader_parameters                             # ["amount", "pattern_scale", "edge_width", ...]
+```
+
+Python:
+
 ```python
 glass = bellows.Material.load("Materials/Glass.bmat")
 glass.shader = "Shaders/Dissolve.bshader"            # "" for none
@@ -2306,10 +3043,21 @@ culling gives the mesh that much more room. `get_shader_parameter(name)` gives t
 `Vec3` for a `vec3`, a list of numbers for a `vec2` or `vec4`, a path for a texture. `shader_errors` lists why
 the shader isn't drawn (`"Dissolve.bshader:12: ..."`), empty when it compiled. In the editor a shader saved
 during Play compiles again at once, and `shader_errors` and `shader_parameters` read the new file from then on,
-for every material that uses it. In ForgeScript the same names
-work: `set glass.shader to "Shaders/Dissolve.bshader"`, `glass.set_shader_parameter("amount", 0.4)`.
+for every material that uses it.
 
 ## Textures scripts draw on
+
+ForgeScript:
+
+```forge
+set screen to find_entity("Screen")
+set minimap to Texture("Minimap", 128, 128, [0.1, 0.1, 0.1, 1.0])
+minimap.fill_rect(60, 60, 8, 8, [1.0, 0.8, 0.0, 1.0])     # The player
+set screen.get_component("SpriteRenderer").texture to minimap.path
+minimap.save("Textures/Minimap.png")      # Optional: write it into the project
+```
+
+Python:
 
 ```python
 minimap = bellows.Texture("Minimap", 128, 128, (0.1, 0.1, 0.1, 1.0))
@@ -2342,6 +3090,47 @@ materials do. Like those, they aren't saved in scenes: to keep one, `save` it an
 | `Texture.find(name)` | The texture with that name or path, or `None` |
 
 ## Meshes scripts build
+
+ForgeScript:
+
+```forge
+set pool to find_entity("Pool")
+set wave to Mesh("Wave")
+set size to 20
+set points to []
+set uvs to []
+for z from 0 to size do
+	for x from 0 to size do
+		add vector(x - size / 2, 0.0, z - size / 2) to points
+		add vector(x / size, z / size, 0.0) to uvs
+	end
+end
+set triangles to []
+for z from 0 to size - 1 do
+	for x from 0 to size - 1 do
+		set a to z * (size + 1) + x + 1      # This square's corner at the back left (points count from 1)
+		set b to a + 1
+		set c to a + size + 2
+		set d to a + size + 1
+		for each corner in [a, d, c, a, c, b] do    # Counter-clockwise seen from above
+			add corner to triangles
+		end
+	end
+end
+wave.build(points, triangles, uvs: uvs)
+set pool.get_component("MeshRenderer").mesh to wave.path
+
+# Every frame: move the points, the triangles stay.
+when update with delta
+	set moved to []
+	for each p in wave.points do
+		add vector(p.x, 0.3 * sin(p.x + time() * 2.0), p.z) to moved
+	end
+	set wave.points to moved
+end
+```
+
+Python:
 
 ```python
 wave = bellows.Mesh("Wave")
@@ -2402,6 +3191,19 @@ to bottom, and which of them are solid or one-way platforms. TileMaps name it by
 when it does. The editor makes them (Content panel: **+ > TileSet**, or right-click an image >
 **Create TileSet**); scripts can too:
 
+ForgeScript:
+
+```forge
+set tiles to TileSet("Textures/Forest.png", tile_size: vector(16, 16, 0))
+for each solid in [1, 2, 3] do
+	tiles.set_collision(solid, "Solid")
+end
+tiles.set_collision(4, "Platform")         # A wooden ledge to jump up through
+tiles.save("Tiles/Forest.btileset")
+```
+
+Python:
+
 ```python
 tiles = bellows.TileSet("Textures/Forest.png", tile_size=Vec3(16, 16, 0))
 for solid in (0, 1, 2):
@@ -2437,6 +3239,25 @@ none), `get_tile_terrain(tile)` and `get_tile_joins(tile)`.
 **Animated tiles**: a tile can show other tiles in turn (water, torches, swaying plants), usually
 starting with itself. `set_animation(tile, frames, fps=6)` (frames are tile numbers; `[]` stops it),
 `get_animation(tile)` and `get_animation_fps(tile)`. In the editor: **Tileset Settings > Animation**.
+
+ForgeScript:
+
+```forge
+set tiles to TileSet.load("Tiles/Forest.btileset")
+tiles.add_terrain("Ground", "Sides")
+for joins from 0 to 15 do    # Tiles 9 to 24: 9 + the sides each joins (N 1, E 2, S 4, W 8)
+	set sides to []
+	if has_bit(joins, 0) then add "N" to sides end
+	if has_bit(joins, 1) then add "E" to sides end
+	if has_bit(joins, 2) then add "S" to sides end
+	if has_bit(joins, 3) then add "W" to sides end
+	tiles.set_tile_terrain(9 + joins, "Ground", sides)
+end
+tiles.set_animation(31, [31, 32, 33, 34], fps: 5)   # Water
+tiles.save("Tiles/Forest.btileset")
+```
+
+Python:
 
 ```python
 tiles = bellows.TileSet.load("Tiles/Forest.btileset")
@@ -2494,192 +3315,3 @@ Shift+click adds every cell from the last one added). The file is JSON:
 Inside the editor (Console, `--run-script` automation and the agent server) the additional module
 `bellows.editor` controls the editor itself: projects, scenes, play mode, undo, selection,
 screenshots and exporting. See [EditorAutomation.md](EditorAutomation.md).
-
-## Using the API from ForgeScript
-
-Every function, class and property on this page that is not marked Python-only is also available
-to [ForgeScript](ForgeScript/LanguageGuide.md), with the same names:
-`find_entity("Player").position`, `self.add_component("RigidBody")`, `body.add_force(vector(0, 5, 0))`,
-`Material("Gold", [1, 0.8, 0])`, `Material.load("Materials/Gold.bmat")`.
-
-**Numbered things count from 1 in ForgeScript** (ForgeScript 2.0.0 and later), as its own lists do,
-where Python counts them from 0: a bus's effects, a MeshInstances' copies, a Terrain's layers, a
-Path's points, a camera's screen effects, a SpriteAnimator's `frame` and `start_frame` (and the
-frames its `events()` gives, from ForgeScript 2.0.1), a tileset's tiles (`set_cell`, `get_cell`,
-`fill`, the TileSet methods, `solid_tiles`, `platform_tiles`), a Mesh's `triangles`, and a
-dropdown's option (`selected`, its `value`, and the number its `changed` event gives). Where Python
-writes `-1` for none (an empty cell, no option chosen, `add_point` at the end), ForgeScript writes
-`0`, and `-1` works too. Hover help, the Script Editor and error messages count the same way
-("the points are 1 to 3"). Coordinates are not counted this way: pixels, grid cells and a Terrain's
-grid points start at 0 in both languages, as do a material's UV maps. The editor shows tiles, copies,
-layers and frames from 1 as well; saved files are unchanged, so scenes and tilesets open as before.
-
-The Python example at the top of this page, written in ForgeScript (`Scripts/Player.forge`):
-
-```forge
-set speed to 5.0                             # Shown and editable in the Inspector
-
-when update with delta
-	set direction to vector()
-	if is_key_down("W") then set direction to direction + my forward end
-	if is_key_down("S") then set direction to direction - my forward end
-	self.translate(direction * speed * delta)
-end
-```
-
-### ForgeScript entity scripts
-
-A `.forge` file attached with a Script component is one script for that entity (there is no class
-to choose). Each entity gets its own copy of the script, with `self` set to the entity; `my name`
-is short for `self.name`. The script's top level runs when the entity's script starts, then the
-engine sends these events, which the script handles with `when`:
-
-| Python callback | ForgeScript event | When |
-|-----------------|-------------------|------|
-| `on_create(self)` | `when created` | Once, after every script in the scene has started. |
-| `on_update(self, dt)` | `when update with delta` | Every frame; `delta` is in seconds. |
-| `on_fixed_update(self, dt)` | `when physics update with delta` | Every physics step. |
-| `on_destroy(self)` | `when destroyed` | When the entity is destroyed or play stops. |
-| `on_collision_enter(self, other)` / `on_collision_exit` | `when collided with other` / `when collision ends with other` | Started/stopped touching `other`. |
-| `on_trigger_enter(self, other)` / `on_trigger_exit` | `when entered by other` / `when exited by other` | `other` entered/left this trigger, or this entity entered/left a trigger. |
-| `on_reload(self)` | `when reloaded` | After the script's file was saved during play and its new code took over (`when created` does not run again). |
-
-- **Inspector fields.** Top-level lines that set a name to a plain value appear in the Inspector:
-  numbers, text, `true`/`false`/`yes`/`no`, `vector(x, y)`, `vector(x, y, z)` and colors
-  (`[r, g, b]` or `[r, g, b, a]`). Names starting with `_` stay hidden. Values edited in the
-  Inspector replace the script's own values after the top level has run and before `when created`.
-- **Fields that tell when they change.** After `when created`, an Inspector field that gets a
-  different value, from this script or another, sends `field changed` to every script:
-  `when field changed with who, field, now, before`, or only one entity's with
-  `when "Player" is field changed with who, field, now, before`.
-  A list or map field counts as
-  changed only when it's set to another list or map, not when what's in it changes.
-- **Decimal or whole number?** How you write the starting value decides the Inspector field:
-  `set speed to 4.0` makes a decimal field (you can type 4.5), while `set lives to 4` makes a
-  whole-number field (4, 5, 6...). Write `.0` when a setting should take decimals, or give the line
-  a type: `set speed as number to 4` makes a decimal field too.
-- **Waiting.** `wait` and `start` work in every handler (`wait 2 seconds`, `wait until ready`);
-  waiting tasks continue each frame.
-- **Talking to other scripts.** `trigger door opened with self` reaches the matching `when` handlers
-  of every running script, including the sender's, right away. It also goes to the engine's script
-  event hub (`EmitScriptEvent` in `Scripting/ScriptApi.h`), so Python scripts receive it in
-  `on_event(self, name, *values)`, and `bellows.emit(name, *values)` from Python reaches ForgeScript's
-  `when` handlers. Values cross
-  languages as nothing, true/false, numbers, text, vectors, entities, lists and maps with text keys;
-  anything else (a function, a kind's object) arrives as nothing in the other language, with one
-  Console warning per event name. Events that keep answering each other stop with an error after
-  64 levels, or after 10,000 events caused by one event.
-- **Other files.** `use "Scripts/Helpers"` loads `Assets/Scripts/Helpers.forge`.
-- **Errors** appear in the Console as `Scripts/Player.forge line 12: <message>`; a script with a
-  mistake is not started, and one that fails 10 times is switched off, as in Python. A frame that
-  runs a loop without any `wait` for too long is stopped with an error instead of freezing the game.
-- **Hot reload.** Saving any `.forge` file during play reloads every ForgeScript script (helpers
-  loaded with `use` are shared). Each script's top level runs again in the new version, so a line
-  there that spawns entities spawns them again. Script variables keep their current values, except
-  constants and variables whose kind of value changed (`2` became `"fast"`). Inspector values fill
-  only settings the new version adds. Waiting tasks of the old version stop, so restart them in
-  `when reloaded`. A version with mistakes is not used: the mistakes go to the Console and the old
-  code keeps running. Scripts are also read again every time play starts.
-- **Engine phrases.** Some engine calls also read as English, in ForgeScript only:
-
-  | Phrase | Same as |
-  |--------|---------|
-  | `save screenshot` | `save_screenshot()` |
-  | `save screenshot to (path)` | `save_screenshot(path)` |
-  | `user folder` | `user_folder()` |
-  | `show (widget)` | `widget.visible = True` |
-  | `hide (widget)` | `widget.visible = False` |
-  | `enable (widget)` | `widget.interactable = True` |
-  | `disable (widget)` | `widget.interactable = False` |
-  | `focus (widget)` | `widget.focus()`, giving back true or false |
-  | `pause the game` | `set_paused(True)` |
-  | `resume the game` | `set_paused(False)` |
-  | `the game is paused` | `is_paused()` |
-  | `the render scale` | `get_render_scale()` |
-  | `change the render scale to (scale)` | `set_render_scale(scale)` |
-  | `the sharpness` | `get_sharpness()` |
-  | `change the sharpness to (amount)` | `set_sharpness(amount)` |
-  | `the screen can show HDR` | `is_hdr_supported()` |
-  | `HDR is on` | `is_hdr()` |
-  | `turn HDR on` | `set_hdr(True)`, giving back true or false |
-  | `turn HDR off` | `set_hdr(False)`, giving back true or false |
-  | `the HDR peak brightness` | `get_hdr_peak_brightness()` |
-  | `change the HDR peak brightness to (nits)` | `set_hdr_peak_brightness(nits)`, giving back true or false |
-  | `the HDR UI brightness` | `get_hdr_ui_brightness()` |
-  | `change the HDR UI brightness to (nits)` | `set_hdr_ui_brightness(nits)`, giving back true or false |
-  | `keep (entity) across scenes` | `entity.keep_across_scenes = True` |
-  | `move (entity) to (position) over (seconds) seconds` | `tween(entity, "position", position, seconds)` |
-  | `move (entity) by (offset) over (seconds) seconds` | `tween_by(entity, "position", offset, seconds)` |
-  | `turn (entity) to (angles) over (seconds) seconds` | `tween(entity, "rotation", angles, seconds)`, in degrees |
-  | `turn (entity) by (angles) over (seconds) seconds` | `tween_by(entity, "rotation", angles, seconds)` |
-  | `scale (entity) to (size) over (seconds) seconds` | `tween(entity, "scale", size, seconds)`; a number scales all three axes |
-  | `fade (entity) to (opacity) over (seconds) seconds` | `tween` of `"UIImage.color"` (or `"Text.color"`) to the same color with that alpha, 0 to 1 |
-  | `push (entity) by (impulse)` | `entity.rigid_body.add_impulse(impulse)` |
-  | `tag (entity) as (tag)` | `entity.add_tag(tag)` |
-  | `untag (entity) as (tag)` | `entity.remove_tag(tag)` |
-  | `everything tagged (tag)` | `find_tagged(tag)`, so `for each enemy in everything tagged "enemy"` works |
-  | `everything in group (name)` | `group(name).entities()`, so `for each bay in everything in group "Docking"` works |
-  | `everything under group (name)` | `group(name).all_entities()`: the members and everything under them |
-  | `group (name) has (entity)` | `group(name).has_entity(entity)`, so `if group "Docking" has bay then` works |
-  | `put (entity) in group (name)` | `group(name).add_entity(entity)` |
-  | `remove (entity) from group (name)` | `group(name).remove_entity(entity)` |
-  | `the data in (path)` | `load_json(path)`, so `set items to the data in "Data/items.json"` works |
-  | `shake the camera by (strength) over (seconds) seconds` | `shake_camera(strength, seconds)`; `second` works too |
-  | `play animation (clip) on (entity)` | `entity.get_component("Animator").play(clip)`; on a 2D entity with a `SpriteAnimator` and no `Animator` (ForgeScript 1.9.0), `entity.get_component("SpriteAnimator").play(clip)` |
-  | `pause animation on (entity)` | `entity.get_component("Animator").pause()`, or the `SpriteAnimator`'s `pause()` on a 2D entity with no `Animator` |
-  | `resume animation on (entity)` | `entity.get_component("Animator").resume()`, or the `SpriteAnimator`'s `resume()` on a 2D entity with no `Animator` |
-  | `drop (entity) through platforms` | `entity.get_component("RigidBody2D").drop_through()`: through one-way platforms for 0.25 seconds (ForgeScript 1.9.0); for another time, call `drop_through(seconds)` |
-  | `play particles on (entity)` | `entity.get_component("ParticleEmitter").play()`: a new cycle, with its burst |
-  | `pause particles on (entity)` | `entity.get_component("ParticleEmitter").stop()`: no new particles; the ones in the air finish |
-  | `clear particles on (entity)` | `entity.get_component("ParticleEmitter").stop(True)`: the live ones go too |
-  | `emit (count) particles from (entity)` | `entity.get_component("ParticleEmitter").emit(count)`, a whole number from 1 to 10000 |
-  | `the particles on (entity) are playing` | `entity.get_component("ParticleEmitter").is_playing`, so `wait until not (the particles on smoke are playing)` works |
-  | `paint (image) at (place)` | a new entity, named after the image, with a `Decal` of it, given back; the place is a position, or a `raycast` hit, where the decal sits on the surface and faces it |
-  | `paint (image) at (place) sized (size)` | the same, with the decal's size: a number of meters across (half as deep), or a vector |
-  | `walk (entity) to (position)` | `entity.get_component("NavAgent").set_destination(position)`, giving back true or false |
-  | `halt (entity)` | `entity.get_component("NavAgent").stop()` |
-  | `the path from (start) to (end)` | `find_path(start, end)`, so `for each corner in the path from a to b` works |
-
-  Every tween phrase also takes `second` (`over 1 second`) and ends with an optional
-  `with (style)` for the easing, which is `"in out"` otherwise: `move door to p over 2 seconds with
-  "bounce out"`. They give back the `Tween`, so a script can wait for it (example below). A
-  script's own `move` function or `fade` variable still works beside them: with a local `move`, `move box
-  to p over 1 second` at the start of a line is still the phrase, while `move(1)` and `say move` use the
-  variable.
-
-  Phrases give back the same values, so `set shot to save screenshot to "bug.png"` works. The widget
-  phrases are written without brackets (`show pause_menu`): `show (pause_menu)` with brackets is still
-  ForgeScript's `show` function, which prints the value. A non-entity gets "'hide' needs a UI entity,
-  like: hide find_entity("Pause Menu")". The animation phrases need an entity with an Animator, and
-say so when it has none; the particle phrases need a ParticleEmitter in the same way. `emit`
-particles are born at the emitter's next update, so `particle_count` counts them a frame later.
-`paint` checks that the image is in the Assets folder (`""` paints a plain rectangle), and a missed
-`raycast` (nothing) is an error that says so; remove a mark with `destroy(mark)`. `stop` is a
-ForgeScript word, so the particle phrase that stops new ones is `pause particles on`.
-
-```forge
-when clicked
-	set slide to move self to vector(0, 2, 0) over 0.5 seconds with "back out"
-	wait until slide.finished
-	fade self to 0 over 1 second
-end
-```
-
-How values look in ForgeScript:
-
-| Python | ForgeScript |
-|--------|-------------|
-| `Vec3` | `vector(x, y, z)` (a list of 3 numbers is accepted too) |
-| `Vec2` | a vector with `z = 0` (a list of 2 numbers is accepted too) |
-| colors (`Vec4`) | a list `[r, g, b, a]`; `[r, g, b]` or a vector means opaque |
-| `Quat` | a list `[w, x, y, z]` |
-| `bellows.Key.W`, `MouseButton.Left` | names: `"W"`, `"space"`, `"left"` |
-| entity ids (`Entity.id`) | text, because a number cannot hold every 64-bit id exactly |
-| `None` | `nothing` |
-| `RigidBody`, `"RigidBody"` (component arguments) | `"RigidBody"` |
-
-Python-only: `Vec2`/`Vec3`/`Vec4`/`Quat` classes and their operators (ForgeScript has its own
-`vector`), the `Key` and `MouseButton` enums, `lerp`, `clamp` and `log*` (ForgeScript has built-in
-`lerp`, `clamp`, `say` and `print`), `Entity.script`, and `ScriptComponent.fields`, `set_field` and
-`instance`. Engine errors become ForgeScript errors with the same message, so `try ... catch` works.
-
