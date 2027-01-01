@@ -1964,3 +1964,19 @@ TEST_CASE("AFunctionThatAPhraseHidesWarns")
 	REQUIRE(found.size() == 1);
 	CHECK_EQ(found[0].Line, 4);
 }
+
+// 2.0.2 (Jan 1 2027): a value named 'end' in a call closes nothing, for the settings reader and the compiler.
+TEST_CASE("AnEndBeforeAColonClosesNoBlock")
+{
+	const std::vector<ScriptVariable> variables = FindScriptVariables("function go(a, b)\n\tset inside to find_path(start: a, end: b)\nend\nset speed to 5\n");
+	REQUIRE_EQ(variables.size(), static_cast<size_t>(1));
+	CHECK_EQ(variables[0].Name, std::string("speed"));
+
+	ForgeTest::ScriptRun run = ForgeTest::RunScript(
+		"function pick(m)\n\treturn m[\"end\"]\nend\n"
+		"function marks()\n\tset m to {end: 2, if: 3}\n\treturn pick(m) + m[\"if\"]\nend\n"
+		"say marks()\n");
+	INFO(run.AllErrors());
+	CHECK(run.Success);
+	CHECK_EQ(run.Output, std::string("5\n"));
+}

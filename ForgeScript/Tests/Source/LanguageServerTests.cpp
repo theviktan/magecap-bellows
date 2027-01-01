@@ -1924,3 +1924,12 @@ TEST_CASE("OutlineReadsEndInAnEventNameAsAWord")
 	CHECK(outline[1].ItemKind == OutlineItem::Kind::Function);
 	CHECK_EQ(outline[1].StartLine, 4);
 }
+
+// 2.0.2 (Jan 1 2027): the outline's function runs to its own 'end', not to a value named 'end' in a call.
+TEST_CASE("OutlineReadsEndBeforeAColonAsAName")
+{
+	const std::vector<OutlineItem> outline = FindOutline("function go(a, b)\n\treturn find_path(start: a, end: b)\nend\nfunction later()\nend\n");
+	REQUIRE_EQ(outline.size(), static_cast<size_t>(2));
+	CHECK_EQ(outline[0].EndLine, 3);
+	CHECK_EQ(outline[1].StartLine, 4);
+}

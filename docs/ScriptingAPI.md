@@ -2310,8 +2310,9 @@ entity's `Text` as its label. The editor's **Create > UI** menu makes each one r
   value) and `value` (kept between `min` and `max`, and snapped). Pressing on it, or dragging (even
   past its ends), moves the knob; while focused, `ui_left`/`ui_right` move it a step (a twentieth of
   the range when `step` is 0) instead of moving focus. Each change raises `changed (value, entity)`.
-* `UIDropdown`: `options` (a list of text), `selected` (an index, or -1 for none; out of range raises
-  `ValueError`) and read-only `selected_text`. A click or `ui_accept` opens a list of the options, one
+* `UIDropdown`: `options` (a list of text), `selected` (an option's number, from 0 in Python and from 1
+  in ForgeScript; -1 in Python and 0 in ForgeScript for none; out of range raises `ValueError`) and
+  read-only `selected_text`. A click or `ui_accept` opens a list of the options, one
   row each, under it (or above it when there is no room below). The open list takes every input:
   pointing highlights, a click or `ui_accept` picks, `ui_up`/`ui_down` move, and `ui_cancel` or a click
   outside closes it. Picking another option raises `changed (index, entity)`. The entity's `Text`

@@ -707,6 +707,8 @@ TEST_CASE("APhraseIsUsableBesideALocalWithItsFirstWord")
 		"\tsay move[1]\n"            // the local
 		"end\n"
 		"run()\n", "t.forge");
+	for (const std::string& error : h.Errors)
+		MESSAGE(error);
 	CHECK(h.Errors.empty());
 	CHECK_EQ(moved, std::string("box to 5;"));
 	CHECK_EQ(h.Output, std::string("3\n4\nr\nr\nr\n7\n"));
@@ -1202,6 +1204,11 @@ TEST_CASE("HostValueNamesThatAreKeywordsCanBeNamed")
 		"say route(start: 1, end: 2)\n"
 		"say route(end: 2, start: 1)\n"
 		"say enemy.move_effect(1, to: 2)\n"
+		// Inside a function and a kind's function too, where an 'end:' once closed the block.
+		"function far(a)\n\treturn route(start: a, end: 9)\nend\n"
+		"say far(3)\n"
+		"kind Walker\n\tfunction go()\n\t\treturn route(end: 8, start: 7)\n\tend\nend\n"
+		"say new Walker().go()\n"
 		// Without a ':' after them, the words in a call's values mean what they did before.
 		"say place(\"d\", 5 if true otherwise 6, not false)\n"
 		"if place(\"e\", parent: 1) is \"e1-\" then\n\tsay \"then still works\"\nend\n"
@@ -1218,6 +1225,8 @@ TEST_CASE("HostValueNamesThatAreKeywordsCanBeNamed")
 		"1>2\n"
 		"1>2\n"
 		"12\n"
+		"3>9\n"
+		"7>8\n"
 		"d5true\n"
 		"then still works\n"
 		"'place' has no value called 'start'.\n"));

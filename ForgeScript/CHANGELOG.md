@@ -12,12 +12,18 @@ Built by MageCap Games. AI tools assist with development; every change is direct
 - **A value's name in a call can be a keyword** (Ron, Jan 1): `create_entity("Sword", parent: self)`,
   `instantiate(path, parent: holder)`, `tween(e, "position", to: v)`, ScreenEffects' `move_effect(1, to: 2)`
   and `find_path(start: a, end: b)` stopped with a mistake at the keyword, so these engine values could
-  only be given in order. Among a call's values, a keyword followed by `:` is now a name, as map keys
-  already were. The checkers warn about one the function doesn't have, as for other names.
+  only be given in order. Inside `( )` and `{ }`, the lexer now makes a keyword right before `:` a plain
+  name, so the compiler, the formatter, the language server's outline and the settings reader all read
+  it as a name. The checkers warn about one the function doesn't have, as for other names.
+- **Fixed: `end` as a map key inside a function** (found while checking this fix): `set m to {end: 1}` in a
+  function, a handler or a kind's function was a mistake, since the `end` closed the block, and the
+  formatter refused `{end: 1}` anywhere. It's a key now, like `{if: 1}`.
+- **VS Code:** a word right before `:` is colored as a name, not a keyword.
 - **Docs:** the Specification describes 2.0.2. It said 1.6.0 and had no rules for 1.10.0's loops spread
-  over frames and worker scripts (section 5.5 and a new 10.3). The Scripting API's prose says where a
-  number counts from 0 in Python and from 1 in ForgeScript (SpriteAnimator frames, tiles, bus effects,
-  a Mesh's triangle points), so a section read on its own isn't misleading.
+  over frames, worker scripts and types after `as` (`set`, `queue`, `priority queue`, `grid`): sections
+  5.5, 7 and a new 10.3. The Scripting API's prose says where a number counts from 0 in Python and from
+  1 in ForgeScript (SpriteAnimator frames, tiles, bus effects, a Mesh's triangle points, a dropdown's
+  option), so a section read on its own isn't misleading.
 
 ## 2.0.1 (2026-12-30)
 
