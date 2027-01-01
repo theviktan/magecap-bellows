@@ -7,6 +7,31 @@ with new language or tool features, the patch number with fixes.
 
 Built by MageCap Games. AI tools assist with development; every change is directed, reviewed and tested by a human developer before release.
 
+## 2.1.0 (not released yet)
+
+- **A warning for a variable set but never used** (Ron, Jan 1, after the AI starter bundle showed it): in
+  a function, `set scor to score + 1` made a new variable `scor`, left `score` alone, and passed
+  `--check --strict`. Now a variable a function, handler, timer or test sets and never reads warns
+  "'scor' is set here but never used. Did you mean 'score'?", with the fix. When another function reads
+  a script variable of that name, it explains the two variables and how to make the script's one.
+  Script variables, parameters, loop names, `catch` names, event values and `_` are left out. For an
+  unused name among several taken apart, the warning suggests `_` instead.
+- **`_` can take several values apart:** `set r, _, _ to color` was "'_' is named twice". `_` takes any
+  number of values nobody needs; other names still appear once.
+- **Misspelled fields:** `set my scor to ...` in a kind's function, where the kind and its parents make
+  no such field, nothing in the script reads one, and exactly one field is close (`score`), warns "The
+  field 'scor' is set here but never read in this script. Did you mean 'score'?", with the fix. Only
+  with a close name (Ron, Jan 1), since a field can also be read in ways no checker sees: by a name
+  worked out while the game runs, by `for each name, value in` an object, or from another script. Two
+  fields the same function sets (`name` and `game`) are two fields, however close. A kind whose parent
+  is in another script, and a script that calls `to_data`, are left out.
+- **Fixed: Cookbook recipe 24** (a HUD that shows the score) stopped with an error when it ran: its
+  `when created` set a `_label` of its own, so `show_score` read a script variable nothing had set. The
+  new warning found it. The recipe now makes `_label` at the top, and a test runs it.
+- Run over every script in the repository (98 files and 217 doc examples), the warnings gave 18, all
+  right: 16 in ForgeScript's own test scripts, which set values on purpose, one in a guide example
+  (which now uses its variable) and the recipe.
+
 ## 2.0.2 (not released yet)
 
 - **A value's name in a call can be a keyword** (Ron, Jan 1): `create_entity("Sword", parent: self)`,

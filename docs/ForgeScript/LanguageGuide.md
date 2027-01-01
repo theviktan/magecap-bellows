@@ -664,7 +664,7 @@ set x, y, z to player.position  # a vector gives x, y and z (or just x and y)
 set a, b to [b, a]              # the list is made first, so this swaps a and b
 ```
 
-There must be exactly one name for each item: `set a, b to [1, 2, 3]` says "There are 2 names but the list has 3 items." The names follow the usual rules of `set`: inside a function they're the function's own variables.
+There must be exactly one name for each item: `set a, b to [1, 2, 3]` says "There are 2 names but the list has 3 items." Write `_` for an item you don't need, as often as you like (2.1.0): `set first, _, _ to [1, 2, 3]`. The names follow the usual rules of `set`: inside a function they're the function's own variables.
 
 **Everything a list can do:**
 
@@ -1094,8 +1094,8 @@ A variable you `set` inside a function belongs to that function and disappears w
 set score to 0
 
 function add_point()
-	add 1 to score           # changes the script's score
 	set bonus to 5           # bonus only exists inside add_point
+	add 1 + bonus to score   # changes the script's score
 end
 ```
 
@@ -2151,6 +2151,8 @@ Things worth knowing:
 - **Stopping play** while a script is stopped ends it there. `when destroyed` still runs, and it does not stop at breakpoints.
 
 The debugger works in play mode in the MageCap Bellows editor. For checking a script without playing it, the editor (and `forgescript --check` outside it) underlines every mistake as you type. Once there are none, it also marks **warnings**: code that runs but probably doesn't do what you meant. For example, `set max to 10` in a script that also uses `max(a, b)` takes the name `max` away from the built-in, so `max(a, b)` would try to call 10. The warning says so and suggests another name, like `max_value`. A warning never stops a script. For a quick look at a value, `say` still works: it prints to the Console.
+
+**A variable set but never used** (2.1.0) gets a warning too, because it's usually a misspelling. In a function, `set scor to score + 1` makes a new variable named `scor` and leaves `score` alone; the warning says "'scor' is set here but never used. Did you mean 'score'?" and the editor offers the fix. A misspelled field is caught too: `set my scor to 0` in a kind's function, where the kind has a `score` and nothing reads a `scor`, says "The field 'scor' is set here but never read in this script. Did you mean 'score'?" Script variables, parameters and loop names are never warned about, and a new field with no close name isn't either, since other scripts may read it.
 
 **For teams that want no warnings at all:** `forgescript --check --strict game.forge` prints the same as `--check`, but ends with exit code 1 when there is a warning, so a build or CI can stop on it. An editor using the language server can ask for the same with the `strict` setting (`initializationOptions: {"strict": true}`), which shows warnings as mistakes. Neither changes how a script runs.
 
