@@ -1980,3 +1980,165 @@ TEST_CASE("AnEndBeforeAColonClosesNoBlock")
 	CHECK(run.Success);
 	CHECK_EQ(run.Output, std::string("5\n"));
 }
+
+// 2.1.0 (Ron, Jan 1 2027): a variable a function sets and never reads warns, with "Did you mean" for a
+// misspelling, so 'set scor to score + 1' no longer passes quietly.
+TEST_CASE("AVariableSetButNeverUsedWarns")
+{
+	VM vm;
+	auto warnings = [&vm](const std::string& source)
+	{
+		std::vector<CompileError> all = vm.FindWarnings(source, "t.forge");
+		std::vector<CompileError> found;
+		for (CompileError& warning : all)
+		{
+			if (warning.Message.find("is set here but never") != std::string::npos)
+				found.push_back(std::move(warning));
+		}
+		return found;
+	};
+
+	// The misspelling: one close name, with its fix.
+	std::vector<CompileError> found = warnings("set score to 0\nfunction bump()\n\tset scor to score + 1\nend\nbump()\n");
+	REQUIRE_EQ(found.size(), static_cast<size_t>(1));
+	CHECK_EQ(found[0].Message, std::string("'scor' is set here but never used. Did you mean 'score'?"));
+	CHECK_EQ(found[0].Line, 3);
+	CHECK_EQ(found[0].Column, 6);
+	CHECK_EQ(found[0].FixTitle, std::string("Change to 'score'"));
+	CHECK_EQ(found[0].FixText, std::string("score"));
+
+	// No close name: the warning alone, once, at the first 'set'; also in handlers, timers and kinds' functions,
+	// and for a name taken apart.
+	found = warnings(
+		"function f()\n\tset total to 1\n\tset total to 2\nend\n"
+		"when created\n\tset ready to true\nend\n"
+		"after 1 second\n\tset done to true\nend\n"
+		"kind Door\n\tfunction open()\n\t\tset swing to 90\n\tend\nend\n"
+		"function g()\n\tset a, b to [1, 2]\n\treturn a\nend\n");
+	REQUIRE_EQ(found.size(), static_cast<size_t>(5));
+	CHECK_EQ(found[0].Message, std::string("'total' is set here but never used."));
+	CHECK_EQ(found[0].Line, 2);
+	CHECK_FALSE(found[0].HasFix());
+	CHECK_EQ(found[1].Line, 6);
+	CHECK_EQ(found[2].Line, 9);
+	CHECK_EQ(found[3].Line, 13);
+	CHECK_EQ(found[4].Message, std::string("'b' is set here but never used. If you don't need this value, write _ in its place."));
+	CHECK_EQ(found[4].FixText, std::string("_"));
+
+	// Read in any way: as a value, in text, by 'add' or 'take', after 'set ... .x', by an inner function.
+	CHECK(warnings(
+		"function f(items)\n"
+		"\tset sum to 0\n\tfor each item in items do\n\t\tadd item to sum\n\tend\n"
+		"\tset greeting to \"hi\"\n\tsay \"{greeting}\"\n"
+		"\tset box to {}\n\tset box.size to 2\n"
+		"\tset count to 0\n\tset bump to function() add 1 to count end\n\tbump()\n"
+		"\treturn sum\nend\n").empty());
+	// Not warned: script variables, parameters, loop names, 'catch' names, event values, '_', and a name the
+	// function only sets inside a loop of that name (that sets the loop's variable).
+	CHECK(warnings(
+		"set speed to 4\n"
+		"function f(unused)\n"
+		"\tfor i from 1 to 3 do\n\tend\n"
+		"\ttry\n\t\tfail 1\n\tcatch problem\n\tend\n"
+		"\twait for hit with damage\n"
+		"\tset _ to 5\n"
+		"\tfor each x in [1] do\n\t\tset x to x * 2\n\t\tsay x\n\tend\n"
+		"end\n").empty());
+
+	// A handler that sets a name another function reads as the script's: two variables, and the fix says so.
+	found = warnings("when created\n\tset _label to 1\n\tshow()\nend\nfunction show()\n\tsay _label\nend\n");
+	REQUIRE_EQ(found.size(), static_cast<size_t>(1));
+	CHECK_EQ(found[0].Message, std::string("'_label' is set here but never used. It's a variable of this function only. To set the "
+		"script's '_label', which 'show' reads, give it a value at the top of the script first, like: set _label to nothing"));
+	CHECK(warnings("set _label to nothing\nwhen created\n\tset _label to 1\n\tshow()\nend\nfunction show()\n\tsay _label\nend\n").empty());
+	// '_' takes any number of values nobody needs (2.1.0), and never warns.
+	CHECK(warnings("function f(c)\n\tset r, _, _ to c\n\treturn r\nend\n").empty());
+	CHECK_EQ(Output("set r, _, _ to [1, 2, 3]\nsay r\n"), std::string("1\n"));
+	// Code in a set target's brackets reads as usual: 'add 1 to w' there reads w.
+	CHECK(warnings("set grid to [0, 0]\nfunction f()\n\tset w to 1\n\tset grid[pick(function() add 1 to w return 1 end)] to 1\nend\n"
+		"function pick(g)\n\treturn g()\nend\n").empty());
+	// A timer or a function value that reads it isn't named.
+	found = warnings("when created\n\tset _tick to 1\nend\nevery 1 second\n\tsay _tick\nend\n");
+	REQUIRE_EQ(found.size(), static_cast<size_t>(1));
+	CHECK_NE(found[0].Message.find("which another part of the script reads"), std::string::npos);
+	// A built-in's name isn't a script variable to make: the plain warning, no advice.
+	found = warnings("function a()\n\treturn max(1, 2)\nend\nfunction b()\n\tset max to 3\nend\n");
+	REQUIRE_EQ(found.size(), static_cast<size_t>(1));
+	CHECK_EQ(found[0].Message, std::string("'max' is set here but never used."));
+
+	// Code in 'finally' is compiled twice: its warning comes once, and its fix never lands on another warning.
+	found = warnings(
+		"set score to 0\n"
+		"function f()\n\ttry\n\t\tsay 1\n\tfinally\n\t\tset cb to function() set scor to score + 1 end\n\t\tcb()\n\tend\nend\n"
+		"when created\n\tset _label to 1\n\tshow_it()\nend\nfunction show_it()\n\tsay _label\nend\n");
+	REQUIRE_EQ(found.size(), static_cast<size_t>(2));
+	CHECK_EQ(found[0].FixText, std::string("score"));
+	CHECK_NE(found[1].Message.find("It's a variable of this function only"), std::string::npos);
+	CHECK_FALSE(found[1].HasFix());
+}
+
+// 2.1.0 (Ron, Jan 1 2027): a kind's function that sets a field the kind doesn't have, that nothing in the
+// script reads, and that is one close name from a field: a misspelled field. Without a close name it's silent,
+// since a field can be read in ways no checker sees.
+TEST_CASE("AFieldSetButNeverReadWarns")
+{
+	VM vm;
+	auto warnings = [&vm](const std::string& source)
+	{
+		std::vector<CompileError> all = vm.FindWarnings(source, "t.forge");
+		std::vector<CompileError> found;
+		for (CompileError& warning : all)
+		{
+			if (warning.Message.find("The field") != std::string::npos)
+				found.push_back(std::move(warning));
+		}
+		return found;
+	};
+
+	std::vector<CompileError> found = warnings(
+		"kind Player\n"
+		"\tset score to 0\n"
+		"\tset lives to 3\n"
+		"\tfunction hit()\n"
+		"\t\tset my scor to my score + 1\n"
+		"\t\tset self.lievs to 2\n"
+		"\t\tset my combo to 1\n"
+		"\t\tset my combo to 2\n"
+		"\t\ttake 1 from my lives\n"
+		"\tend\n"
+		"end\n");
+	REQUIRE_EQ(found.size(), static_cast<size_t>(2));
+	CHECK_EQ(found[0].Message, std::string("The field 'scor' is set here but never read in this script. Did you mean 'score'?"));
+	CHECK_EQ(found[0].Line, 5);
+	CHECK_EQ(found[0].FixText, std::string("score"));
+	CHECK_EQ(found[1].Message, std::string("The field 'lievs' is set here but never read in this script. Did you mean 'lives'?"));
+	CHECK_EQ(found[1].Line, 6);
+
+	// Each way of reading a field, or of making it on a kind's own line, silences the warning; without it, the
+	// close name makes it a misspelling. 'moods' is the close name each kind also has.
+	const auto silencedBy = [&warnings](const std::string& kind, const std::string& rest)
+	{
+		const std::string base = kind + "\tset moods to []\n\tfunction setup()\n\t\tset my mood to 1\n\tend\nend\n";
+		INFO(rest);
+		CHECK_EQ(warnings(base).size(), static_cast<size_t>(1));
+		CHECK(warnings(base + rest).empty());
+	};
+	silencedBy("kind A\n", "set a to new A()\nsay a.mood\n");
+	silencedBy("kind A\n", "set a to new A()\nsay a's mood\n");
+	silencedBy("kind A\n", "set a to new A()\nsay \"{a.mood}\"\n");
+	silencedBy("kind A\n", "kind B\n\twhen my mood changes\n\tend\nend\n");
+	silencedBy("kind A\n", "contract Moody\n\tneeds mood\nend\n");
+	silencedBy("kind A\n", "set all to [new A()]\nsort all by mood\n");
+	silencedBy("kind A\n", "set all to [new A()]\nsay every a in all is mood\n");
+	silencedBy("kind A\n", "set a to new A()\nsay a[\"mood\"]\n");
+	silencedBy("kind A\n", "say to_data(new A())\n");
+	// Made on the kind's own line, with or without 'my', or by a parent in this script.
+	CHECK(warnings("kind A\n\tset moods to []\n\tset my mood to 0\n\tfunction setup()\n\t\tset my mood to 1\n\tend\nend\n").empty());
+	CHECK(warnings("kind P\n\tset mood to 0\nend\nkind A extends P\n\tset moods to []\n\tfunction setup()\n\t\tset my mood to 1\n\tend\nend\n").empty());
+	CHECK(warnings("kind P\n\tproperty mood\n\t\treturn 1\n\tend\nend\nkind A extends P\n\tset moods to []\n\tfunction setup()\n\t\tset my mood to 1\n\tend\nend\n").empty());
+	// A parent from another script: its fields aren't known.
+	CHECK(warnings("kind A extends Helper\n\tset moods to []\n\tfunction setup()\n\t\tset my mood to 1\n\tend\nend\n").empty());
+	// Two fields the same function sets are two fields, however close: 'game' isn't a misspelled 'name'.
+	CHECK(warnings("kind Player\n\tfunction setup(n, g)\n\t\tset my name to n\n\t\tset my game to g\n\tend\nend\n"
+		"set p to new Player(\"a\", \"b\")\nsay p.name\n").empty());
+}

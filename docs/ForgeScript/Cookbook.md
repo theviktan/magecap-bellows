@@ -981,6 +981,7 @@ Attach to the HUD canvas, with a Text entity named "Score".
 
 ```forge
 set score to 0
+set _label to nothing
 
 when created
 	set _label to find_entity("Score")
@@ -998,7 +999,9 @@ end
 ```
 
 **How it works.** Setting an entity's `text` changes what its Text component shows.
-`format_number(1250)` gives `"1,250"`. Other scripts send `trigger points scored with 100`.
+`format_number(1250)` gives `"1,250"`. The `set _label to nothing` line at the top makes `_label` a
+script variable, so `when created` sets the one `show_score` reads; without it, `when created` would
+make a variable of its own (the `_` keeps it out of the Inspector). Other scripts send `trigger points scored with 100`.
 
 **Going further.** Only update the label when the score changes, as here, rather than every frame;
 it keeps the HUD cheap.

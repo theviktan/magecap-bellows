@@ -561,6 +561,42 @@ TEST_CASE("The Cookbook's ground check finds the floor under a player, and nothi
 	scene->OnRuntimeStop();
 }
 
+TEST_CASE("The Cookbook's HUD shows the score it's sent")
+{
+	// Recipe 24's own code, read from the Cookbook. It once set a '_label' of 'when created' only, so
+	// show_score read a script variable nothing had set (found by the "set but never used" warning, 2.1.0).
+	std::ifstream file(std::filesystem::path(BELLOWS_SOURCE_DIR) / "docs/ForgeScript/Cookbook.md");
+	REQUIRE(file);
+	std::stringstream text;
+	text << file.rdbuf();
+	const std::string cookbook = text.str();
+	const size_t recipe = cookbook.find("### 24. A HUD that shows the score");
+	REQUIRE(recipe != std::string::npos);
+	const size_t start = cookbook.find("```forge\n", recipe);
+	REQUIRE(start != std::string::npos);
+	const size_t end = cookbook.find("```", start + 9);
+	REQUIRE(end != std::string::npos);
+	const std::string code = cookbook.substr(start + 9, end - start - 9);
+
+	Ref<Scene> scene = CreateRef<Scene>("HUD");
+	Entity hud = scene->CreateEntity("HUD");
+	Entity label = scene->CreateEntity("Score");
+	label.AddComponent<TextComponent>();
+	scene->OnRuntimeStart();
+
+	ForgeScriptHarness h(*scene);
+	ForgeScript::Module* module = h.Machine.CreateModule("HUD.forge");
+	h.Machine.SetGlobal(module, "self", Scripting::MakeForgeScriptEntity(h.Machine, Scripting::ScriptEntity(hud)));
+	h.Machine.RunInModule(module, code, "HUD.forge");
+	h.Machine.Emit(module, "created");
+	CHECK_EQ(label.GetComponent<TextComponent>().Text, std::string("Score: 0"));
+	h.Machine.Emit(module, "points scored", { ForgeScript::Value::FromNumber(1250) });
+	INFO(h.AllErrors());
+	CHECK(h.Errors.empty());
+	CHECK_EQ(label.GetComponent<TextComponent>().Text, std::string("Score: 1,250"));
+	scene->OnRuntimeStop();
+}
+
 TEST_CASE("Engine phrases are listed for tools")
 {
 	const std::vector<Scripting::ForgeScriptPhraseInfo> phrases = Scripting::GetForgeScriptPhrases();

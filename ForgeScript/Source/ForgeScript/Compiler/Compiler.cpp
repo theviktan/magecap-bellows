@@ -59,6 +59,15 @@ namespace ForgeScript {
 			bool IsCaptured = false;
 			size_t NameIndex = static_cast<size_t>(-1); // Its entry in Function::LocalNames, if named.
 			int Id = -1; // Tells variables apart for CompileOptions::NameUses, even with the same name.
+			bool FromSet = false; // made because the function sets the name (see FunctionBody), not a parameter or loop name
+			bool Read = false;    // read somewhere (also by 'add', 'take' or an inner function), for WarnUnusedLocals
+			size_t FirstSet = static_cast<size_t>(-1); // the token of the first 'set' that sets this very variable
+		};
+
+		struct KindRange   // a kind of this script, for WarnUnusedFields
+		{
+			std::string Name, Parent;
+			size_t Start = 0, End = 0;
 		};
 
 		struct UpvalueInfo
@@ -335,6 +344,8 @@ namespace ForgeScript {
 				WarnTypesOfCalls();
 				WarnScriptVariableTypes();
 				WarnNamesNeverSet();
+				WarnUnusedLocalsNow();
+				WarnUnusedFields();
 				WarnUnreadableText();
 				if (m_AllErrors && !m_AllErrors->empty())
 					throw CompileAbort();
@@ -1327,7 +1338,9 @@ namespace ForgeScript {
 			int local = ResolveLocal(state->Enclosing, name);
 			if (local != -1)
 			{
+				// An inner function that reaches it counts as reading it, even if it only sets it.
 				state->Enclosing->Locals[static_cast<size_t>(local)].IsCaptured = true;
+				state->Enclosing->Locals[static_cast<size_t>(local)].Read = true;
 				return AddUpvalue(state, static_cast<uint8_t>(local), true, name, state->Enclosing->Locals[static_cast<size_t>(local)].Id);
 			}
 
@@ -1352,12 +1365,18 @@ namespace ForgeScript {
 		}
 
 		// 'at' is the token of the name, for CompileOptions::NameUses (c_NoToken when there is none).
-		Target ResolveName(const std::string& name, size_t at = c_NoToken)
+		// 'writing': the name is only being set ('set x to ...'), so this doesn't count as reading it.
+		Target ResolveName(const std::string& name, size_t at = c_NoToken, bool writing = false)
 		{
 			Target target;
 			int local = ResolveLocal(m_State, name);
 			if (local != -1)
 			{
+				Local& found = m_State->Locals[static_cast<size_t>(local)];
+				if (!writing)
+					found.Read = true;
+				else if (found.FirstSet == c_NoToken)
+					found.FirstSet = at;
 				target.Type = TargetType::Local;
 				target.Slot = local;
 				NoteLocal(at, name, m_State->Locals[static_cast<size_t>(local)].Id, false);
@@ -1374,6 +1393,13 @@ namespace ForgeScript {
 			target.Type = TargetType::Global;
 			target.Name = NameConstant(name);
 			NoteScriptName(at, name, false);
+			if (m_Options.Warnings && !writing && m_State->Kind != ScopeKind::Script && m_State->Fn && m_State->Fn->Name)
+			{
+				// Only named functions, handlers and tests are named in the advice; a function value or a timer isn't.
+				const std::string& reader = m_State->Fn->Name->Text;
+				const bool unnamed = reader == "function" || reader.ends_with(" timer");
+				m_ScriptReads.emplace(name, unnamed ? std::string() : reader);
+			}
 			WarnIfReachesPrivateName(at, name);
 			if (m_Options.Worker && m_Options.WorkerUnavailable && !IsModuleName(name) &&
 				std::find(m_Options.WorkerUnavailable->begin(), m_Options.WorkerUnavailable->end(), name) != m_Options.WorkerUnavailable->end())
@@ -1422,13 +1448,19 @@ namespace ForgeScript {
 		// Emits the code for everything except the final read or write.
 		TargetChain ParseTarget()
 		{
+			// Only this target's own first name can be a 'set' one; code inside its brackets reads as usual.
+			const bool setting = std::exchange(m_SettingTarget, false);
 			TargetChain chain;
 			Target& target = chain.Final;
 			if (Check(TokenType::Identifier))
 			{
 				const size_t at = m_Pos;
 				std::string name = ConsumeName("Expected a variable name.");
-				target = ResolveName(name, at);
+				// 'set x to ...' only sets x; 'set x.y to ...' and 'add 1 to x' read it too.
+				const TokenType next = Current().Type;
+				const bool writing = setting && next != TokenType::Dot && next != TokenType::Possessive &&
+					next != TokenType::LeftBracket && next != TokenType::LeftParen;
+				target = ResolveName(name, at, writing);
 			}
 			else if (Match(TokenType::My))
 			{
@@ -1717,7 +1749,8 @@ namespace ForgeScript {
 			{
 				for (size_t j = 0; j < i; j++)
 				{
-					if (names[i] == names[j])
+					// '_' takes a value nobody needs, as often as there are such values: set r, _, _ to color (2.1.0).
+					if (names[i] == names[j] && names[i] != "_")
 						ErrorAtCurrent("'" + names[i] + "' is named twice; give each value its own name.");
 				}
 				Advance(); // the name
@@ -1745,7 +1778,7 @@ namespace ForgeScript {
 				}
 				else
 				{
-					target = ResolveName(name, at);
+					target = ResolveName(name, at, true);
 				}
 				EmitSet(target);
 				EmitOp(OpCode::Pop);
@@ -1790,7 +1823,17 @@ namespace ForgeScript {
 			}
 
 			const size_t targetStart = m_Pos;
-			TargetChain target = ParseTarget();
+			TargetChain target;
+			{
+				// Reset however ParseTarget ends, a mistake included.
+				struct Setting
+				{
+					bool& Flag;
+					explicit Setting(bool& flag) : Flag(flag) { Flag = true; }
+					~Setting() { Flag = false; }
+				} setting(m_SettingTarget);
+				target = ParseTarget();
+			}
 			const size_t targetEnd = m_Pos;
 			std::string type;
 			const Token asToken = Current();
@@ -1848,7 +1891,7 @@ namespace ForgeScript {
 					WarnIfOtherTypeThanDeclared(name, declared->second, first, last, adding);
 				return;
 			}
-			if (ResolveName(name, targetStart).Type == TargetType::Global)
+			if (ResolveName(name, targetStart, !adding).Type == TargetType::Global)
 			{
 				if (!type.empty())
 				{
@@ -2555,7 +2598,11 @@ namespace ForgeScript {
 			for (const CompileError& existing : *m_Options.Warnings)
 			{
 				if (existing.Line == at.Line && existing.Column == at.Column && existing.Message == message)
+				{
+					// The repeat's fix was the one it had already: it mustn't go to the next warning.
+					m_Fix = CompileError();
 					return;
+				}
 			}
 			CompileError warning;
 			warning.Message = message;
@@ -2621,6 +2668,260 @@ namespace ForgeScript {
 			return &m_UsedWords;
 		}
 
+		// "'scor' is set here but never used" (2.1.0): a variable a function makes with 'set' and never
+		// reads, in the function or the functions inside it. Usually a misspelling of a variable that
+		// was meant ('set scor to score + 1'), or code left behind. Script variables are left out, since
+		// they're Inspector settings and other scripts read them, and so are parameters, loop names,
+		// 'catch' names and '_'.
+		void WarnUnusedLocals(const FunctionState& state)
+		{
+			if (!m_Options.Warnings)
+				return;
+			for (const Local& local : state.Locals)
+			{
+				// A name the function only sets inside a loop of the same name ('for each x ... set x to')
+				// sets the loop's variable, so this one is never set at all.
+				const size_t at = local.FirstSet;
+				if (!local.FromSet || local.Read || local.Name.empty() || local.Name == "_" || at >= m_Tokens.size())
+					continue;
+
+				// The names it could have meant: this function's other variables, the ones around it and
+				// the script's.
+				std::vector<std::string> names(m_ModuleNames.begin(), m_ModuleNames.end());
+				names.insert(names.end(), m_GlobalsSet.begin(), m_GlobalsSet.end());
+				for (const FunctionState* outer = &state; outer; outer = outer->Enclosing)
+				{
+					for (const Local& other : outer->Locals)
+						names.push_back(other.Name);
+				}
+				std::vector<std::string_view> candidates;
+				for (const std::string& name : names)
+				{
+					if (!name.empty() && name != local.Name)
+						candidates.push_back(name);
+				}
+
+				// Suggest a name only when it is the one close name; two close ones would be a guess.
+				UnusedLocal unused { local.Name, at, ClosestName(local.Name, candidates) };
+				if (!unused.Closest.empty())
+				{
+					std::vector<std::string_view> others;
+					for (std::string_view candidate : candidates)
+					{
+						if (candidate != unused.Closest)
+							others.push_back(candidate);
+					}
+					if (!ClosestName(local.Name, others).empty())
+						unused.Closest.clear();
+				}
+				// A block compiled twice ('finally' code) finds the same variable twice.
+				const bool known = std::any_of(m_UnusedLocals.begin(), m_UnusedLocals.end(), [at](const UnusedLocal& other) { return other.At == at; });
+				if (!known)
+					m_UnusedLocals.push_back(std::move(unused));
+			}
+		}
+
+		// Given once the whole script is compiled, when every function's reads of script variables are known:
+		// a handler that sets '_label' and a function that reads the script's '_label' mean two variables.
+		void WarnUnusedLocalsNow()
+		{
+			for (const UnusedLocal& unused : m_UnusedLocals)
+			{
+				std::string message = "'" + unused.Name + "' is set here but never used.";
+				const std::set<std::string>* used = UsedScriptWords();
+				const std::vector<std::string> shared = m_VM.GetSharedGlobalNames();
+				const bool elsewhere = IsBuiltinFunction(unused.Name) || (used && used->count(unused.Name)) ||
+					std::find(shared.begin(), shared.end(), unused.Name) != shared.end();
+				if (auto read = m_ScriptReads.find(unused.Name); read != m_ScriptReads.end() && !elsewhere)
+				{
+					const std::string reader = read->second.empty() ? "another part of the script" : "'" + read->second + "'";
+					message += " It's a variable of this function only. To set the script's '" + unused.Name + "', which " + reader +
+						" reads, give it a value at the top of the script first, like: set " + unused.Name + " to nothing";
+				}
+				else if (!unused.Closest.empty())
+				{
+					message += " Did you mean '" + unused.Closest + "'?";
+					FixTokens(m_Tokens[unused.At], m_Tokens[unused.At], "Change to '" + unused.Closest + "'", unused.Closest);
+				}
+				else if ((unused.At > 0 && m_Tokens[unused.At - 1].Type == TokenType::Comma) ||
+					(unused.At + 1 < m_Tokens.size() && m_Tokens[unused.At + 1].Type == TokenType::Comma))
+				{
+					// One of several names taken apart: '_' takes a value nobody needs.
+					message += " If you don't need this value, write _ in its place.";
+					FixTokens(m_Tokens[unused.At], m_Tokens[unused.At], "Change to _", "_");
+				}
+				Warn(m_Tokens[unused.At], message);
+			}
+		}
+
+		// "The field 'scor' is set here but never read in this script. Did you mean 'score'?" (2.1.0): a
+		// kind's function that sets 'my scor' (or 'self.scor') where the kind has no such field, nothing in
+		// the script reads one, and exactly one field name is close: a misspelled field. Only then, since a
+		// field can also be read in ways no checker sees (by a name worked out while the game runs, by
+		// 'for each name, value in' an object, or from another script; Ron, Jan 1). A kind whose parent
+		// isn't in this script is left out, since its fields aren't known, and so is a script that saves
+		// objects with to_data, which reads them all.
+		void WarnUnusedFields()
+		{
+			if (!m_Options.Warnings)
+				return;
+			std::vector<KindRange> kinds;
+			std::set<std::string> read;
+			for (size_t i = 0; i < m_Tokens.size(); i++)
+			{
+				const Token& token = m_Tokens[i];
+				if (token.Type == TokenType::Identifier && token.Lexeme == "to_data")
+					return;
+				if (token.Type == TokenType::Kind && IsBlockOpener(m_Tokens, i) && i + 1 < m_Tokens.size() && m_Tokens[i + 1].Type == TokenType::Identifier)
+				{
+					KindRange kind { std::string(m_Tokens[i + 1].Lexeme), {}, i, SkipBlock(i + 1) };
+					for (size_t j = i + 2; j + 1 < kind.End && m_Tokens[j].Type != TokenType::Newline; j++)
+					{
+						if (m_Tokens[j].Type == TokenType::Extends && m_Tokens[j + 1].Type == TokenType::Identifier)
+							kind.Parent = std::string(m_Tokens[j + 1].Lexeme);
+					}
+					kinds.push_back(std::move(kind));
+				}
+				// 'needs health' in a contract reads it, and so does any member use that isn't a plain 'set'.
+				if (token.Type == TokenType::Identifier && i > 0 && m_Tokens[i - 1].Type == TokenType::Identifier && m_Tokens[i - 1].Lexeme == "needs")
+					read.emplace(token.Lexeme);
+				if (token.Type == TokenType::Identifier && i > 0 && IsMemberStart(m_Tokens[i - 1].Type) && !IsPlainSetTarget(i))
+					read.emplace(token.Lexeme);
+				// enemy["note"] reads the field 'note'.
+				if (token.Type == TokenType::String && i > 0 && m_Tokens[i - 1].Type == TokenType::LeftBracket && i + 1 < m_Tokens.size() &&
+					m_Tokens[i + 1].Type == TokenType::RightBracket)
+					read.emplace(token.Text);
+			}
+			read.insert(m_FieldReads.begin(), m_FieldReads.end());
+
+			for (const KindRange& kind : kinds)
+			{
+				std::set<std::string> declared;
+				if (!KindFields(kinds, kind, declared, 0))
+					continue;
+				std::set<std::string> warned;
+				std::set<std::string> setHere;   // the fields the kind's function being read sets
+				int depth = 0;
+				for (size_t i = kind.Start + 2; i + 1 < kind.End; i++)
+				{
+					const Token& token = m_Tokens[i];
+					if (IsBlockOpener(m_Tokens, i))
+					{
+						if (depth == 0)
+							setHere = OwnFieldsSet(i, SkipBlock(i + 1));
+						depth++;
+					}
+					else if (token.Type == TokenType::End)
+						depth--;
+					// Only in the kind's functions and handlers: the kind's own 'set' lines make its fields.
+					if (depth <= 0 || token.Type != TokenType::Identifier || !IsPlainSetTarget(i))
+						continue;
+					const bool own = m_Tokens[i - 1].Type == TokenType::My ||
+						(m_Tokens[i - 1].Type == TokenType::Dot && m_Tokens[i - 2].Type == TokenType::Self);
+					const std::string name(token.Lexeme);
+					if (!own || declared.count(name) || read.count(name) || !warned.insert(name).second)
+						continue;
+
+					std::vector<std::string_view> candidates;
+					for (const std::string& field : declared)
+						candidates.push_back(field);
+					for (const std::string& field : read)
+					{
+						if (field != name)
+							candidates.push_back(field);
+					}
+					const std::string closest = ClosestName(name, candidates);
+					if (closest.empty())
+						continue;
+					std::vector<std::string_view> others;
+					for (std::string_view candidate : candidates)
+					{
+						if (candidate != closest)
+							others.push_back(candidate);
+					}
+					// A typo takes the place of a name; a close name the same function also sets is a field of its own.
+					if (!ClosestName(name, others).empty() || setHere.count(closest))
+						continue;
+					FixTokens(token, token, "Change to '" + closest + "'", closest);
+					Warn(token, "The field '" + name + "' is set here but never read in this script. Did you mean '" + closest + "'?");
+				}
+			}
+		}
+
+		// The fields 'set my x to' or 'set self.x to' sets between tokens 'first' and 'last'.
+		std::set<std::string> OwnFieldsSet(size_t first, size_t last) const
+		{
+			std::set<std::string> fields;
+			for (size_t i = first + 1; i < last && i < m_Tokens.size(); i++)
+			{
+				if (m_Tokens[i].Type == TokenType::Identifier && IsPlainSetTarget(i) && (m_Tokens[i - 1].Type == TokenType::My ||
+					(m_Tokens[i - 1].Type == TokenType::Dot && m_Tokens[i - 2].Type == TokenType::Self)))
+					fields.emplace(m_Tokens[i].Lexeme);
+			}
+			return fields;
+		}
+
+		static bool IsMemberStart(TokenType type)
+		{
+			return type == TokenType::My || type == TokenType::Dot || type == TokenType::Possessive;
+		}
+
+		// Whether the member name at tokens[i] is what a 'set' changes: 'set my x to', 'set self.x to',
+		// 'set hero.stats.x to' (the names before it are read, x is only set).
+		bool IsPlainSetTarget(size_t i) const
+		{
+			if (i + 1 >= m_Tokens.size())
+				return false;
+			const Token& next = m_Tokens[i + 1];
+			if (next.Type != TokenType::To && !(next.Type == TokenType::Identifier && next.Lexeme == "as"))
+				return false;
+			for (size_t j = i; j-- > 0;)
+			{
+				const TokenType type = m_Tokens[j].Type;
+				if (type == TokenType::Set)
+					return true;
+				if (type != TokenType::Identifier && type != TokenType::Self && type != TokenType::My && !IsMemberStart(type))
+					return false;
+			}
+			return false;
+		}
+
+		// The fields a kind of this script makes on its own lines ('set health to 100', 'property health',
+		// 'shared count is 0'), with its parents'. False when a parent isn't a kind of this script.
+		bool KindFields(const std::vector<KindRange>& kinds, const KindRange& kind, std::set<std::string>& fields, int depth) const
+		{
+			if (depth > 32)
+				return false;
+			int blocks = 0;
+			for (size_t i = kind.Start + 2; i + 1 < kind.End; i++)
+			{
+				const Token& token = m_Tokens[i];
+				// Read at the kind's own level before counting the token: 'property health' opens a block.
+				const bool kindLine = blocks == 0 && m_Tokens[i - 1].Type == TokenType::Newline;
+				if (IsBlockOpener(m_Tokens, i))
+					blocks++;
+				else if (token.Type == TokenType::End)
+					blocks--;
+				if (!kindLine)
+					continue;
+				// 'set health to 100', and 'set my health to 100', which is the same on a kind's own line.
+				size_t name = i + 1;
+				if (token.Type == TokenType::Set && m_Tokens[name].Type == TokenType::My && name + 1 < kind.End)
+					name++;
+				if (m_Tokens[name].Type != TokenType::Identifier)
+					continue;
+				if (token.Type == TokenType::Set || (token.Type == TokenType::Identifier && (token.Lexeme == "property" || token.Lexeme == "shared")))
+					fields.emplace(m_Tokens[name].Lexeme);
+			}
+			if (kind.Parent.empty())
+				return true;
+			for (const KindRange& parent : kinds)
+			{
+				if (parent.Name == kind.Parent)
+					return KindFields(kinds, parent, fields, depth + 1);
+			}
+			return false;
+		}
 		// "'helth' isn't set anywhere": a plain read of a name nothing could have set. Not this script (in
 		// any place, before or after), not a script it uses, not the language or the engine. Calls are
 		// left out, since an engine's functions are only known when the checker is told about them.
@@ -3898,6 +4199,7 @@ namespace ForgeScript {
 					continue;
 				EmitOp(OpCode::Nothing);
 				AddLocal(local, c_NoToken);
+				m_State->Locals.back().FromSet = true;
 			}
 
 			fn->BodyIp = CurrentChunk().Size();
@@ -3907,6 +4209,7 @@ namespace ForgeScript {
 			else
 				Block();
 			ConsumeEnd(opener, what);
+			WarnUnusedLocals(state);
 			WarnIfNeverGivesBack(name);
 			FillVariableTypes(state);
 			// Returning at the end belongs to the body's last line; the closure made from it, and what
@@ -5183,6 +5486,7 @@ namespace ForgeScript {
 				}
 				else
 				{
+					// Like a 'when' block's names, an event's values are never warned about.
 					target = ResolveName(name, nameTokens[i - 1]);
 				}
 				EmitSet(target);
@@ -5262,6 +5566,7 @@ namespace ForgeScript {
 		// A function that gives its value's field: the key of 'sort enemies by health'.
 		void EmitFieldGetter(const std::string& field)
 		{
+			m_FieldReads.insert(field);
 			Function* fn = m_VM.NewFunction();
 			fn->Name = m_VM.Intern("by " + field);
 			fn->Owner = m_Module;
@@ -6479,6 +6784,7 @@ namespace ForgeScript {
 				default:
 					return false;
 			}
+			m_FieldReads.insert(std::string(field.Lexeme));
 			const std::string name(field.Lexeme);
 			for (size_t i = 0; i <= at; i++)
 				Advance();
@@ -6710,6 +7016,7 @@ namespace ForgeScript {
 		FunctionState* m_State = nullptr;
 		std::vector<const std::set<std::string>*> m_StopWords;
 		bool m_NoInvoke = false;
+		bool m_SettingTarget = false; // ParseTarget reads the target of a 'set' (see ResolveName's 'writing')
 		// Right after an 'end' (at token m_ClosingPos), code belongs to m_ClosingLine; see CodeLine.
 		size_t m_ClosingPos = 0;
 		int m_ClosingLine = 0;
@@ -6797,6 +7104,15 @@ namespace ForgeScript {
 			std::vector<std::string> Visible;   // the variables visible where it is read, for the suggestion
 		};
 		std::vector<PendingRead> m_PendingReads;   // see WarnIfNeverSet
+		struct UnusedLocal
+		{
+			std::string Name;
+			size_t At = 0;
+			std::string Closest;   // the one close name, for "Did you mean"
+		};
+		std::vector<UnusedLocal> m_UnusedLocals;   // see WarnUnusedLocals
+		std::map<std::string, std::string> m_ScriptReads;   // a script variable read in a function, and the first such function
+		std::set<std::string> m_FieldReads;   // fields read by name without 'my' or '.': 'sort enemies by health', 'every e ... is defeated'
 		std::set<std::string> m_GlobalsSet;        // every script variable set anywhere, when warning
 		bool m_UsedWordsReady = false;
 		bool m_UsedWordsComplete = false;   // the last block that took an 'end' indented less than itself (see FixMissingEnd)
