@@ -320,7 +320,10 @@ TEST_CASE("A scene's mesh emitter: chunks land on colliders in play, pass throug
 	floor.AddComponent<BoxColliderComponent>().HalfExtents = glm::vec3(10.0f, 0.5f, 10.0f);
 	floor.GetTransform().Translation = glm::vec3(0.0f, -0.5f, 0.0f);	// Its top is y = 0
 
-	Entity rubble = scene.CreateEntity("Rubble");
+	// A fixed ID: an emitter's random sequence comes from its entity's ID, and where forty chunks land
+	// decides how high their pile stands below. With a new random ID each run, the pile's height varied
+	// from run to run (checked over 210 IDs: 0.28 to 0.62 m in a Debug build).
+	Entity rubble = scene.CreateEntityWithUUID(UUID(1), "Rubble");
 	rubble.GetTransform().Translation = glm::vec3(0.0f, 3.0f, 0.0f);
 	ParticleEmitterComponent& emitter = rubble.AddComponent<ParticleEmitterComponent>();
 	emitter.Look = ParticleLook::Mesh;
