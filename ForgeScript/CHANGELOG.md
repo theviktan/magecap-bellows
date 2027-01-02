@@ -7,7 +7,7 @@ with new language or tool features, the patch number with fixes.
 
 Built by MageCap Games. AI tools assist with development; every change is directed, reviewed and tested by a human developer before release.
 
-## 2.1.0 (not released yet)
+## 2.1.0 (2027-01-02)
 
 - **A warning for a variable set but never used** (Ron, Jan 1, after the AI starter bundle showed it): in
   a function, `set scor to score + 1` made a new variable `scor`, left `score` alone, and passed
@@ -42,7 +42,7 @@ Built by MageCap Games. AI tools assist with development; every change is direct
   `create_entity("Sword", parent: self)`): a word right after `(`, `{` or `,` and before `:`. (VS Code,
   since 2.0.2, colors any word before `:` as a name, since its grammar can't see brackets.)
 
-## 2.0.2 (not released yet)
+## 2.0.2 (2027-01-02)
 
 - **A value's name in a call can be a keyword** (Ron, Jan 1): `create_entity("Sword", parent: self)`,
   `instantiate(path, parent: holder)`, `tween(e, "position", to: v)`, ScreenEffects' `move_effect(1, to: 2)`
